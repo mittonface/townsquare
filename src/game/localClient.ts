@@ -221,6 +221,34 @@ export class LocalGameClient implements GameClient {
     return { ok: true };
   }
 
+  /**
+   * Replace the whole game with `state`: a local-only host method (not on
+   * `GameClient`) for importing a game and for the commands the engine
+   * doesn't have yet. The state must pass `isGameState`, include this
+   * client's member as a storyteller and produce a view; otherwise nothing
+   * changes. Any running vote clock is restarted from the new state.
+   */
+  replaceState(state: unknown): SendResult {
+    if (this.#disposed) return { ok: false, error: "the game is closed" };
+    if (!isGameState(state)) {
+      return { ok: false, error: "that isn't a valid game state" };
+    }
+    if (state.members[this.#me]?.kind !== "storyteller") {
+      return { ok: false, error: "this browser isn't the storyteller there" };
+    }
+    try {
+      viewOf(state, this.#me);
+    } catch {
+      return { ok: false, error: "that isn't a valid game state" };
+    }
+    this.#clearTimer();
+    this.#state = structuredClone(state);
+    this.#save();
+    this.#render();
+    this.#resumeVoteClock();
+    return { ok: true };
+  }
+
   dispose(): void {
     this.#disposed = true;
     this.#clearTimer();

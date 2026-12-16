@@ -1,11 +1,11 @@
 <template>
   <Modal
     class="vote-history"
-    :show="modals.voteHistory && !session.isSpectator"
-    @close="toggleModal('voteHistory')"
+    :show="ui.modals.voteHistory && isStoryteller"
+    @close="ui.toggleModal('voteHistory')"
   >
     <font-awesome-icon
-      @click="clearVoteHistory"
+      @click="clear"
       icon="trash-alt"
       class="clear"
       title="Clear vote history"
@@ -16,7 +16,6 @@
     <table>
       <thead>
         <tr>
-          <td>Time</td>
           <td>Nominator</td>
           <td>Nominee</td>
           <td>Type</td>
@@ -29,30 +28,25 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="(vote, index) in session.voteHistory" :key="index">
+        <tr v-for="(record, index) in history" :key="index">
+          <td>{{ record.nominatorName }}</td>
+          <td>{{ record.nomineeName }}</td>
+          <td>{{ record.kind }}{{ record.secret ? " (secret)" : "" }}</td>
           <td>
-            {{ vote.timestamp.getHours().toString().padStart(2, "0") }}:{{
-              vote.timestamp.getMinutes().toString().padStart(2, "0")
-            }}
-          </td>
-          <td>{{ vote.nominator }}</td>
-          <td>{{ vote.nominee }}</td>
-          <td>{{ vote.type }}</td>
-          <td>
-            {{ vote.votes.length }}
+            {{ record.count }}
             <font-awesome-icon icon="hand-paper" />
           </td>
           <td>
-            {{ vote.majority }}
+            {{ record.majority }}
             <font-awesome-icon
               :icon="[
                 'fas',
-                vote.votes.length >= vote.majority ? 'check-square' : 'square',
+                record.count >= record.majority ? 'check-square' : 'square',
               ]"
             />
           </td>
           <td>
-            {{ vote.votes.join(", ") }}
+            {{ record.voters.join(", ") }}
           </td>
         </tr>
       </tbody>
@@ -62,20 +56,31 @@
 
 <script>
 import Modal from "./Modal";
-import { mapMutations, mapState } from "vuex";
+import { clearVoteHistory, isStoryteller, useGame } from "../../game";
+import { useUiStore } from "../../stores/ui";
 
 export default {
   components: {
     Modal,
   },
+  setup() {
+    const game = useGame();
+    return { game, view: game.view, ui: useUiStore() };
+  },
   computed: {
-    ...mapState(["session", "modals"]),
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    history() {
+      return this.view.grimoire?.voteHistory ?? [];
+    },
   },
   methods: {
-    clearVoteHistory() {
-      this.$store.commit("session/clearVoteHistory");
+    clear() {
+      // GAP: clearVoteHistory (local only: rewrites the local state)
+      const result = clearVoteHistory(this.game);
+      if (!result.ok) this.$dialog.toast(result.error, { type: "error" });
     },
-    ...mapMutations(["toggleModal"]),
   },
 };
 </script>
@@ -90,24 +95,6 @@ export default {
   cursor: pointer;
   &:hover {
     color: red;
-  }
-}
-
-.options {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  justify-content: center;
-  align-content: center;
-}
-
-.option {
-  color: white;
-  text-decoration: none;
-  margin: 0 15px;
-  &:hover {
-    color: red;
-    cursor: pointer;
   }
 }
 
@@ -132,16 +119,16 @@ thead td {
 }
 
 tbody {
-  td:nth-child(2) {
+  td:nth-child(1) {
     color: $townsfolk;
   }
-  td:nth-child(3) {
+  td:nth-child(2) {
     color: $demon;
   }
-  td:nth-child(5) {
+  td:nth-child(4) {
     text-align: center;
   }
-  td:nth-child(6) {
+  td:nth-child(5) {
     text-align: center;
   }
 }

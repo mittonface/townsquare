@@ -32,3 +32,5 @@ export {
   type SessionRole,
   type SessionState,
 } from "./session.ts";
+export * from "./voting.ts";
+export * from "./gameState.ts";
