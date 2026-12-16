@@ -1,0 +1,8 @@
+# The build context is the repository root (server/Dockerfile); send only what
+# the image needs.
+*
+!engine/
+!server/
+server/node_modules
+server/Dockerfile*
+**/.DS_Store
