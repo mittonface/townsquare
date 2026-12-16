@@ -73,6 +73,8 @@ export const useUiStore = defineStore("ui", () => {
    */
   const isPublic = ref(false);
   const isMenuOpen = ref(false);
+  /** True for 2 seconds after the storyteller sends characters: seats highlight. */
+  const isRolesDistributed = ref(false);
   const isNightOrder = ref(true);
   const isMuted = ref(read(FLAGS.isMuted) !== null);
   const isStatic = ref(read(FLAGS.isStatic) !== null);
@@ -121,6 +123,7 @@ export const useUiStore = defineStore("ui", () => {
     background,
     isPublic,
     isMenuOpen,
+    isRolesDistributed,
     isNightOrder,
     isMuted,
     isStatic,
