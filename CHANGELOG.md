@@ -5,7 +5,8 @@
 - Live sessions reconnect by themselves: a dropped connection is retried (the session icon shows that it is reconnecting), and reloading the page, as the storyteller or as a player, rejoins the same game with every seat, character and vote intact. Players who open a link before the storyteller has started the session wait until it starts
 - The vote clock runs on the server, so every player sees the same vote even if the storyteller's browser is slow or reloads mid-vote
 - "Secret Vote" now keeps votes secret on the wire too: during a secret vote each player's browser receives only their own hand, not just a hidden display, and the storyteller sees everyone's
-- Seats no longer need names: a claimed seat shows its player's name, and the name the storyteller types when adding a seat is only a label for an empty seat. Players can rename themselves while self-naming is on
+- Seats no longer need names: a claimed seat shows its player's name, and the name the storyteller types when adding a seat is only a label for an empty seat. The self-naming setting and renaming an occupied seat are removed: names will come from player accounts
+- Storytellers can end a game and record the winner, and the next game can then be started
 - Each player's grimoire notes (characters, alignments and reminders they put on other seats, and their "other characters") are kept in a private notebook that only they can see, and survive reloads. "Clear All" clears them
 - The storyteller can free a claimed seat ("Empty Seat" in the seat menu) without removing the player from the session
 - New game state format for import and export (Game State JSON): script, Fabled/Loric, seats and grimoire in one object, imported in a single step. Exports from earlier versions no longer load, and a grimoire saved in the browser by an earlier version starts fresh
