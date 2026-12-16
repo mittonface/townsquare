@@ -5,28 +5,22 @@
     @keyup.space="space"
     tabindex="-1"
     :class="{
-      night: grimoire.isNight,
-      static: grimoire.isStatic,
+      night: view.public.phase.time === 'night',
+      static: ui.isStatic,
     }"
-    :style="{
-      backgroundImage: grimoire.background
-        ? cssUrl(grimoire.background)
-        : edition.background && grimoire.isImageOptIn
-          ? cssUrl(edition.background)
-          : '',
-    }"
+    :style="{ backgroundImage }"
   >
     <video
       id="background"
-      v-if="grimoire.background && grimoire.background.match(/\.(mp4|webm)$/i)"
-      :src="grimoire.background"
+      v-if="ui.background && ui.background.match(/\.(mp4|webm)$/i)"
+      :src="ui.background"
       autoplay
       loop
     ></video>
     <div class="backdrop"></div>
     <transition name="blur">
-      <Intro v-if="!players.length"></Intro>
-      <TownInfo v-else-if="!session.nomination"></TownInfo>
+      <Intro v-if="!view.public.seats.length"></Intro>
+      <TownInfo v-else-if="!view.public.nomination"></TownInfo>
       <Vote v-else ref="vote"></Vote>
     </transition>
     <TownSquare></TownSquare>
@@ -46,7 +40,9 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { mapState } from "vuex";
+import { MAX_SEATS } from "../engine/index.ts";
+import { isStoryteller, mySeat, sendOrToast, useGame } from "./game";
+import { useUiStore } from "./stores/ui";
 import { version } from "../package.json";
 import TownSquare from "./components/TownSquare";
 import TownInfo from "./components/TownInfo";
@@ -80,26 +76,43 @@ export default {
     RolesModal,
     Gradients,
   },
-  computed: {
-    ...mapState(["edition", "grimoire", "session"]),
-    ...mapState("players", ["players"]),
+  setup() {
+    const game = useGame();
+    return {
+      ui: useUiStore(),
+      view: game.view,
+      send: (command) => sendOrToast(game, command),
+    };
   },
   data() {
     return {
       version,
     };
   },
+  computed: {
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    backgroundImage() {
+      const { background, isImageOptIn } = this.ui;
+      const { edition } = this.view.public.script;
+      if (background) return cssUrl(background);
+      if (edition.background && isImageOptIn) return cssUrl(edition.background);
+      return "";
+    },
+  },
   methods: {
-    cssUrl,
     keyup({ key, ctrlKey, metaKey }) {
       if (ctrlKey || metaKey) return;
+      const storytellerOnly = (action) => this.isStoryteller && action();
       switch (key.toLocaleLowerCase()) {
         case "g":
-          this.$store.commit("toggleGrimoire");
+          this.ui.toggleGrimoire();
           break;
         case "a":
-          this.$refs.menu.addPlayer();
+          storytellerOnly(() => this.addSeat());
           break;
+        // live sessions: still Menu.vue's (Vuex) until the remote client lands
         case "h":
           this.$refs.menu.hostSession();
           break;
@@ -107,53 +120,65 @@ export default {
           this.$refs.menu.joinSession();
           break;
         case "r":
-          this.$store.commit("toggleModal", "reference");
+          this.ui.toggleModal("reference");
           break;
         case "n":
-          this.$store.commit("toggleModal", "nightOrder");
+          this.ui.toggleModal("nightOrder");
           break;
         case "e":
-          if (this.session.isSpectator) return;
-          this.$store.commit("toggleModal", "edition");
+          storytellerOnly(() => this.ui.toggleModal("edition"));
           break;
         case "c":
-          if (this.session.isSpectator) return;
-          this.$store.commit("toggleModal", "roles");
+          storytellerOnly(() => this.ui.toggleModal("roles"));
           break;
         case "v":
-          if (this.session.isSpectator) return;
-          this.$store.commit("toggleModal", "voteHistory");
+          storytellerOnly(() => this.ui.toggleModal("voteHistory"));
           break;
         case "s":
-          if (this.session.isSpectator) return;
-          this.$refs.menu.toggleNight();
+          storytellerOnly(() => this.toggleNight());
           break;
         case "escape":
-          this.$store.commit("toggleModal");
+          this.ui.toggleModal();
           break;
         case "arrowup":
-          if (this.session.nomination) {
-            this.$refs.vote.vote(true);
-          }
-          break;
         case "arrowdown":
-          if (this.session.nomination) {
-            this.$refs.vote.vote(false);
+          if (this.view.public.nomination && this.$refs.vote) {
+            this.$refs.vote.vote(key.toLocaleLowerCase() === "arrowup");
           }
           break;
       }
     },
+    /** Add an empty seat, labelled with the name the storyteller types. */
+    async addSeat() {
+      const { seats } = this.view.public;
+      if (seats.length >= MAX_SEATS) return;
+      const label = await this.$dialog.prompt(
+        "Player name",
+        "Player " + (seats.length + 1),
+      );
+      if (label === null) return;
+      if (!(await this.send({ type: "addSeat" }))) return;
+      // two commands, not atomic: see "addSeat with a label" in the gaps of
+      // docs/design/ui-engine-migration.md
+      const seat = this.view.public.seats.at(-1);
+      if (label.trim()) await this.send({ type: "setSeatLabel", seat, label });
+    },
+    async toggleNight() {
+      const night = this.view.public.phase.time !== "night";
+      await this.send({ type: "setPhase", time: night ? "night" : "day" });
+      // nightfall takes the nominee off the block (as Menu.vue's toggleNight did)
+      if (night && this.view.public.markedSeat) {
+        await this.send({ type: "markSeat", seat: null });
+      }
+    },
+    /** Raise or lower the viewer's hand, if they have a seat. */
     space() {
-      const player = this.players.find((p) => p.id === this.session.playerId);
-      if (
-        !player ||
-        (this.session.isSpectator && player.id !== this.session.playerId)
-      )
-        return;
-      this.$store.commit("players/update", {
-        player,
-        property: "handRaised",
-        value: !player.handRaised,
+      const seat = mySeat(this.view);
+      if (!seat) return;
+      this.send({
+        type: "raiseHand",
+        seat,
+        raised: !this.view.public.seatsById[seat].handRaised,
       });
     },
   },
