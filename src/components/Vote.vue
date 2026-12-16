@@ -66,7 +66,8 @@
             Countdown
           </div>
           <div class="button" v-if="!session.isVoteInProgress" @click="start">
-            {{ session.lockedVote ? "Restart" : "Start" }}
+            <template v-if="session.lockedVote"> Restart </template>
+            <template v-else> Start </template>
           </div>
           <template v-else>
             <div
@@ -74,7 +75,8 @@
               :class="{ disabled: !session.lockedVote }"
               @click="pause"
             >
-              {{ voteTimer ? "Pause" : "Resume" }}
+              <template v-if="voteTimer"> Pause </template>
+              <template v-else> Resume </template>
             </div>
             <div class="button" @click="stop">Reset</div>
           </template>

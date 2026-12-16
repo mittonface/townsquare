@@ -58,11 +58,10 @@
           <font-awesome-icon
             :icon="isGardenerOrTorActive ? 'theater-masks' : 'search'"
           />
-          {{
-            isGardenerOrTorActive
-              ? "Assign " + selectedRoles + " characters randomly"
-              : "Mock assignment"
-          }}
+          <template v-if="isGardenerOrTorActive">
+            Assign {{ selectedRoles }} characters randomly
+          </template>
+          <template v-else> Mock assignment </template>
         </div>
         <div
           class="button"
