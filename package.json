@@ -4,10 +4,6 @@
   "description": "Blood on the Clocktower Town Square",
   "author": "Steffen Baumgart",
   "scripts": {
-    "clone-unofficial": "npx rimraf ./tmp && git clone https://github.com/tomozbot/botc-icons.git --depth 1 ./tmp/botc-icons",
-    "copy-unofficial": "npx rimraf ./src/assets/icons/unofficial/ && npx copyfiles -u 3 ./tmp/botc-icons/WEBP/**/* ./src/assets/icons/unofficial && npx copyfiles -u 3 ./tmp/botc-icons/WEBP/* ./src/assets/icons/unofficial/ && npx rimraf ./tmp",
-    "clone-official": "npx rimraf ./tmp && git clone https://github.com/ThePandemoniumInstitute/botc-release.git --depth 1 ./tmp/botc-release",
-    "copy-official": "npx rimraf ./src/assets/icons/official/ && npx copyfiles -u 4 ./tmp/botc-release/resources/characters/**/* ./src/assets/icons/official/ && npx rimraf ./tmp",
     "serve": "npm run fetch-assets && vite",
     "build": "npm run fetch-assets && vite build",
     "lint": "eslint --ext .js,.vue --fix src tests server *.js *.mjs",
@@ -16,11 +12,12 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "fetch-assets": "npm run clone-unofficial && npm run copy-unofficial && npm run clone-official && npm run copy-official",
+    "fetch-assets": "node scripts/fetch-assets.mjs",
     "dev:server": "cross-env NODE_ENV=development node server/index.js",
     "serve:local": "cross-env VITE_WS_URL=ws://localhost:8001/ vite",
     "dev": "vite",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "update-assets": "node scripts/fetch-assets.mjs --update && node scripts/fetch-assets.mjs"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^1.2.32",
@@ -59,7 +56,7 @@
   "license": "GPL-3.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com//bra1n/townsquare.git"
+    "url": "git+https://github.com/mittonface/townsquare.git"
   },
   "engines": {
     "node": ">=22.12"
