@@ -267,7 +267,7 @@ ul {
   transition: all 250ms;
   filter: blur(0);
 }
-.blur-enter,
+.blur-enter-from,
 .blur-leave-to {
   opacity: 0;
   filter: blur(20px);
