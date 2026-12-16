@@ -1,7 +1,7 @@
 # ADR 0001: Server-authoritative game state, storytellers, and voice
 
-- **Status:** Proposed (revised 2026-12-16). Supersedes the earlier "storyteller's browser owns
-  the game" version of this ADR. The ECS/Fargate deployment detail is pending the validation spike.
+- **Status:** Accepted (2026-12-16). Supersedes the earlier "storyteller's browser owns the game"
+  version of this ADR. The ECS/Fargate deployment detail is pending the validation spike.
 - **Date:** 2026-12-16
 - **Related:** #38 (voice/video epic), #1, #3, #18, #20, #21, #23, #36
 
@@ -102,21 +102,27 @@ Rules that follow:
   Lunatic and Marionette, whose players are told something else. As a result, changes in the
   grimoire can't leak to players.
 - **Player notebooks are encrypted in the browser** with a key only that player's devices hold.
-  The server stores only ciphertext, so it can sync the notebook across the player's devices
-  without being able to read it, and a server bug can't leak it.
+  The server stores only ciphertext and **syncs it across the player's devices** (the key travels
+  with the "move to another device" link). The server can't read it, and a server bug can't leak
+  it.
 - **Grimoire reveal** is an explicit storyteller command at the end of the game. Starting a new
   game resets it.
 
 ### 3. Storytellers: equal control, promotion by request
 
 - A session can have **several storytellers with identical permissions**.
-- A storyteller can select **any current player and send a request to promote them**. If the
-  player accepts, they become a storyteller. *Proposed:* they leave their seat, which stays in place
-  empty so the storytellers can reassign or remove it.
+- A storyteller can select **any current player or spectator and send a request to promote
+  them**. If they accept, they become a storyteller. A promoted player **leaves their seat**, which
+  stays in place empty so the storytellers can reassign or remove it. Promoting spectators covers a
+  co-storyteller who isn't playing, and moving a storyteller to another device.
+- Storytellers can **remove each other** (and step down themselves). A removed storyteller becomes
+  a spectator.
 - Storytellers coordinate privately using **ordinary private conversations** between storytellers
   (allowed day and night).
-- *Proposed:* **spectators can also be promoted**. This covers a co-storyteller who isn't playing,
-  and moving a storyteller to another device.
+- **No storytellers left:** the session never ends because of this, so people can keep hanging
+  out and chatting after a game. If no storyteller has been connected for longer than the grace
+  period, **anyone in the session can claim the storyteller role**. Everyone is told who claimed
+  it, and a player who claims it leaves their seat, the same as a promotion.
 
 ### 4. Continuity: disconnects, refreshes, device switches, deploys
 
@@ -125,6 +131,9 @@ Rules that follow:
   touched by reconnects.
 - **Grace period:** sessions, seats, conversations and the voice room survive disconnects. If
   every storyteller disconnects, players see "Storyteller reconnecting…" and can keep chatting.
+  The grace period is long enough (minutes, not seconds) that an ordinary network drop never
+  opens the storyteller role to claims.
+- **Expiry:** a session with nobody connected is deleted after a TTL (e.g. 24 hours).
 - **Durable store:** the engine state is saved to DynamoDB (with a TTL) or Redis after each
   change, so ECS deploys and restarts don't lose games. The server holds state in memory for
   speed, and a restart reloads it from the store.
@@ -238,6 +247,9 @@ Implications for the control plane:
   LiveKit task.
 - A lost notebook key means a player's notes can't be recovered. That's the intended trade-off
   for privacy.
+- Claiming the storyteller role mid-game reveals the whole grimoire to the claimer. This is
+  accepted as a trust-based trade-off: it only becomes possible after every storyteller has been
+  gone past the grace period, and everyone is told who claimed it.
 
 ## Migration plan
 
@@ -252,17 +264,8 @@ Each step ships on its own:
 
 ## Open questions
 
-Conversation and spectator rules were resolved on 2026-12-16. Still to confirm (the proposals are
-marked *Proposed* above):
-1. Does a promoted player **leave their seat**?
-2. Can **spectators** be promoted to storyteller?
-3. Can a storyteller **remove another storyteller**, or only step down themselves?
-4. What happens if **every storyteller leaves** for longer than the grace period: does the game
-   end, or does any player become able to accept a promotion?
-5. Should player notebooks **sync across devices** (encrypted, the proposal), or stay on one
-   device only?
-
-And run the validation spike below before committing to Fargate.
+All product questions were resolved on 2026-12-16. Still to do: run the validation spike below
+before committing to Fargate.
 
 ## Validation plan (spike before committing)
 
