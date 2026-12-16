@@ -6,6 +6,17 @@
  * can be persisted, sent over the network and deep-compared in tests.
  */
 
+import type { EndgameCommand } from "./slices/endgame.ts";
+import type { GrimoireCommand } from "./slices/grimoire.ts";
+import type { MembershipCommand } from "./slices/membership.ts";
+import type { NotebookCommand } from "./slices/notebook.ts";
+import type { PhaseCommand } from "./slices/phase.ts";
+import type { ScriptCommand } from "./slices/script.ts";
+import type { SeatCommand } from "./slices/seats.ts";
+import type { StorytellerCommand } from "./slices/storytellers.ts";
+import type { TellingCommand } from "./slices/telling.ts";
+import type { VotingCommand } from "./slices/voting.ts";
+
 export type SeatId = string;
 export type MemberId = string;
 export type RoleId = string;
@@ -143,39 +154,21 @@ export interface GameView {
 
 // ---------------------------------------------------------------- commands
 
+/**
+ * Every command, composed from the slices in engine/slices/. Each slice file
+ * owns its own union; add commands there, not here.
+ */
 export type Command =
-  // membership (issued by the host when people connect)
-  | { type: "addMember"; member: Omit<Member, "connected"> }
-  | { type: "setConnected"; member: MemberId; connected: boolean }
-  // seats
-  | { type: "addSeat"; name: string }
-  | { type: "removeSeat"; seat: SeatId }
-  | { type: "renameSeat"; seat: SeatId; name: string }
-  | { type: "claimSeat"; seat: SeatId | null }
-  | { type: "setDead"; seat: SeatId; isDead: boolean }
-  | { type: "raiseHand"; seat: SeatId; raised: boolean }
-  // grimoire
-  | { type: "assignRole"; seat: SeatId; roleId: RoleId | null }
-  | { type: "addReminder"; seat: SeatId; reminder: Reminder }
-  | { type: "removeReminder"; seat: SeatId; index: number }
-  // telling players what they are
-  | { type: "sendCharacters"; overrides?: Record<SeatId, RoleId | null> }
-  // phase and settings
-  | { type: "setPhase"; time: "day" | "night" }
-  | { type: "setSetting"; key: keyof Settings; value: boolean }
-  // voting
-  | { type: "nominate"; nominator: SeatId; nominee: SeatId }
-  | { type: "vote"; seat: SeatId; value: 0 | 1 | 2 }
-  | { type: "endNomination" }
-  // end of game
-  | { type: "revealGrimoire" }
-  // a player's own grimoire
-  | { type: "saveNotebook"; notebook: Notebook }
-  // storytellers
-  | { type: "requestPromotion"; member: MemberId }
-  | { type: "respondToPromotion"; request: RequestId; accept: boolean }
-  | { type: "removeStoryteller"; member: MemberId }
-  | { type: "stepDown" };
+  | MembershipCommand
+  | SeatCommand
+  | GrimoireCommand
+  | TellingCommand
+  | PhaseCommand
+  | VotingCommand
+  | ScriptCommand
+  | EndgameCommand
+  | NotebookCommand
+  | StorytellerCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;

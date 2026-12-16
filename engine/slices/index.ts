@@ -1,0 +1,45 @@
+/**
+ * The registry: every slice merged into one table of rules and handlers.
+ * `permissions.ts` and `apply.ts` read from it. Add commands to a slice file,
+ * not here; a new area of the game is the only reason to edit this file.
+ */
+import type { CommandSpec } from "../core.ts";
+import type { CommandOf, CommandType } from "../types.ts";
+import { endgameSlice } from "./endgame.ts";
+import { grimoireSlice } from "./grimoire.ts";
+import { membershipSlice } from "./membership.ts";
+import { notebookSlice } from "./notebook.ts";
+import { phaseSlice } from "./phase.ts";
+import { scriptSlice } from "./script.ts";
+import { seatSlice } from "./seats.ts";
+import { storytellerSlice } from "./storytellers.ts";
+import { tellingSlice } from "./telling.ts";
+import { votingSlice } from "./voting.ts";
+
+/** Each slice by name. A command belongs to exactly one slice. */
+export const slices = {
+  membership: membershipSlice,
+  seats: seatSlice,
+  grimoire: grimoireSlice,
+  telling: tellingSlice,
+  phase: phaseSlice,
+  voting: votingSlice,
+  script: scriptSlice,
+  endgame: endgameSlice,
+  notebook: notebookSlice,
+  storytellers: storytellerSlice,
+};
+
+/** A rule and a handler for every command. The compiler checks it's complete. */
+export const registry: { [T in CommandType]: CommandSpec<CommandOf<T>> } = {
+  ...membershipSlice,
+  ...seatSlice,
+  ...grimoireSlice,
+  ...tellingSlice,
+  ...phaseSlice,
+  ...votingSlice,
+  ...scriptSlice,
+  ...endgameSlice,
+  ...notebookSlice,
+  ...storytellerSlice,
+};

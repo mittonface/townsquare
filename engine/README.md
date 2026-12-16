@@ -16,12 +16,34 @@ const myView = view(state, "p1"); // only what p1 may see
 
 | File | What it holds |
 | --- | --- |
-| `types.ts` | State, partitions, views, the `Command` union and `Effect`s |
+| `types.ts` | State, partitions, views, `Effect`s, and `Command` composed from the slices' unions |
+| `core.ts` | What slices are built from: `Slice`, `Rule`, `Handler`, `reject`, `requireSeat`, `requireMember`, `actorId`, `vacate`, and the `storyteller` and `system` rules |
+| `slices/*.ts` | One file per area. Each owns its command union and, for every command, who may issue it (`allowed`) and what it does (`apply`) |
+| `slices/index.ts` | The registry: merges the slices. **Don't edit it to add a command** |
+| `permissions.ts` | `permissions` and `isAllowed`, read from the slices: **the only place permissions are checked** |
+| `apply.ts` | Runs a command's handler on a cloned draft; a rejection leaves state untouched |
 | `state.ts` | `createGame()` and small read-only queries |
-| `permissions.ts` | Who may issue each command: **the only place permissions are decided** |
-| `apply.ts` | One handler per command. Works on a cloned draft; a rejection leaves state untouched |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `votes.ts` | Vote order maths |
+
+### Slices
+
+| Slice | Commands |
+| --- | --- |
+| `membership` | `addMember`, `setConnected` |
+| `seats` | `addSeat`, `removeSeat`, `renameSeat`, `claimSeat`, `setDead`, `raiseHand` |
+| `grimoire` | `assignRole`, `addReminder`, `removeReminder` |
+| `telling` | `sendCharacters` |
+| `phase` | `setPhase`, `setSetting` |
+| `voting` | `nominate`, `vote`, `endNomination` |
+| `script` | none yet |
+| `endgame` | `revealGrimoire` |
+| `notebook` | `saveNotebook` |
+| `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown` |
+
+Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engine/matrix/<slice>.ts`
+(permission matrix rows) and `tests/engine/arbitraries/<slice>.ts` (leak-test generators).
+`core.test.ts`, `permissions.test.ts` and `leaks.test.ts` hold the generic tests and aggregators.
 
 ## Rules
 
@@ -36,13 +58,24 @@ const myView = view(state, "p1"); // only what p1 may see
 
 ## Adding a command
 
-1. Add it to the `Command` union in `types.ts`.
-2. Add its rule to the table in `permissions.ts`. TypeScript won't compile until you do.
-3. Add its handler in `apply.ts`. TypeScript won't compile until you do. Call `reject("...")` for
-   invalid input.
-4. Add a row to `MATRIX` in `tests/engine/permissions.test.ts`. The "covers every command" test
-   fails until you do.
-5. If it touches secret data, add it to the generator in `tests/engine/leaks.test.ts`.
-6. Add behaviour tests in `tests/engine/apply.test.ts`.
+To add a command to an existing slice `<slice>`, edit only these four files:
+
+1. `engine/slices/<slice>.ts`: add it to the slice's command union, then add an entry with
+   `allowed` (who may issue it) and `apply` (what it does) to the slice object. TypeScript won't
+   compile until both exist. Call `reject("...")` for invalid input. Shared helpers are in
+   `core.ts`.
+2. `tests/engine/matrix/<slice>.ts`: add a row with a sample command and exactly which of the six
+   actors may issue it. TypeScript won't compile until you do.
+3. `tests/engine/arbitraries/<slice>.ts`: if it touches secret data, or could change what anyone
+   sees, add a weighted generator so the leak tests send it. Use the `GRIM-`, `REM-` and `NOTE-`
+   markers for secret values.
+4. `tests/engine/<slice>.test.ts`: behaviour tests (create the file if the slice has none yet).
+
+You don't touch `types.ts`'s `Command` union, `slices/index.ts`, `permissions.ts`, `apply.ts`,
+`permissions.test.ts` or `leaks.test.ts`. You may still need `types.ts` and `state.ts` if the
+command adds new state, and `view.ts` if that state needs a new audience.
+
+A new slice (rare) also needs an entry in `Command` in `types.ts`, in `slices/index.ts`, and in
+the aggregators in `permissions.test.ts` and `leaks.test.ts`.
 
 Run `npm run typecheck` and `npx vitest run tests/engine`.
