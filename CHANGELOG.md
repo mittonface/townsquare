@@ -2,18 +2,28 @@
 
 ### Unreleased
 - Fixed stored XSS through night reminder text and custom image URLs: reminders are HTML-escaped before formatting, and image URLs are quoted in CSS `url()`
+- Fixed custom scripts: bare string ids are accepted, reloading an edited script uses the new definitions, and players now receive homebrew jinxes, special and flavor
 - Switched the build from Vue CLI (webpack) to Vite; the dev server starts in about a second and production builds take about a second
 - Added automated tests: Vitest unit, data and WebSocket server tests, plus Playwright multiplayer tests
 - Added a CI workflow that runs lint and all tests on PRs and posts a summary comment
 - The WebSocket URL (`VITE_WS_URL`) and server port (`PORT`) can now be set through environment variables
 - Added `npm run dev:server` and `npm run serve:local` for running live sessions fully locally
 - Fixed the storyteller's player count being one too high after a player claimed a seat
+- Vote history is now storyteller-only: players no longer record or see it (the `V` shortcut, menu entry and vote counter are hidden), and the "Accessible to players" setting was removed
+- Fixed night and day lengths being recorded (and reported to analytics) by players instead of the storyteller
 - Fixed seats still showing as occupied after their player left the session
 - Fixed every player losing their seat when the storyteller's connection dropped or their page reloaded
 - Fixed a newly seated player sometimes showing as disconnected, and the storyteller's ping including players who had left
 - Fixed an error when cancelling the "join session" prompt
 - Fixed the app failing to load when saved browser data was corrupt or outdated
 - Fixed loading custom scripts on older browsers (Safari before 18.4, Firefox before 131)
+- The live session server is now its own package (`server/package.json`), is configured through environment variables (`PORT`, `TLS_CERT`, `TLS_KEY`, …), shuts down gracefully on SIGTERM and has a `/healthz` endpoint
+- The server no longer answers every HTTP request with its metrics, which listed the names of all live sessions; metrics are now only at `/metrics`, behind a `METRICS_TOKEN` bearer token, without session names
+- Fixed the server accepting connections from look-alike domains such as `clocktower.live.evil.com`; the allowed origins can now be set with `ALLOWED_ORIGINS`
+- The server now rejects malformed session and player ids, drops malformed messages, and closes connections that send messages over 1 MiB instead of relaying them to everyone
+- The server no longer logs message contents (which included every player's secret role) or IP addresses; logs are now JSON lines with levels (`LOG_LEVEL`)
+- Fixed the server keeping every closed connection in memory until the whole session ended
+- The server's rate limit now allows short bursts (a token bucket), and a rate-limited client reconnects instead of leaving the session with an error; the server uses distinct close codes for duplicate hosts (4001), failed player secrets (4002) and rate limiting (4003)
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON

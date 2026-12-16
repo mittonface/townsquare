@@ -118,9 +118,8 @@ export default {
           this.$store.commit("toggleModal", "roles");
           break;
         case "v":
-          if (this.session.voteHistory.length || !this.session.isSpectator) {
-            this.$store.commit("toggleModal", "voteHistory");
-          }
+          if (this.session.isSpectator) return;
+          this.$store.commit("toggleModal", "voteHistory");
           break;
         case "s":
           if (this.session.isSpectator) return;

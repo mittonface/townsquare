@@ -1,4 +1,5 @@
 import rolesNotifySound from "../assets/sounds/roles-notify.mp3";
+import { track } from "../utils/analytics";
 
 class LiveSession {
   constructor(store) {
@@ -44,7 +45,10 @@ class LiveSession {
       this._socket = null;
       clearInterval(this._pingTimer);
       this._pingTimer = null;
-      if (err.code !== 1000) {
+      // 1000: we closed it; 4001: duplicate host; 4002: player secret
+      // rejected. Anything else (dropped connection, server restart, 4003
+      // rate limited) is temporary.
+      if (![1000, 4001, 4002].includes(err.code)) {
         // connection interrupted, reconnect after 3 seconds
         this._store.commit("session/setReconnecting", true);
         this._reconnectTimer = setTimeout(
@@ -159,13 +163,6 @@ class LiveSession {
         break;
       case "nomination":
         if (!this._isSpectator) return;
-        if (!params) {
-          // create vote history record
-          this._store.commit(
-            "session/addHistory",
-            this._store.state.players.players,
-          );
-        }
         this._store.commit("session/nomination", { nomination: params });
         break;
       case "swap":
@@ -192,11 +189,6 @@ class LiveSession {
         if (!this._isSpectator) return;
         this._store.commit("session/setAllowSelfNaming", params);
         break;
-      case "isVoteHistoryAllowed":
-        if (!this._isSpectator) return;
-        this._store.commit("session/setVoteHistoryAllowed", params);
-        this._store.commit("session/clearVoteHistory");
-        break;
       case "isVoteWatchingAllowed":
         if (!this._isSpectator) return;
         this._store.commit("session/setVoteWatchingAllowed", params);
@@ -204,10 +196,6 @@ class LiveSession {
       case "votingSpeed":
         if (!this._isSpectator) return;
         this._store.commit("session/setVotingSpeed", params);
-        break;
-      case "clearVoteHistory":
-        if (!this._isSpectator) return;
-        this._store.commit("session/clearVoteHistory");
         break;
       case "isVoteInProgress":
         if (!this._isSpectator) return;
@@ -351,7 +339,6 @@ class LiveSession {
         gamestate: this._gamestate,
         isNight: grimoire.isNight,
         allowSelfNaming: session.allowSelfNaming,
-        isVoteHistoryAllowed: session.isVoteHistoryAllowed,
         isVoteWatchingAllowed: session.isVoteWatchingAllowed,
         nomination: session.nomination,
         votingSpeed: session.votingSpeed,
@@ -376,7 +363,6 @@ class LiveSession {
       isLightweight,
       isNight,
       allowSelfNaming,
-      isVoteHistoryAllowed,
       isVoteWatchingAllowed,
       nomination,
       votingSpeed,
@@ -440,7 +426,6 @@ class LiveSession {
     if (!isLightweight) {
       this._store.commit("toggleNight", !!isNight);
       this._store.commit("session/setAllowSelfNaming", allowSelfNaming);
-      this._store.commit("session/setVoteHistoryAllowed", isVoteHistoryAllowed);
       this._store.commit(
         "session/setVoteWatchingAllowed",
         isVoteWatchingAllowed,
@@ -892,7 +877,7 @@ class LiveSession {
     if (this._isSpectator) return;
     const message = {};
 
-    gtag("event", "send_roles", {
+    track("send_roles", {
       edition: this._store.state.edition.name,
       player_count: this._store.state.players.players.length,
     });
@@ -904,13 +889,13 @@ class LiveSession {
           { index, property: "role", value: player.role.id },
         ];
 
-        gtag("event", "send_role", {
+        track("send_role", {
           edition: this._store.state.edition.name,
           player_count: this._store.state.players.players.length,
           role: player.role.id,
         });
 
-        gtag("event", "send_role_" + player.role.id, {
+        track("send_role_" + player.role.id, {
           edition: this._store.state.edition.name,
           player_count: this._store.state.players.players.length,
         });
@@ -938,7 +923,7 @@ class LiveSession {
       this.setVotingSpeed(this._store.state.session.votingSpeed);
       this._send("nomination", nomination);
 
-      gtag("event", "nomination", {
+      track("nomination", {
         edition: this._store.state.edition.name,
       });
     }
@@ -961,24 +946,6 @@ class LiveSession {
   }
 
   /**
-   * Send the isVoteHistoryAllowed state. ST only
-   */
-  setVoteHistoryAllowed() {
-    if (this._isSpectator) return;
-    this._send(
-      "isVoteHistoryAllowed",
-      this._store.state.session.isVoteHistoryAllowed,
-    );
-
-    const enabled = this._store.state.session.isVoteHistoryAllowed
-      ? "enabled"
-      : "disabled";
-    gtag("event", "vote_history_" + enabled, {
-      edition: this._store.state.edition.name,
-    });
-  }
-
-  /**
    * Sends the allowSelfNaming state. ST only
    */
   setAllowSelfNaming() {
@@ -988,7 +955,7 @@ class LiveSession {
     const enabled = this._store.state.session.allowSelfNaming
       ? "enabled"
       : "disabled";
-    gtag("event", "self_naming_" + enabled, {
+    track("self_naming_" + enabled, {
       edition: this._store.state.edition.name,
     });
   }
@@ -1006,7 +973,7 @@ class LiveSession {
     const enabled = this._store.state.session.isVoteWatchingAllowed
       ? "enabled"
       : "disabled";
-    gtag("event", "vote_watching_" + enabled, {
+    track("vote_watching_" + enabled, {
       edition: this._store.state.edition.name,
     });
   }
@@ -1029,14 +996,6 @@ class LiveSession {
   setMarked(playerIndex) {
     if (this._isSpectator) return;
     this._send("marked", playerIndex);
-  }
-
-  /**
-   * Clear the vote history for everyone. ST only
-   */
-  clearVoteHistory() {
-    if (this._isSpectator) return;
-    this._send("clearVoteHistory");
   }
 
   /**
@@ -1179,14 +1138,8 @@ export default (store) => {
       case "session/setVotingSpeed":
         session.setVotingSpeed(payload);
         break;
-      case "session/clearVoteHistory":
-        session.clearVoteHistory();
-        break;
       case "session/setAllowSelfNaming":
         session.setAllowSelfNaming();
-        break;
-      case "session/setVoteHistoryAllowed":
-        session.setVoteHistoryAllowed();
         break;
       case "session/setVoteWatchingAllowed":
         session.setVoteWatchingAllowed();
