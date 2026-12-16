@@ -3,10 +3,10 @@ import Vuex from "vuex";
 import { iconUrl } from "../utils/assets";
 import players from "./modules/players";
 import session from "./modules/session";
-import editionJSON from "../editions.json";
-import rolesJSON from "../roles.json";
-import nightJSON from "../nightsheet.json";
-import jinxesJSON from "../jinxes.json";
+import editionJSON from "../../engine/reference/editions.json";
+import rolesJSON from "../../engine/reference/roles.json";
+import nightJSON from "../../engine/reference/nightsheet.json";
+import jinxesJSON from "../../engine/reference/jinxes.json";
 
 Vue.use(Vuex);
 
