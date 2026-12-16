@@ -6,6 +6,10 @@
  *
  * Reads (all optional, missing files are reported as "no results"):
  *   <reportsDir>/vitest.json               Vitest JSON reporter output
+ *   <reportsDir>/vitest.log                Vitest console output. The JSON report
+ *                                          omits unhandled errors (it says
+ *                                          success even when Vitest exits 1),
+ *                                          so they are read from here.
  *   <reportsDir>/coverage-summary.json     Istanbul json-summary output
  *   <reportsDir>/playwright.json           Playwright JSON reporter output
  * Env: LINT_RESULT, UNIT_RESULT, E2E_RESULT (GitHub job results),
@@ -18,6 +22,9 @@ import { pathToFileURL } from "node:url";
 export const MARKER = "<!-- townsquare-test-summary -->";
 const KNOWN_BUG = /\[known bug (#\d+)\]/;
 const MAX_LISTED = 15;
+
+const readText = (path) =>
+  existsSync(path) ? readFileSync(path, "utf8") : null;
 
 const readJson = (path) => {
   if (!existsSync(path)) return null;
@@ -70,6 +77,31 @@ export function summarizeVitest(report) {
   };
 }
 
+const stripAnsi = (text) => text.replace(/\u001b\[[0-9;]*m/g, "");
+
+/**
+ * Find the "Unhandled Errors" section of Vitest's console output.
+ * Returns { count, errors: [first line of each error] }, or null when there
+ * are none.
+ */
+export function summarizeUnhandled(log) {
+  if (!log) return null;
+  const text = stripAnsi(log);
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => /Unhandled Errors/.test(l));
+  if (start === -1) return null;
+  const errors = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (!/⎯+\s*Unhandled (Rejection|Error|Source Error)\s*⎯+/.test(lines[i]))
+      continue;
+    const first = lines.slice(i + 1).find((l) => l.trim());
+    errors.push(first?.trim().slice(0, 200) || "(no message)");
+  }
+  const caught = text.match(/caught (\d+) unhandled error/);
+  const count = caught ? Number(caught[1]) : errors.length || 1;
+  return { count, errors };
+}
+
 export function summarizePlaywright(report) {
   if (!report) return null;
   const failures = [];
@@ -105,6 +137,7 @@ export function buildSummary({
   vitest,
   coverage,
   playwright,
+  unhandled,
   results = {},
   runUrl,
   sha,
@@ -112,7 +145,14 @@ export function buildSummary({
   const v = summarizeVitest(vitest);
   const p = summarizePlaywright(playwright);
   const jobs = [results.lint, results.unit, results.e2e].filter(Boolean);
-  const ok = jobs.length > 0 && jobs.every((r) => r === "success");
+  // Vitest exits 1 on unhandled errors even when every test passed.
+  const unitResult =
+    unhandled && results.unit === "success" ? "failure" : results.unit;
+  const ok =
+    jobs.length > 0 &&
+    jobs.every((r) => r === "success") &&
+    unitResult !== "failure" &&
+    !unhandled;
 
   const lines = [MARKER];
   lines.push(
@@ -124,10 +164,11 @@ export function buildSummary({
   lines.push(`| Lint | ${icon(results.lint)} ${results.lint || "not run"} | |`);
   lines.push(
     v
-      ? `| Unit, data & server (Vitest) | ${icon(results.unit)} ${v.passed} passed` +
+      ? `| Unit, data & server (Vitest) | ${icon(unitResult)} ${v.passed} passed` +
           `${v.failed ? `, **${v.failed} failed**` : ""}` +
+          `${unhandled ? `, **${unhandled.count} unhandled error${unhandled.count > 1 ? "s" : ""}**` : ""}` +
           `${v.skipped ? `, ${v.skipped} skipped` : ""} | ${seconds(v.durationMs)} |`
-      : `| Unit, data & server (Vitest) | ${icon(results.unit)} no results | |`,
+      : `| Unit, data & server (Vitest) | ${icon(unitResult)} no results | |`,
   );
   lines.push(
     p
@@ -159,6 +200,24 @@ export function buildSummary({
     if (failures.length > MAX_LISTED) {
       lines.push(`- …and ${failures.length - MAX_LISTED} more`);
     }
+  }
+
+  if (unhandled) {
+    lines.push(
+      "",
+      `### ❌ Unhandled errors (${unhandled.count})`,
+      "",
+      "Vitest failed the run although the tests passed, because something threw outside a test (often after the test finished):",
+      "",
+      ...unhandled.errors.map((e) => `- \`${e.replace(/`/g, "'")}\``),
+    );
+  } else if (results.unit === "failure" && !v?.failures.length) {
+    lines.push(
+      "",
+      "### ❌ The unit job failed",
+      "",
+      "No failing test was reported. Check the workflow run for the cause.",
+    );
   }
 
   if (v?.fixedBugs.length) {
@@ -215,6 +274,7 @@ if (isMain) {
       vitest: readJson(join(dir, "vitest.json")),
       coverage: readJson(join(dir, "coverage-summary.json")),
       playwright: readJson(join(dir, "playwright.json")),
+      unhandled: summarizeUnhandled(readText(join(dir, "vitest.log"))),
       results: {
         lint: process.env.LINT_RESULT,
         unit: process.env.UNIT_RESULT,

@@ -45,10 +45,14 @@ jobs:
           key: icons-${{ hashFiles('assets.lock.json') }}
       - run: npm run fetch-assets
       - name: Run Vitest
-        run: >-
-          npx vitest run --coverage
-          --coverage.reporter=text-summary --coverage.reporter=json-summary
-          --reporter=default --reporter=json --outputFile.json=reports/vitest.json
+        # Keep the log: the JSON report leaves out unhandled errors, and the
+        # summary comment reads them from it. pipefail keeps vitest's exit code.
+        run: |
+          mkdir -p reports
+          npx vitest run --coverage \
+            --coverage.reporter=text-summary --coverage.reporter=json-summary \
+            --reporter=default --reporter=json --outputFile.json=reports/vitest.json \
+            2>&1 | tee reports/vitest.log
       - name: Collect reports
         if: always()
         run: cp coverage/coverage-summary.json reports/ 2>/dev/null || true
