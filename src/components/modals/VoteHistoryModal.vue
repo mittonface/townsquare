@@ -16,6 +16,7 @@
     <table>
       <thead>
         <tr>
+          <td>Time</td>
           <td>Nominator</td>
           <td>Nominee</td>
           <td>Type</td>
@@ -29,6 +30,7 @@
       </thead>
       <tbody>
         <tr v-for="(record, index) in history" :key="index">
+          <td>{{ time(record.at) }}</td>
           <td>{{ record.nominatorName }}</td>
           <td>{{ record.nomineeName }}</td>
           <td>{{ record.kind }}{{ record.secret ? " (secret)" : "" }}</td>
@@ -56,7 +58,7 @@
 
 <script>
 import Modal from "./Modal";
-import { clearVoteHistory, isStoryteller, useGame } from "../../game";
+import { isStoryteller, sendOrToast, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
 
 export default {
@@ -77,9 +79,14 @@ export default {
   },
   methods: {
     clear() {
-      // GAP: clearVoteHistory (local only: rewrites the local state)
-      const result = clearVoteHistory(this.game);
-      if (!result.ok) this.$dialog.toast(result.error, { type: "error" });
+      return sendOrToast(this.game, { type: "clearVoteHistory" });
+    },
+    /** HH:MM of when a vote ended; empty if the host didn't say. */
+    time(at) {
+      if (at === undefined) return "";
+      const date = new Date(at);
+      const pad = (n) => n.toString().padStart(2, "0");
+      return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
     },
   },
 };
@@ -119,16 +126,16 @@ thead td {
 }
 
 tbody {
-  td:nth-child(1) {
+  td:nth-child(2) {
     color: $townsfolk;
   }
-  td:nth-child(2) {
+  td:nth-child(3) {
     color: $demon;
   }
-  td:nth-child(4) {
+  td:nth-child(5) {
     text-align: center;
   }
-  td:nth-child(5) {
+  td:nth-child(6) {
     text-align: center;
   }
 }

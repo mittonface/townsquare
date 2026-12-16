@@ -75,6 +75,16 @@ describe("Vote (storyteller)", () => {
       kind: "execution",
     });
     expect(record.count).toBe(3);
+    // the host stamps the end of the vote
+    expect(record.at).toBe(Date.now());
+  });
+
+  it("closes a vote that didn't run to the end without recording it", async () => {
+    const { wrapper, client } = mountWithGame(Vote, { state: nominated() });
+    expect(button(wrapper, "Close")).toBeTruthy();
+    await click(wrapper, "Close");
+    expect(nomination(client)).toBeNull();
+    expect(client.view.value.grimoire.voteHistory).toEqual([]);
   });
 
   it("counts down 4 seconds before locking the first seat", async () => {

@@ -291,7 +291,6 @@
 
 <script>
 import {
-  clearVoteHistory,
   isStoryteller,
   npcsInPlay,
   sendOrToast,
@@ -387,8 +386,6 @@ export default {
       );
       // a session may have started while the prompt was open
       if (!sessionId || this.isLive) return;
-      // GAP: clearVoteHistory (local only; hosting started with a clean history)
-      clearVoteHistory(this.game);
       try {
         await this.session.host(sessionId);
       } catch (error) {
@@ -461,20 +458,11 @@ export default {
         "Player " + (seats.length + 1),
       );
       if (!label || this.view.public.seats.length >= MAX_SEATS) return;
-      if (!(await this.send({ type: "addSeat" }))) return;
-      // GAP: addSeat { label }: two commands, not atomic
-      const seat = this.view.public.seats.at(-1);
-      await this.send({ type: "setSeatLabel", seat, label });
+      await this.send({ type: "addSeat", label });
     },
     async lowerHands() {
       if (!this.isStoryteller) return;
-      // GAP: lowerHands: one command per raised hand
-      const { seats, seatsById } = this.view.public;
-      for (const seat of seats) {
-        if (seatsById[seat].handRaised) {
-          await this.send({ type: "raiseHand", seat, raised: false });
-        }
-      }
+      await this.send({ type: "lowerHands" });
     },
     async randomizeSeatings() {
       if (!this.isStoryteller) return;
@@ -496,12 +484,8 @@ export default {
           "Are you sure you want to remove all players?",
         )
       ) {
-        // clearSeats also aborts a vote in progress
-        if (!(await this.send({ type: "clearSeats" }))) return;
-        // GAP: clearSeats should reset the bluffs
-        for (const index of [0, 1, 2]) {
-          await this.send({ type: "setBluff", index, roleId: null });
-        }
+        // also aborts a vote in progress and resets the bluffs
+        await this.send({ type: "clearSeats" });
       }
     },
     async clearRoles() {
@@ -517,15 +501,8 @@ export default {
     async toggleNight() {
       if (!this.isStoryteller) return;
       const night = !this.isNight;
-      if (
-        !(await this.send({ type: "setPhase", time: night ? "night" : "day" }))
-      ) {
-        return;
-      }
-      // GAP: setPhase to night should clear markedSeat
-      if (night && this.view.public.markedSeat) {
-        await this.send({ type: "markSeat", seat: null });
-      }
+      // nightfall also clears the marked seat
+      await this.send({ type: "setPhase", time: night ? "night" : "day" });
     },
     toggleSelfNaming() {
       if (!this.isStoryteller) return;
@@ -538,24 +515,12 @@ export default {
     async setTwoVotes() {
       if (!this.isStoryteller) return;
       const enabled = !this.view.public.settings.twoVotesEnabled;
-      if (
-        !(await this.send({
-          type: "setSetting",
-          key: "twoVotesEnabled",
-          value: enabled,
-        }))
-      ) {
-        return;
-      }
-      if (!enabled) {
-        // GAP: setSetting twoVotesEnabled false should clear every hasTwoVotes
-        const { seats, seatsById } = this.view.public;
-        for (const seat of seats) {
-          if (seatsById[seat].hasTwoVotes) {
-            await this.send({ type: "setTwoVotes", seat, hasTwoVotes: false });
-          }
-        }
-      }
+      // turning it off also clears every seat's double vote
+      await this.send({
+        type: "setSetting",
+        key: "twoVotesEnabled",
+        value: enabled,
+      });
     },
     setSecretVote() {
       if (!this.isStoryteller) return;

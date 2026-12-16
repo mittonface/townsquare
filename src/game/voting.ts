@@ -4,9 +4,7 @@
  */
 import type { GameView, SeatId } from "../../engine/index.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "../../engine/slices/voting.ts";
-import type { GameClient, SendResult } from "./client.ts";
 import { mySeat, seatRole } from "./helpers.ts";
-import { LocalGameClient } from "./localClient.ts";
 import { viewCanStillVote } from "./viewQueries.ts";
 
 export { MAX_SPEED_MS, MIN_SPEED_MS };
@@ -37,7 +35,7 @@ export function myVote(view: GameView): 0 | 1 | 2 {
  * Whether the viewer may still cast a vote: seated and present, not a dead
  * seat that spent its ghost vote (unless the nominee is a Traveller), and
  * their seat's turn isn't locked yet.
- * GAP: ghost vote rule is UI-only until `vote` rejects it for players.
+ * (The engine's `vote` enforces the same rule; this decides what to show.)
  */
 export function canIVote(view: GameView): boolean {
   const seat = mySeat(view);
@@ -90,21 +88,4 @@ export function voteArrows(view: GameView): {
 /** Whether any seat has nobody connected in it (the storyteller is warned before a vote). */
 export function isAnySeatEmpty(view: GameView): boolean {
   return view.public.seats.some((seat) => !isSeatPresent(view, seat));
-}
-
-/**
- * Forget the recorded nominations.
- * GAP: clearVoteHistory. The engine has no such command, so this is local
- * only: it rewrites the local game's state. A live game reports an error.
- */
-export function clearVoteHistory(client: GameClient): SendResult {
-  if (!(client instanceof LocalGameClient)) {
-    return {
-      ok: false,
-      error: "vote history can't be cleared in a live game yet",
-    };
-  }
-  const state = client.state;
-  state.grimoire.voteHistory = [];
-  return client.replaceState(state);
 }
