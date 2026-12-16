@@ -126,6 +126,10 @@ Rules that follow:
 
 ### 4. Continuity: disconnects, refreshes, device switches, deploys
 
+> **Superseded in part by [ADR 0002](0002-accounts-and-identity.md):** identity is a player
+> account (email and password), not a per-browser secret; logging in on another device replaces
+> the "move to another device" link; the durable store is Postgres, not DynamoDB or Redis.
+
 - **Identity is a credential, not a device.** Players and storytellers hold a secret (#3 adds one
   for storytellers). Reconnecting with it restores your role in the session; seats are never
   touched by reconnects.
@@ -142,6 +146,9 @@ Rules that follow:
   spectator on the new device.
 
 ### 5. The control plane: identity, sessions and presence
+
+> **Superseded in part by [ADR 0002](0002-accounts-and-identity.md):** the identity row below
+> is now an account login (an httpOnly session cookie), and a member id is an account id.
 
 Alongside the engine, the server owns:
 
