@@ -8,15 +8,15 @@ Description: >-
 Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
-      - Label: { default: GitHub }
+      - Label: { default: "GitHub" }
         Parameters: [GitHubRepository, GitHubEnvironment, CreateOidcProvider]
-      - Label: { default: Terraform state }
+      - Label: { default: "Terraform state" }
         Parameters: [StateBucketName]
     ParameterLabels:
-      GitHubRepository: { default: Repository (owner/name) }
-      GitHubEnvironment: { default: GitHub environment that may apply }
-      CreateOidcProvider: { default: Create the GitHub OIDC provider? }
-      StateBucketName: { default: State bucket name (optional) }
+      GitHubRepository: { default: "Repository (owner/name)" }
+      GitHubEnvironment: { default: "GitHub environment that may apply" }
+      CreateOidcProvider: { default: "Create the GitHub OIDC provider?" }
+      StateBucketName: { default: "State bucket name (optional)" }
 
 Parameters:
   GitHubRepository:
@@ -122,7 +122,7 @@ Resources:
     Condition: CreateOidc
     Properties:
       Url: https://token.actions.githubusercontent.com
-      ClientIdList: [sts.amazonaws.com]
+      ClientIdList: ["sts.amazonaws.com"]
       Tags:
         - { Key: Project, Value: townsquare }
 
@@ -275,7 +275,7 @@ Resources:
               # silently go away
               - Sid: ReadState
                 Effect: Allow
-                Action: [s3:GetObject, s3:ListBucket]
+                Action: ["s3:GetObject", "s3:ListBucket"]
                 Resource:
                   - !GetAtt StateBucket.Arn
                   - !Sub ${StateBucket.Arn}/*
@@ -283,7 +283,7 @@ Resources:
               # <key>.tflock, and nothing else
               - Sid: StateLockFileOnly
                 Effect: Allow
-                Action: [s3:PutObject, s3:DeleteObject]
+                Action: ["s3:PutObject", "s3:DeleteObject"]
                 Resource: !Sub ${StateBucket.Arn}/*.tflock
               # Refreshing aws_secretsmanager_secret_version reads the value
               # (GetSecretValue), which ReadOnlyAccess doesn't grant. Only the
