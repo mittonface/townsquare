@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import TownSquare from "@/components/TownSquare.vue";
 import Player from "@/components/Player.vue";
 import RoleModal from "@/components/modals/RoleModal.vue";
@@ -395,6 +395,19 @@ describe("Player: seat status (storyteller)", () => {
     });
   });
 
+  it("empties the seat of its player, keeping the member", async () => {
+    const { wrapper, client } = mountSeat(seatedGame());
+    expect(client.view.value.public.seatsById.s1.occupant).toBe("p1");
+    await wrapper.find("div.name").trigger("click");
+    await wrapper.find(".menu li.empty-seat").trigger("click");
+    await flush();
+    expect(client.view.value.public.seatsById.s1.occupant).toBeNull();
+    expect(client.view.value.members.some((m) => m.id === "p1")).toBe(true);
+    // nobody to empty any more
+    await wrapper.find("div.name").trigger("click");
+    expect(wrapper.find(".menu li.empty-seat").exists()).toBe(false);
+  });
+
   it("changes alignment, pronouns, two votes and names", async () => {
     let state = must(seatedGame(), st, {
       type: "assignRole",
@@ -571,7 +584,7 @@ describe("RoleModal", () => {
   it("puts a player's guess in their notebook, not the grimoire", async () => {
     const { wrapper, client, ui } = mountModal({ seat: "s3" }, { me: "p1" });
     await open(wrapper, ui);
-    expect(wrapper.find(".button.alignment").exists()).toBe(false);
+    expect(wrapper.find(".button.alignment").exists()).toBe(true);
     expect(wrapper.html()).not.toContain("Other Travellers");
     await wrapper.find(".tokens .token.empath").trigger("click");
     await flush();
@@ -579,15 +592,39 @@ describe("RoleModal", () => {
     expect(client.state.grimoire.roles.s3).toBeUndefined();
   });
 
-  it("keeps a player's other characters out of the engine (gap #13)", async () => {
-    const { wrapper, client, ui, store } = mountModal(
+  it("saves a player's alignment guess in their notebook", async () => {
+    const { wrapper, client, ui } = mountModal({ seat: "s3" }, { me: "p1" });
+    await open(wrapper, ui);
+    await wrapper.vm.setRole({ id: "empath", team: "townsfolk" }, 2);
+    expect(client.view.value.notebook.roles).toEqual({ s3: "empath" });
+    expect(client.view.value.notebook.alignments).toEqual({ s3: 2 });
+    expect(client.state.grimoire.roles.s3).toBeUndefined();
+  });
+
+  it("assigns the role and alignment as one command", async () => {
+    const { wrapper, client, ui } = mountModal({ seat: "s3" });
+    await open(wrapper, ui);
+    const send = vi.spyOn(client, "send");
+    await wrapper.vm.setRole({ id: "empath", team: "townsfolk" }, 2);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({
+      type: "assignRole",
+      seat: "s3",
+      roleId: "empath",
+      alignment: 2,
+    });
+  });
+
+  it("saves a player's other characters in their notebook", async () => {
+    const { wrapper, client, ui } = mountModal(
       { seat: null, bluff: 0 },
       { me: "p1" },
     );
     await open(wrapper, ui);
     await wrapper.find(".tokens .token.monk").trigger("click");
     await flush();
-    expect(store.state.bluffs[0].id).toBe("monk");
+    expect(client.state.notebooks.p1.bluffs).toEqual(["monk"]);
+    // the storyteller's own bluffs are untouched
     expect(client.state.grimoire.bluffs[0]).toBe("chef");
   });
 });
@@ -686,6 +723,27 @@ describe("a player's notebook on the town square", () => {
     // another player sees none of it
     const other = mountWithGame(TownSquare, { state, me: "p3" });
     expect(other.wrapper.html()).not.toContain("monk");
+  });
+
+  it("shows a player's own other characters and alignment guesses", () => {
+    const state = must(grimoireGame(), as("p1"), {
+      type: "saveNotebook",
+      notebook: {
+        roles: { s3: "monk" },
+        reminders: {},
+        notes: "",
+        alignments: { s3: 2 },
+        bluffs: ["empath", "chef"],
+      },
+    });
+    const { wrapper } = mountWithGame(TownSquare, { state, me: "p1" });
+    const slots = wrapper.findAll(".bluffs li .token");
+    expect(slots).toHaveLength(3);
+    expect(slots[0].classes()).toContain("empath");
+    expect(slots[1].classes()).toContain("chef");
+    expect(slots[2].classes()).not.toContain("empath");
+    expect(seatEl(wrapper, "s3").find(".token").classes()).toContain("monk");
+    expect(seatEl(wrapper, "s3").html()).toContain("alignment-2");
   });
 
   it("doesn't let players override a role the engine shows them", async () => {

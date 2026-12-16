@@ -98,6 +98,7 @@ import {
   grimoireBluffs,
   isStoryteller,
   mySeat,
+  notebookBluffs,
   npcsInPlay,
   seatDisplayName,
   sendOrToast,
@@ -132,9 +133,7 @@ export default {
     bluffs() {
       const bluffs = grimoireBluffs(this.view);
       if (bluffs) return bluffs.map((role) => role || {});
-      // GAP: saveNotebook bluffs (#13): a player's "other characters" stay
-      // in this browser's Vuex store until the notebook can hold them.
-      return this.$store.state.bluffs;
+      return notebookBluffs(this.view).map((role) => role || {});
     },
     npcs() {
       return npcsInPlay(this.view);

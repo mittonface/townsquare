@@ -228,10 +228,10 @@ export default {
       if (!(await this.$dialog.confirm(popup))) return;
       if (!(await this.assignRoles())) return;
       if (!(await this.send({ type: "sendCharacters" }))) return;
-      // GAP: highlight (Player.vue still reads session.isRolesDistributed; no UI field yet)
-      this.$store.commit("session/distributeRoles", true);
+      // the 2-second highlight on the seats that were told
+      this.ui.isRolesDistributed = true;
       setTimeout(() => {
-        this.$store.commit("session/distributeRoles", false);
+        this.ui.isRolesDistributed = false;
       }, 2000);
     },
     isDisabled(role) {

@@ -148,11 +148,10 @@
             <font-awesome-icon icon="hand-paper" />
             Raise Hand
           </li>
-          <!-- GAP: saveNotebook alignments (#13): players can't note alignments yet -->
           <li
             @click="changeAlignment"
             class="change-alignment"
-            v-if="isStoryteller && grimoireRole"
+            v-if="isStoryteller ? grimoireRole : token.fromNotebook"
           >
             <font-awesome-icon icon="yin-yang" />
             Change Alignment
@@ -208,7 +207,10 @@
               <font-awesome-icon icon="times-circle" />
               Remove
             </li>
-            <!-- GAP: unseat (#5): "Empty Seat" comes back with the command -->
+            <li @click="emptySeat" v-if="seatState.occupant" class="empty-seat">
+              <font-awesome-icon icon="chair" />
+              Empty Seat
+            </li>
             <template v-if="!view.public.nomination">
               <li @click="nominatePlayer()" class="start-nomination">
                 <font-awesome-icon icon="hand-point-right" />
@@ -261,6 +263,7 @@ import {
   myNotebook,
   mySeat,
   nextAlignment,
+  notebookWithRole,
   notebookWithoutReminder,
   reminderToken,
   seatDisplayName,
@@ -337,10 +340,9 @@ export default {
     nightNumbers() {
       return (this.role.id && viewNightNumbers(this.view)[this.role.id]) || {};
     },
-    // LIVE: remote client. The 2-second "characters sent" highlight is still
-    // set on Vuex by the old distributeRoles path (Menu / RolesModal).
+    /** The 2-second highlight after the characters were sent. */
     isRolesDistributed() {
-      return this.$store.state.session.isRolesDistributed;
+      return this.ui.isRolesDistributed;
     },
     ballot() {
       return this.view.ballots.votes[this.seat];
@@ -403,6 +405,21 @@ export default {
       });
     },
     async changeAlignment() {
+      if (!this.isStoryteller) {
+        // a player's guess, in their own notebook
+        const notebook = myNotebook(this.view);
+        if (!notebook || !this.token.fromNotebook) return;
+        await this.send({
+          type: "saveNotebook",
+          notebook: notebookWithRole(
+            notebook,
+            this.seat,
+            this.role.id,
+            nextAlignment(this.token.alignment, this.role.team),
+          ),
+        });
+        return;
+      }
       if (!this.grimoireRole) return;
       await this.send({
         type: "setAlignment",
@@ -483,6 +500,10 @@ export default {
         type: "saveNotebook",
         notebook: notebookWithoutReminder(notebook, this.seat, index),
       });
+    },
+    emptySeat() {
+      this.isMenuOpen = false;
+      return this.send({ type: "unseat", seat: this.seat });
     },
     removePlayer() {
       this.isMenuOpen = false;

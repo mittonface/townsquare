@@ -3,9 +3,8 @@
     <ul class="heading">
       <li>
         <div class="button-group alignment">
-          <!-- GAP: saveNotebook alignments (#13): storytellers only for now -->
           <span
-            v-if="hasSeat && isStoryteller"
+            v-if="hasSeat"
             class="button alignment"
             :class="{
               townsfolk: alignment === 'Good',
@@ -70,6 +69,7 @@ import {
   alignmentFor,
   isStoryteller,
   myNotebook,
+  notebookWithBluff,
   notebookWithRole,
   scriptRoles,
   seatDisplayName,
@@ -140,11 +140,9 @@ export default {
         await this.setBluff(role);
       } else if (this.isStoryteller) {
         const seat = this.seat;
-        if (!(await this.send({ type: "assignRole", seat, roleId }))) return;
-        // GAP: assignRole alignment (#7): two commands until assignRole takes one
-        if (roleId && alignment) {
-          await this.send({ type: "setAlignment", seat, alignment });
-        }
+        const command = { type: "assignRole", seat, roleId };
+        if (roleId && alignment) command.alignment = alignment;
+        if (!(await this.send(command))) return;
       } else {
         // a player's guess, in their own notebook
         if (role.team === "traveller") return;
@@ -152,7 +150,7 @@ export default {
         if (!notebook) return;
         await this.send({
           type: "saveNotebook",
-          notebook: notebookWithRole(notebook, this.seat, roleId),
+          notebook: notebookWithRole(notebook, this.seat, roleId, alignment),
         });
       }
       this.ui.toggleModal("role");
@@ -166,9 +164,13 @@ export default {
           roleId: role.id || null,
         });
       } else {
-        // GAP: saveNotebook bluffs (#13): a player's "other characters"
-        // stay in this browser's Vuex store for now
-        this.$store.commit("setBluff", { index: this.bluff, role });
+        // a player's "other characters", in their own notebook
+        const notebook = myNotebook(this.view);
+        if (!notebook) return;
+        await this.send({
+          type: "saveNotebook",
+          notebook: notebookWithBluff(notebook, this.bluff, role.id || null),
+        });
       }
     },
     toggleAlignment() {

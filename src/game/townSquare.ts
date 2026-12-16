@@ -50,16 +50,53 @@ export function myNotebook(view: GameView): PlainNotebook | null {
   return "encrypted" in notebook ? null : notebook;
 }
 
-/** A copy of `notebook` with `seat`'s character set (or cleared with null). */
+/**
+ * A copy of `notebook` with `seat`'s character set (or cleared with null).
+ * The alignment guess is kept only for a character, and only if it isn't
+ * the character's own (0).
+ */
 export function notebookWithRole(
   notebook: PlainNotebook,
   seat: SeatId,
   roleId: RoleId | null,
+  alignment: Alignment = 0,
 ): PlainNotebook {
   const roles = { ...notebook.roles };
+  const alignments = { ...notebook.alignments };
   if (roleId) roles[seat] = roleId;
   else delete roles[seat];
-  return { ...notebook, roles };
+  if (roleId && alignment) alignments[seat] = alignment;
+  else delete alignments[seat];
+  return { ...notebook, roles, alignments };
+}
+
+/** The most "other characters" a notebook keeps (the grimoire's bluff slots). */
+export const NOTEBOOK_BLUFFS = 3;
+
+/**
+ * A copy of `notebook` with the "other character" in slot `index` set, or
+ * cleared with null. A notebook keeps a plain list, so slots stay packed:
+ * a character set past the end goes at the end, and a cleared one closes up.
+ */
+export function notebookWithBluff(
+  notebook: PlainNotebook,
+  index: number,
+  roleId: RoleId | null,
+): PlainNotebook {
+  const bluffs = [...(notebook.bluffs ?? [])];
+  if (roleId === null) bluffs.splice(index, 1);
+  else if (index < bluffs.length) bluffs[index] = roleId;
+  else bluffs.push(roleId);
+  return { ...notebook, bluffs: bluffs.slice(0, NOTEBOOK_BLUFFS) };
+}
+
+/** The player's "other characters" from their notebook: three slots, null when empty. */
+export function notebookBluffs(view: GameView): (RoleDefinition | null)[] {
+  const ids = myNotebook(view)?.bluffs ?? [];
+  return Array.from(
+    { length: NOTEBOOK_BLUFFS },
+    (_, i) => roleById(view, ids[i]) ?? null,
+  );
 }
 
 /** A copy of `notebook` with a reminder added to `seat`. */
@@ -102,13 +139,18 @@ export interface SeatToken {
 /**
  * The character token to show on a seat. What the engine lets this viewer
  * see (`seatRole`) comes first; failing that, a player sees their own
- * notebook's guess. Notebook guesses have no alignment yet (gap #13).
+ * notebook's guess, with the alignment they noted.
  */
 export function seatToken(view: GameView, seat: SeatId): SeatToken {
   const known = seatRole(view, seat);
   if (known) return { ...known, fromNotebook: false };
   const guess = roleById(view, myNotebook(view)?.roles[seat]);
-  return { role: guess ?? null, alignment: 0, fromNotebook: !!guess };
+  const noted = myNotebook(view)?.alignments?.[seat] ?? 0;
+  return {
+    role: guess ?? null,
+    alignment: guess ? noted : 0,
+    fromNotebook: !!guess,
+  };
 }
 
 /**

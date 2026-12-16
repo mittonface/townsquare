@@ -238,6 +238,18 @@ describe("RolesModal", () => {
     expect(told.p1.roleId).toBe(client.view.value.grimoire.roles.s1.roleId);
   });
 
+  it("highlights the seats for two seconds after sending", async () => {
+    const { wrapper, ui } = await mountRoles();
+    await wrapper.find(".button.assign-send").trigger("click");
+    await flush();
+    settle(true);
+    await flush();
+    expect(ui.isRolesDistributed).toBe(true);
+    await vi.waitFor(() => expect(ui.isRolesDistributed).toBe(false), {
+      timeout: 3000,
+    });
+  });
+
   it("doesn't assign when the confirmation is declined", async () => {
     const { wrapper, client } = await mountRoles();
     await wrapper.find(".button.assign-send").trigger("click");

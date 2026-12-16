@@ -61,11 +61,10 @@ export default {
     },
     /** Token data for each offer: `{ id, name, ... }` plus the engine `reminder`. */
     availableReminders() {
-      // GAP: saveNotebook bluffs (#13): a player's "other characters" are
-      // still in Vuex, and their reminders are offered too
+      // a player's "other characters" offer their reminders too
       const playerBluffs = this.isStoryteller
         ? []
-        : this.$store.state.bluffs.map((role) => role.id);
+        : myNotebook(this.view)?.bluffs ?? [];
       return availableReminders(this.view, playerBluffs).map((reminder) => ({
         ...reminderToken(this.view, reminder),
         reminder,
