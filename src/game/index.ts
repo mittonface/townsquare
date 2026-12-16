@@ -34,3 +34,4 @@ export {
 } from "./session.ts";
 export * from "./voting.ts";
 export * from "./gameState.ts";
+export * from "./townSquare.ts";
