@@ -6,15 +6,18 @@ import type {
   Seat,
   SeatId,
 } from "./types.ts";
+import { editionScript } from "./scripts.ts";
 
 /** A new, empty game. `editionId` defaults to Trouble Brewing. */
 export function createGame(editionId = "tb"): GameState {
+  const script = editionScript(editionId);
+  if (!script) throw new Error(`unknown edition ${editionId}`);
   return {
     version: 0,
     nextId: 1,
     members: {},
     public: {
-      script: { editionId },
+      script,
       seats: [],
       seatsById: {},
       npcs: [],

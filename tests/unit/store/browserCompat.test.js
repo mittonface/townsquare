@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import jinxes from "@/jinxes.json";
+import jinxes from "../../../engine/reference/jinxes.json";
 import { createTestStore } from "../../helpers/store";
 
 // Iterator helpers (iterator.some(), .map(), ...) only exist in Chrome 122+,
