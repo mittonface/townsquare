@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
-import { startServer, delay, makePlayerIdentity } from "./helpers.js";
+import { startServer, delay } from "./helpers.js";
 
 const require = createRequire(import.meta.url);
 const { createTokenBucket } = require("../../server/server.js");
@@ -113,26 +113,9 @@ describe("rate limit", () => {
 });
 
 describe("close codes", () => {
-  it("closes a member with a bad secret with 4002", async () => {
-    const { playerId } = await makePlayerIdentity();
-    const other = await makePlayerIdentity();
-    const fake = await server.connect(session());
-    fake.send({
-      t: "join",
-      member: { id: playerId, secret: other.playerSecret, name: "x" },
-      as: "player",
-    });
-    expect((await fake.closed).code).toBe(4002);
-  });
-
   it("closes a player joining a session nobody hosts with 4004", async () => {
-    const { playerId, playerSecret } = await makePlayerIdentity();
     const player = await server.connect(session());
-    player.send({
-      t: "join",
-      member: { id: playerId, secret: playerSecret, name: "x" },
-      as: "player",
-    });
+    player.send({ t: "join", as: "player" });
     expect((await player.closed).code).toBe(4004);
   });
 });

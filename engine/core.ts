@@ -63,7 +63,7 @@ export const MAX_NAME = 40;
 export const MAX_TEXT = 2000;
 /** Reminders on one seat. */
 export const MAX_REMINDERS = 50;
-/** Ids: members (`__s_` + 43 characters), seats, roles, requests, editions. */
+/** Ids: members (account UUIDs), seats, roles, requests, editions. */
 export const MAX_ID = 64;
 export const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 

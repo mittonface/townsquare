@@ -1,35 +1,40 @@
 // Helpers for black-box tests of the /v2/<session> engine protocol: a real
 // server on a free port and real ws clients. See engine/protocol.ts.
+//
+// Sockets are authenticated by the stand-in accounts of testAccounts()
+// (tests/server/helpers.js), so these tests need no database; auth.test.js
+// covers the real session cookie.
 import { createRequire } from "node:module";
 import WebSocket from "ws";
-import { ALLOWED_ORIGIN, makePlayerIdentity, silentLogger } from "../helpers";
+import { ALLOWED_ORIGIN, silentLogger, testAccounts } from "../helpers";
 
 const require = createRequire(import.meta.url);
 const { createServer } = require("../../../server/server.js");
 
-export { makePlayerIdentity };
-
-/** A fresh member credential: { id, secret }. */
-export async function makeMember() {
-  const { playerId, playerSecret } = await makePlayerIdentity();
-  return { id: playerId, secret: playerSecret };
-}
-
 /**
- * Start a server; returns { url, connect, join, stop, server }.
- * Options go to createServer().
+ * Start a server; returns { url, connect, join, stop, server, accounts }.
+ * Options go to createServer(), except `accounts`: a testAccounts() to
+ * share between servers (e.g. across a restart). `accounts.create(name)`
+ * makes an account; pass it to `connect` or `join` to act as it.
  */
-export async function startV2Server(options = {}) {
+export async function startV2Server({ accounts, ...options } = {}) {
+  accounts ??= testAccounts();
   const server = await createServer({
     logger: silentLogger,
+    authenticate: accounts.authenticate,
     ...options,
     port: 0,
   });
   const base = `ws://127.0.0.1:${server.port}/v2/`;
   const clients = new Set();
 
-  async function connect(session) {
-    const client = createClient(base + encodeURIComponent(session));
+  /** Open a socket as `account` (a new one by default). */
+  async function connect(session, account = accounts.create()) {
+    const client = createClient(base + encodeURIComponent(session), {
+      cookie: account.cookie,
+    });
+    // the account; its id is the member id
+    client.member = account;
     clients.add(client);
     await client.opened;
     return client;
@@ -38,20 +43,15 @@ export async function startV2Server(options = {}) {
   return {
     server,
     port: server.port,
+    accounts,
     connect,
     /**
      * Connect and join. Resolves with the client once its welcome and first
-     * view have arrived. `member` defaults to a new identity.
+     * view have arrived. `account` defaults to a new account named `name`.
      */
-    async join(session, as, { member, name = as } = {}) {
-      const credential = member || (await makeMember());
-      const client = await connect(session);
-      client.member = credential;
-      client.send({
-        t: "join",
-        member: { ...credential, name },
-        as,
-      });
+    async join(session, as, { account, name = as } = {}) {
+      const client = await connect(session, account ?? accounts.create(name));
+      client.send({ t: "join", as });
       const first = await client.next((m) => m.t !== "pong");
       if (first.t !== "welcome") {
         throw Object.assign(new Error(`join failed: ${first.code}`), {
@@ -71,8 +71,11 @@ export async function startV2Server(options = {}) {
 
 let nextCommandId = 1;
 
-function createClient(target) {
-  const ws = new WebSocket(target, { origin: ALLOWED_ORIGIN });
+function createClient(target, { cookie } = {}) {
+  const ws = new WebSocket(target, {
+    origin: ALLOWED_ORIGIN,
+    ...(cookie ? { headers: { Cookie: cookie } } : {}),
+  });
   const raw = []; // every text frame received, for leak checks
   const queue = [];
   const waiters = [];

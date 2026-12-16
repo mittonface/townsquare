@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
 import { delay } from "./helpers.js";
-import { makeMember, seatedGame, startV2Server } from "./v2/helpers.js";
+import { seatedGame, startV2Server } from "./v2/helpers.js";
 
 const require = createRequire(import.meta.url);
 const { createLogger } = require("../../server/logger.js");
@@ -92,20 +92,11 @@ describe("server logs", () => {
       });
       a.send("SECRET-GARBAGE");
       await a.next((m) => m.t === "error");
-      const fake = await srv.connect("logs1");
-      fake.send({
-        t: "join",
-        member: { id: a.member.id, secret: "SECRET-WRONG", name: "x" },
-        as: "player",
-      });
-      await fake.closed;
+      await expect(
+        srv.connect("logs1", { cookie: "test-account=SECRET-WRONG" }),
+      ).rejects.toThrow(/401/);
       const usurper = await srv.connect("logs1");
-      const member = await makeMember();
-      usurper.send({
-        t: "join",
-        member: { ...member, name: "x" },
-        as: "storyteller",
-      });
+      usurper.send({ t: "join", as: "storyteller" });
       await usurper.closed;
       await a.close();
       await delay(50);
@@ -123,7 +114,7 @@ describe("server logs", () => {
         "command",
         "left",
         "disconnected",
-        "rejected member secret",
+        "rejected upgrade",
         "rejected storyteller join",
         "dropped invalid message",
       ]),

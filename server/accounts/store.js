@@ -20,6 +20,14 @@ function hashToken(token) {
   return crypto.createHash("sha256").update(token, "utf8").digest();
 }
 
+/**
+ * The key the server uses for an auth session in memory (e.g. to close its
+ * sockets on logout): the token hash in hex. Never the token itself.
+ */
+function sessionKey(token) {
+  return hashToken(token).toString("hex");
+}
+
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
 /** Whether `token` could be one of ours (checked before any query). */
@@ -89,8 +97,9 @@ function createAccountStore(pool, now = Date.now) {
 
     /**
      * Store a new password hash. With `keepToken`, every auth session of the
-     * account except that one is deleted; without, all of them. Returns the
-     * number of sessions revoked.
+     * account except that one is deleted; without, all of them. Resolves to
+     * the revoked sessions' keys (`sessionKey`), so their sockets can be
+     * closed.
      */
     async setPassword(accountId, passwordHash, { keepToken, db = pool } = {}) {
       await db.query(
@@ -98,12 +107,13 @@ function createAccountStore(pool, now = Date.now) {
          WHERE id = $1`,
         [accountId, passwordHash],
       );
-      const { rowCount } = await db.query(
+      const { rows } = await db.query(
         `DELETE FROM auth_sessions
-         WHERE account_id = $1 AND ($2::bytea IS NULL OR token_hash <> $2)`,
+         WHERE account_id = $1 AND ($2::bytea IS NULL OR token_hash <> $2)
+         RETURNING token_hash`,
         [accountId, keepToken ? hashToken(keepToken) : null],
       );
-      return rowCount;
+      return rows.map((row) => row.token_hash.toString("hex"));
     },
 
     /** Replace a hash with outdated parameters, if it is still the same. */
@@ -187,5 +197,6 @@ module.exports = {
   createAccountStore,
   hashToken,
   isWellFormedToken,
+  sessionKey,
   newToken,
 };

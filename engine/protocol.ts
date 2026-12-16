@@ -6,10 +6,13 @@
  * Pure: no I/O. The server validates incoming messages with
  * `parseClientMessage`; the engine validates the commands themselves.
  */
-import type { Command, Effect, GameView, Member, MemberId } from "./types.ts";
+import type { Command, Effect, GameView, Member } from "./types.ts";
 
-/** Bumped on incompatible changes; sent in `welcome`. */
-export const PROTOCOL_VERSION = 1;
+/**
+ * Bumped on incompatible changes; sent in `welcome`. 2: accounts (ADR 0002),
+ * `join` carries no member credential.
+ */
+export const PROTOCOL_VERSION = 2;
 
 /** The role someone asks to join as. Existing members keep their own kind. */
 export type JoinAs = "storyteller" | "player" | "spectator";
@@ -21,15 +24,11 @@ export type CommandId = string | number;
 
 export type ClientMessage =
   /**
-   * The first message on a socket. `id` and `secret` are today's player
-   * credentials: id = "__s_" + base64url(SHA-256(pepper + secret)). `name`
-   * is used only when the member is new.
+   * The first message on a socket. Who joins comes from the account the
+   * socket was authenticated as during the upgrade (the session cookie, ADR
+   * 0002): the member id is the account id and the name its display name.
    */
-  | {
-      t: "join";
-      member: { id: MemberId; secret: string; name: string };
-      as: JoinAs;
-    }
+  | { t: "join"; as: JoinAs }
   /** Apply a command as the joined member. Answered with a `result`. */
   | { t: "command"; id: CommandId; command: Command }
   /** Keep-alive and latency check. Answered with a `pong`. */
@@ -65,8 +64,11 @@ export const ERROR_CODES = {
   /** A command or second join before / after a successful join. */
   NOT_JOINED: "not_joined",
   ALREADY_JOINED: "already_joined",
-  /** The id doesn't match the secret. Fatal. */
-  AUTH_FAILED: "auth_failed",
+  /**
+   * The socket's auth session ended (signed out, or the password was changed
+   * elsewhere). Fatal: the client goes back to the offline grimoire.
+   */
+  SIGNED_OUT: "signed_out",
   /** A player or spectator joined a session no storyteller has created. Fatal. */
   NO_SESSION: "no_session",
   /** A storyteller join by someone who isn't a storyteller there. Fatal. */
@@ -77,10 +79,12 @@ export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
 /**
  * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
- * not reconnect automatically after AUTH_FAILED or NOT_STORYTELLER.
+ * not reconnect automatically after SIGNED_OUT or NOT_STORYTELLER. An upgrade
+ * without a valid session cookie never opens: it is refused with HTTP 401
+ * (503 when the server has no accounts database).
  */
 export const CLOSE_CODES = {
-  AUTH_FAILED: 4002,
+  SIGNED_OUT: 4002,
   RATE_LIMITED: 4003,
   NO_SESSION: 4004,
   NOT_STORYTELLER: 4005,
@@ -88,10 +92,7 @@ export const CLOSE_CODES = {
 
 // ------------------------------------------------------------------ parsing
 
-const MEMBER_ID = /^__s_[A-Za-z0-9_-]{43}$/;
-const SECRET = /^[A-Za-z0-9_-]{1,128}$/;
 const JOIN_AS: readonly string[] = ["storyteller", "player", "spectator"];
-const MAX_NAME = 40;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -103,8 +104,9 @@ const isCommandId = (v: unknown): v is CommandId =>
 /**
  * Parse and shape-check a message from a client. Returns null for anything
  * malformed. A command is only checked to be an object with a string `type`;
- * the engine decides whether it exists and is allowed. Names are trimmed and
- * cut to 40 characters.
+ * the engine decides whether it exists and is allowed. A `join` with any
+ * field besides `t` and `as` (e.g. the old `member` credential) is refused:
+ * nobody can name the member they join as.
  */
 export function parseClientMessage(text: string): ClientMessage | null {
   let msg: unknown;
@@ -116,18 +118,12 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (!isObject(msg)) return null;
   switch (msg.t) {
     case "join": {
-      const { member, as } = msg;
-      if (!isObject(member) || typeof as !== "string" || !JOIN_AS.includes(as))
+      const { as } = msg;
+      if (Object.keys(msg).some((key) => key !== "t" && key !== "as")) {
         return null;
-      const { id, secret, name } = member;
-      if (typeof id !== "string" || !MEMBER_ID.test(id)) return null;
-      if (typeof secret !== "string" || !SECRET.test(secret)) return null;
-      if (name !== undefined && typeof name !== "string") return null;
-      return {
-        t: "join",
-        member: { id, secret, name: (name ?? "").trim().slice(0, MAX_NAME) },
-        as: as as JoinAs,
-      };
+      }
+      if (typeof as !== "string" || !JOIN_AS.includes(as)) return null;
+      return { t: "join", as: as as JoinAs };
     }
     case "command": {
       const { id, command } = msg;
