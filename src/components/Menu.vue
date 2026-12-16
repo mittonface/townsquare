@@ -1,5 +1,7 @@
 <template>
   <div id="controls">
+    <!-- Vue 3 drops whitespace after an interpolation that ends an element,
+         so the counters add their trailing space explicitly -->
     <span
       class="nomlog-summary"
       v-show="
@@ -11,7 +13,7 @@
       }`"
     >
       <font-awesome-icon icon="book-dead" />
-      {{ session.voteHistory.length }}
+      {{ session.voteHistory.length + " " }}
     </span>
     <span
       class="session"
@@ -26,7 +28,7 @@
       }`"
     >
       <font-awesome-icon icon="broadcast-tower" />
-      {{ session.playerCount }}
+      {{ session.playerCount + " " }}
     </span>
     <div class="menu" :class="{ open: grimoire.isMenuOpen }">
       <font-awesome-icon icon="cog" @click="toggleMenu" />
@@ -137,7 +139,8 @@
           <template v-else>
             <li v-if="session.ping">
               <small>
-                Delay to {{ session.isSpectator ? "Host" : "Players" }}
+                <template v-if="session.isSpectator"> Delay to Host </template>
+                <template v-else> Delay to Players </template>
               </small>
               <em>{{ session.ping }}ms</em>
             </li>
