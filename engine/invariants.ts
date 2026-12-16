@@ -40,6 +40,14 @@ export function checkInvariants(state: GameState): string[] {
 
   check(Number.isInteger(state.version) && state.version >= 0, "version");
   check(Number.isInteger(state.nextId) && state.nextId >= 1, "nextId");
+  check(
+    Number.isInteger(state.gameNumber) && state.gameNumber >= 1,
+    "gameNumber",
+  );
+  check(
+    pub.result === null || ["good", "evil"].includes(pub.result.winner),
+    "result",
+  );
 
   // members
   for (const [id, member] of Object.entries(members)) {
@@ -149,6 +157,17 @@ export function checkInvariants(state: GameState): string[] {
       check(typeof done === "boolean", `night progress ${seat}/${role}`);
     }
   }
+  for (const [i, r] of grimoire.voteHistory.entries()) {
+    const what = `vote record ${i}`;
+    check(
+      r.voterMembers.length === r.voters.length,
+      `${what} has a member for every vote`,
+    );
+    for (const m of [r.nominatorMember, r.nomineeMember, ...r.voterMembers]) {
+      check(m === null || isId(m), `${what} has member id ${m}`);
+    }
+    check(Number.isInteger(r.day) && r.day >= 0, `${what} day`);
+  }
   check(grimoire.bluffs.length === 3, "there are exactly three bluffs");
   for (const bluff of grimoire.bluffs) {
     check(bluff === null || isId(bluff), `bluff ${bluff}`);
@@ -183,7 +202,7 @@ export function checkInvariants(state: GameState): string[] {
   for (const [key, value] of Object.entries(pub.settings)) {
     check(typeof value === "boolean", `setting ${key}`);
   }
-  check(Object.keys(pub.settings).length === 3, "unknown settings");
+  check(Object.keys(pub.settings).length === 2, "unknown settings");
 
   return problems;
 }

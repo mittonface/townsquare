@@ -7,6 +7,26 @@
 | `npm run test:e2e`      | Playwright multiplayer tests (`tests/e2e`); starts the ws server and the app itself                          |
 | `npm run fetch-assets`  | Downloads the character icons. Needed for e2e and the icon tests, which skip without them                    |
 
+## Postgres tests
+
+The session store contract (`tests/server/sessionStore.test.js`, run against
+both stores), the restart test (`tests/server/v2/restart.test.js`), the
+migration runner and the schema tests need a Postgres server. They skip, with
+the reason in the test name, unless `TEST_DATABASE_URL` is set:
+
+```shell
+docker compose up -d db
+TEST_DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/postgres npm test
+```
+
+The URL names a maintenance database; the tests create their own next to it.
+`tests/server/db/globalSetup.js` migrates a template database once per run,
+and `createTestDatabase()` in `tests/server/db/helpers.js` gives each test
+file a copy (`CREATE DATABASE … TEMPLATE`), so files run in parallel without
+sharing rows. Everything is dropped at the end of the run. CI runs them
+against a `postgres:17` service container and sets `REQUIRE_TEST_DATABASE`,
+which turns a missing `TEST_DATABASE_URL` into an error instead of a skip.
+
 ## Known bugs
 
 Bugs that are tracked but not yet fixed are written as tests of the **correct**

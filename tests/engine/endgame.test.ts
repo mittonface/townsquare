@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { view } from "../../engine/index.ts";
-import { as, must, seatedGame } from "./fixtures.ts";
+import {
+  apply,
+  playerResult,
+  resolveAlignment,
+  view,
+} from "../../engine/index.ts";
+import { editionScript } from "../../engine/scripts.ts";
+import { as, must, seatedGame, SYSTEM } from "./fixtures.ts";
 
 describe("resetGame", () => {
   it("starts a new game with the same members, seats, occupants and script", () => {
@@ -64,5 +70,167 @@ describe("resetGame", () => {
     );
     expect(s.public.npcs).toEqual(["sentinel"]);
     expect(s.public.seatsById.s1.travellerRole).toBeNull();
+  });
+});
+
+describe("endGame", () => {
+  const st = as("st");
+
+  /** p1 Imp (evil by default), p2 Washerwoman, p3 Scarlet Woman set good, s4 empty. */
+  const played = () => {
+    let s = seatedGame();
+    s = must(s, st, { type: "assignRole", seat: "s1", roleId: "imp" });
+    s = must(s, st, { type: "assignRole", seat: "s2", roleId: "washerwoman" });
+    s = must(s, st, {
+      type: "assignRole",
+      seat: "s3",
+      roleId: "scarlet_woman",
+    });
+    s = must(s, st, { type: "setAlignment", seat: "s3", alignment: 1 });
+    s = must(s, st, { type: "sendCharacters", overrides: { s2: "chef" } });
+    s = must(s, st, { type: "setDead", seat: "s2", isDead: true });
+    s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
+    s = must(s, st, { type: "endNomination", record: true });
+    return s;
+  };
+
+  it("stores the winner publicly and emits what history needs", () => {
+    const s = played();
+    const r = apply(s, st, { type: "endGame", winner: "good" });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.state.public.result).toEqual({ winner: "good" });
+    expect(r.state.grimoire.revealed).toBe(false); // revealGrimoire is separate
+    expect(view(r.state, "p2").public.result).toEqual({ winner: "good" });
+    expect(r.effects).toHaveLength(1);
+    const [effect] = r.effects;
+    if (effect.type !== "gameEnded") throw new Error("expected gameEnded");
+    expect(effect).toMatchObject({
+      gameNumber: 1,
+      winner: "good",
+      script: { edition: { id: "tb" } },
+      votes: s.grimoire.voteHistory,
+    });
+    expect(effect.participants).toEqual([
+      expect.objectContaining({ member: "st", seat: null, result: null }),
+      {
+        member: "p1",
+        name: "Alice",
+        kind: "player",
+        seat: "s1",
+        seatIndex: 0,
+        character: "imp",
+        toldCharacter: "imp",
+        alignment: "evil",
+        isDead: false,
+        result: "loss",
+      },
+      {
+        member: "p2",
+        name: "Bob",
+        kind: "player",
+        seat: "s2",
+        seatIndex: 1,
+        character: "washerwoman",
+        toldCharacter: "chef", // told something else than they were
+        alignment: "good",
+        isDead: true,
+        result: "win",
+      },
+      expect.objectContaining({
+        member: "p3",
+        character: "scarlet_woman",
+        alignment: "good", // set by the storyteller, not the team
+        result: "win",
+      }),
+      expect.objectContaining({ member: "spec", seat: null, result: null }),
+    ]);
+  });
+
+  it("leaves players with no character or side without a result", () => {
+    const r = apply(seatedGame(), st, { type: "endGame", winner: "evil" });
+    if (!r.ok || r.effects[0].type !== "gameEnded")
+      throw new Error("no effect");
+    expect(r.state.public.result).toEqual({ winner: "evil" });
+    for (const p of r.effects[0].participants) {
+      expect(p).toMatchObject({ alignment: null, result: null });
+    }
+  });
+
+  it("is refused a second time, and during a nomination", () => {
+    const s = must(played(), st, { type: "endGame", winner: "evil" });
+    expect(apply(s, st, { type: "endGame", winner: "good" })).toEqual({
+      ok: false,
+      error: "the game has already ended",
+    });
+    const open = must(seatedGame(), st, {
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s2",
+    });
+    expect(apply(open, st, { type: "endGame", winner: "good" }).ok).toBe(false);
+  });
+
+  it("is for storytellers only", () => {
+    const s = played();
+    for (const who of ["p1", "p2", "spec", "nobody"]) {
+      expect(apply(s, as(who), { type: "endGame", winner: "good" }).ok).toBe(
+        false,
+      );
+    }
+    expect(apply(s, SYSTEM, { type: "endGame", winner: "good" }).ok).toBe(
+      false,
+    );
+  });
+
+  it("keeps the game going: the grimoire can still be revealed", () => {
+    let s = must(played(), st, { type: "endGame", winner: "good" });
+    s = must(s, st, { type: "revealGrimoire" });
+    expect(s.grimoire.revealed).toBe(true);
+    expect(s.public.result).toEqual({ winner: "good" });
+  });
+
+  it("resetGame clears the result and starts the next game number", () => {
+    let s = must(played(), st, { type: "endGame", winner: "good" });
+    expect(s.gameNumber).toBe(1);
+    s = must(s, st, { type: "resetGame" });
+    expect(s.public.result).toBeNull();
+    expect(s.gameNumber).toBe(2);
+    const r = apply(s, st, { type: "endGame", winner: "evil" });
+    if (!r.ok || r.effects[0].type !== "gameEnded")
+      throw new Error("no effect");
+    expect(r.effects[0]).toMatchObject({ gameNumber: 2, votes: [] });
+    // a reset without ending the game also moves on
+    expect(must(s, st, { type: "resetGame" }).gameNumber).toBe(3);
+  });
+});
+
+describe("alignment and result", () => {
+  const script = editionScript("tb")!;
+
+  it("resolves the default alignment from the character's team", () => {
+    const side = (role: string | null) => resolveAlignment(script, role, 0);
+    expect(side("washerwoman")).toBe("good"); // townsfolk
+    expect(side("recluse")).toBe("good"); // outsider
+    expect(side("poisoner")).toBe("evil"); // minion
+    expect(side("imp")).toBe("evil"); // demon
+    expect(side("bureaucrat")).toBeNull(); // traveller: must be set
+    expect(side("sentinel")).toBeNull(); // not a player character
+    expect(side("nonsense")).toBeNull();
+    expect(side(null)).toBeNull();
+  });
+
+  it("lets an explicit alignment win over the team", () => {
+    expect(resolveAlignment(script, "imp", 1)).toBe("good");
+    expect(resolveAlignment(script, "washerwoman", 2)).toBe("evil");
+    expect(resolveAlignment(script, "bureaucrat", 2)).toBe("evil");
+    expect(resolveAlignment(script, null, 1)).toBe("good");
+  });
+
+  it("wins when your side did, loses when not, and is unknown without a side", () => {
+    expect(playerResult("good", "good")).toBe("win");
+    expect(playerResult("evil", "good")).toBe("loss");
+    expect(playerResult("evil", "evil")).toBe("win");
+    expect(playerResult(null, "evil")).toBeNull();
   });
 });

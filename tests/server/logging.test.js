@@ -81,9 +81,9 @@ describe("server logs", () => {
     try {
       const { st, a, seats } = await seatedGame(srv, "logs1");
       await st.must({
-        type: "setMemberName",
-        member: a.me.id,
-        name: "SECRET-NAME",
+        type: "setSeatLabel",
+        seat: seats[1],
+        label: "SECRET-NAME",
       });
       await a.must({
         type: "setPronouns",

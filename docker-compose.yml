@@ -1,0 +1,32 @@
+# Local services for development and tests (ADR 0002).
+#
+#   docker compose up -d db     # Postgres 17 on localhost:55432
+#   docker compose down         # stop it; the data stays in the "db-data" volume
+#
+# The host port is deliberately not 5432, so it never clashes with a
+# Postgres already running on your machine. Connection strings:
+#
+#   DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/townsquare
+#   TEST_DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/postgres
+#
+# The test database URL names the maintenance database: the tests create and
+# drop their own databases next to it (tests/server/db/).
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: townsquare
+      POSTGRES_PASSWORD: townsquare
+      POSTGRES_DB: townsquare
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U townsquare -d townsquare"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db-data:

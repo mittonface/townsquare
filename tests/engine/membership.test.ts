@@ -1,42 +1,104 @@
 import { describe, it, expect } from "vitest";
-import { apply } from "../../engine/index.ts";
-import { as, must, seatedGame } from "./fixtures.ts";
+import { apply, checkInvariants } from "../../engine/index.ts";
+import { as, must, seatedGame, SYSTEM } from "./fixtures.ts";
 
 describe("member names", () => {
-  it("lets members set their own name while self-naming is on", () => {
+  it("lets the host apply an account's new name, even mid-game", () => {
     let s = seatedGame();
-    s = must(s, as("p1"), { type: "setMyName", name: "  Ally " });
-    expect(s.members.p1.name).toBe("Ally");
+    s = must(s, as("st"), { type: "setPhase", time: "night" });
+    s = must(s, SYSTEM, { type: "setMemberName", member: "p1", name: "  Al " });
+    expect(s.members.p1.name).toBe("Al");
     expect(s.public.seatsById.s1.label).toBe("");
   });
 
-  it("refuses empty names", () => {
+  it("refuses empty names and unknown members", () => {
     const s = seatedGame();
-    expect(apply(s, as("p1"), { type: "setMyName", name: "   " }).ok).toBe(
+    const rename = (member: string, name: string) =>
+      apply(s, SYSTEM, { type: "setMemberName", member, name }).ok;
+    expect(rename("p1", "   ")).toBe(false);
+    expect(rename("zz", "x")).toBe(false);
+  });
+
+  it("lets nobody in the game rename anyone, themselves included", () => {
+    const s = seatedGame();
+    for (const who of ["st", "p1", "p2", "spec"]) {
+      for (const member of ["p1", who]) {
+        const r = apply(s, as(who), {
+          type: "setMemberName",
+          member,
+          name: "x",
+        });
+        expect(r.ok, `${who} renames ${member}`).toBe(false);
+      }
+    }
+    expect(
+      apply(s, as("p1"), { type: "setMyName", name: "x" } as never).ok,
+    ).toBe(false);
+  });
+});
+
+describe("removeMember", () => {
+  const st = as("st");
+
+  it("vacates the seat and removes their told info, notebook and requests", () => {
+    let s = seatedGame();
+    s = must(s, st, { type: "assignRole", seat: "s1", roleId: "imp" });
+    s = must(s, st, { type: "sendCharacters" });
+    s = must(s, as("p1"), {
+      type: "saveNotebook",
+      notebook: { roles: {}, reminders: {}, notes: "NOTE-p1" },
+    });
+    s = must(s, as("p2"), {
+      type: "saveNotebook",
+      notebook: { roles: {}, reminders: {}, notes: "NOTE-p2" },
+    });
+    s = must(s, st, { type: "requestPromotion", member: "p1" });
+    s = must(s, st, { type: "requestPromotion", member: "p2" });
+    expect(s.requests).toHaveLength(2);
+
+    s = must(s, SYSTEM, { type: "removeMember", member: "p1" });
+    expect(s.members.p1).toBeUndefined();
+    expect(s.public.seatsById.s1.occupant).toBeNull();
+    expect(s.public.seats).toContain("s1"); // the seat stays, empty
+    expect(s.grimoire.roles.s1.roleId).toBe("imp"); // so does its character
+    expect(s.told.p1).toBeUndefined();
+    expect(s.notebooks.p1).toBeUndefined();
+    expect(s.requests.map((r) => r.to)).toEqual(["p2"]);
+    expect(s.notebooks.p2).toBeDefined();
+    expect(checkInvariants(s)).toEqual([]);
+    // they can't act any more, and can be added again
+    expect(apply(s, as("p1"), { type: "claimSeat", seat: "s1" }).ok).toBe(
       false,
     );
-  });
-
-  it("stops self-naming when the setting is off, but not the storyteller", () => {
-    let s = must(seatedGame(), as("st"), {
-      type: "setSetting",
-      key: "allowSelfNaming",
-      value: false,
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p1", kind: "player", name: "Alice" },
     });
-    expect(apply(s, as("p1"), { type: "setMyName", name: "x" }).ok).toBe(false);
-    s = must(s, as("st"), { type: "setMyName", name: "Narrator" });
-    expect(s.members.st.name).toBe("Narrator");
+    expect(s.told.p1).toBeUndefined();
   });
 
-  it("lets only a storyteller rename another member", () => {
+  it("removes a storyteller's requests and keeps vote history ids", () => {
     let s = seatedGame();
-    expect(
-      apply(s, as("p2"), { type: "setMemberName", member: "p1", name: "x" }).ok,
-    ).toBe(false);
-    s = must(s, as("st"), { type: "setMemberName", member: "p1", name: "Al" });
-    expect(s.members.p1.name).toBe("Al");
-    expect(
-      apply(s, as("st"), { type: "setMemberName", member: "zz", name: "x" }).ok,
-    ).toBe(false);
+    s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
+    s = must(s, st, { type: "endNomination", record: true });
+    s = must(s, st, { type: "requestPromotion", member: "p3" });
+    s = must(s, SYSTEM, { type: "removeMember", member: "st" });
+    expect(s.requests).toEqual([]);
+    expect(s.grimoire.voteHistory[0].voterMembers).toEqual(["p1"]);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("refuses unknown members and anyone but the host", () => {
+    const s = seatedGame();
+    expect(apply(s, SYSTEM, { type: "removeMember", member: "zz" }).ok).toBe(
+      false,
+    );
+    for (const who of ["st", "p1", "spec"]) {
+      expect(
+        apply(s, as(who), { type: "removeMember", member: "p2" }).ok,
+        who,
+      ).toBe(false);
+    }
   });
 });

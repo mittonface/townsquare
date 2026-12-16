@@ -167,9 +167,7 @@
           <li
             @click="changeName"
             class="rename"
-            v-if="
-              isStoryteller || (isMine && view.public.settings.allowSelfNaming)
-            "
+            v-if="isStoryteller && !seatState.occupant"
           >
             <font-awesome-icon icon="user-edit" />
             Rename
@@ -473,21 +471,14 @@ export default {
       await this.send({ type: "setTwoVotes", seat: this.seat, hasTwoVotes });
     },
     async changeName() {
-      // an occupied seat shows its member's name; an empty one, its label
+      // an occupied seat shows its account's name, which only the account
+      // changes; an empty one shows the storyteller's label
+      if (!this.isStoryteller || this.seatState.occupant) return;
       const current = this.name;
       const name = (await this.$dialog.prompt("Player name", current)) || "";
       if (!name.trim() || name === current) return;
       this.isMenuOpen = false;
-      const occupant = this.seatState.occupant;
-      if (this.isStoryteller) {
-        await this.send(
-          occupant
-            ? { type: "setMemberName", member: occupant, name }
-            : { type: "setSeatLabel", seat: this.seat, label: name },
-        );
-      } else if (this.isMine) {
-        await this.send({ type: "setMyName", name });
-      }
+      await this.send({ type: "setSeatLabel", seat: this.seat, label: name });
     },
     async removeReminder(index) {
       if (this.isStoryteller) {

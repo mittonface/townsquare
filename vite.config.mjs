@@ -35,6 +35,9 @@ export default defineConfig({
       "tests/engine/**/*.test.ts",
     ],
     setupFiles: ["tests/helpers/setup.js"],
+    // with TEST_DATABASE_URL: migrate a template database once per run
+    // (tests/server/db/README in tests/README.md)
+    globalSetup: ["tests/server/db/globalSetup.js"],
     restoreMocks: true,
     // undo vi.stubGlobal (prompt, WebSocket, ...) after every test
     unstubGlobals: true,

@@ -2,7 +2,7 @@
  * Test helpers for components that read the game through `useGame()`.
  * See "Testing a converted component" in docs/design/ui-engine-migration.md.
  */
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 import { mount, type ComponentMountingOptions } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import type { Component } from "vue";
@@ -29,6 +29,20 @@ export function memoryStorage(
     removeItem: (key) => void data.delete(key),
   };
 }
+
+const mounted = new Set<{ unmount(): void; client: { dispose(): void } }>();
+
+// Unmount every wrapper and close its client after each test. A wrapper left
+// mounted keeps its render effects live, so a late client update can schedule
+// a re-render that runs after the test environment is torn down ("window is
+// not defined" as a Vitest unhandled error).
+afterEach(() => {
+  for (const entry of mounted) {
+    entry.unmount();
+    entry.client.dispose();
+  }
+  mounted.clear();
+});
 
 export interface TestClientOptions extends LocalGameClientOptions {
   /** Start from this state. Defaults to a fresh local game. */
@@ -112,5 +126,6 @@ export function mountWithGame<P extends Record<string, unknown>>(
       },
     },
   });
+  mounted.add({ unmount: () => wrapper.unmount(), client });
   return { wrapper, client, ui, playSound, track };
 }

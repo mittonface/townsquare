@@ -9,7 +9,7 @@ import {
 } from "../core.ts";
 import { boolean, integer, literal, optional } from "../validate.ts";
 import { isStoryteller, occupies, seatDisplayName } from "../state.ts";
-import type { GameState, Nomination, SeatId } from "../types.ts";
+import type { GameState, MemberId, Nomination, SeatId } from "../types.ts";
 import {
   canStillVote,
   countedSeats,
@@ -247,22 +247,31 @@ export const votingSlice: Slice<VotingCommand> = {
 
 function addRecord(draft: GameState, nomination: Nomination, at?: number) {
   const name = (seat: SeatId) => seatDisplayName(draft, seat);
+  const occupant = (seat: SeatId) => draft.public.seatsById[seat].occupant;
   const exile = isExile(draft, nomination.nominee);
   const votes: Record<SeatId, 0 | 1 | 2> = {};
   const voters: string[] = [];
+  const voterMembers: (MemberId | null)[] = [];
   for (const seat of countedSeats(draft)) {
     const value = draft.ballots.votes[seat];
     if (value === undefined) continue;
     votes[seat] = value;
-    for (let i = 0; i < value; i++) voters.push(name(seat));
+    for (let i = 0; i < value; i++) {
+      voters.push(name(seat));
+      voterMembers.push(occupant(seat));
+    }
   }
   draft.grimoire.voteHistory.push({
     nominator: nomination.nominator,
     nominee: nomination.nominee,
     nominatorName: name(nomination.nominator),
     nomineeName: name(nomination.nominee),
+    nominatorMember: occupant(nomination.nominator),
+    nomineeMember: occupant(nomination.nominee),
+    day: draft.public.phase.number,
     votes,
     voters,
+    voterMembers,
     count: voteCount(draft),
     majority: majority(draft, exile),
     kind: exile ? "exile" : "execution",

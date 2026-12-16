@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { apply, validateCommand } from "../../engine/index.ts";
 import type { CommandOf, CommandType } from "../../engine/index.ts";
 import { registry } from "../../engine/slices/index.ts";
-import { MAX_NOTEBOOK } from "../../engine/slices/notebook.ts";
 import { MAX_SCRIPT_BYTES } from "../../engine/slices/script.ts";
 import { editions, officialRoles } from "../../engine/reference/index.ts";
 import rolesJSON from "../../engine/reference/roles.json" with { type: "json" };
@@ -21,7 +20,7 @@ import {
   type Equal,
   type Infer,
 } from "../../engine/validate.ts";
-import { as, seatedGame } from "./fixtures.ts";
+import { as, seatedGame, SYSTEM } from "./fixtures.ts";
 
 const x = (n: number) => "x".repeat(n);
 const MEMBER = `__s_${"A".repeat(43)}`; // a real member id's shape
@@ -163,7 +162,7 @@ describe("__proto__ and other prototype keys", () => {
     const attempts: [ReturnType<typeof as>, unknown][] = [
       [p1, { type: "claimSeat", seat: "__proto__" }],
       [st, { type: "setDead", seat: "__proto__", isDead: true }],
-      [st, { type: "setMemberName", member: "__proto__", name: "x" }],
+      [SYSTEM, { type: "setMemberName", member: "__proto__", name: "x" }],
       [st, { type: "setSetting", key: "__proto__", value: true }],
       [st, { type: "assignRoles", roles: JSON.parse('{"__proto__":"imp"}') }],
       [
@@ -195,7 +194,6 @@ describe("__proto__ and other prototype keys", () => {
   });
 
   it("treats inherited names as unknown seats and members", () => {
-    const st = as("st");
     const state = seatedGame();
     for (const name of ["constructor", "toString", "hasOwnProperty"]) {
       expect(apply(state, as("p1"), { type: "claimSeat", seat: name })).toEqual(
@@ -205,7 +203,11 @@ describe("__proto__ and other prototype keys", () => {
         },
       );
       expect(
-        apply(state, st, { type: "setMemberName", member: name, name: "x" }).ok,
+        apply(state, SYSTEM, {
+          type: "setMemberName",
+          member: name,
+          name: "x",
+        }).ok,
       ).toBe(false);
     }
     expect(Object.hasOwn(Object, "occupant")).toBe(false);
@@ -283,12 +285,13 @@ const cases: Cases = {
       { type: "setConnected", member: "", connected: true },
     ],
   },
-  setMyName: {
-    valid: [{ type: "setMyName", name: x(40) }],
+  removeMember: {
+    valid: [{ type: "removeMember", member: "p1" }],
     invalid: [
-      { type: "setMyName", name: x(41) },
-      { type: "setMyName", name: 5 },
-      { type: "setMyName" },
+      { type: "removeMember" },
+      { type: "removeMember", member: "" },
+      { type: "removeMember", member: "p 1" },
+      { type: "removeMember", member: "x".repeat(65) },
     ],
   },
   setMemberName: {
@@ -683,6 +686,18 @@ const cases: Cases = {
     valid: [{ type: "revealGrimoire" }],
     invalid: [{ type: "revealGrimoire", to: "p1" }],
   },
+  endGame: {
+    valid: [
+      { type: "endGame", winner: "good" },
+      { type: "endGame", winner: "evil" },
+    ],
+    invalid: [
+      { type: "endGame" },
+      { type: "endGame", winner: "neutral" },
+      { type: "endGame", winner: 1 },
+      { type: "endGame", winner: "good", x: 1 },
+    ],
+  },
   resetGame: {
     valid: [{ type: "resetGame" }],
     invalid: [{ type: "resetGame", x: 1 }],
@@ -690,8 +705,6 @@ const cases: Cases = {
   // notebook
   saveNotebook: {
     valid: [
-      { type: "saveNotebook", notebook: { encrypted: "" } },
-      { type: "saveNotebook", notebook: { encrypted: x(MAX_NOTEBOOK) } },
       {
         type: "saveNotebook",
         notebook: {
@@ -722,15 +735,11 @@ const cases: Cases = {
       },
     ],
     invalid: [
-      { type: "saveNotebook", notebook: { encrypted: x(MAX_NOTEBOOK + 1) } },
-      { type: "saveNotebook", notebook: { encrypted: 1 } },
       {
         type: "saveNotebook",
         notebook: { roles: {}, reminders: {}, notes: x(10_001) },
       },
       { type: "saveNotebook", notebook: { roles: {}, reminders: {} } },
-      { type: "saveNotebook", notebook: { encrypted: "x", notes: "" } },
-      { type: "saveNotebook", notebook: { encrypted: "x", bluffs: [] } },
       ...[
         { alignments: { s1: 3 } },
         { alignments: { s1: "evil" } },

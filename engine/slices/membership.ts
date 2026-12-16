@@ -1,15 +1,13 @@
 import {
-  actorId,
   command,
   reject,
   requireMember,
-  storyteller,
   system,
+  vacate,
   validId,
   validName,
   type Slice,
 } from "../core.ts";
-import { isStoryteller, memberOf } from "../state.ts";
 import type { Member, MemberId } from "../types.ts";
 import { boolean, literal, object } from "../validate.ts";
 
@@ -17,10 +15,12 @@ import { boolean, literal, object } from "../validate.ts";
 export type MembershipCommand =
   | { type: "addMember"; member: Omit<Member, "connected"> }
   | { type: "setConnected"; member: MemberId; connected: boolean }
-  // a member's own name (later it comes from their account). Allowed when the
-  // allowSelfNaming setting is on; storytellers can always, via setMemberName
-  | { type: "setMyName"; name: string }
-  | { type: "setMemberName"; member: MemberId; name: string };
+  // names come from accounts: the host applies a changed display name, even
+  // mid-game. Nobody in the game can rename anyone
+  | { type: "setMemberName"; member: MemberId; name: string }
+  // the host removes someone from the game: account deletion, or a member
+  // taken out of a live game
+  | { type: "removeMember"; member: MemberId };
 
 const cleanName = (name: string) => {
   const n = name.trim();
@@ -55,19 +55,26 @@ export const membershipSlice: Slice<MembershipCommand> = {
     },
   },
 
-  setMyName: {
-    validate: command("setMyName", { name: validName }),
-    allowed: (state, actor) =>
-      !!memberOf(state, actor) &&
-      (state.public.settings.allowSelfNaming || isStoryteller(state, actor)),
-    apply({ draft, actor, command: { name } }) {
-      draft.members[actorId(actor)].name = cleanName(name);
+  // Their seat stays, empty. Their told info, notebook and requests (sent or
+  // received) go. Vote history keeps their id: it records who voted.
+  removeMember: {
+    validate: command("removeMember", { member: validId }),
+    allowed: system,
+    apply({ draft, command: { member } }) {
+      requireMember(draft, member);
+      vacate(draft, member);
+      delete draft.members[member];
+      delete draft.told[member];
+      delete draft.notebooks[member];
+      draft.requests = draft.requests.filter(
+        (r) => r.from !== member && r.to !== member,
+      );
     },
   },
 
   setMemberName: {
     validate: command("setMemberName", { member: validId, name: validName }),
-    allowed: storyteller,
+    allowed: system,
     apply({ draft, command: { member, name } }) {
       requireMember(draft, member);
       draft.members[member].name = cleanName(name);

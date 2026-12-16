@@ -150,15 +150,6 @@ describe("Menu: players tab", () => {
     expect(pub(client).seats).toHaveLength(4);
   });
 
-  it("toggles self-naming", async () => {
-    const { wrapper, client } = mountMenu();
-    const initial = pub(client).settings.allowSelfNaming;
-    await clickItem(wrapper, "players", "Allow Self-Naming");
-    expect(pub(client).settings.allowSelfNaming).toBe(!initial);
-    await clickItem(wrapper, "players", "Allow Self-Naming");
-    expect(pub(client).settings.allowSelfNaming).toBe(initial);
-  });
-
   it("lowers every raised hand", async () => {
     let state = seatedGame();
     for (const seat of ["s1", "s3"]) {

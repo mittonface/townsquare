@@ -4,5 +4,12 @@ import type { Weighted } from "./shared.ts";
 
 export const arbitraries: Weighted<EndgameCommand>[] = [
   { arbitrary: fc.constant({ type: "revealGrimoire" as const }), weight: 2 },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("endGame" as const),
+      winner: fc.constantFrom("good" as const, "evil" as const),
+    }),
+    weight: 1,
+  },
   { arbitrary: fc.constant({ type: "resetGame" as const }), weight: 1 },
 ];

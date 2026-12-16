@@ -31,6 +31,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
+| `result.ts` | `resolveAlignment`, `playerResult` and `gameRecord`: the side and win/loss rules, and the record `endGame` emits as the `gameEnded` effect |
 | `nightOrder.ts` | `nightOrder(state or view)` (the night sheet) and `nightNumbers` (grimoire badges); pure |
 
 ### Effects
@@ -42,27 +43,29 @@ offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are
 | --- | --- |
 | `notify` | Plays the role sound for `to`. The server forwards it to that member's sockets only |
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
+| `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
 | `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
 
 ### Names
 
 Seats are unnamed. A seat's name on screen is its occupant's **member** name (later the player's
 account username), shown by `seatDisplayName`. `Seat.label` is an optional storyteller note for
-seats nobody has claimed (in-person games). `setMyName` lets a member rename themselves while the
-`allowSelfNaming` setting is on; `setMemberName` lets a storyteller rename anyone, always.
+seats nobody has claimed (in-person games). Names come from accounts: `setMemberName` is
+`system`-only, the host's way to apply a changed display name (even mid-game); nobody in the game
+can rename anyone.
 
 ### Slices
 
 | Slice | Commands |
 | --- | --- |
-| `membership` | `addMember`, `setConnected`, `setMyName`, `setMemberName` |
+| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName` |
 | `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters` |
 | `phase` | `setPhase`, `setSetting` |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
-| `endgame` | `revealGrimoire` |
+| `endgame` | `revealGrimoire`, `endGame`, `resetGame` |
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
