@@ -7,11 +7,14 @@
  * to the offline grimoire (the LocalGameClient), which is kept, saved, the
  * whole time. main.js sets this up with `configureSession()`; components call
  * `useSession()`.
+ *
+ * Live games need an account (ADR 0002): the browser's session cookie goes
+ * with the WebSocket upgrade, and the server joins us as that account, with
+ * its display name. Components ask the account store to sign in first.
  */
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import { exportGame, type GameView } from "../../engine/index.ts";
 import type { GameClient } from "./client.ts";
-import { loadIdentity, type Identity } from "./identity.ts";
 import type { StorageLike } from "./localClient.ts";
 import {
   RemoteGameClient,
@@ -35,32 +38,30 @@ export interface SessionState {
   ping: number | null;
   /**
    * The last error, cleared on the next host or join. Fatal ones end the
-   * session (back to local): "auth_failed", "not_storyteller",
-   * "invalid_session" (a malformed id), "no_identity". "no_session" (nobody
-   * is hosting that id yet) is shown while retrying, and cleared on joining.
+   * session (back to local): "signed_out" (the account signed out, here or
+   * by a password change elsewhere), "not_storyteller" and "invalid_session"
+   * (a malformed id). "no_session" (nobody is hosting that id yet) is shown
+   * while retrying, and cleared on joining.
    */
   error: string | null;
   /** Connected players in the live game (0 when local). */
   playerCount: number;
 }
 
-export interface JoinOptions {
-  /** Display name for a new member. Defaults to "Storyteller" when hosting, else "". */
-  name?: string;
-}
-
 export interface Session {
   readonly state: Readonly<Ref<SessionState>>;
   /** Host a new live game as storyteller (or resume hosting it). */
-  host(sessionId: string, options?: JoinOptions): Promise<void>;
+  host(sessionId: string): Promise<void>;
   /** Join an existing live game as a player (or spectator). */
   join(
     sessionId: string,
     as?: Exclude<SessionRole, "storyteller">,
-    options?: JoinOptions,
   ): Promise<void>;
-  /** Leave the live game and return to the local grimoire. */
-  leave(): Promise<void>;
+  /**
+   * Leave the live game and return to the local grimoire. `error` is kept
+   * in the state (e.g. "signed_out" when the account signed out).
+   */
+  leave(error?: string): Promise<void>;
   /** The link players open to join (e.g. "https://…/#abc123"), or null when local. */
   shareUrl(): string | null;
   /**
@@ -68,7 +69,15 @@ export interface Session {
    * storyteller if this browser was hosting it, else as a player.
    */
   resumeFromUrl(): Promise<void>;
+  /**
+   * The session id and role `resumeFromUrl()` would join, or null if the
+   * page has no `#<session>`. Lets the app ask to sign in first.
+   */
+  pendingFromUrl(): { sessionId: string; role: SessionRole } | null;
 }
+
+/** The interim identity's keys (before accounts); removed on load. */
+const OLD_IDENTITY_KEYS = ["playerId", "playerSecret"];
 
 /** Where a hosted or joined session is remembered, to resume it on reload. */
 export const SESSION_KEY = "townsquare.session.v1";
@@ -96,19 +105,18 @@ export interface SessionOptions {
   game: SwitchableGameClient;
   /** The offline grimoire to return to. */
   local: GameClient;
-  /** The server's base URL (VITE_WS_URL), e.g. "wss://clocktower.live:8001/". */
+  /**
+   * The server's WebSocket base URL, e.g. "ws://localhost:8080/" (the page's
+   * own origin, see `resolveServerUrl`).
+   */
   url: string;
-  /** Holds the identity and the resumable session. Defaults to localStorage. */
+  /** Holds the resumable session. Defaults to localStorage. */
   storage?: StorageLike | null;
-  /** Loads this browser's credential. Defaults to `loadIdentity(storage)`. */
-  identity?: () => Promise<Identity>;
   location?: LocationLike;
   /** Sets the page's hash without a navigation ("" clears it). */
   setHash?: (hash: string) => void;
   /** Passed to every RemoteGameClient (sockets, timeouts, sound). */
-  remote?: Partial<
-    Omit<RemoteGameClientOptions, "url" | "session" | "identity" | "as">
-  >;
+  remote?: Partial<Omit<RemoteGameClientOptions, "url" | "session" | "as">>;
 }
 
 const LOCAL_STATE: SessionState = Object.freeze({
@@ -148,12 +156,14 @@ export function createSession(options: SessionOptions): Session {
   const location = () => options.location ?? window.location;
   const setHash = options.setHash ?? defaultSetHash;
 
-  let identity: Promise<Identity> | null = null;
-  const loadId = () => {
-    identity ??= (options.identity ?? (() => loadIdentity(storage)))();
-    identity.catch(() => (identity = null)); // try again next time
-    return identity;
-  };
+  // the interim identity is gone: accounts replaced it (ADR 0002 section 9)
+  for (const key of OLD_IDENTITY_KEYS) {
+    try {
+      storage?.removeItem(key);
+    } catch {
+      // nothing to clean up
+    }
+  }
 
   const remote = shallowRef<RemoteGameClient | null>(null);
   /** What isn't derived from the remote client's connection. */
@@ -217,7 +227,7 @@ export function createSession(options: SessionOptions): Session {
     setHash("");
   }
 
-  async function start(raw: string, as: SessionRole, name: string) {
+  async function start(raw: string, as: SessionRole) {
     const id = parseSessionId(raw);
     if (id === null) {
       if (remote.value) close(null);
@@ -232,9 +242,7 @@ export function createSession(options: SessionOptions): Session {
       ...options.remote,
       url: options.url,
       session: id,
-      identity: loadId,
       as,
-      name,
     });
     remote.value = client;
     base.value = { sessionId: id, role: as, error: null };
@@ -270,15 +278,24 @@ export function createSession(options: SessionOptions): Session {
     }
   }
 
+  /** The session in the page's hash, and the role to resume it as. */
+  function fromUrl(): { sessionId: string; role: SessionRole } | null {
+    const id = parseSessionId(location().hash.replace(/^#/, ""));
+    if (!id) return null;
+    const last = saved();
+    return { sessionId: id, role: last?.id === id ? last.role : "player" };
+  }
+
   return {
     state,
-    host: (sessionId, opts) =>
-      start(sessionId, "storyteller", opts?.name ?? "Storyteller"),
-    join: (sessionId, as = "player", opts) =>
-      start(sessionId, as, opts?.name ?? ""),
-    async leave() {
-      if (!remote.value) return;
-      close(null);
+    host: (sessionId) => start(sessionId, "storyteller"),
+    join: (sessionId, as = "player") => start(sessionId, as),
+    async leave(error) {
+      if (!remote.value) {
+        if (error) base.value = { ...base.value, error };
+        return;
+      }
+      close(error ?? null);
       save(null);
       setHash("");
     },
@@ -289,12 +306,10 @@ export function createSession(options: SessionOptions): Session {
     async resumeFromUrl() {
       const hash = location().hash.replace(/^#/, "");
       if (!hash) return;
-      const id = parseSessionId(hash);
-      const last = saved();
-      const role = id && last?.id === id ? last.role : "player";
-      if (role === "storyteller") return start(hash, role, "Storyteller");
-      return start(hash, role, "");
+      const pending = fromUrl();
+      return start(hash, pending?.role ?? "player");
     },
+    pendingFromUrl: fromUrl,
   };
 }
 
@@ -319,9 +334,10 @@ const appSession: Session = {
   state: computed(() => current.value?.state.value ?? LOCAL_STATE),
   host: (...args) => current.value?.host(...args) ?? notConfigured(),
   join: (...args) => current.value?.join(...args) ?? notConfigured(),
-  leave: () => current.value?.leave() ?? Promise.resolve(),
+  leave: (error) => current.value?.leave(error) ?? Promise.resolve(),
   shareUrl: () => current.value?.shareUrl() ?? null,
   resumeFromUrl: () => current.value?.resumeFromUrl() ?? Promise.resolve(),
+  pendingFromUrl: () => current.value?.pendingFromUrl() ?? null,
 };
 
 /**
