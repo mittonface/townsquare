@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import roles from "../../src/roles.json";
-import editions from "../../src/editions.json";
-import nightsheet from "../../src/nightsheet.json";
-import jinxes from "../../src/jinxes.json";
+import roles from "../../engine/reference/roles.json";
+import editions from "../../engine/reference/editions.json";
+import nightsheet from "../../engine/reference/nightsheet.json";
+import jinxes from "../../engine/reference/jinxes.json";
 import counts from "../../src/counts.json";
 import customs from "../../src/customs.json";
 

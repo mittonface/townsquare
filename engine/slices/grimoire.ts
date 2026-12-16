@@ -1,4 +1,5 @@
 import { reject, requireSeat, storyteller, type Slice } from "../core.ts";
+import { isTraveller } from "../scripts.ts";
 import type { Alignment, Reminder, RoleId, SeatId } from "../types.ts";
 
 /** The storyteller's grimoire: characters and reminders. */

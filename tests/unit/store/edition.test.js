@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createTestStore } from "../../helpers/store";
 import { analyticsPlugin } from "@/utils/analytics";
-import editionJSON from "@/editions.json";
+import editionJSON from "../../../engine/reference/editions.json";
 
 const bmr = editionJSON.find(({ id }) => id === "bmr");
 
