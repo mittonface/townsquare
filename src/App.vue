@@ -72,6 +72,8 @@ import AccountModal from "@/components/modals/AccountModal";
 /** What to tell the person when a live game ends with an error. */
 export const SESSION_ERRORS = {
   signed_out: "You were signed out, so you left the live game.",
+  account_deleted:
+    "Your account was deleted, so you left the live game. The offline grimoire still works.",
   not_storyteller:
     "This session already has a storyteller. Join it as a player instead.",
   invalid_session: "That isn't a session name: use 1 to 10 letters or digits.",

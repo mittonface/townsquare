@@ -73,13 +73,19 @@ export const ERROR_CODES = {
   NO_SESSION: "no_session",
   /** A storyteller join by someone who isn't a storyteller there. Fatal. */
   NOT_STORYTELLER: "not_storyteller",
+  /**
+   * The socket's account was deleted; it has left every live game. Fatal:
+   * the client goes back to the offline grimoire.
+   */
+  ACCOUNT_DELETED: "account_deleted",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
 /**
  * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
- * not reconnect automatically after SIGNED_OUT or NOT_STORYTELLER. An upgrade
+ * not reconnect automatically after SIGNED_OUT, NOT_STORYTELLER or
+ * ACCOUNT_DELETED. An upgrade
  * without a valid session cookie never opens: it is refused with HTTP 401
  * (503 when the server has no accounts database).
  */
@@ -88,6 +94,7 @@ export const CLOSE_CODES = {
   RATE_LIMITED: 4003,
   NO_SESSION: 4004,
   NOT_STORYTELLER: 4005,
+  ACCOUNT_DELETED: 4006,
 } as const;
 
 // ------------------------------------------------------------------ parsing

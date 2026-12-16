@@ -148,8 +148,8 @@ Server to client:
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
 (a command before joining), `already_joined`, and three that end the
-connection: `signed_out` (close 4002), `no_session` (4004) and
-`not_storyteller` (4005).
+connection: `signed_out` (close 4002), `no_session` (4004),
+`not_storyteller` (4005) and `account_deleted` (4006).
 
 **What the server does with a command.** It runs `apply(state, actor,
 command)` with the actor set to the socket's authenticated member; a client
@@ -202,8 +202,8 @@ changes reach live games at once:
   auth sessions and closes their sockets the same way (4002, reason
   "Password changed"); this device stays.
 - **Account deletion** (`DELETE /api/me`, or `server/admin.js
-  delete-account`) closes every socket of the account with 4002 (reason
-  "Account deleted") and applies the engine's `removeMember` as `system` in
+  delete-account`) closes every socket of the account with
+  `account_deleted` and close code **4006** and applies the engine's `removeMember` as `system` in
   every live session it is in: loaded ones, and stored ones it is a member
   of (loaded for this). Their seat stays, empty, for the storytellers; the
   game carries on for everyone else. The deletion transaction sends
@@ -299,10 +299,11 @@ these codes:
 | ---- | ------------------------------- | ---------------------------- |
 | 1001 | Server shutting down            | Reconnects                   |
 | 1009 | Message over `MAX_PAYLOAD`      | Reconnects                   |
-| 4002 | Signed out: the socket's auth session ended (logout, a password change elsewhere, or the account was deleted) | Leaves, shows "signed out" |
+| 4002 | Signed out: the socket's auth session ended (logout, or a password change elsewhere) | Leaves, shows "signed out" |
 | 4003 | Rate limited                    | Reconnects after 3 seconds   |
 | 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
+| 4006 | The account was deleted         | Leaves, shows "account deleted" |
 
 4001 (the relay's "channel already has a host") is no longer used.
 

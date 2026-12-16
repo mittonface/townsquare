@@ -120,7 +120,7 @@ describeDb("admin.js delete-account", () => {
     );
     // the server heard: her socket closes and the storyteller sees her go
     expect(await aliceSocket.closed).toEqual({
-      code: 4002,
+      code: 4006,
       reason: "Account deleted",
     });
     for (;;) {

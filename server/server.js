@@ -26,7 +26,7 @@ const DEFAULTS = {
 
 /**
  * Application close codes (engine/protocol.ts CLOSE_CODES). The client stops
- * on SIGNED_OUT and NOT_STORYTELLER and shows the reason; it reconnects on
+ * on SIGNED_OUT, NOT_STORYTELLER and ACCOUNT_DELETED and shows the reason; it reconnects on
  * anything else except 1000 (a normal close). 4001 was the old relay's
  * duplicate host and is not reused.
  */
@@ -35,6 +35,7 @@ const CLOSE_CODES = {
   RATE_LIMITED: 4003,
   NO_SESSION: 4004,
   NOT_STORYTELLER: 4005,
+  ACCOUNT_DELETED: 4006,
 };
 
 function noop() {}
@@ -268,8 +269,12 @@ async function createServer(options = {}) {
    * is removed from loaded sessions and stored ones it is in.
    */
   async function removeDeletedAccount({ id, sessionKeys }) {
+    const stored = await storedSessionsOf(pool, id);
+    // closes the account's sockets at once (4006), then removes the member
+    const removed = hub.removeAccount(id, stored);
+    // and an upgrade racing the deletion is closed when it connects
     hub.revokeSessions(sessionKeys, "Account deleted");
-    await hub.removeAccount(id, await storedSessionsOf(pool, id));
+    await removed;
   }
   const deletions = pool
     ? await listenForDeletions(

@@ -328,15 +328,15 @@ describeDb("DELETE /api/me", () => {
 
       expect((await deleteMe(alice.token)).status).toBe(204);
 
-      // both of Alice's devices are told, and closed with 4002
+      // both of Alice's devices are told, and closed with 4006
       for (const socket of [alicePhone, aliceOther]) {
         expect(await socket.next((m) => m.t === "error")).toEqual({
           t: "error",
-          code: "signed_out",
+          code: "account_deleted",
           message: "Account deleted",
         });
         expect(await socket.closed).toEqual({
-          code: 4002,
+          code: 4006,
           reason: "Account deleted",
         });
       }
