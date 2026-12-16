@@ -14,3 +14,9 @@ export {
 export { createGamePlugin, sendOrToast, useGame } from "./plugin.ts";
 export * from "./helpers.ts";
 export * from "./viewQueries.ts";
+export {
+  useSession,
+  type Session,
+  type SessionRole,
+  type SessionState,
+} from "./session.ts";
