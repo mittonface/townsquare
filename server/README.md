@@ -148,8 +148,8 @@ Server to client:
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
 (a command before joining), `already_joined`, and three that end the
-connection: `signed_out` (close 4002), `no_session` (4004) and
-`not_storyteller` (4005).
+connection: `signed_out` (close 4002), `no_session` (4004),
+`not_storyteller` (4005) and `account_deleted` (4006).
 
 **What the server does with a command.** It runs `apply(state, actor,
 command)` with the actor set to the socket's authenticated member; a client
@@ -201,8 +201,17 @@ changes reach live games at once:
 - **Password change** (`POST /api/me/password`) revokes the account's other
   auth sessions and closes their sockets the same way (4002, reason
   "Password changed"); this device stays.
-- The member stays in the game (disconnected, keeping their seat), as when
-  a tab closes. An upgrade authenticated just before a revocation and
+- **Account deletion** (`DELETE /api/me`, or `server/admin.js
+  delete-account`) closes every socket of the account with
+  `account_deleted` and close code **4006** and applies the engine's `removeMember` as `system` in
+  every live session it is in: loaded ones, and stored ones it is a member
+  of (loaded for this). Their seat stays, empty, for the storytellers; the
+  game carries on for everyone else. The deletion transaction sends
+  `NOTIFY account_deleted`, which the server `LISTEN`s for on a dedicated
+  connection, so a deletion by the operator tool (another process) reaches
+  live games too.
+- After a logout or password change the member stays in the game
+  (disconnected, keeping their seat), as when a tab closes. An upgrade authenticated just before a revocation and
   opened just after it is closed too (revoked sessions are remembered for a
   minute).
 
@@ -311,6 +320,7 @@ these codes:
 | 4003 | Rate limited                    | Reconnects after 3 seconds   |
 | 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
+| 4006 | The account was deleted         | Leaves, shows "account deleted" |
 
 4001 (the relay's "channel already has a host") is no longer used.
 
@@ -339,6 +349,8 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
 | `PATCH /api/me` | `{ displayName }` | `200 { id, email, displayName }`; the member is renamed in every live game |
 | `POST /api/me/password` | `{ currentPassword, newPassword }` | `204`; every *other* auth session is revoked, and its sockets closed (4002). `403` for a wrong current password |
+| `GET /api/me/export` | | `200`, a JSON download (`Content-Disposition: attachment`) of the account's data; see [export and deletion](#export-and-deletion) |
+| `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, throttled like a login |
 
 Errors are `{ "error": code, "message": text }`. Every response has
 `Cache-Control: no-store`.
@@ -400,6 +412,51 @@ with. With `NODE_ENV=development`, plain-HTTP requests whose `Host` is
 without a CORS preflight; the server never answers one. Once the app is
 served from one hostname (ADR 0002 phase 8), set `ALLOWED_ORIGINS` to
 exactly that origin.
+
+### Export and deletion
+
+ADR 0002 section 7; the code is `server/accounts/export.js` and
+`server/accounts/deletion.js`.
+
+**`GET /api/me/export`** returns `{ exportVersion, account, sessions, games }`:
+
+- `account`: id, email, display name, created and updated times;
+- `sessions`: each auth session's created, last seen and expiry times, user
+  agent, and whether it made this request;
+- `games`: every finished game the account took part in: edition, script,
+  times and winner; `you`, its own participant row in full (name, role,
+  seat, character, what it was told, alignment, death, result); the other
+  `participants` with only their **name as recorded, role and seat**; and
+  the `votes` it nominated, was nominated in or voted in, with their
+  ballots: every ballot of an open vote (everyone saw the hands), only its
+  own of a secret one.
+
+Never exported: the password hash, session tokens or their hashes, the
+notebook key, live-session state, other accounts' ids or emails, other
+participants' characters, told characters, alignments and results (the
+ADR exports only their names; the grimoire reveal isn't recorded, so we
+can't tell who saw it), and games the account wasn't in.
+
+**`DELETE /api/me`** needs `{ password }` (the current password, throttled
+like a login), the usual `Origin` and JSON checks, and a session. In one
+transaction it locks the account, anonymises its `game_participants` rows
+(`account_id` null, `name` "Deleted player"; characters, results and votes
+stay, so other players' histories still add up), deletes its auth sessions
+and its email's `login_throttle` row, deletes the account (the email can
+register again at once) and sends `NOTIFY account_deleted`. Then the
+member leaves every live game (above), and the answer is `204` with the
+cookie cleared. RDS backups keep the data until they expire.
+
+The operator can do the same, with the same code:
+
+```shell
+DATABASE_URL=postgres://... node server/admin.js delete-account someone@example.com
+# asks you to type the email again; non-interactively:
+DATABASE_URL=postgres://... node server/admin.js delete-account someone@example.com --yes
+```
+
+Exit codes: 0 deleted, 1 no such account or a database error, 2 bad usage,
+no confirmation, or the typed email didn't match.
 
 ### Operator tool: resetting a password
 

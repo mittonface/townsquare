@@ -172,6 +172,25 @@ export const useAccountStore = defineStore("account", () => {
     await api.changePassword(input);
   }
 
+  /** Everything the server holds about the account, for "Download my data". */
+  async function exportData(): Promise<unknown> {
+    return api.exportData();
+  }
+
+  /**
+   * Delete the account (needs the current password). The server signs every
+   * device out and removes the member from its live games; this browser goes
+   * back to the offline grimoire with "account_deleted".
+   */
+  async function deleteAccount(password: string) {
+    await api.deleteAccount(password);
+    account.value = null;
+    const session = useSession();
+    if (session.state.value.mode === "remote") {
+      await session.leave("account_deleted");
+    }
+  }
+
   return {
     account,
     loaded,
@@ -190,6 +209,8 @@ export const useAccountStore = defineStore("account", () => {
     logout,
     setDisplayName,
     changePassword,
+    exportData,
+    deleteAccount,
   };
 });
 

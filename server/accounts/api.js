@@ -11,7 +11,9 @@
 //   and verifies against a dummy hash for unknown emails so timing matches.
 // - Throttling is in throttle.js.
 const net = require("net");
-const { createAccountStore, sessionKey } = require("./store");
+const { createAccountStore, hashToken, sessionKey } = require("./store");
+const { deleteAccount } = require("./deletion");
+const { exportAccount } = require("./export");
 const { createThrottle } = require("./throttle");
 const { HasherBusyError, createPasswordHasher } = require("./passwords");
 const {
@@ -29,6 +31,12 @@ const NO_EVENTS = {
   displayNameChanged() {},
   /** These auth sessions (sessionKey values) ended: close their sockets. */
   sessionsRevoked() {},
+  /**
+   * The account was deleted (`{ id, sessionKeys }`): close its sockets and
+   * remove its member from its live games. May return a promise, which the
+   * response waits for.
+   */
+  accountDeleted() {},
 };
 
 /** Largest request body, in bytes. Every valid body is far smaller. */
@@ -450,6 +458,56 @@ function createAccountsApi({
         const { account } = await requireAccount(req, res);
         send(res, 200, account);
       },
+      /**
+       * Delete the account (ADR 0002 section 7): needs the current password.
+       * History is anonymised, the auth sessions and throttle row go, the
+       * email is free again, and live games lose the member.
+       */
+      async DELETE(req, res, body) {
+        const { account } = await requireAccount(req, res);
+        check(body, ["password"]);
+        const password = normalizePassword(body.password);
+        if (!password)
+          throw badRequest("Password is incorrect", "invalid_password");
+        const email = normalizeEmail(account.email).normalized;
+        // the password is a guessable secret: same throttle as login
+        const allowed = await throttle.login({ ip: req.clientKey, email });
+        if (!allowed.ok) throw throttled(allowed.retryAfter);
+        const digest = await store.passwordHashOf(account.id);
+        if (!digest || !(await hasher.verify(digest, password))) {
+          throw new HttpError(
+            403,
+            "invalid_credentials",
+            "Password is incorrect",
+          );
+        }
+
+        const client = await pool.connect();
+        let deleted;
+        try {
+          deleted = await deleteAccount(client, { id: account.id });
+        } finally {
+          client.release();
+        }
+        if (deleted) {
+          // the member leaves every live game before we answer
+          try {
+            await events.accountDeleted({
+              id: deleted.id,
+              sessionKeys: deleted.sessionKeys,
+            });
+          } catch (error) {
+            logger.error("removing a deleted account from live games failed", {
+              error,
+            });
+          }
+          logger.info("account deleted", {
+            sessions: deleted.sessionKeys.length,
+            anonymised: deleted.anonymised,
+          });
+        }
+        send(res, 204, undefined, { "Set-Cookie": clearCookie(req) });
+      },
       async PATCH(req, res, body) {
         const { account } = await requireAccount(req, res);
         check(body, ["displayName"]);
@@ -464,6 +522,22 @@ function createAccountsApi({
         // everyone in the account's live games sees the new name at once
         if (updated) events.displayNameChanged(updated);
         send(res, 200, updated);
+      },
+    },
+
+    "/api/me/export": {
+      /** Everything we hold about the account, as a JSON download. */
+      async GET(req, res) {
+        const { account, token } = await requireAccount(req, res);
+        const data = await exportAccount(pool, account.id, {
+          currentSessionHash: hashToken(token),
+        });
+        if (!data) throw new HttpError(401, "not_logged_in", "Not logged in");
+        logger.info("account exported", { games: data.games.length });
+        send(res, 200, data, {
+          "Content-Disposition":
+            'attachment; filename="townsquare-account-data.json"',
+        });
       },
     },
 

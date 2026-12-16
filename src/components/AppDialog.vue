@@ -31,6 +31,22 @@
             data-test="dialog-input"
             :aria-labelledby="`app-dialog-message-${current.id}`"
           />
+          <template v-if="current.type === 'form'">
+            <label
+              v-for="field in current.fields"
+              :key="field.name"
+              class="field"
+            >
+              <span>{{ field.label }}</span>
+              <input
+                v-model="values[field.name]"
+                :type="field.type"
+                :autocomplete="field.autocomplete || 'off'"
+                class="input"
+                :data-test="`dialog-field-${field.name}`"
+              />
+            </label>
+          </template>
           <div class="button-group">
             <button
               v-if="current.type !== 'alert'"
@@ -44,11 +60,13 @@
             <button
               ref="ok"
               type="button"
-              class="button townsfolk"
+              class="button"
+              :class="current.danger ? 'demon' : 'townsfolk'"
+              :disabled="!ready"
               data-test="dialog-ok"
               @click="ok"
             >
-              OK
+              {{ current.okLabel || "OK" }}
             </button>
           </div>
         </div>
@@ -76,6 +94,8 @@ export default {
   data() {
     return {
       value: "",
+      // a form's values, by field name
+      values: {},
       // keyup only counts if its keydown happened while this dialog was open,
       // so the key that opened the dialog can't also answer it
       keysDown: {},
@@ -88,6 +108,20 @@ export default {
     },
     toasts() {
       return state.toasts;
+    },
+    /** Whether OK can be pressed: a form's fields are filled in and match. */
+    ready() {
+      const current = this.current;
+      if (!current || current.type !== "form") return true;
+      return current.fields.every((field) => {
+        const value = this.values[field.name] ?? "";
+        if (!value.trim()) return false;
+        if (field.expect === undefined) return true;
+        return (
+          value.trim().toLowerCase() ===
+          String(field.expect).trim().toLowerCase()
+        );
+      });
     },
   },
   watch: {
@@ -108,8 +142,15 @@ export default {
         }
         if (!current) return;
         this.value = current.type === "prompt" ? current.defaultValue : "";
+        this.values =
+          current.type === "form"
+            ? Object.fromEntries(current.fields.map((f) => [f.name, ""]))
+            : {};
         this.$nextTick(() => {
-          const target = this.$refs.input || this.$refs.ok;
+          const target =
+            this.$refs.input ||
+            this.$el.querySelector?.('[data-test^="dialog-field-"]') ||
+            this.$refs.ok;
           if (!target) return;
           target.focus();
           if (target.select) target.select();
@@ -123,12 +164,15 @@ export default {
   },
   methods: {
     ok() {
-      if (!this.current) return;
-      settle(this.current.type === "prompt" ? this.value : true);
+      if (!this.current || !this.ready) return;
+      const { type } = this.current;
+      if (type === "form") settle({ ...this.values });
+      else settle(type === "prompt" ? this.value : true);
     },
     cancel() {
       if (!this.current) return;
-      settle(this.current.type === "prompt" ? null : false);
+      const { type } = this.current;
+      settle(type === "prompt" || type === "form" ? null : false);
     },
     keydown(event) {
       if (event.key === "Enter" || event.key === "Escape") {
@@ -195,6 +239,13 @@ export default {
     }
   }
 
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    text-align: left;
+  }
+
   .button-group {
     gap: 10px;
   }
@@ -204,6 +255,10 @@ export default {
     font-weight: bold;
     padding: 0 20px;
     min-width: 100px;
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
     &:focus-visible {
       outline: 2px solid #008cf7;
     }

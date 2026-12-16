@@ -358,6 +358,7 @@ describeDb("accounts API", () => {
             "/api/me/password",
             { currentPassword: PASSWORD, newPassword: "pwned pwned pwned" },
           ],
+          ["DELETE", "/api/me", { password: PASSWORD }],
         ];
         for (const [method, path, body] of cases) {
           const res = await api(method, path, {
@@ -588,7 +589,7 @@ describeDb("accounts API", () => {
       const wrong = await api("GET", "/api/login");
       expect(wrong.status).toBe(405);
       expect(wrong.headers.allow).toBe("POST");
-      expect((await api("DELETE", "/api/me", { body: {} })).status).toBe(405);
+      expect((await api("PUT", "/api/me", { body: {} })).status).toBe(405);
       expect((await api("GET", "/api/constructor")).status).toBe(404);
       expect((await api("GET", "/api/__proto__")).status).toBe(404);
     });

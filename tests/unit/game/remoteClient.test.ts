@@ -400,6 +400,7 @@ describe("RemoteGameClient: reconnecting", () => {
   it.each([
     [4002, "signed_out"],
     [4005, "not_storyteller"],
+    [4006, "account_deleted"],
   ])("doesn't reconnect after %i, and reports %s", async (code, error) => {
     vi.useFakeTimers();
     const c = client();

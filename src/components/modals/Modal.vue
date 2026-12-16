@@ -91,7 +91,8 @@ export default {
 
   .vote-history &,
   .night-reference &,
-  .characters & {
+  .characters &,
+  .account & {
     overflow-y: auto;
   }
 

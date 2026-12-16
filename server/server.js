@@ -13,6 +13,7 @@ const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
+const { listenForDeletions, storedSessionsOf } = require("./accounts/deletion");
 
 const DEFAULTS = {
   port: 8001,
@@ -26,7 +27,7 @@ const DEFAULTS = {
 
 /**
  * Application close codes (engine/protocol.ts CLOSE_CODES). The client stops
- * on SIGNED_OUT and NOT_STORYTELLER and shows the reason; it reconnects on
+ * on SIGNED_OUT, NOT_STORYTELLER and ACCOUNT_DELETED and shows the reason; it reconnects on
  * anything else except 1000 (a normal close). 4001 was the old relay's
  * duplicate host and is not reused.
  */
@@ -35,6 +36,7 @@ const CLOSE_CODES = {
   RATE_LIMITED: 4003,
   NO_SESSION: 4004,
   NOT_STORYTELLER: 4005,
+  ACCOUNT_DELETED: 4006,
 };
 
 function noop() {}
@@ -158,6 +160,7 @@ async function createServer(options = {}) {
         events: {
           displayNameChanged: (account) => hub.renameAccount(account),
           sessionsRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+          accountDeleted: (deleted) => removeDeletedAccount(deleted),
         },
       })
     : createUnavailableApi();
@@ -276,6 +279,30 @@ async function createServer(options = {}) {
       rejected: () => metrics.commands_rejected.inc(),
     },
   });
+
+  /**
+   * A deleted account (DELETE /api/me, or the operator tool via NOTIFY)
+   * leaves every live game: its auth sessions' sockets close, and its member
+   * is removed from loaded sessions and stored ones it is in.
+   */
+  async function removeDeletedAccount({ id, sessionKeys }) {
+    const stored = await storedSessionsOf(pool, id);
+    // closes the account's sockets at once (4006), then removes the member
+    const removed = hub.removeAccount(id, stored);
+    // and an upgrade racing the deletion is closed when it connects
+    hub.revokeSessions(sessionKeys, "Account deleted");
+    await removed;
+  }
+  const deletions = pool
+    ? await listenForDeletions(
+        pool,
+        (deleted) =>
+          removeDeletedAccount(deleted).catch((error) =>
+            logger.error("removing a deleted account failed", { error }),
+          ),
+        logger,
+      )
+    : null;
 
   /**
    * Start the heartbeat and the per-socket rate limit. `onText` gets each
@@ -420,6 +447,7 @@ async function createServer(options = {}) {
     clearInterval(interval);
     clearInterval(sweep);
     hub.close();
+    deletions?.close();
     // every socket's "close" handler (hub.disconnect) has run once these
     // resolve: they are added after it
     const socketsClosed = [...wss.clients].map(

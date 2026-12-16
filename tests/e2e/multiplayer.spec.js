@@ -3,7 +3,9 @@
 // through the local server (/v2).
 const { test, expect } = require("@playwright/test");
 const {
+  PASSWORD,
   accountForm,
+  appDialog,
   expectConnected,
   openAccountSettings,
   openMenu,
@@ -378,4 +380,64 @@ test("signing out disconnects from the live game", async ({ browser }) => {
   await bob.reload(); // only the hash changed: load the page again
   await expect(accountForm(bob)).toContainText("Sign in to join");
   await expect(sessionIndicator(bob)).toHaveCount(0);
+});
+
+test("a player deletes their account mid-game; the storyteller sees them leave and the game goes on", async ({
+  browser,
+}) => {
+  const { st, alice, bob } = await setupGame(browser);
+  await expect(sessionIndicator(st)).toHaveText("2");
+  await expectSeated(st, "Bob");
+
+  // Bob deletes his account from the account settings
+  const form = await openAccountSettings(bob);
+  await form.locator('[data-test="delete-account"]').click();
+  const dialog = appDialog(bob);
+  await expect(dialog).toContainText("can't be undone");
+  const ok = dialog.locator('[data-test="dialog-ok"]');
+  // a wrong email keeps it disabled
+  await dialog
+    .locator('[data-test="dialog-field-email"]')
+    .fill("x@example.com");
+  await dialog.locator('[data-test="dialog-field-password"]').fill(PASSWORD);
+  await expect(ok).toBeDisabled();
+  await dialog
+    .locator('[data-test="dialog-field-email"]')
+    .fill(bob.account.email);
+  await ok.click();
+
+  // he is back in the offline grimoire, signed out, told why
+  await expect(dialog).toHaveCount(0);
+  await expect(sessionIndicator(bob)).toHaveCount(0);
+  await expect(
+    bob.locator('[data-test="toast"]', { hasText: "account was deleted" }),
+  ).toBeVisible();
+  await expect(accountForm(bob)).toBeHidden();
+  const menu = await openMenu(bob, "broadcast-tower");
+  await expect(menu.locator('[data-test="sign-in-menu"]')).toBeVisible();
+
+  // the storyteller sees him leave: his seat is empty again
+  await expect(sessionIndicator(st)).toHaveText("1");
+  await expect(seat(st, "Bob").locator("svg.seat")).toHaveCount(0);
+  await expectSeated(st, "Alice");
+
+  // and the game goes on: Alice nominates Carol, and Alice sees it
+  await seatMenu(st, "Alice", "Nomination");
+  await seat(st, "Carol").locator(".overlay svg.nominate").click();
+  await expect(st.locator("#vote")).toContainText(/Alice\s+nominated\s+Carol/);
+  await expect(alice.locator("#vote")).toContainText(
+    /Alice\s+nominated\s+Carol/,
+  );
+  await expect(sessionIndicator(alice)).toHaveAttribute(
+    "data-status",
+    "connected",
+  );
+
+  // the account is gone: its password no longer signs in
+  const origin = new URL(bob.url()).origin;
+  const login = await bob.context().request.post(`${origin}/api/login`, {
+    data: { email: bob.account.email, password: PASSWORD },
+    headers: { Origin: origin },
+  });
+  expect(login.status()).toBe(401);
 });

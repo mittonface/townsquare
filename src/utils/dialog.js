@@ -54,6 +54,24 @@ export function prompt(message, defaultValue = "") {
 }
 
 /**
+ * Ask for several values at once, e.g. a strong confirmation. `fields` is a
+ * list of `{ name, label, type = "text", autocomplete, expect }`: every field
+ * must be filled in, and a field with `expect` must match it (trimmed,
+ * ignoring case) before OK can be pressed. `ok` is the OK button's label and
+ * `danger` styles it as destructive. Resolves to `{ [name]: value }` on OK,
+ * or null on Cancel.
+ */
+export function form(message, fields, { ok = "OK", danger = false } = {}) {
+  return open({
+    type: "form",
+    message,
+    fields: fields.map((f) => ({ type: "text", ...f })),
+    okLabel: ok,
+    danger,
+  }).then((value) => (value && typeof value === "object" ? value : null));
+}
+
+/**
  * Show a non-blocking notice that disappears after `duration` ms.
  * `type` is "info" or "error". Returns a function that removes it early.
  */
@@ -77,7 +95,7 @@ export function reset() {
   state.toasts.splice(0);
 }
 
-export const dialog = { alert, confirm, prompt, toast };
+export const dialog = { alert, confirm, prompt, form, toast };
 
 /** Vue plugin: adds `this.$dialog` to every component. */
 export default {
