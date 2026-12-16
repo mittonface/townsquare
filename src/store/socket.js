@@ -160,13 +160,6 @@ class LiveSession {
         break;
       case "nomination":
         if (!this._isSpectator) return;
-        if (!params) {
-          // create vote history record
-          this._store.commit(
-            "session/addHistory",
-            this._store.state.players.players,
-          );
-        }
         this._store.commit("session/nomination", { nomination: params });
         break;
       case "swap":
@@ -193,11 +186,6 @@ class LiveSession {
         if (!this._isSpectator) return;
         this._store.commit("session/setAllowSelfNaming", params);
         break;
-      case "isVoteHistoryAllowed":
-        if (!this._isSpectator) return;
-        this._store.commit("session/setVoteHistoryAllowed", params);
-        this._store.commit("session/clearVoteHistory");
-        break;
       case "isVoteWatchingAllowed":
         if (!this._isSpectator) return;
         this._store.commit("session/setVoteWatchingAllowed", params);
@@ -205,10 +193,6 @@ class LiveSession {
       case "votingSpeed":
         if (!this._isSpectator) return;
         this._store.commit("session/setVotingSpeed", params);
-        break;
-      case "clearVoteHistory":
-        if (!this._isSpectator) return;
-        this._store.commit("session/clearVoteHistory");
         break;
       case "isVoteInProgress":
         if (!this._isSpectator) return;
@@ -352,7 +336,6 @@ class LiveSession {
         gamestate: this._gamestate,
         isNight: grimoire.isNight,
         allowSelfNaming: session.allowSelfNaming,
-        isVoteHistoryAllowed: session.isVoteHistoryAllowed,
         isVoteWatchingAllowed: session.isVoteWatchingAllowed,
         nomination: session.nomination,
         votingSpeed: session.votingSpeed,
@@ -377,7 +360,6 @@ class LiveSession {
       isLightweight,
       isNight,
       allowSelfNaming,
-      isVoteHistoryAllowed,
       isVoteWatchingAllowed,
       nomination,
       votingSpeed,
@@ -441,7 +423,6 @@ class LiveSession {
     if (!isLightweight) {
       this._store.commit("toggleNight", !!isNight);
       this._store.commit("session/setAllowSelfNaming", allowSelfNaming);
-      this._store.commit("session/setVoteHistoryAllowed", isVoteHistoryAllowed);
       this._store.commit(
         "session/setVoteWatchingAllowed",
         isVoteWatchingAllowed,
@@ -962,24 +943,6 @@ class LiveSession {
   }
 
   /**
-   * Send the isVoteHistoryAllowed state. ST only
-   */
-  setVoteHistoryAllowed() {
-    if (this._isSpectator) return;
-    this._send(
-      "isVoteHistoryAllowed",
-      this._store.state.session.isVoteHistoryAllowed,
-    );
-
-    const enabled = this._store.state.session.isVoteHistoryAllowed
-      ? "enabled"
-      : "disabled";
-    track("vote_history_" + enabled, {
-      edition: this._store.state.edition.name,
-    });
-  }
-
-  /**
    * Sends the allowSelfNaming state. ST only
    */
   setAllowSelfNaming() {
@@ -1030,14 +993,6 @@ class LiveSession {
   setMarked(playerIndex) {
     if (this._isSpectator) return;
     this._send("marked", playerIndex);
-  }
-
-  /**
-   * Clear the vote history for everyone. ST only
-   */
-  clearVoteHistory() {
-    if (this._isSpectator) return;
-    this._send("clearVoteHistory");
   }
 
   /**
@@ -1180,14 +1135,8 @@ export default (store) => {
       case "session/setVotingSpeed":
         session.setVotingSpeed(payload);
         break;
-      case "session/clearVoteHistory":
-        session.clearVoteHistory();
-        break;
       case "session/setAllowSelfNaming":
         session.setAllowSelfNaming();
-        break;
-      case "session/setVoteHistoryAllowed":
-        session.setVoteHistoryAllowed();
         break;
       case "session/setVoteWatchingAllowed":
         session.setVoteWatchingAllowed();
