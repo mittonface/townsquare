@@ -34,6 +34,7 @@
     <GameStateModal />
     <AccountModal />
     <Gradients />
+    <StorytellerNotices />
     <AppDialog />
     <span id="version">v{{ version }}</span>
   </div>
@@ -68,6 +69,7 @@ import VoteHistoryModal from "@/components/modals/VoteHistoryModal";
 import GameStateModal from "@/components/modals/GameStateModal";
 import AppDialog from "@/components/AppDialog";
 import AccountModal from "@/components/modals/AccountModal";
+import StorytellerNotices from "@/components/StorytellerNotices.vue";
 
 /** What to tell the person when a live game ends with an error. */
 export const SESSION_ERRORS = {
@@ -84,6 +86,7 @@ export const SESSION_ERRORS = {
 export default {
   components: {
     AccountModal,
+    StorytellerNotices,
     AppDialog,
     GameStateModal,
     VoteHistoryModal,
