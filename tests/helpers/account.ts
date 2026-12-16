@@ -101,6 +101,28 @@ export function fakeAccountApi(
       }
       passwords.set(email, newPassword);
     }),
+    exportData: vi.fn(async () => {
+      step("exportData");
+      if (!api.current) {
+        throw new ApiError(401, "not_logged_in", "Not logged in");
+      }
+      return {
+        exportVersion: 1,
+        account: api.current,
+        sessions: [],
+        games: [],
+      };
+    }),
+    deleteAccount: vi.fn(async (password) => {
+      step("deleteAccount");
+      const email = api.current!.email;
+      if (passwords.get(email) !== password) {
+        throw new ApiError(403, "invalid_credentials", "Password is incorrect");
+      }
+      accounts.delete(email);
+      passwords.delete(email);
+      api.current = null;
+    }),
   };
   setAccountApi(api);
   return api;

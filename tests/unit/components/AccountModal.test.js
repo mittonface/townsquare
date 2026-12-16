@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import AccountModal from "@/components/modals/AccountModal.vue";
-import DialogPlugin, { reset, state as dialogs } from "@/utils/dialog";
+import DialogPlugin, { reset, settle, state as dialogs } from "@/utils/dialog";
 import { ApiError } from "@/account/api";
 import { useAccountStore } from "@/stores/account";
 import { mountWithGame } from "../../helpers/game.ts";
@@ -170,6 +170,133 @@ describe("AccountModal: settings", () => {
     expect(api.logout).toHaveBeenCalled();
     expect(wrapper.find('[data-test="account"]').exists()).toBe(false);
     expect(toasts()).toContain("Signed out");
+  });
+});
+
+describe("AccountModal: your data", () => {
+  async function openSettings() {
+    const mounted = mountModal({ signedIn: true });
+    mounted.account.openAccount();
+    await flushPromises();
+    return mounted;
+  }
+
+  describe("Download my data", () => {
+    let saved;
+    beforeEach(() => {
+      saved = [];
+      URL.createObjectURL = vi.fn((blob) => {
+        saved.push(blob);
+        return "blob:export";
+      });
+      URL.revokeObjectURL = vi.fn();
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete URL.createObjectURL;
+      delete URL.revokeObjectURL;
+    });
+
+    it("saves the export as a JSON file", async () => {
+      const clicked = [];
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+        function () {
+          clicked.push({ href: this.href, download: this.download });
+        },
+      );
+      const { wrapper } = await openSettings();
+      await field(wrapper, "download-data").trigger("click");
+      await flushPromises();
+      expect(api.exportData).toHaveBeenCalled();
+      expect(clicked).toEqual([
+        { href: "blob:export", download: "townsquare-account-data.json" },
+      ]);
+      expect(saved).toHaveLength(1);
+      expect(saved[0].type).toBe("application/json");
+      expect(JSON.parse(await saved[0].text())).toMatchObject({
+        account: ALICE,
+        games: [],
+      });
+      expect(toasts()).toContain("Your data was downloaded.");
+      // the link is gone again
+      expect(document.querySelector("a[download]")).toBeNull();
+    });
+
+    it("explains a failure and saves nothing", async () => {
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+        () => {},
+      );
+      const { wrapper } = await openSettings();
+      api.failNext("exportData", new ApiError(0, "network", "offline"));
+      await field(wrapper, "download-data").trigger("click");
+      await flushPromises();
+      expect(field(wrapper, "account-error").text()).toMatch(
+        /Couldn't reach the server/,
+      );
+      expect(saved).toEqual([]);
+    });
+  });
+
+  describe("Delete account", () => {
+    /** Click "Delete account"; resolves to the in-app dialog it opened. */
+    async function startDeleting(wrapper) {
+      await field(wrapper, "delete-account").trigger("click");
+      await flushPromises();
+      expect(dialogs.queue).toHaveLength(1);
+      return dialogs.queue[0];
+    }
+
+    it("asks for the email and password in the in-app dialog", async () => {
+      const { wrapper } = await openSettings();
+      const dialog = await startDeleting(wrapper);
+      expect(dialog.type).toBe("form");
+      expect(dialog.message).toMatch(/can't be undone/);
+      expect(dialog.danger).toBe(true);
+      expect(dialog.fields).toEqual([
+        expect.objectContaining({
+          name: "email",
+          type: "email",
+          expect: ALICE.email,
+        }),
+        expect.objectContaining({ name: "password", type: "password" }),
+      ]);
+      settle(null);
+    });
+
+    it("does nothing when cancelled", async () => {
+      const { wrapper, account } = await openSettings();
+      await startDeleting(wrapper);
+      settle(null);
+      await flushPromises();
+      expect(api.deleteAccount).not.toHaveBeenCalled();
+      expect(account.signedIn).toBe(true);
+    });
+
+    it("refuses a wrong password, keeping the account", async () => {
+      const { wrapper, account } = await openSettings();
+      await startDeleting(wrapper);
+      settle({ email: ALICE.email, password: "not my password" });
+      await flushPromises();
+      expect(api.deleteAccount).toHaveBeenCalledWith("not my password");
+      expect(field(wrapper, "account-error").text()).toBe(
+        "That password is incorrect, so your account was not deleted.",
+      );
+      expect(account.signedIn).toBe(true);
+      expect(wrapper.find('[data-test="account"]').exists()).toBe(true);
+    });
+
+    it("deletes the account, signs out and says so", async () => {
+      const { wrapper, account } = await openSettings();
+      await startDeleting(wrapper);
+      settle({ email: ALICE.email, password: "a long password" });
+      await flushPromises();
+      expect(api.deleteAccount).toHaveBeenCalledWith("a long password");
+      expect(account.signedIn).toBe(false);
+      expect(wrapper.find('[data-test="account"]').exists()).toBe(false);
+      expect(toasts()).toContain(
+        "Your account was deleted. You're signed out, and the offline grimoire still works.",
+      );
+    });
   });
 });
 

@@ -65,6 +65,34 @@
           </button>
         </form>
 
+        <section class="your-data" data-test="your-data">
+          <h4>Your data</h4>
+          <p class="note">
+            Download everything we hold about you: your account, where you're
+            signed in and the games you played.
+          </p>
+          <div class="button-group">
+            <button
+              type="button"
+              class="button townsfolk"
+              :disabled="busy"
+              data-test="download-data"
+              @click="downloadData"
+            >
+              Download my data
+            </button>
+            <button
+              type="button"
+              class="button demon"
+              :disabled="busy"
+              data-test="delete-account"
+              @click="deleteAccount"
+            >
+              Delete account
+            </button>
+          </div>
+        </section>
+
         <p v-if="error" class="error" role="alert" data-test="account-error">
           {{ error }}
         </p>
@@ -172,6 +200,32 @@ import Modal from "./Modal";
 import { describeError } from "../../account/api.ts";
 import { useSession } from "../../game/session.ts";
 import { useAccountStore } from "../../stores/account.ts";
+
+/** What "Download my data" saves the export as. */
+export const EXPORT_FILENAME = "townsquare-account-data.json";
+
+const DELETE_WARNING =
+  "Delete your account? This can't be undone.\n\n" +
+  "You'll be signed out everywhere and leave your live games. Games you " +
+  'played are kept for the other players, as "Deleted player".\n\n' +
+  "Type your email and enter your password to confirm.";
+
+/** Have the browser save `data` as a JSON file. */
+function saveJson(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2) + "\n"], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // give the download a moment to start before the URL goes
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 
 const REASONS = {
   host: "Sign in to host a live game. The offline grimoire works without an account.",
@@ -292,6 +346,49 @@ export default {
         },
       );
     },
+    downloadData() {
+      return this.run(
+        async () => saveJson(await this.account.exportData(), EXPORT_FILENAME),
+        "other",
+        () => this.$dialog.toast("Your data was downloaded."),
+      );
+    },
+    async deleteAccount() {
+      this.error = "";
+      const answer = await this.$dialog.form(
+        DELETE_WARNING,
+        [
+          {
+            name: "email",
+            label: "Your email",
+            type: "email",
+            expect: this.account.account.email,
+          },
+          {
+            name: "password",
+            label: "Your password",
+            type: "password",
+            autocomplete: "current-password",
+          },
+        ],
+        { ok: "Delete my account", danger: true },
+      );
+      if (!answer) return;
+      // a live game says so itself when it ends ("account_deleted")
+      const live = useSession().state.value.mode === "remote";
+      return this.run(
+        () => this.account.deleteAccount(answer.password),
+        "delete",
+        () => {
+          this.account.cancelSignIn();
+          if (!live) {
+            this.$dialog.toast(
+              "Your account was deleted. You're signed out, and the offline grimoire still works.",
+            );
+          }
+        },
+      );
+    },
     signOut() {
       // a live game says so itself when it ends ("signed_out")
       const live = useSession().state.value.mode === "remote";
@@ -369,6 +466,17 @@ export default {
   .error {
     color: #ff6b6b;
     margin: 0 0 10px;
+  }
+
+  .your-data {
+    margin-bottom: 15px;
+    h4 {
+      margin: 0 0 5px;
+    }
+    .button-group {
+      gap: 10px;
+      flex-wrap: wrap;
+    }
   }
 
   .switch {

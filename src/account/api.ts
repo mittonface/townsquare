@@ -63,6 +63,10 @@ export interface AccountApi {
     currentPassword: string;
     newPassword: string;
   }): Promise<void>;
+  /** Everything the server holds about the account (GET /api/me/export). */
+  exportData(): Promise<unknown>;
+  /** Delete the account for good; needs the current password. */
+  deleteAccount(password: string): Promise<void>;
 }
 
 /**
@@ -125,6 +129,8 @@ export function createAccountApi(
     setDisplayName: (displayName) =>
       call<Account>("PATCH", "/me", { displayName }),
     changePassword: (input) => call<void>("POST", "/me/password", input),
+    exportData: () => call<unknown>("GET", "/me/export"),
+    deleteAccount: (password) => call<void>("DELETE", "/me", { password }),
   };
 }
 
@@ -144,7 +150,7 @@ export function waitText(seconds: number): string {
  */
 export function describeError(
   error: unknown,
-  context: "login" | "register" | "password" | "other" = "other",
+  context: "login" | "register" | "password" | "delete" | "other" = "other",
 ): string {
   if (!(error instanceof ApiError)) {
     return "Something went wrong. Please try again.";
@@ -153,6 +159,9 @@ export function describeError(
     case "network":
       return "Couldn't reach the server. Check your connection and try again.";
     case "invalid_credentials":
+      if (context === "delete") {
+        return "That password is incorrect, so your account was not deleted.";
+      }
       return context === "password"
         ? "Your current password is incorrect."
         : "That email and password don't match an account.";

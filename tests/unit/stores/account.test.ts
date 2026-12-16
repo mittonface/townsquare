@@ -152,6 +152,28 @@ describe("useAccountStore: account changes", () => {
     expect(live.leave).toHaveBeenCalledWith("signed_out");
   });
 
+  it("deleting the account needs the password, then signs out of a live game", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    live.mode = "remote";
+    await expect(store.deleteAccount("wrong")).rejects.toMatchObject({
+      code: "invalid_credentials",
+    });
+    expect(store.signedIn).toBe(true);
+    expect(live.leave).not.toHaveBeenCalled();
+
+    await store.deleteAccount("a long password");
+    expect(api.deleteAccount).toHaveBeenLastCalledWith("a long password");
+    expect(store.signedIn).toBe(false);
+    expect(live.leave).toHaveBeenCalledWith("account_deleted");
+  });
+
+  it("exports the account's data", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    expect(await store.exportData()).toMatchObject({ account: ALICE });
+  });
+
   it("signing out in the offline grimoire leaves nothing", async () => {
     const store = fresh({ signedIn: ALICE });
     await store.load();
@@ -259,6 +281,34 @@ describe("createAccountApi", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: ALICE.email, password: "pw" }),
     });
+  });
+
+  it("exports with GET /api/me/export and deletes with DELETE /api/me", async () => {
+    const data = { exportVersion: 1, account: ALICE, sessions: [], games: [] };
+    const exportFetch = fetchReturning(200, data);
+    expect(await createAccountApi({ fetch: exportFetch }).exportData()).toEqual(
+      data,
+    );
+    expect(exportFetch).toHaveBeenCalledWith("/api/me/export", {
+      method: "GET",
+      credentials: "same-origin",
+      headers: {},
+      body: undefined,
+    });
+
+    const deleteFetch = fetchReturning(204, undefined);
+    await createAccountApi({ fetch: deleteFetch }).deleteAccount("pw");
+    expect(deleteFetch).toHaveBeenCalledWith("/api/me", {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pw" }),
+    });
+    await expect(
+      createAccountApi({
+        fetch: fetchReturning(403, { error: "invalid_credentials" }),
+      }).deleteAccount("nope"),
+    ).rejects.toMatchObject({ code: "invalid_credentials", status: 403 });
   });
 
   it("me() is null on 401, and throws other errors", async () => {
