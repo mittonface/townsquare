@@ -1,56 +1,38 @@
 <template>
-  <div id="vote">
+  <div id="vote" v-if="nomination">
     <div class="arrows">
       <span class="nominee" :style="nomineeStyle"></span>
       <span class="nominator" :style="nominatorStyle"></span>
     </div>
     <div class="overlay">
       <audio src="../assets/sounds/countdown.mp3" preload="auto"></audio>
-      <em class="blue">{{ nominator.name }}</em> nominated
-      <em>{{ nominee.name }}</em
+      <em class="blue">{{ nominatorName }}</em> nominated
+      <em>{{ nomineeName }}</em
       >!
       <br />
-      <template
-        v-if="
-          !session.isSpectator ||
-          session.isVoteWatchingAllowed ||
-          (!session.isVoteInProgress && session.lockedVote < 1)
-        "
-      >
+      <template v-if="showTally">
         <em class="blue">
-          {{ voteCount }} vote{{ voteCount !== 1 ? "s" : "" }}
+          {{ tally.count }} vote{{ tally.count !== 1 ? "s" : "" }}
         </em>
         in favor
       </template>
       <template v-else> The vote is secret </template>
-      <em v-if="nominee.role.team !== 'traveller'">
-        (majority is {{ Math.ceil(alive / 2) }})
-      </em>
-      <em v-else>(majority is {{ Math.ceil(players.length / 2) }})</em>
+      <em>(majority is {{ tally.majority }})</em>
 
-      <template v-if="!session.isSpectator">
-        <div
-          v-if="!session.isVoteInProgress && session.lockedVote < 1"
-          class="buttons"
-        >
+      <template v-if="isStoryteller">
+        <div v-if="!started" class="buttons">
           Time per player:
           <font-awesome-icon
             @mousedown.prevent="setVotingSpeed(-100)"
             icon="minus-circle"
           />
-          {{ session.votingSpeed / 1000 }}s
+          {{ nomination.speedMs / 1000 }}s
           <font-awesome-icon
             @mousedown.prevent="setVotingSpeed(100)"
             icon="plus-circle"
           />
         </div>
-        <div
-          v-if="
-            isAnySeatEmpty &&
-            !session.isVoteInProgress &&
-            session.lockedVote < 1
-          "
-        >
+        <div v-if="anySeatEmpty && !started">
           <em>
             <font-awesome-icon icon="exclamation-triangle" />
             Some seats are unoccupied
@@ -60,34 +42,32 @@
         <div class="button-group">
           <div
             class="button townsfolk"
-            v-if="!session.isVoteInProgress"
+            v-if="!nomination.inProgress"
             @click="countdown"
           >
             Countdown
           </div>
-          <div class="button" v-if="!session.isVoteInProgress" @click="start">
-            <template v-if="session.lockedVote"> Restart </template>
+          <div class="button" v-if="!nomination.inProgress" @click="start">
+            <template v-if="nomination.lockedUpTo"> Restart </template>
             <template v-else> Start </template>
           </div>
           <template v-else>
             <div
               class="button townsfolk"
-              :class="{ disabled: !session.lockedVote }"
+              :class="{ disabled: !nomination.lockedUpTo }"
               @click="pause"
             >
-              <template v-if="voteTimer"> Pause </template>
+              <template v-if="!nomination.paused"> Pause </template>
               <template v-else> Resume </template>
             </div>
             <div class="button" @click="stop">Reset</div>
           </template>
           <div class="button demon" @click="finish">Close</div>
         </div>
-        <div class="button-group mark" v-if="nominee.role.team !== 'traveller'">
+        <div class="button-group mark" v-if="!isTraveller">
           <div
             class="button"
-            :class="{
-              disabled: session.nomination[1] === session.markedPlayer,
-            }"
+            :class="{ disabled: nomination.nominee === view.public.markedSeat }"
             @click="setMarked"
           >
             Mark for execution
@@ -96,8 +76,8 @@
         </div>
       </template>
       <template v-else-if="canVote">
-        <div v-if="!session.isVoteInProgress">
-          {{ session.votingSpeed / 1000 }} seconds between votes
+        <div v-if="!nomination.inProgress">
+          {{ nomination.speedMs / 1000 }} seconds between votes
         </div>
         <div class="button-group">
           <div
@@ -125,21 +105,18 @@
         </div>
       </template>
       <div v-else-if="!player">Please claim a seat to vote.</div>
-      <div v-else-if="!player.connected">Please reclaim your seat to vote.</div>
+      <div v-else-if="!seatPresent">Please reclaim your seat to vote.</div>
     </div>
     <transition name="blur">
-      <div
-        class="countdown"
-        v-if="session.isVoteInProgress && !session.lockedVote"
-      >
+      <div class="countdown" v-if="nomination.countingDown">
         <span>3</span>
         <span>2</span>
         <span>1</span>
         <span>GO</span>
         <audio
-          :autoplay="!grimoire.isMuted"
+          :autoplay="!ui.isMuted"
           src="../assets/sounds/countdown.mp3"
-          :muted="grimoire.isMuted"
+          :muted="ui.isMuted"
         ></audio>
       </div>
     </transition>
@@ -147,141 +124,133 @@
 </template>
 
 <script>
-import { mapGetters, mapState } from "vuex";
-import { canSeatStillVote, countVotes } from "../utils/vote";
+import {
+  canIVote,
+  canSeeTally,
+  isAnySeatEmpty,
+  isNomineeTraveller,
+  isSeatPresent,
+  isStoryteller,
+  mySeat,
+  myVote,
+  sendOrToast,
+  seatName,
+  steppedSpeed,
+  useGame,
+  viewVoteTally,
+  voteArrows,
+} from "../game";
+import { useUiStore } from "../stores/ui";
 
+// The vote clock is the game client's job (it runs the engine's voteClock
+// effects and sends tickVote): this component only sends commands.
 export default {
-  computed: {
-    ...mapState("players", ["players"]),
-    ...mapState(["session", "grimoire"]),
-    ...mapGetters({ alive: "players/alive" }),
-    nominator: function () {
-      return this.players[this.session.nomination[0]];
-    },
-    nominatorStyle: function () {
-      const players = this.players.length;
-      const nomination = this.session.nomination[0];
-      return {
-        transform: `rotate(${Math.round((nomination / players) * 360)}deg)`,
-        transitionDuration: this.session.votingSpeed - 100 + "ms",
-      };
-    },
-    nominee: function () {
-      return this.players[this.session.nomination[1]];
-    },
-    nomineeStyle: function () {
-      const players = this.players.length;
-      const nomination = this.session.nomination[1];
-      const lock = this.session.lockedVote;
-      const rotation = (360 * (nomination + Math.min(lock, players))) / players;
-      return {
-        transform: `rotate(${Math.round(rotation)}deg)`,
-        transitionDuration: this.session.votingSpeed - 100 + "ms",
-      };
-    },
-    player: function () {
-      return this.players.find((p) => p.id === this.session.playerId);
-    },
-    currentVote: function () {
-      const index = this.players.findIndex(
-        (p) => p.id === this.session.playerId,
-      );
-      return index >= 0 ? this.session.votes[index] : 0;
-    },
-    canVote: function () {
-      if (!this.player) return false;
-      if (!this.player.connected) return false;
-      if (this.player.isVoteless && this.nominee.role.team !== "traveller")
-        return false;
-      return canSeatStillVote({
-        seatIndex: this.players.indexOf(this.player),
-        nomineeIndex: this.session.nomination[1],
-        lockedVote: this.session.lockedVote,
-        playerCount: this.players.length,
-      });
-    },
-    voteCount: function () {
-      return countVotes({
-        votes: this.session.votes,
-        nomineeIndex: this.session.nomination[1],
-        lockedVote: this.session.lockedVote,
-        playerCount: this.players.length,
-      });
-    },
-    isAnySeatEmpty: function () {
-      return this.players.some((player) => !player.connected);
-    },
-  },
-  data() {
+  setup() {
+    const game = useGame();
     return {
-      voteTimer: null,
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
     };
+  },
+  computed: {
+    nomination() {
+      return this.view.public.nomination;
+    },
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    nominatorName() {
+      return seatName(this.view, this.nomination.nominator);
+    },
+    nomineeName() {
+      return seatName(this.view, this.nomination.nominee);
+    },
+    tally() {
+      return viewVoteTally(this.view);
+    },
+    showTally() {
+      return canSeeTally(this.view, this.isStoryteller);
+    },
+    isTraveller() {
+      return isNomineeTraveller(this.view);
+    },
+    /** The clock has run (or is running): not the idle state before a vote. */
+    started() {
+      return this.nomination.inProgress || this.nomination.lockedUpTo >= 1;
+    },
+    arrows() {
+      return voteArrows(this.view);
+    },
+    transitionDuration() {
+      return this.nomination.speedMs - 100 + "ms";
+    },
+    nominatorStyle() {
+      return {
+        transform: `rotate(${this.arrows.nominator}deg)`,
+        transitionDuration: this.transitionDuration,
+      };
+    },
+    nomineeStyle() {
+      return {
+        transform: `rotate(${this.arrows.nominee}deg)`,
+        transitionDuration: this.transitionDuration,
+      };
+    },
+    seat() {
+      return mySeat(this.view);
+    },
+    player() {
+      return this.seat ? this.view.public.seatsById[this.seat] : null;
+    },
+    seatPresent() {
+      return !!this.seat && isSeatPresent(this.view, this.seat);
+    },
+    currentVote() {
+      return myVote(this.view);
+    },
+    canVote() {
+      return canIVote(this.view);
+    },
+    anySeatEmpty() {
+      return isAnySeatEmpty(this.view);
+    },
   },
   methods: {
     countdown() {
-      this.$store.commit("session/lockVote", 0);
-      this.$store.commit("session/setVoteInProgress", true);
-      this.voteTimer = setInterval(() => {
-        this.start();
-      }, 4000);
+      return this.send({ type: "startVote", countdown: true });
     },
     start() {
-      this.$store.commit("session/lockVote", 1);
-      this.$store.commit("session/setVoteInProgress", true);
-      clearInterval(this.voteTimer);
-      this.voteTimer = setInterval(() => {
-        this.$store.commit("session/lockVote");
-        if (this.session.lockedVote > this.players.length) {
-          clearInterval(this.voteTimer);
-          this.$store.commit("session/setVoteInProgress", false);
-        }
-      }, this.session.votingSpeed);
+      return this.send({ type: "startVote", countdown: false });
     },
     pause() {
-      if (this.voteTimer) {
-        clearInterval(this.voteTimer);
-        this.voteTimer = null;
-      } else {
-        this.voteTimer = setInterval(() => {
-          this.$store.commit("session/lockVote");
-          if (this.session.lockedVote > this.players.length) {
-            clearInterval(this.voteTimer);
-            this.$store.commit("session/setVoteInProgress", false);
-          }
-        }, this.session.votingSpeed);
-      }
+      return this.send({
+        type: this.nomination.paused ? "resumeVote" : "pauseVote",
+      });
     },
     stop() {
-      clearInterval(this.voteTimer);
-      this.voteTimer = null;
-      this.$store.commit("session/setVoteInProgress", false);
-      this.$store.commit("session/lockVote", 0);
+      return this.send({ type: "stopVote" });
     },
     finish() {
-      clearInterval(this.voteTimer);
-      this.$store.commit("session/addHistory", this.players);
-      this.$store.commit("session/nomination");
+      // records only votes that ran to the end (the engine default)
+      return this.send({ type: "endNomination", at: Date.now() });
     },
-    vote(vote) {
+    /** Cast the viewer's own vote: `true`/`false` (arrow keys) or 0, 1, 2 (buttons). */
+    async vote(value) {
       if (!this.canVote) return false;
-      const index = this.players.findIndex(
-        (p) => p.id === this.session.playerId,
-      );
-      if (index >= 0 && !!this.session.votes[index] !== vote) {
-        this.$store.commit("session/voteSync", [index, vote]);
-      }
+      const ballot = value === true ? 1 : value === false ? 0 : value;
+      if (ballot === this.currentVote) return false;
+      return this.send({ type: "vote", seat: this.seat, value: ballot });
     },
     setVotingSpeed(diff) {
-      const speed = Math.round(this.session.votingSpeed + diff);
-      if (speed >= 500 && speed <= 4000) {
-        this.$store.commit("session/setVotingSpeed", speed);
-      }
+      const ms = steppedSpeed(this.nomination.speedMs, diff);
+      if (ms !== null) this.send({ type: "setVotingSpeed", ms });
     },
     setMarked() {
-      this.$store.commit("session/setMarkedPlayer", this.session.nomination[1]);
+      this.send({ type: "markSeat", seat: this.nomination.nominee });
     },
     removeMarked() {
-      this.$store.commit("session/setMarkedPlayer", -1);
+      this.send({ type: "markSeat", seat: null });
     },
   },
 };

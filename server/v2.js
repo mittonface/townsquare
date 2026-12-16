@@ -184,7 +184,11 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
     }
   }
 
-  function perform(session, effects) {
+  /**
+   * Perform a command's effects. `origin` is the socket that sent the
+   * command (none for the vote clock's ticks).
+   */
+  function perform(session, effects, origin = null) {
     for (const effect of effects) {
       switch (effect.type) {
         case "notify":
@@ -201,8 +205,11 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
             session.voteTimer = null;
           }
           break;
+        case "analytics":
+          // the browser that acted reports it, timing phases on its own clock
+          if (origin) send(origin, { t: "effect", effect });
+          break;
         default:
-          // analytics: the browser reports its own; the server ignores them
           break;
       }
     }
@@ -333,7 +340,7 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
     if (result.ok) {
       count.applied();
       broadcastViews(session);
-      perform(session, result.effects);
+      perform(session, result.effects, ws);
       send(ws, { t: "result", id, ok: true });
     } else {
       count.rejected();

@@ -1,8 +1,9 @@
 # Game engine
 
-A pure TypeScript module that owns the game state. The same code runs in the browser (offline
-grimoire) and, later, on the server (live games). See [ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md)
-and the [engine design](../docs/design/game-engine.md); progress is tracked in #60.
+A pure TypeScript module that owns the game state. The same code runs in the browser (the
+offline grimoire, `src/game/localClient.ts`) and on the server (live games, `server/v2.js`).
+See [ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md) and the
+[engine design](../docs/design/game-engine.md); progress is tracked in #60.
 
 ```ts
 import { apply, createGame, view } from "./engine/index.ts";
@@ -31,6 +32,17 @@ const myView = view(state, "p1"); // only what p1 may see
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
 | `nightOrder.ts` | `nightOrder(state or view)` (the night sheet) and `nightNumbers` (grimoire badges); pure |
+
+### Effects
+
+`apply` returns effects for the host to perform; the engine never performs them itself. The
+offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are the hosts:
+
+| Effect | Who performs it |
+| --- | --- |
+| `notify` | Plays the role sound for `to`. The server forwards it to that member's sockets only |
+| `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
+| `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
 
 ### Names
 

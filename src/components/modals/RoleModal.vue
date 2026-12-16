@@ -1,10 +1,10 @@
 <template>
-  <Modal class="role" :show="!!isDisplayed" @close="toggleModal('role')">
+  <Modal class="role" :show="isDisplayed" @close="ui.toggleModal('role')">
     <ul class="heading">
       <li>
         <div class="button-group alignment">
           <span
-            v-if="playerIndex >= 0 && players.length"
+            v-if="hasSeat"
             class="button alignment"
             :class="{
               townsfolk: alignment === 'Good',
@@ -18,11 +18,7 @@
       <li>
         <h3>
           Choose a new character for
-          {{
-            playerIndex >= 0 && players.length
-              ? players[playerIndex].name
-              : "bluffing"
-          }}:
+          {{ hasSeat ? seatDisplayName(view, seat) : "bluffing" }}:
         </h3>
       </li>
     </ul>
@@ -30,7 +26,7 @@
       <li
         v-for="role in displayedRoles"
         :class="[role.team, { match: queryMatches(role.name) }]"
-        :key="role.id"
+        :key="role.id || ''"
         @click="setRole(role, getAlignmentIndex(role))"
       >
         <Token :role="role" :alignment-index="getAlignmentIndex(role)" />
@@ -38,7 +34,7 @@
     </ul>
     <div
       class="button-group"
-      v-if="playerIndex >= 0 && otherTravellers.size && !session.isSpectator"
+      v-if="hasSeat && otherTravellers.length && isStoryteller"
     >
       <span
         class="button"
@@ -66,41 +62,68 @@
 </template>
 
 <script>
-import { mapMutations, mapState } from "vuex";
 import Modal from "./Modal";
 import Token from "../Token";
+import { otherTravellers } from "../../../engine/scripts.ts";
+import {
+  alignmentFor,
+  isStoryteller,
+  myNotebook,
+  notebookWithBluff,
+  notebookWithRole,
+  scriptRoles,
+  seatDisplayName,
+  seatToken,
+  sendOrToast,
+  useGame,
+} from "../../game";
+import { useUiStore } from "../../stores/ui";
 
 export default {
   components: { Token, Modal },
-  props: ["playerIndex"],
+  setup() {
+    const game = useGame();
+    return {
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
+  },
+  props: {
+    /** The seat to choose a character for, or null for a bluff slot. */
+    seat: { type: String, default: null },
+    /** The bluff slot (0..2) when `seat` is null. */
+    bluff: { type: Number, default: null },
+  },
   computed: {
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    hasSeat() {
+      return !!this.seat && !!this.view.public.seatsById[this.seat];
+    },
     availableRoles() {
-      const availableRoles = [];
-      const players = this.$store.state.players.players;
-      this.$store.state.roles.forEach((role) => {
-        // don't show bluff roles that are already assigned to players
-        if (
-          this.playerIndex >= 0 ||
-          (this.playerIndex < 0 &&
-            !players.some((player) => player.role.id === role.id))
-        ) {
-          availableRoles.push(role);
-        }
-      });
-      availableRoles.push({});
-      return availableRoles;
+      let roles = scriptRoles(this.view);
+      if (!this.hasSeat) {
+        // don't offer bluffs that are already on a seat
+        const taken = new Set(
+          this.view.public.seats.map((s) => seatToken(this.view, s).role?.id),
+        );
+        roles = roles.filter((role) => !taken.has(role.id));
+      }
+      return [...roles, {}];
+    },
+    otherTravellers() {
+      return otherTravellers(this.view.public.script);
     },
     isDisplayed() {
-      return this.modals.role && this.availableRoles.length;
+      return this.ui.modals.role && (this.hasSeat || this.bluff !== null);
     },
     displayedRoles() {
-      if (this.tab === "editionRoles" || !this.otherTravellers.size)
+      if (this.tab === "editionRoles" || !this.otherTravellers.length)
         return this.availableRoles;
-      else return [...this.otherTravellers.values()];
+      else return this.otherTravellers;
     },
-    ...mapState(["modals", "roles", "session"]),
-    ...mapState("players", ["players"]),
-    ...mapState(["otherTravellers"]),
   },
   data() {
     return {
@@ -110,29 +133,45 @@ export default {
     };
   },
   methods: {
-    setRole(role, alignmentIndex) {
-      if (this.playerIndex < 0) {
-        // assign to bluff slot (index < 0)
-        this.$store.commit("setBluff", {
-          index: this.playerIndex * -1 - 1,
-          role,
-        });
+    seatDisplayName,
+    async setRole(role, alignment) {
+      const roleId = role.id || null;
+      if (!this.hasSeat) {
+        await this.setBluff(role);
+      } else if (this.isStoryteller) {
+        const seat = this.seat;
+        const command = { type: "assignRole", seat, roleId };
+        if (roleId && alignment) command.alignment = alignment;
+        if (!(await this.send(command))) return;
       } else {
-        if (this.session.isSpectator && role.team === "traveller") return;
-        // assign to player
-        const player = this.$store.state.players.players[this.playerIndex];
-        this.$store.commit("players/update", {
-          player,
-          property: "role",
-          value: role,
-        });
-        this.$store.commit("players/update", {
-          player,
-          property: "alignmentIndex",
-          value: alignmentIndex,
+        // a player's guess, in their own notebook
+        if (role.team === "traveller") return;
+        const notebook = myNotebook(this.view);
+        if (!notebook) return;
+        await this.send({
+          type: "saveNotebook",
+          notebook: notebookWithRole(notebook, this.seat, roleId, alignment),
         });
       }
-      this.$store.commit("toggleModal", "role");
+      this.ui.toggleModal("role");
+    },
+    async setBluff(role) {
+      if (this.bluff === null) return;
+      if (this.isStoryteller) {
+        await this.send({
+          type: "setBluff",
+          index: this.bluff,
+          roleId: role.id || null,
+        });
+      } else {
+        // a player's "other characters", in their own notebook
+        const notebook = myNotebook(this.view);
+        if (!notebook) return;
+        await this.send({
+          type: "saveNotebook",
+          notebook: notebookWithBluff(notebook, this.bluff, role.id || null),
+        });
+      }
     },
     toggleAlignment() {
       if (this.alignment === "Regular") this.alignment = "Good";
@@ -140,18 +179,7 @@ export default {
       else this.alignment = "Regular";
     },
     getAlignmentIndex(role) {
-      if (this.alignment === "Evil") {
-        if (role.team === "traveller") return 2;
-        else if (role.team !== "minion" && role.team !== "demon") return 1;
-      }
-      if (
-        this.alignment === "Good" &&
-        (role.team === "traveller" ||
-          role.team === "minion" ||
-          role.team === "demon")
-      )
-        return 1;
-      return 0;
+      return alignmentFor(this.alignment, role.team);
     },
     queryMatches(name) {
       // A search query matches if, after removing all non-word characters,
@@ -177,7 +205,6 @@ export default {
         }
       }
     },
-    ...mapMutations(["toggleModal"]),
   },
   watch: {
     isDisplayed(shown) {
@@ -185,7 +212,7 @@ export default {
         this.tab = "editionRoles";
         this.alignment = "Regular";
         this.query = "";
-        this.$nextTick(() => this.$refs.searchInput.focus());
+        this.$nextTick(() => this.$refs.searchInput?.focus());
       }
     },
   },

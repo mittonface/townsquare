@@ -1,6 +1,13 @@
 import { createApp } from "vue";
+import { createPinia } from "pinia";
 import App from "./App";
-import store from "./store";
+import {
+  configureSession,
+  createGamePlugin,
+  LocalGameClient,
+  SwitchableGameClient,
+} from "./game";
+import { useUiStore } from "./stores/ui";
 import DialogPlugin from "./utils/dialog";
 import { library } from "@fortawesome/fontawesome-svg-core";
 import { fas } from "@fortawesome/free-solid-svg-icons";
@@ -65,8 +72,26 @@ library.add(
   ...faIcons.map((i) => fas["fa" + i]),
   ...fabIcons.map((i) => fab["fa" + i]),
 );
+
+const pinia = createPinia();
+const ui = useUiStore(pinia);
+// the offline grimoire, and the client components use: it follows the live
+// session (a RemoteGameClient) while one is hosted or joined
+const local = new LocalGameClient({ isMuted: () => ui.isMuted });
+const game = new SwitchableGameClient(local);
+const session = configureSession({
+  game,
+  local,
+  // set VITE_WS_URL=ws://localhost:8001/ to use a local server (NODE_ENV=development)
+  url: import.meta.env.VITE_WS_URL || "wss://clocktower.live:8001/",
+  remote: { isMuted: () => ui.isMuted },
+});
+// a share link (#<session>) joins that game
+session.resumeFromUrl();
+
 createApp(App)
   .component("font-awesome-icon", FontAwesomeIcon)
-  .use(store)
+  .use(pinia)
+  .use(createGamePlugin(game))
   .use(DialogPlugin)
   .mount("#root");

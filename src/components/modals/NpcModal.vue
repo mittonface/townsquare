@@ -1,8 +1,8 @@
 <template>
-  <Modal :show="!!isDisplayed" @close="toggleModal('npc')">
+  <Modal :show="isDisplayed" @close="ui.toggleModal('npc')">
     <h3>Choose a {{ type }} character to add to the game:</h3>
     <ul class="tokens">
-      <li v-for="role in displayedRoles" :key="role.id" @click="setNpcs(role)">
+      <li v-for="role in displayedRoles" :key="role.id" @click="addNpc(role)">
         <Token :role="role" />
       </li>
     </ul>
@@ -26,19 +26,27 @@
 </template>
 
 <script>
-import { mapMutations, mapState } from "vuex";
+import { availableNpcs, sendOrToast, useGame } from "../../game";
+import { useUiStore } from "../../stores/ui";
 import Modal from "./Modal";
 import Token from "../Token";
 
 export default {
   components: { Token, Modal },
+  setup() {
+    const game = useGame();
+    return {
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
+  },
   computed: {
-    ...mapState(["modals", "npcs", "otherNpcs", "grimoire"]),
     isDisplayed() {
-      return this.modals.npc && this.availableRoles.length;
+      return !!(this.ui.modals.npc && availableNpcs(this.view).length);
     },
     displayedRoles() {
-      return this.availableRoles(this.type);
+      return availableNpcs(this.view, this.type);
     },
   },
   data() {
@@ -47,27 +55,11 @@ export default {
     };
   },
   methods: {
-    availableRoles(type) {
-      const characters = [];
-      this.otherNpcs.forEach((role) => {
-        // don't show npcs that are already in play
-        if (
-          (((!type || type === "fabled") && role.team === "fabled") ||
-            ((!type || type === "loric") && role.team === "loric")) &&
-          !this.npcs.some((npc) => npc.id === role.id)
-        ) {
-          characters.push(role);
-        }
-      });
-      return characters;
+    async addNpc(role) {
+      if (await this.send({ type: "addNpc", roleId: role.id })) {
+        this.ui.toggleModal("npc");
+      }
     },
-    setNpcs(role) {
-      this.$store.commit("setNpcs", {
-        npcs: role,
-      });
-      this.$store.commit("toggleModal", "npc");
-    },
-    ...mapMutations(["toggleModal"]),
   },
 };
 </script>

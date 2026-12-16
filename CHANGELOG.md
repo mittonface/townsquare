@@ -1,7 +1,16 @@
 # Release Notes
 
 ### Unreleased
-- Upgraded the app from Vue 2.7 (end of life) to Vue 3, with Vuex 4 and vue-fontawesome 3
+- Rebuilt the game on a shared game engine that runs in the browser for your own grimoire and on the server for live games. The server now holds the live game: each player's browser receives only what that player may see, so other players' characters, reminders, bluffs and the vote history never reach them
+- Live sessions reconnect by themselves: a dropped connection is retried (the session icon shows that it is reconnecting), and reloading the page, as the storyteller or as a player, rejoins the same game with every seat, character and vote intact. Players who open a link before the storyteller has started the session wait until it starts
+- The vote clock runs on the server, so every player sees the same vote even if the storyteller's browser is slow or reloads mid-vote
+- "Secret Vote" now keeps votes secret on the wire too: during a secret vote each player's browser receives only their own hand, not just a hidden display, and the storyteller sees everyone's
+- Seats no longer need names: a claimed seat shows its player's name, and the name the storyteller types when adding a seat is only a label for an empty seat. Players can rename themselves while self-naming is on
+- Each player's grimoire notes (characters, alignments and reminders they put on other seats, and their "other characters") are kept in a private notebook that only they can see, and survive reloads. "Clear All" clears them
+- The storyteller can free a claimed seat ("Empty Seat" in the seat menu) without removing the player from the session
+- New game state format for import and export (Game State JSON): script, Fabled/Loric, seats and grimoire in one object, imported in a single step. Exports from earlier versions no longer load, and a grimoire saved in the browser by an earlier version starts fresh
+- Choosing an edition or loading a custom script closes the edition window again
+- Upgraded the app from Vue 2.7 (end of life) to Vue 3, with Pinia for UI state and vue-fontawesome 3
 - Fixed stored XSS through night reminder text and custom image URLs: reminders are HTML-escaped before formatting, and image URLs are quoted in CSS `url()`
 - Fixed custom scripts: bare string ids are accepted, reloading an edited script uses the new definitions, and players now receive homebrew jinxes, special and flavor
 - Switched the build from Vue CLI (webpack) to Vite; the dev server starts in about a second and production builds take about a second
@@ -27,7 +36,8 @@
 - The server now rejects malformed session and player ids, drops malformed messages, and closes connections that send messages over 1 MiB instead of relaying them to everyone
 - The server no longer logs message contents (which included every player's secret role) or IP addresses; logs are now JSON lines with levels (`LOG_LEVEL`)
 - Fixed the server keeping every closed connection in memory until the whole session ended
-- The server's rate limit now allows short bursts (a token bucket), and a rate-limited client reconnects instead of leaving the session with an error; the server uses distinct close codes for duplicate hosts (4001), failed player secrets (4002) and rate limiting (4003)
+- The server's rate limit now allows short bursts (a token bucket), and a rate-limited client reconnects instead of leaving the session with an error; the server uses distinct close codes for failed player secrets (4002), rate limiting (4003), sessions nobody hosts yet (4004) and a second storyteller (4005)
+- The server speaks only the new live game protocol at `/v2/<session>`; the old message relay is gone, so browsers still running an older version of the app can't join live games until they reload
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON

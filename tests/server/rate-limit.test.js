@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
-import { startServer, delay } from "./helpers.js";
+import { startServer, delay, makePlayerIdentity } from "./helpers.js";
 
 const require = createRequire(import.meta.url);
 const { createTokenBucket } = require("../../server/server.js");
@@ -13,7 +13,7 @@ const PER_SECOND = 20;
 
 let server;
 let n = 0;
-const channel = () => `rate${++n}`;
+const session = () => `rate${++n}`;
 
 beforeAll(async () => {
   server = await startServer({
@@ -24,9 +24,18 @@ afterAll(async () => {
   await server?.stop();
 });
 
+const ping = (client) => client.send({ t: "ping" });
+
 async function spam(client, count) {
-  for (let i = 0; i < count; i++) client.send("chat", i);
+  for (let i = 0; i < count; i++) ping(client);
   return client.closed;
+}
+
+/** Wait for `count` pongs on `client`. */
+async function pongs(client, count) {
+  for (let i = 0; i < count; i++) {
+    expect(await client.next((m) => m.t === "pong")).toEqual({ t: "pong" });
+  }
 }
 
 describe("createTokenBucket", () => {
@@ -55,76 +64,76 @@ describe("createTokenBucket", () => {
 });
 
 describe("rate limit", () => {
-  it("relays a burst within the budget", async () => {
-    const ch = channel();
-    const a = await server.connect(ch, "alice");
-    const b = await server.connect(ch, "bob");
-    for (let i = 0; i < BURST; i++) a.send("chat", i);
-    for (let i = 0; i < BURST; i++) {
-      expect(await b.next()).toEqual(["chat", i]);
-    }
+  it("serves a burst within the budget", async () => {
+    const a = await server.connect(session());
+    for (let i = 0; i < BURST; i++) ping(a);
+    await pongs(a, BURST);
     expect(a.isOpen).toBe(true);
   });
 
   it("closes the socket with 4003 when the budget is exceeded", async () => {
-    const ch = channel();
-    const a = await server.connect(ch, "alice");
-    const b = await server.connect(ch, "bob");
+    const id = session();
+    const a = await server.connect(id);
+    const b = await server.connect(id);
     const { code } = await spam(a, BURST * 4);
     expect(code).toBe(4003);
     expect(b.isOpen).toBe(true);
   });
 
-  it("does not relay messages over the budget", async () => {
-    const ch = channel();
-    const a = await server.connect(ch, "alice");
-    const b = await server.connect(ch, "bob");
+  it("does not serve messages over the budget", async () => {
+    const a = await server.connect(session());
     await spam(a, BURST * 4);
-    await delay(50);
-    expect(b.messages.length).toBeLessThanOrEqual(BURST + 1);
+    expect(a.messages.filter((m) => m.t === "pong").length).toBeLessThanOrEqual(
+      BURST,
+    );
   });
 
   it("allows a steady rate below the refill rate indefinitely", async () => {
-    const ch = channel();
-    const a = await server.connect(ch, "alice");
-    const b = await server.connect(ch, "bob");
+    const a = await server.connect(session());
     // 3x the burst, at half the refill rate
     const total = BURST * 3;
     for (let i = 0; i < total; i++) {
-      a.send("chat", i);
+      ping(a);
       await delay(1000 / (PER_SECOND / 2));
     }
-    for (let i = 0; i < total; i++) {
-      expect(await b.next()).toEqual(["chat", i]);
-    }
+    await pongs(a, total);
     expect(a.isOpen).toBe(true);
   });
 
   it("gives each connection its own bucket", async () => {
-    const ch = channel();
-    const a = await server.connect(ch, "alice");
-    const b = await server.connect(ch, "bob");
+    const id = session();
+    const a = await server.connect(id);
+    const b = await server.connect(id);
     await spam(a, BURST * 4);
     // bob's own full budget, even though alice just ran out
-    for (let i = 0; i < BURST; i++) b.send("chat", i);
-    const c = await server.connect(ch, "carol");
-    c.send("marker", 2);
-    expect(await b.next((m) => m[0] === "marker")).toEqual(["marker", 2]);
+    for (let i = 0; i < BURST; i++) ping(b);
+    await pongs(b, BURST);
     expect(b.isOpen).toBe(true);
   });
 });
 
 describe("close codes", () => {
-  it("closes a duplicate host with 4001", async () => {
-    const ch = channel();
-    await server.connect(ch, "host");
-    const dupe = await server.connect(ch, "host");
-    expect((await dupe.closed).code).toBe(4001);
+  it("closes a member with a bad secret with 4002", async () => {
+    const { playerId } = await makePlayerIdentity();
+    const other = await makePlayerIdentity();
+    const fake = await server.connect(session());
+    fake.send({
+      t: "join",
+      member: { id: playerId, secret: other.playerSecret, name: "x" },
+      as: "player",
+    });
+    expect((await fake.closed).code).toBe(4002);
   });
 
-  it("closes a player with a bad secret with 4002", async () => {
-    const fake = await server.connect(channel(), "__s_fake", { secret: "x" });
-    expect((await fake.closed).code).toBe(4002);
+  it("closes a player joining a session nobody hosts with 4004", async () => {
+    const { playerId, playerSecret } = await makePlayerIdentity();
+    const player = await server.connect(session());
+    player.send({
+      t: "join",
+      member: { id: playerId, secret: playerSecret, name: "x" },
+      as: "player",
+    });
+    expect((await player.closed).code).toBe(4004);
   });
 });
 

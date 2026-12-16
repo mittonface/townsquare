@@ -1,6 +1,8 @@
 {
-  // Type-checks the engine (and its tests). The engine uses only erasable
-  // TypeScript, so Vite, Vitest and Node (type stripping) run it directly.
+  // Type-checks the engine, the app's TypeScript (src/game, src/stores) and
+  // their tests. Everything uses only erasable TypeScript, so Vite, Vitest and
+  // Node (type stripping) run it directly. Plain .js files can be imported
+  // from TypeScript but aren't checked.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -14,7 +16,16 @@
     "resolveJsonModule": true,
     "noUncheckedIndexedAccess": false,
     "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": false,
+    "paths": { "@/*": ["./src/*"] },
     "types": []
   },
-  "include": ["engine/**/*.ts", "tests/engine/**/*.ts"]
+  "include": [
+    "engine/**/*.ts",
+    "src/**/*.ts",
+    "tests/engine/**/*.ts",
+    "tests/unit/**/*.ts",
+    "tests/helpers/**/*.ts"
+  ]
 }

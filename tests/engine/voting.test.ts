@@ -23,6 +23,17 @@ const schedule = (afterMs: number): Effect => ({
 const cancel: Effect = { type: "voteClock", action: "cancel" };
 
 describe("voting", () => {
+  it("reports a nomination for analytics", () => {
+    const r = run(seatedGame(), st, {
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s2",
+    });
+    expect(r.effects).toEqual([
+      { type: "analytics", event: "nomination", params: { edition: "tb" } },
+    ]);
+  });
+
   it("lets players vote only for their own seat", () => {
     const s = nominated();
     expect(apply(s, as("p1"), { type: "vote", seat: "s1", value: 1 }).ok).toBe(

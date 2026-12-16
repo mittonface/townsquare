@@ -34,7 +34,7 @@ describe("createServer", () => {
 
   it("close() closes open sockets with 1001 so clients reconnect", async () => {
     const server = await startServer();
-    const a = await server.connect("life1", "alice");
+    const a = await server.connect("life1");
     await server.close();
     const { code } = await a.closed;
     expect(code).toBe(1001);

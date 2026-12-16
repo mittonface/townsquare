@@ -5,65 +5,63 @@
       :class="['edition-' + edition.id]"
       :style="{
         backgroundImage: cssUrl(
-          edition.logo && grimoire.isImageOptIn
+          edition.logo && ui.isImageOptIn
             ? edition.logo
             : editionUrl(edition.id),
         ),
       }"
     ></li>
-    <li v-if="players.length - teams.traveller < 5">
-      Please add more players!
-    </li>
+    <li v-if="!stats.setup">Please add more players!</li>
     <li>
       <span class="meta" v-if="!(edition.isOfficial || edition.hideTitle)">
         {{ edition.name }}
         {{ edition.author ? "by " + edition.author : "" }}
       </span>
       <span>
-        {{ players.length }} <font-awesome-icon class="players" icon="users" />
+        {{ stats.seats }} <font-awesome-icon class="players" icon="users" />
       </span>
       <span>
-        {{ teams.alive }}
+        {{ stats.alive }}
         <font-awesome-icon class="alive" icon="heartbeat" />
       </span>
       <span>
-        {{ teams.votes }} <font-awesome-icon class="votes" icon="vote-yea" />
+        {{ stats.votes }} <font-awesome-icon class="votes" icon="vote-yea" />
       </span>
     </li>
-    <li v-if="players.length - teams.traveller >= 5">
+    <li v-if="stats.setup">
       <span>
-        {{ teams.townsfolk }}
+        {{ stats.setup.townsfolk }}
         <font-awesome-icon class="townsfolk" icon="user-friends" />
       </span>
       <span>
-        {{ teams.outsider }}
+        {{ stats.setup.outsider }}
         <font-awesome-icon
           class="outsider"
-          :icon="teams.outsider > 1 ? 'user-friends' : 'user'"
+          :icon="stats.setup.outsider > 1 ? 'user-friends' : 'user'"
         />
       </span>
       <span>
-        {{ teams.minion }}
+        {{ stats.setup.minion }}
         <font-awesome-icon
           class="minion"
-          :icon="teams.minion > 1 ? 'user-friends' : 'user'"
+          :icon="stats.setup.minion > 1 ? 'user-friends' : 'user'"
         />
       </span>
       <span>
-        {{ teams.demon }}
+        {{ stats.setup.demon }}
         <font-awesome-icon
           class="demon"
-          :icon="teams.demon > 1 ? 'user-friends' : 'user'"
+          :icon="stats.setup.demon > 1 ? 'user-friends' : 'user'"
         />
       </span>
-      <span v-if="teams.traveller">
-        {{ teams.traveller }}
+      <span v-if="stats.travellers">
+        {{ stats.travellers }}
         <font-awesome-icon
           class="traveller"
-          :icon="teams.traveller > 1 ? 'user-friends' : 'user'"
+          :icon="stats.travellers > 1 ? 'user-friends' : 'user'"
         />
       </span>
-      <span v-if="grimoire.isNight">
+      <span v-if="view.public.phase.time === 'night'">
         Night phase
         <font-awesome-icon :icon="['fas', 'cloud-moon']" />
       </span>
@@ -73,29 +71,21 @@
 
 <script>
 import cssUrl from "../utils/cssUrl";
-import gameJSON from "./../counts.json";
-import { mapState } from "vuex";
 import { editionUrl } from "../utils/assets";
+import { townStats, useGame } from "../game";
+import { useUiStore } from "../stores/ui";
 
 export default {
+  setup() {
+    return { view: useGame().view, ui: useUiStore() };
+  },
   computed: {
-    teams: function () {
-      const { players } = this.$store.state.players;
-      const nonTravellers = this.$store.getters["players/nonTravellers"];
-      const alive = players.filter((player) => player.isDead !== true).length;
-      return {
-        ...gameJSON[nonTravellers - 5],
-        traveller: players.length - nonTravellers,
-        alive,
-        votes:
-          alive +
-          players.filter(
-            (player) => player.isDead === true && player.isVoteless !== true,
-          ).length,
-      };
+    stats() {
+      return townStats(this.view);
     },
-    ...mapState(["edition", "grimoire"]),
-    ...mapState("players", ["players"]),
+    edition() {
+      return this.view.public.script.edition;
+    },
   },
   methods: {
     cssUrl,

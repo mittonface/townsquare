@@ -2,13 +2,13 @@
   <Modal
     class="night-reference"
     :class="{
-      storyteller: !session.isSpectator,
+      storyteller: isStoryteller,
     }"
-    @close="toggleModal('nightOrder')"
-    :show="modals.nightOrder && roles.size > 0"
+    @close="ui.toggleModal('nightOrder')"
+    :show="ui.modals.nightOrder && sheet.roles > 0"
   >
     <font-awesome-icon
-      @click="toggleModal('reference')"
+      @click="ui.toggleModal('reference')"
       icon="address-card"
       class="toggle"
       title="Show Character Reference"
@@ -22,11 +22,7 @@
     <div class="night">
       <ul class="first">
         <li class="headline">First Night</li>
-        <li
-          v-for="role in rolesFirstNight"
-          :key="role.name"
-          :class="[role.team]"
-        >
+        <li v-for="role in sheet.first" :key="role.id" :class="[role.team]">
           <span class="name">
             {{ role.name }}
             <span class="player" v-if="role.players.length">
@@ -34,22 +30,23 @@
               <small
                 v-for="(player, index) in role.players"
                 :class="{ dead: player.isDead }"
-                :key="index"
+                :key="player.seat"
               >
-                <template v-if="!session.isSpectator">
-                  <div class="option" @click="setResponded(player, role.id)">
+                <template v-if="isStoryteller">
+                  <div
+                    class="option"
+                    @click="setResponded(player.seat, role.id, role)"
+                  >
                     {{ player.name }}
                     <font-awesome-icon
                       :icon="[
                         'fas',
-                        !!player.hasResponded[role.id]
-                          ? 'check-square'
-                          : 'square',
+                        role.responded[player.seat] ? 'check-square' : 'square',
                       ]"
                     />
                   </div>
                 </template>
-                <template v-if="session.isSpectator">{{
+                <template v-else>{{
                   player.name + (role.players.length > index + 1 ? "," : "")
                 }}</template>
               </small>
@@ -64,18 +61,14 @@
           ></span>
           <span
             class="reminder"
-            v-if="role.firstNightReminder"
-            v-html="formatNightReminder(role.firstNightReminder)"
+            v-if="role.reminder"
+            v-html="formatNightReminder(role.reminder)"
           />
         </li>
       </ul>
       <ul class="other">
         <li class="headline">Other Nights</li>
-        <li
-          v-for="role in rolesOtherNight"
-          :key="role.name"
-          :class="[role.team]"
-        >
+        <li v-for="role in sheet.other" :key="role.id" :class="[role.team]">
           <span
             class="icon"
             v-if="role.id"
@@ -90,22 +83,23 @@
               <small
                 v-for="(player, index) in role.players"
                 :class="{ dead: player.isDead }"
-                :key="index"
+                :key="player.seat"
               >
-                <template v-if="!session.isSpectator">
-                  <div class="option" @click="setResponded(player, role.id)">
+                <template v-if="isStoryteller">
+                  <div
+                    class="option"
+                    @click="setResponded(player.seat, role.id, role)"
+                  >
                     <font-awesome-icon
                       :icon="[
                         'fas',
-                        !!player.hasResponded[role.id]
-                          ? 'check-square'
-                          : 'square',
+                        role.responded[player.seat] ? 'check-square' : 'square',
                       ]"
                     />
                     {{ player.name }}
                   </div>
                 </template>
-                <template v-if="session.isSpectator">{{
+                <template v-else>{{
                   player.name + (role.players.length > index + 1 ? "," : "")
                 }}</template>
               </small>
@@ -113,8 +107,8 @@
           </span>
           <span
             class="reminder"
-            v-if="role.otherNightReminder"
-            v-html="formatNightReminder(role.otherNightReminder)"
+            v-if="role.reminder"
+            v-html="formatNightReminder(role.reminder)"
           />
         </li>
       </ul>
@@ -126,219 +120,115 @@
 import formatNightReminder from "../../utils/formatNightReminder";
 import cssUrl from "../../utils/cssUrl";
 import Modal from "./Modal";
-import { mapGetters, mapMutations, mapState } from "vuex";
 import { nightMarkerUrl } from "../../utils/assets";
+import { getImage } from "../../utils/roleImage";
+import {
+  isStoryteller,
+  roleById,
+  scriptRoles,
+  seatName,
+  sendOrToast,
+  useGame,
+  viewNightOrder,
+} from "../../game";
+import { useUiStore } from "../../stores/ui";
+
+// What the engine's night order leaves to the sheet: the markers' wording.
+const MARKERS = {
+  dusk: {
+    name: "Dusk",
+    firstNightReminder: "Start the Night Phase.",
+    otherNightReminder: "Start the Night Phase.",
+  },
+  dawn: {
+    name: "Dawn",
+    firstNightReminder: "Wait a few seconds. End the Night Phase.",
+    otherNightReminder: "Wait for a few seconds. End the Night Phase.",
+  },
+  minioninfo: {
+    name: "Minion info",
+    team: "minion",
+    firstNightReminder:
+      "If there are 7 or more players, wake all Minions: Show the *THIS IS THE DEMON* token. Point to the Demon. Show the *THESE ARE YOUR MINIONS* token. Point to the other Minions.",
+  },
+  demoninfo: {
+    name: "Demon info & bluffs",
+    team: "demon",
+    firstNightReminder:
+      "If there are 7 or more players, wake the Demon: Show the *THESE ARE YOUR MINIONS* token. Point to all Minions. Show the *THESE CHARACTERS ARE NOT IN PLAY* token. Show 3 not-in-play good character tokens.",
+  },
+};
 
 export default {
   components: {
     Modal,
   },
+  setup() {
+    const game = useGame();
+    return {
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
+  },
   computed: {
-    rolesFirstNight: function () {
-      const rolesFirstNight = [];
-      // add dusk and dawn to first night order sheet
-      const duskIndex = this.edition.firstNight
-        ? this.edition.firstNight.indexOf("dusk") + 1
-        : this.getFirstNightOrder("dusk");
-      const dawnIndex = this.edition.firstNight
-        ? this.edition.firstNight.indexOf("dawn") + 1
-        : this.getFirstNightOrder("dawn");
-      if (duskIndex > 0) {
-        rolesFirstNight.push({
-          id: "dusk",
-          name: "Dusk",
-          firstNight: duskIndex,
-          firstNightReminder: "Start the Night Phase.",
-          players: [],
-        });
-      }
-      if (dawnIndex > 0) {
-        rolesFirstNight.push({
-          id: "dawn",
-          name: "Dawn",
-          firstNight: dawnIndex,
-          firstNightReminder: "Wait a few seconds. End the Night Phase.",
-          players: [],
-        });
-      }
-      // add minion / demon infos to night order sheet
-      if (this.players.length > 6) {
-        const minionIndex = this.edition.firstNight
-          ? this.edition.firstNight.indexOf("minioninfo") + 1
-          : this.getFirstNightOrder("minioninfo");
-        const demonIndex = this.edition.firstNight
-          ? this.edition.firstNight.indexOf("demoninfo") + 1
-          : this.getFirstNightOrder("demoninfo");
-        if (minionIndex > 0) {
-          rolesFirstNight.push({
-            id: "minioninfo",
-            name: "Minion info",
-            firstNight: minionIndex,
-            team: "minion",
-            players: this.players.filter((p) => p.role.team === "minion"),
-            firstNightReminder:
-              "If there are 7 or more players, wake all Minions: Show the *THIS IS THE DEMON* token. Point to the Demon. Show the *THESE ARE YOUR MINIONS* token. Point to the other Minions.",
-          });
-        }
-        if (demonIndex > 0) {
-          rolesFirstNight.push({
-            id: "demoninfo",
-            name: "Demon info & bluffs",
-            firstNight: demonIndex,
-            team: "demon",
-            players: this.players.filter((p) => p.role.team === "demon"),
-            firstNightReminder:
-              "If there are 7 or more players, wake the Demon: Show the *THESE ARE YOUR MINIONS* token. Point to all Minions. Show the *THESE CHARACTERS ARE NOT IN PLAY* token. Show 3 not-in-play good character tokens.",
-          });
-        }
-      }
-      const adjustedRoles = new Map(this.roles);
-      adjustedRoles.forEach((role) => {
-        if (this.edition.firstNight) {
-          const newFirstNight = this.edition.firstNight.indexOf(role.id) + 1;
-          role = Object.assign({}, role, { firstNight: newFirstNight });
-        }
-        const players = this.players.filter((p) => p.role.id === role.id);
-        if (role.firstNight && (role.team !== "traveller" || players.length)) {
-          rolesFirstNight.push(Object.assign({ players }, role));
-        }
-      });
-      this.otherTravellers.forEach((role) => {
-        const players = this.players.filter((p) => p.role.id === role.id);
-        if (role.firstNight && players.length) {
-          const newFirstNight = this.edition.firstNight
-            ? this.edition.firstNight.indexOf("dusk") + 1.2
-            : role.firstNight;
-          rolesFirstNight.push(
-            Object.assign({ players }, role, { firstNight: newFirstNight }),
-          );
-        }
-      });
-      this.npcs
-        .filter(
-          (npc) =>
-            npc.firstNight ||
-            (this.edition.firstNight &&
-              this.edition.firstNight.includes(npc.id)),
-        )
-        .forEach((npc) => {
-          const newFirstNight = this.edition.firstNight
-            ? this.edition.firstNight.includes(npc.id)
-              ? this.edition.firstNight.indexOf(npc.id) + 1
-              : this.edition.firstNight.indexOf("dusk") + 1.1
-            : npc.firstNight;
-          rolesFirstNight.push(
-            Object.assign({ players: [] }, npc, { firstNight: newFirstNight }),
-          );
-        });
-      rolesFirstNight.sort((a, b) => a.firstNight - b.firstNight);
-      return rolesFirstNight;
+    isStoryteller() {
+      return isStoryteller(this.view);
     },
-    rolesOtherNight: function () {
-      const rolesOtherNight = [];
-      // add dusk and dawn to other night order sheet
-      const duskIndex = this.edition.otherNight
-        ? this.edition.otherNight.indexOf("dusk") + 1
-        : this.getOtherNightOrder("dusk");
-      const dawnIndex = this.edition.otherNight
-        ? this.edition.otherNight.indexOf("dawn") + 1
-        : this.getOtherNightOrder("dawn");
-      if (duskIndex > 0) {
-        rolesOtherNight.push({
-          id: "dusk",
-          name: "Dusk",
-          otherNight: duskIndex,
-          otherNightReminder: "Start the Night Phase.",
-          players: [],
-        });
-      }
-      if (dawnIndex > 0) {
-        rolesOtherNight.push({
-          id: "dawn",
-          name: "Dawn",
-          otherNight: dawnIndex,
-          otherNightReminder: "Wait for a few seconds. End the Night Phase.",
-          players: [],
-        });
-      }
-      const adjustedRoles = new Map(this.roles);
-      adjustedRoles.forEach((role) => {
-        if (this.edition.otherNight) {
-          const newOtherNight = this.edition.otherNight.indexOf(role.id) + 1;
-          role = Object.assign({}, role, { otherNight: newOtherNight });
-        }
-        const players = this.players.filter((p) => p.role.id === role.id);
-        if (role.otherNight && (role.team !== "traveller" || players.length)) {
-          rolesOtherNight.push(Object.assign({ players }, role));
-        }
-      });
-      this.otherTravellers.forEach((role) => {
-        const players = this.players.filter((p) => p.role.id === role.id);
-        if (role.otherNight && players.length) {
-          const newOtherNight = this.edition.otherNight
-            ? this.edition.otherNight.indexOf("dusk") + 1.2
-            : role.otherNight;
-          rolesOtherNight.push(
-            Object.assign({ players }, role, { otherNight: newOtherNight }),
-          );
-        }
-      });
-      this.npcs
-        .filter(
-          (npc) =>
-            npc.otherNight ||
-            (this.edition.otherNight &&
-              this.edition.otherNight.includes(npc.id)),
-        )
-        .forEach((npc) => {
-          const newOtherNight = this.edition.otherNight
-            ? this.edition.otherNight.includes(npc.id)
-              ? this.edition.otherNight.indexOf(npc.id) + 1
-              : this.edition.otherNight.indexOf("dusk") + 1.1
-            : npc.otherNight;
-          rolesOtherNight.push(
-            Object.assign({ players: [] }, npc, { otherNight: newOtherNight }),
-          );
-        });
-      rolesOtherNight.sort((a, b) => a.otherNight - b.otherNight);
-      return rolesOtherNight;
+    edition() {
+      return this.view.public.script.edition;
     },
-    ...mapGetters(["getImage", "getFirstNightOrder", "getOtherNightOrder"]),
-    ...mapState([
-      "roles",
-      "otherTravellers",
-      "modals",
-      "edition",
-      "grimoire",
-      "session",
-      "npcs",
-    ]),
-    ...mapState("players", ["players"]),
+    /** The engine's night order, as rows the template renders. */
+    sheet() {
+      const order = viewNightOrder(this.view);
+      const progress = this.view.grimoire?.nightProgress ?? {};
+      const row = (entry, night) => {
+        const reminderKey = night + "Reminder";
+        const marker = MARKERS[entry.id];
+        const role = marker ? undefined : roleById(this.view, entry.id);
+        const info = marker ?? role;
+        if (!info) return null;
+        return {
+          id: entry.id,
+          name: info.name,
+          team: info.team,
+          image: role,
+          reminder: info[reminderKey],
+          players: entry.seats.map((seat) => ({
+            seat,
+            name: seatName(this.view, seat),
+            isDead: !!this.view.public.seatsById[seat]?.isDead,
+          })),
+          responded: Object.fromEntries(
+            entry.seats.map((seat) => [seat, !!progress[seat]?.[entry.id]]),
+          ),
+        };
+      };
+      const rows = (entries, night) =>
+        entries.map((entry) => row(entry, night)).filter(Boolean);
+      return {
+        roles: scriptRoles(this.view).length,
+        first: rows(order.first, "firstNight"),
+        other: rows(order.other, "otherNight"),
+      };
+    },
   },
   methods: {
     formatNightReminder,
     cssUrl,
-    getNightOrderImage(role) {
-      if (
-        role.id === "dusk" ||
-        role.id === "dawn" ||
-        role.id === "minioninfo" ||
-        role.id === "demoninfo"
-      ) {
-        return nightMarkerUrl(role.id);
-      }
-      return this.getImage(role, 0);
+    getNightOrderImage(row) {
+      return row.image
+        ? getImage(row.image, 0, this.ui)
+        : nightMarkerUrl(row.id);
     },
-    setResponded(player, roleId) {
-      const hasResponded = { ...player.hasResponded };
-      hasResponded[roleId] = !hasResponded[roleId];
-      this.$store.commit("players/update", {
-        player: player,
-        property: "hasResponded",
-        value: hasResponded,
+    async setResponded(seat, roleId, row) {
+      await this.send({
+        type: "setNightResponded",
+        seat,
+        roleId,
+        responded: !row.responded[seat],
       });
     },
-    ...mapMutations(["toggleModal"]),
   },
 };
 </script>

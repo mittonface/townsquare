@@ -25,9 +25,9 @@
     "@fortawesome/free-brands-svg-icons": "^5.15.1",
     "@fortawesome/free-solid-svg-icons": "^5.15.1",
     "@fortawesome/vue-fontawesome": "^3.3.3",
+    "pinia": "^3.0.4",
     "sass": "^1.69.5",
-    "vue": "^3.5.47",
-    "vuex": "^4.1.0"
+    "vue": "^3.5.47"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

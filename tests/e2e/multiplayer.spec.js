@@ -1,49 +1,83 @@
-// Multiplayer smoke tests: one Storyteller and two players, each in their own
-// browser context, talking through the local WebSocket server.
+// Multiplayer tests: one Storyteller and two players, each in their own
+// browser context, playing a live game through the local server (/v2).
 const { test, expect } = require("@playwright/test");
 const {
   uniqueSessionId,
   openPerson,
-  answerDialog,
   shortcut,
   seats,
-  seat,
   sessionIndicator,
+  seat,
   hostSession,
+  joinByLink,
+  reload,
   addPlayers,
   seatMenu,
   claimSeat,
   roleName,
+  passOutCharacters,
+  receivedViews,
 } = require("./helpers");
 
 // the roles modal requires at least 5 (non-traveller) players
 const NAMES = ["Alice", "Bob", "Carol", "Dave", "Eve"];
 
 /**
- * ST hosts a fresh session with five seats; Alice and Bob join from their own
- * browser contexts and claim their seats.
+ * ST hosts a fresh session from the menu and adds five seats; Alice and Bob
+ * open the share link in their own browser contexts and claim their seats.
  */
 async function setupGame(browser) {
-  const sessionId = uniqueSessionId();
   const st = await openPerson(browser);
-  await hostSession(st, sessionId);
+  const link = await hostSession(st, uniqueSessionId());
   await addPlayers(st, NAMES);
 
-  const alice = await openPerson(browser, sessionId);
-  const bob = await openPerson(browser, sessionId);
+  const alice = await joinByLink(browser, link);
+  const bob = await joinByLink(browser, link);
   await claimSeat(alice, "Alice");
   await claimSeat(bob, "Bob");
 
-  return { sessionId, st, alice, bob };
+  return { link, st, alice, bob };
+}
+
+/** The character on every seat, as the storyteller sees it. */
+async function grimoire(st) {
+  const roles = {};
+  for (const name of NAMES) {
+    roles[name] = await roleName(seat(st, name));
+    expect(roles[name], `ST sees a character for ${name}`).not.toBe("");
+  }
+  return roles;
+}
+
+/** `player` sees their own character (from `roles`) and nobody else's. */
+async function expectOnlyOwnCharacter(player, own, roles) {
+  await expect
+    .poll(() => roleName(seat(player, own)), {
+      message: `${own} sees their character`,
+    })
+    .toBe(roles[own]);
+  for (const name of NAMES.filter((n) => n !== own)) {
+    expect(
+      await roleName(seat(player, name)),
+      `${own} must not see ${name}'s character`,
+    ).toBe("");
+  }
+}
+
+/** A claimed seat, as the storyteller sees it: a chair, connected. */
+async function expectSeated(st, name) {
+  const chair = seat(st, name).locator("svg.seat");
+  await expect(chair).toBeVisible();
+  await expect(chair).not.toHaveClass(/disconnected/);
 }
 
 test.afterEach(async ({ browser }) => {
-  const nativeDialogs = browser
-    .contexts()
-    .flatMap((context) => context.pages())
-    .flatMap((page) => page.nativeDialogs || []);
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
+  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
   for (const context of browser.contexts()) await context.close();
   expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
+  expect(pageErrors, "no uncaught errors").toEqual([]);
 });
 
 test("players claim seats and only see their own distributed character", async ({
@@ -54,64 +88,26 @@ test("players claim seats and only see their own distributed character", async (
   // players see the ST's town square
   for (const player of [alice, bob]) {
     await expect(seats(player)).toHaveCount(NAMES.length);
-    await expect(sessionIndicator(player)).toHaveClass(/spectator/);
   }
 
-  // ST sees both players connected in their claimed seats.
-  // (The ST's "other players" counter is not asserted: it over-counts by one
-  // after a seat claim because _updateSeat calls _handlePing with the wrong
-  // argument shape, registering a bogus "true" player.)
-  for (const name of ["Alice", "Bob"]) {
-    const chair = seat(st, name).locator("svg.seat");
-    await expect(chair).toBeVisible();
-    await expect(chair).not.toHaveClass(/disconnected/);
-  }
+  // ST sees both players connected in their claimed seats, the rest empty
+  await expectSeated(st, "Alice");
+  await expectSeated(st, "Bob");
   await expect(seat(st, "Carol").locator("svg.seat")).toHaveCount(0);
+  // the ST's counter shows the two connected players
+  await expect(sessionIndicator(st)).toHaveText("2");
 
   // players each see the other's seat as taken
   await expect(seat(alice, "Bob").locator("svg.seat")).toBeVisible();
   await expect(seat(bob, "Alice").locator("svg.seat")).toBeVisible();
 
   // ST chooses characters and passes them out
-  await shortcut(st, "c");
-  const modal = st.getByRole("dialog");
-  await expect(modal).toContainText(`Select the characters for 5 players`);
-  // the random selection may include a character that can't be passed out
-  // (e.g. the Drunk); reshuffle until it doesn't
-  for (let i = 0; i < 30; i++) {
-    if (!(await modal.locator(".illegal.warning").isVisible())) break;
-    await modal.getByText("Shuffle characters").click();
-  }
-  await expect(modal.locator(".illegal.warning")).toBeHidden();
-  await modal.getByText(/Pass out 5 characters randomly/).click();
-  // "some players have not yet taken their seats" confirm
-  await answerDialog(st, true);
-  await expect(modal).toBeHidden();
-
-  // the ST grimoire now has a character on every seat
-  const stRoles = {};
-  for (const name of NAMES) {
-    stRoles[name] = await roleName(seat(st, name));
-    expect(stRoles[name], `ST sees a character for ${name}`).not.toBe("");
-  }
+  await passOutCharacters(st, NAMES.length);
+  const roles = await grimoire(st);
 
   // each player sees exactly their own character, and nobody else's
-  for (const [player, own] of [
-    [alice, "Alice"],
-    [bob, "Bob"],
-  ]) {
-    await expect
-      .poll(() => roleName(seat(player, own)), {
-        message: `${own} receives their character`,
-      })
-      .toBe(stRoles[own]);
-    for (const name of NAMES.filter((n) => n !== own)) {
-      expect(
-        await roleName(seat(player, name)),
-        `${own} must not see ${name}'s character`,
-      ).toBe("");
-    }
-  }
+  await expectOnlyOwnCharacter(alice, "Alice", roles);
+  await expectOnlyOwnCharacter(bob, "Bob", roles);
 });
 
 test("a nomination and vote are seen consistently by all clients", async ({
@@ -144,7 +140,7 @@ test("a nomination and vote are seen consistently by all clients", async ({
     await expect(page.locator("#vote")).toContainText(/1 vote\s+in favor/);
   }
 
-  // ST runs the vote clock to the end and closes the vote
+  // ST runs the vote clock (on the server) to the end and closes the vote
   await st.locator("#vote").getByText("Start", { exact: true }).click();
   // the clock passes every seat (1s each), then offers a restart
   await expect(
@@ -167,5 +163,112 @@ test("a nomination and vote are seen consistently by all clients", async ({
     await expect(player.locator("#controls .nomlog-summary")).toBeHidden();
     await shortcut(player, "v");
     await expect(player.getByRole("dialog")).toHaveCount(0);
+  }
+  // and no player ever received it
+  for (const player of [alice, bob]) {
+    for (const view of receivedViews(player)) {
+      expect(view.grimoire).toBeNull();
+    }
+  }
+});
+
+test("the storyteller reloads mid-game and keeps seats and characters (#49)", async ({
+  browser,
+}) => {
+  const { st, alice, bob } = await setupGame(browser);
+  await passOutCharacters(st, NAMES.length);
+  const roles = await grimoire(st);
+
+  await reload(st, { storyteller: true });
+
+  // the grimoire, the claimed seats and the connected players are all back
+  await expect(seats(st)).toHaveCount(NAMES.length);
+  expect(await grimoire(st)).toEqual(roles);
+  await expectSeated(st, "Alice");
+  await expectSeated(st, "Bob");
+  await expect(seat(st, "Carol").locator("svg.seat")).toHaveCount(0);
+
+  // players kept their seats and characters
+  for (const [player, own] of [
+    [alice, "Alice"],
+    [bob, "Bob"],
+  ]) {
+    await expect(seat(player, own).locator(".player")).toHaveClass(/\byou\b/);
+    await expectOnlyOwnCharacter(player, own, roles);
+  }
+
+  // and the resumed storyteller still runs the game
+  await addPlayers(st, ["Frank"]);
+  for (const player of [alice, bob]) {
+    await expect(seat(player, "Frank")).toHaveCount(1);
+  }
+});
+
+test("a player reloads and keeps their seat and character", async ({
+  browser,
+}) => {
+  const { st, alice, bob } = await setupGame(browser);
+  await passOutCharacters(st, NAMES.length);
+  const roles = await grimoire(st);
+
+  await reload(alice, { storyteller: false });
+
+  await expect(seat(alice, "Alice").locator(".player")).toHaveClass(/\byou\b/);
+  await expectOnlyOwnCharacter(alice, "Alice", roles);
+  // the storyteller sees her back in her seat, and nobody else moved
+  await expectSeated(st, "Alice");
+  await expectSeated(st, "Bob");
+  await expect(seat(bob, "Alice").locator("svg.seat")).toBeVisible();
+
+  // she can still act as herself: raise and lower her hand in a vote
+  await seatMenu(st, "Bob", "Nomination");
+  await seat(st, "Alice").locator(".overlay svg.nominate").click();
+  await alice.locator("#vote").getByText("Hand UP").click();
+  await expect(st.locator("#vote")).toContainText(/1 vote\s+in favor/);
+});
+
+test("a player's view never contains grimoire data", async ({ browser }) => {
+  const { st, alice } = await setupGame(browser);
+  await passOutCharacters(st, NAMES.length);
+  const roles = await grimoire(st);
+
+  // ST: a demon bluff and a reminder on Bob's seat
+  await st.locator("#townsquare .bluffs li").first().click();
+  await st.getByRole("dialog").locator("ul.tokens li").first().click();
+  await expect(
+    st.locator("#townsquare .bluffs li .token .icon").first(),
+  ).toBeVisible();
+  await seat(st, "Bob").hover();
+  await seat(st, "Bob").locator(".reminder.add").click({ force: true });
+  await st.getByRole("dialog").locator("ul.reminders li").first().click();
+  await expect(seat(st, "Bob").locator(".reminder:not(.add)")).toHaveCount(1);
+  // ST: run a vote so the history has an entry
+  await seatMenu(st, "Alice", "Nomination");
+  await seat(st, "Bob").locator(".overlay svg.nominate").click();
+  await st.locator("#vote").getByText("Close", { exact: true }).click();
+  await expect(st.locator("#vote")).toHaveCount(0);
+
+  // the DOM: only Alice's own character, no reminders, no bluffs
+  await expectOnlyOwnCharacter(alice, "Alice", roles);
+  await expect(alice.locator("#townsquare .reminder:not(.add)")).toHaveCount(0);
+  await expect(alice.locator("#townsquare .bluffs .token .icon")).toHaveCount(
+    0,
+  );
+  await expect(alice.locator("#controls .nomlog-summary")).toBeHidden();
+
+  // the wire: every view Alice received has no grimoire, and was told only
+  // her own character
+  const views = receivedViews(alice);
+  expect(views.length).toBeGreaterThan(5);
+  const me = views.at(-1).me.id;
+  for (const view of views) {
+    expect(view.me.id).toBe(me);
+    expect(view.grimoire).toBeNull();
+    expect(Object.keys(view.told).filter((id) => id !== me)).toEqual([]);
+  }
+  expect(views.at(-1).told[me]).toBeTruthy();
+  // no other member's credentials or notebooks either
+  for (const frame of alice.wsFrames) {
+    expect(frame).not.toMatch(/"secret"/);
   }
 });

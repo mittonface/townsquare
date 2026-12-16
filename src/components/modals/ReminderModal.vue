@@ -1,30 +1,17 @@
 <template>
-  <Modal :show="!!isDisplayed" @close="toggleModal('reminder')">
+  <Modal :show="isDisplayed" @close="ui.toggleModal('reminder')">
     <h3>Choose a reminder token:</h3>
     <ul class="reminders">
       <li
         v-for="reminder in availableReminders"
         class="reminder"
-        :class="[reminder.role, { match: queryMatches(reminder.name) }]"
-        :key="reminder.role + ' ' + reminder.name"
+        :class="[reminder.id, { match: queryMatches(reminder.name) }]"
+        :key="reminder.id + ' ' + reminder.name"
         @click="addReminder(reminder)"
       >
         <span
           class="icon"
-          :style="{
-            backgroundImage: cssUrl(
-              getImage(
-                {
-                  id: reminder.role,
-                  team: reminder.team,
-                  edition: reminder.edition,
-                  image: reminder.image,
-                  imageAlt: reminder.imageAlt,
-                },
-                0,
-              ),
-            ),
-          }"
+          :style="{ backgroundImage: cssUrl(getImage(reminder, 0, ui)) }"
         ></span>
         <span class="text">{{ reminder.name }}</span>
       </li>
@@ -41,113 +28,55 @@
 
 <script>
 import cssUrl from "../../utils/cssUrl";
+import { getImage } from "../../utils/roleImage";
 import Modal from "./Modal";
-import { mapGetters, mapMutations, mapState } from "vuex";
-
-/**
- * Helper function that maps a reminder name with a role-based object that provides necessary visual data.
- * @param role The role for which the reminder should be generated
- * @return {function(*): {image: string|string[]|string|*, role: *, name: *, imageAlt: string|*}}
- */
-const mapReminder =
-  ({ id, team, edition, image, imageAlt }) =>
-  (name) => ({
-    role: id,
-    team,
-    edition,
-    image,
-    imageAlt,
-    name,
-  });
+import {
+  availableReminders,
+  isStoryteller,
+  myNotebook,
+  notebookWithReminder,
+  reminderToken,
+  sendOrToast,
+  useGame,
+} from "../../game";
+import { useUiStore } from "../../stores/ui";
 
 export default {
   components: { Modal },
-  props: ["playerIndex"],
+  setup() {
+    const game = useGame();
+    return {
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
+  },
+  props: {
+    /** The seat to add a reminder to. */
+    seat: { type: String, default: null },
+  },
   computed: {
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    /** Token data for each offer: `{ id, name, ... }` plus the engine `reminder`. */
     availableReminders() {
-      let reminders = [];
-      const { npcs, bluffs, otherTravellers } = this.$store.state;
-      const { players } = this.$store.state.players;
-      this.$store.state.roles.forEach((role) => {
-        // add reminders from player roles and bluff/other roles
-        if (
-          players.some((p) => p.role.id === role.id) ||
-          bluffs.some((bluff) => bluff.id === role.id)
-        ) {
-          role.reminders.map(mapReminder(role)).forEach((reminder1) => {
-            if (
-              !reminders.some(
-                (reminder2) =>
-                  reminder2.name === reminder1.name &&
-                  reminder2.role === reminder1.role,
-              )
-            ) {
-              reminders.push(reminder1);
-            }
-          });
-        }
-        // add global reminders
-        if (role.remindersGlobal && role.remindersGlobal.length) {
-          role.remindersGlobal.map(mapReminder(role)).forEach((reminder1) => {
-            if (
-              !reminders.some(
-                (reminder2) =>
-                  reminder2.name === reminder1.name &&
-                  reminder2.role === reminder1.role,
-              )
-            ) {
-              reminders.push(reminder1);
-            }
-          });
-        }
-      });
-      // add npc reminders
-      npcs.forEach((role) => {
-        role.reminders.map(mapReminder(role)).forEach((reminder1) => {
-          if (
-            !reminders.some(
-              (reminder2) =>
-                reminder2.name === reminder1.name &&
-                reminder2.role === reminder1.role,
-            )
-          ) {
-            reminders.push(reminder1);
-          }
-        });
-      });
-
-      // add out of script traveller reminders
-      otherTravellers.forEach((role) => {
-        if (players.some((p) => p.role.id === role.id)) {
-          role.reminders.map(mapReminder(role)).forEach((reminder1) => {
-            if (
-              !reminders.some(
-                (reminder2) =>
-                  reminder2.name === reminder1.name &&
-                  reminder2.role === reminder1.role,
-              )
-            ) {
-              reminders.push(reminder1);
-            }
-          });
-        }
-      });
-
-      reminders.push({ imageAlt: "good", name: "Good" });
-      reminders.push({ imageAlt: "evil", name: "Evil" });
-      reminders.push({ imageAlt: "custom", name: "Custom Note" });
-      return reminders;
+      // a player's "other characters" offer their reminders too
+      const playerBluffs = this.isStoryteller
+        ? []
+        : myNotebook(this.view)?.bluffs ?? [];
+      return availableReminders(this.view, playerBluffs).map((reminder) => ({
+        ...reminderToken(this.view, reminder),
+        reminder,
+      }));
     },
     isDisplayed() {
       return (
-        this.modals.reminder &&
-        this.availableReminders.length &&
-        this.players[this.playerIndex]
+        this.ui.modals.reminder &&
+        !!this.seat &&
+        !!this.view.public.seatsById[this.seat]
       );
     },
-    ...mapGetters(["getImage"]),
-    ...mapState(["modals", "grimoire"]),
-    ...mapState("players", ["players"]),
   },
   data() {
     return {
@@ -156,22 +85,26 @@ export default {
   },
   methods: {
     cssUrl,
-    async addReminder(reminder) {
-      const player = this.$store.state.players.players[this.playerIndex];
-      let value;
-      if (reminder.imageAlt === "custom") {
-        const name = await this.$dialog.prompt("Add a custom reminder note");
-        if (!name) return;
-        value = [...player.reminders, { imageAlt: "custom", name }];
-      } else {
-        value = [...player.reminders, reminder];
+    getImage,
+    async addReminder({ reminder }) {
+      const seat = this.seat;
+      if (reminder.roleId === "custom") {
+        const text = await this.$dialog.prompt("Add a custom reminder note");
+        if (!text) return;
+        reminder = { roleId: "custom", text };
       }
-      this.$store.commit("players/update", {
-        player,
-        property: "reminders",
-        value,
-      });
-      this.$store.commit("toggleModal", "reminder");
+      if (this.isStoryteller) {
+        if (!(await this.send({ type: "addReminder", seat, reminder }))) return;
+      } else {
+        // a player's own note, in their notebook
+        const notebook = myNotebook(this.view);
+        if (!notebook) return;
+        const notes = notebookWithReminder(notebook, seat, reminder);
+        if (!(await this.send({ type: "saveNotebook", notebook: notes }))) {
+          return;
+        }
+      }
+      this.ui.toggleModal("reminder");
     },
     keyup(event) {
       // Allow Escape for modal dialog dismissal.
@@ -193,12 +126,11 @@ export default {
       const simplify = (str) => str.replaceAll(/\W+/g, "").toLowerCase();
       return simplify(name || "").startsWith(simplify(this.query));
     },
-    ...mapMutations(["toggleModal"]),
   },
   watch: {
     isDisplayed(shown) {
       this.query = "";
-      if (shown) this.$nextTick(() => this.$refs.searchInput.focus());
+      if (shown) this.$nextTick(() => this.$refs.searchInput?.focus());
     },
   },
 };

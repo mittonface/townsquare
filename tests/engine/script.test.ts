@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { apply, createGame } from "../../engine/index.ts";
+import { apply, createGame, view } from "../../engine/index.ts";
 import type { GameState } from "../../engine/index.ts";
+import { nightOrder } from "../../engine/nightOrder.ts";
 import { edition, officialRole } from "../../engine/reference/index.ts";
 import {
   isTraveller,
@@ -382,5 +383,52 @@ describe("Travellers are public", () => {
   it("never shows a non-Traveller's role", () => {
     const s = assign(seatedGame(), "GRIM-secret");
     expect(s.public.seatsById.s1.travellerRole).toBeNull();
+  });
+});
+
+// Ported from tests/unit/store/browserCompat.test.js (#39). Iterator helpers
+// (iterator.some(), .map(), ...) only exist in Chrome 122+, Firefox 131+ and
+// Safari 18.4+. Node has them, so remove them to behave like an older browser.
+describe("browser compatibility", () => {
+  const IteratorProto = Object.getPrototypeOf(
+    Object.getPrototypeOf([].values()),
+  ) as Record<string, unknown>;
+  const helpers = [
+    "some",
+    "every",
+    "map",
+    "filter",
+    "find",
+    "forEach",
+    "reduce",
+  ];
+  // keep the original descriptors (non-enumerable) so restoring is exact
+  const saved = Object.fromEntries(
+    helpers.map((h) => [h, Object.getOwnPropertyDescriptor(IteratorProto, h)]),
+  );
+
+  it("loads a jinxed script and shows it without Iterator helpers (#39)", () => {
+    for (const h of helpers) delete IteratorProto[h];
+    try {
+      const s = load([
+        "spy",
+        "damsel",
+        { id: "brew", name: "Brew", ability: "x", team: "townsfolk" },
+      ]);
+      expect(npcs(s)).toEqual(["bootlegger", "djinn"]);
+      expect(() => view(s, "st")).not.toThrow();
+      expect(() => nightOrder(s)).not.toThrow();
+    } finally {
+      for (const h of helpers) {
+        if (saved[h]) Object.defineProperty(IteratorProto, h, saved[h]);
+      }
+    }
+    for (const h of helpers) {
+      if (saved[h]) {
+        expect(Object.getOwnPropertyDescriptor(IteratorProto, h)).toEqual(
+          saved[h],
+        );
+      }
+    }
   });
 });

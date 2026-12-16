@@ -31,6 +31,7 @@ export default defineConfig({
     environment: "jsdom",
     include: [
       "tests/{unit,data,server}/**/*.test.js",
+      "tests/unit/**/*.test.ts",
       "tests/engine/**/*.test.ts",
     ],
     setupFiles: ["tests/helpers/setup.js"],
@@ -39,7 +40,7 @@ export default defineConfig({
     unstubGlobals: true,
     coverage: {
       provider: "v8",
-      include: ["src/**/*.{js,vue}", "server/**/*.js", "engine/**/*.ts"],
+      include: ["src/**/*.{js,ts,vue}", "server/**/*.js", "engine/**/*.ts"],
       reporter: ["text-summary", "html"],
     },
   },

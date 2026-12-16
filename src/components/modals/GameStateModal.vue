@@ -1,8 +1,8 @@
 <template>
   <Modal
     class="game-state"
-    :show="modals.gameState"
-    @close="toggleModal('gameState')"
+    :show="ui.modals.gameState"
+    @close="ui.toggleModal('gameState')"
   >
     <h3>Current Game State</h3>
     <textarea
@@ -15,7 +15,7 @@
       <div class="button townsfolk" @click="copy">
         <font-awesome-icon icon="copy" /> Copy JSON
       </div>
-      <div class="button demon" @click="load" v-if="!session.isSpectator">
+      <div class="button demon" @click="load" v-if="isStoryteller">
         <font-awesome-icon icon="cog" /> Load State
       </div>
     </div>
@@ -24,59 +24,24 @@
 
 <script>
 import Modal from "./Modal";
-import { mapMutations, mapState } from "vuex";
+import { gameToJson, importGameJson, isStoryteller, useGame } from "../../game";
+import { useUiStore } from "../../stores/ui";
 
 export default {
   components: {
     Modal,
   },
+  setup() {
+    const game = useGame();
+    return { game, view: game.view, ui: useUiStore() };
+  },
   computed: {
-    gamestate: function () {
-      function cleanRoles(roles) {
-        return roles.map((role) => {
-          if (role.isCustom) {
-            const cleanedRole = { ...role };
-            delete cleanedRole.isCustom;
-            delete cleanedRole.selected;
-            delete cleanedRole.imageAlt;
-            delete cleanedRole.firstNightInEdition;
-            delete cleanedRole.otherNightInEdition;
-            if (cleanedRole.jinxes) {
-              cleanedRole.jinxes = [...cleanedRole.jinxes].map(
-                ([id, reason]) => ({ id, reason }),
-              );
-            }
-            return cleanedRole;
-          } else {
-            return { id: role.id };
-          }
-        });
-      }
-
-      return JSON.stringify({
-        bluffs: this.bluffs.map(({ id }) => id),
-        edition: this.edition.isOfficial
-          ? { id: this.edition.id }
-          : this.edition,
-        roles: this.edition.isOfficial
-          ? ""
-          : cleanRoles([...this.roles.values()]),
-        npcs: cleanRoles(this.npcs),
-        players: this.players.players.map((player) => ({
-          ...player,
-          role: player.role.id || {},
-        })),
-      });
+    gamestate() {
+      return gameToJson(this.view);
     },
-    ...mapState([
-      "modals",
-      "players",
-      "edition",
-      "roles",
-      "session",
-      "npcs",
-      "bluffs",
-    ]),
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
   },
   data() {
     return {
@@ -84,56 +49,22 @@ export default {
     };
   },
   methods: {
-    copy: function () {
+    copy() {
       navigator.clipboard.writeText(this.input || this.gamestate);
     },
-    load: function () {
-      if (this.session.isSpectator) return;
-      try {
-        const data = JSON.parse(this.input || this.gamestate);
-        const { bluffs, edition, roles, npcs, players } = data;
-        if (roles) {
-          this.$store.commit("setCustomRoles", roles);
-        }
-        if (edition) {
-          this.$store.commit("setEdition", edition);
-        }
-        if (bluffs.length) {
-          bluffs.forEach((role, index) => {
-            this.$store.commit("setBluff", {
-              index,
-              role: this.$store.state.roles.get(role) || {},
-            });
-          });
-        }
-        if (npcs) {
-          this.$store.commit("setNpcs", {
-            npcs: npcs.map(
-              (f) =>
-                this.$store.state.otherNpcs.get(f) ||
-                this.$store.state.otherNpcs.get(f.id) ||
-                f,
-            ),
-          });
-        }
-        if (players) {
-          this.$store.commit(
-            "players/set",
-            players.map((player) => ({
-              ...player,
-              role:
-                this.$store.state.roles.get(player.role) ||
-                this.$store.getters.rolesJSONbyId.get(player.role) ||
-                {},
-            })),
-          );
-        }
-        this.toggleModal("gameState");
-      } catch (e) {
-        this.$dialog.alert("Unable to parse JSON: " + e);
+    async load() {
+      if (!this.isStoryteller) return;
+      const result = await importGameJson(
+        this.game,
+        this.input || this.gamestate,
+      );
+      if (!result.ok) {
+        this.$dialog.alert("Unable to load the game state: " + result.error);
+        return;
       }
+      this.input = "";
+      this.ui.toggleModal("gameState");
     },
-    ...mapMutations(["toggleModal"]),
   },
 };
 </script>
