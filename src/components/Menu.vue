@@ -296,6 +296,7 @@
 
 <script>
 import { mapMutations, mapState } from "vuex";
+import { generateSessionId } from "../utils/sessionId";
 
 export default {
   computed: {
@@ -326,7 +327,7 @@ export default {
       if (this.session.sessionId) return;
       const sessionId = await this.$dialog.prompt(
         "Enter a channel number / name for your session",
-        Math.round(Math.random() * 10000),
+        generateSessionId(),
       );
       // a session may have started while the prompt was open
       if (sessionId && !this.session.sessionId) {

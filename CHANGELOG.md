@@ -14,6 +14,7 @@
 - Fixed the app failing to load when saved browser data was corrupt or outdated
 - Fixed loading custom scripts on older browsers (Safari before 18.4, Firefox before 131)
 - Replaced the browser's blocking alert, confirm and prompt popups with in-app dialogs (Enter confirms, Escape cancels) that don't freeze the live session
+- The suggested channel name when hosting a session is now 10 random, easy-to-read characters instead of a number up to 10000, so it is much harder to guess
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON
