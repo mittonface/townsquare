@@ -145,7 +145,7 @@ locals {
   # index.html's inline Google Analytics snippet, allowed by its hash. If that
   # snippet changes, re-apply so the hash follows (infra/README.md).
   inline_script_hashes = [
-    for script in regexall("(?s)<script>(.*?)</script>", file("${path.module}/../index.html")) :
+    for script in regexall("(?s)<script>(.*?)</script>", file("${path.module}/../../index.html")) :
     "'sha256-${base64sha256(script[0])}'"
   ]
 
@@ -315,7 +315,7 @@ resource "aws_cloudfront_distribution" "main" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate_validation.app.certificate_arn
+    acm_certificate_arn      = var.app_certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }

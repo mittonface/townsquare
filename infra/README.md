@@ -1,8 +1,16 @@
 # Hosting on AWS
 
-Terraform for production hosting (ADR 0002 phase 8): the app, the accounts API
-and live games, all on **`https://play.ottawaplaysbotc.com`**, in
-**`ca-central-1`**. It works with Terraform 1.10+ or OpenTofu 1.10+.
+Production hosting (ADR 0002 phase 8): the app, the accounts API and live
+games, all on **`https://play.ottawaplaysbotc.com`**, in **`ca-central-1`**
+(account `009960124252`).
+
+**Nobody runs Terraform locally.** Infrastructure changes go through pull
+requests into `main`, and GitHub Actions applies them:
+
+| When | Workflow | What happens |
+| --- | --- | --- |
+| A pull request into `main` (normally `develop` → `main`) | [`infra-plan.yml`](../.github/workflows/infra-plan.yml) | `terraform fmt -check`, `init`, `validate`, `test` and `plan`, as the read-only **`townsquare-tf-plan`** role. One sticky PR comment: what will be added, changed and destroyed (destroys and replacements highlighted), the DNS records once known, and the full plan. |
+| A merge into `main` (or **Actions → Deploy → Run workflow** on `main`) | [`deploy.yml`](../.github/workflows/deploy.yml) | `terraform plan` + `apply` as **`townsquare-tf-apply`** in the `production` environment, then the server image and ECS service, then the app to S3 and CloudFront, then (optionally) the smoke tests. DNS records to add are in the run's summary. |
 
 ```mermaid
 flowchart LR
@@ -19,134 +27,164 @@ flowchart LR
     T -->|TLS :5432| DB
   end
   T -->|443| AWS[ECR, Secrets Manager,<br/>CloudWatch Logs, SSM]
-  GH[GitHub Actions<br/>main, OIDC] -.->|S3 sync, invalidate| CF
+  GH[GitHub Actions<br/>main, OIDC] -.->|terraform apply| VPC
+  GH -.->|S3 sync, invalidate| CF
   GH -.->|push image, roll service| T
 ```
 
 | File | What |
 | --- | --- |
-| [`bootstrap/`](bootstrap/main.tf) | The S3 bucket for Terraform state (S3 native locking). Applied once, with local state |
-| [`network.tf`](network.tf) | VPC, public and private subnets in 2 AZs, security groups, the free S3 gateway endpoint |
+| [`bootstrap/bootstrap.cfn.yml`](bootstrap/bootstrap.cfn.yml) | CloudFormation, created once by hand: the Terraform state bucket, the GitHub OIDC provider, the plan and apply roles, the permissions boundary |
+| [`terraform.tfvars`](terraform.tfvars) | Committed settings, above all `site_enabled` (the certificate phases) |
+| [`main.tf`](main.tf) | The `site` module, created only when `site_enabled = true` |
 | [`certificates.tf`](certificates.tf) | ACM certificates: the app's in us-east-1 (CloudFront), the origin's in ca-central-1 (ALB) |
-| [`cdn.tf`](cdn.tf) | App bucket, CloudFront, security headers (CSP), the SPA fallback ([`spa-rewrite.js`](spa-rewrite.js)) |
-| [`alb.tf`](alb.tf) | The ALB that only CloudFront can use |
-| [`ecs.tf`](ecs.tf) | ECR, the ECS cluster, task definition and service, their IAM roles, logs |
-| [`database.tf`](database.tf) | RDS and the Secrets Manager secrets (`DATABASE_URL`, `METRICS_TOKEN`) |
-| [`github.tf`](github.tf) | GitHub OIDC provider and the deploy role |
-| [`outputs.tf`](outputs.tf) | DNS records to add, GitHub variables, ECS Exec command |
+| [`dns.tf`](dns.tf) | Optional: every DNS record in Cloudflare |
+| [`outputs.tf`](outputs.tf) | DNS records, and what the deploy jobs deploy to |
+| [`site/network.tf`](site/network.tf) | VPC, public and private subnets in 2 AZs, security groups, the free S3 gateway endpoint |
+| [`site/cdn.tf`](site/cdn.tf) | App bucket, CloudFront, security headers (CSP), the SPA fallback ([`spa-rewrite.js`](site/spa-rewrite.js)) |
+| [`site/alb.tf`](site/alb.tf) | The ALB that only CloudFront can use |
+| [`site/ecs.tf`](site/ecs.tf) | ECR, the ECS cluster, task definition and service, their IAM roles, logs |
+| [`site/database.tf`](site/database.tf) | RDS and the Secrets Manager secrets (`DATABASE_URL`, `METRICS_TOKEN`) |
+| [`site/deploy-role.tf`](site/deploy-role.tf) | The narrow role the app and server deploy jobs use |
+| [`tests/`](tests/phases.tftest.hcl) | `terraform test` with mocked providers: what each phase creates |
 
-The server image is [`server/Dockerfile`](../server/Dockerfile); deploys are
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml).
+The server image is [`server/Dockerfile`](../server/Dockerfile).
 
 ## First deploy
 
-You need the AWS CLI signed in to the target account as an administrator,
-Terraform (or `tofu`, in place of `terraform` below), the GitHub CLI, and access
-to the DNS of `ottawaplaysbotc.com`. Run everything from `infra/`.
+You need: the AWS console as an administrator of account `009960124252`,
+admin rights on the GitHub repository, and access to the DNS of
+`ottawaplaysbotc.com`. No local tools.
 
-### 1. State bucket
+### 1. Create the bootstrap stack (AWS console)
 
-```shell
-cd infra
-terraform -chdir=bootstrap init
-terraform -chdir=bootstrap apply
-terraform -chdir=bootstrap output -raw backend_hcl > backend.hcl
-```
+1. Download [`infra/bootstrap/bootstrap.cfn.yml`](bootstrap/bootstrap.cfn.yml)
+   from GitHub (open it, then **Download raw file**).
+2. Sign in to the AWS console and switch the region (top right) to
+   **Canada (Central) ca-central-1**. The stack must be in the same region as
+   everything else.
+3. Open **CloudFormation → Stacks → Create stack → With new resources
+   (standard)**.
+4. **Prepare template:** *Choose an existing template*. **Template source:**
+   *Upload a template file* → **Choose file** → `bootstrap.cfn.yml` → **Next**.
+5. **Stack name:** `townsquare-bootstrap`. Parameters:
 
-The bucket is `townsquare-tfstate-<account id>` (set `bucket_name` to choose
-another). Keep `bootstrap/terraform.tfstate`; if you lose it, the bucket can be
-re-imported with `terraform -chdir=bootstrap import aws_s3_bucket.state <name>`.
-`backend.hcl` names nothing secret, so it may be committed.
+   | Parameter | Value |
+   | --- | --- |
+   | Repository (owner/name) | `mittonface/townsquare` (the default) |
+   | GitHub environment that may apply | `production` (the default) |
+   | Create the GitHub OIDC provider? | `true`, unless **IAM → Identity providers** already lists `token.actions.githubusercontent.com`; then `false` |
+   | State bucket name (optional) | leave empty (`townsquare-tfstate-009960124252`) |
 
-### 2. Initialise the main stack
+   **Next**.
+6. **Configure stack options:** leave the defaults (optionally turn on
+   **Termination protection** on this page). **Next**.
+7. **Review:** tick **I acknowledge that AWS CloudFormation might create IAM
+   resources with custom names**, then **Submit**.
+8. Wait for `CREATE_COMPLETE` (about a minute), then open the **Outputs** tab.
+   It has `StateBucket`, `PlanRoleArn`, `ApplyRoleArn` and `Region`.
 
-```shell
-terraform init -backend-config=backend.hcl
-```
+### 2. Set the repository variables (GitHub)
 
-Defaults are in [`variables.tf`](variables.tf). To change any, create
-`terraform.tfvars`, e.g. `server_cpu = 512`. If the account already has a
-GitHub OIDC provider (`token.actions.githubusercontent.com`), set
-`create_github_oidc_provider = false`.
+**Settings → Secrets and variables → Actions → Variables tab → New
+repository variable**, once per row:
 
-### 3. Certificates, then their DNS records
+| Name | Value |
+| --- | --- |
+| `AWS_REGION` | `ca-central-1` (output `Region`) |
+| `TF_STATE_BUCKET` | output `StateBucket`, e.g. `townsquare-tfstate-009960124252` |
+| `TF_PLAN_ROLE_ARN` | output `PlanRoleArn` (`arn:aws:iam::009960124252:role/townsquare-tf-plan`) |
+| `TF_APPLY_ROLE_ARN` | output `ApplyRoleArn` (`arn:aws:iam::009960124252:role/townsquare-tf-apply`) |
 
-DNS is not in Route 53, so certificates are validated by records you add by
-hand. Create just the two certificates first:
+They are variables, not secrets: none grants anything without the OIDC
+trust. Until they are set, both workflows skip with a notice. Everything else
+the deploy needs (bucket, distribution, ECR repository, ECS names, deploy
+role) comes from Terraform's outputs on every run; nothing else is copied by
+hand. (Variables from an older setup, such as `AWS_DEPLOY_ROLE_ARN`,
+`APP_BUCKET`, `ECS_*`, are no longer read; delete them if they exist.)
 
-```shell
-terraform apply -target=aws_acm_certificate.app -target=aws_acm_certificate.origin
-terraform output acm_validation_records
-```
+Optional, later: `CLOUDFLARE_ZONE_ID` ([Cloudflare DNS](#cloudflare-dns-optional)),
+`SMOKE_ENABLED` = `true` (step 8) and `SMOKE_BASE_URL`.
 
-Terraform warns that `-target` is for exceptional cases; this is one. Add
-both CNAMEs at the DNS provider exactly as printed (`name` → `value`; some
-providers want the name without the trailing `.ottawaplaysbotc.com.`). **Leave
-them in place for good**: ACM renews the certificates through them.
+### 3. Create the `production` environment (GitHub)
 
-### 4. Everything else
+**Settings → Environments → New environment**, name **`production`** →
+**Configure environment**:
 
-```shell
-terraform apply
-```
+- **Deployment branches and tags:** *Selected branches and tags* → **Add
+  deployment branch or tag rule** → `main` → **Add rule**.
+- **Required reviewers** (optional): if you tick it, every apply waits for
+  your approval in the Actions tab. Only the `infra` job uses the environment,
+  so it's one approval per deploy.
+- Leave **Environment secrets** empty unless you use Cloudflare (then add
+  `CLOUDFLARE_API_TOKEN`, see below).
 
-It waits (up to 2 hours) until ACM sees the validation records and issues both
-certificates, usually a few minutes, then creates the rest: CloudFront takes
-5 to 10 minutes and RDS about 10.
+The apply role trusts only the OIDC subject
+`repo:mittonface/townsquare:environment:production`, so only jobs in this
+environment, which only `main` may use, can apply.
 
-The ECS service starts with no image (`:initial` doesn't exist yet), so its
-task fails to start until the first deploy in step 7. That is expected.
+### 4. Create `main`, and the release flow
 
-### 5. The site's DNS records
+`develop` stays the working branch; **`main` is what's deployed**.
 
-```shell
-terraform output dns_records
-```
+1. **Code → branches** (or the branch dropdown) → **New branch**: name
+   `main`, source **`develop`** → **Create branch**. The push starts **Deploy**
+   (phase 1, below).
+2. Protect it: **Settings → Branches → Add branch ruleset** (or *Add classic
+   branch protection rule*) for `main`: require a pull request, and the status
+   checks **Terraform plan** and the **Tests** jobs.
+3. From then on, to release: **Pull requests → New pull request**, base
+   `main` ← compare `develop`. The PR gets the test summary and the **plan
+   comment**. Read the plan (anything destroyed or replaced is called out at
+   the top), then merge: that deploys.
 
-Add both CNAMEs:
+A release PR needs a `CHANGELOG.md` entry or the `no changelog` label
+(changelog check), like any PR.
 
-| Name | Value | Why |
-| --- | --- | --- |
-| `play.ottawaplaysbotc.com` | the CloudFront domain (`dxxxx.cloudfront.net`) | the site |
-| `play-origin.ottawaplaysbotc.com` | the ALB's DNS name | how CloudFront reaches the server; its certificate names this host. Nobody else can use it: the ALB admits only CloudFront, with the secret header |
+### 5. Phase 1: the certificates, then their DNS records
 
-### 6. GitHub repository variables
+[`terraform.tfvars`](terraform.tfvars) starts with `site_enabled = false`. So
+the first deploy (from creating `main`) creates **only the two ACM
+certificates**: `play.ottawaplaysbotc.com` (us-east-1, for CloudFront) and
+`play-origin.ottawaplaysbotc.com` (ca-central-1, for the ALB). The app and
+server jobs are skipped.
 
-```shell
-terraform output -raw github_variables   # gh variable set ... lines
-```
+1. Open **Actions → Deploy →** that run. Its summary starts with **"👉 Action
+   needed: add these DNS records"**: two CNAMEs.
+2. At the DNS provider, add both exactly as shown (`Name` → `Value`; some
+   providers want the name without the trailing `.ottawaplaysbotc.com.`).
+   **DNS only** if the provider offers proxying (Cloudflare: grey cloud).
+   **Leave them in place for good**: ACM renews the certificates through them.
+3. Wait a few minutes. The next plan comment shows each certificate's status;
+   you want `ISSUED` (**AWS console → Certificate Manager**, in us-east-1 and in
+   ca-central-1, shows it too).
 
-Run the printed `gh variable set` commands from the repository (or add the
-values by hand under Settings > Secrets and variables > Actions > Variables):
-`AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `APP_BUCKET`,
-`CLOUDFRONT_DISTRIBUTION_ID`, `ECR_REPOSITORY`, `ECS_CLUSTER`, `ECS_SERVICE`,
-`ECS_TASK_FAMILY` and `ECS_CONTAINER`. They are variables, not secrets: none of
-them grants anything without the OIDC trust.
+### 6. Phase 2: the site, then its DNS records
 
-In Settings > Pages, turn GitHub Pages off: the old Pages deploy is gone, and
-the `CNAME` file at the root only mattered to it.
+1. On a branch from `develop`, change `infra/terraform.tfvars` to
+   `site_enabled = true`, PR it into `develop`, merge, then open the release
+   PR `develop` → `main`.
+2. The plan comment lists everything to be created (about 65 resources: VPC,
+   ALB, CloudFront, ECS, RDS, …) and warns if a certificate isn't issued yet:
+   if so, wait (the apply gives up after 45 minutes).
+3. Merge. The deploy takes 20 to 30 minutes (CloudFront and RDS are slow),
+   then builds and deploys the server and the app.
+4. Its summary lists **"👉 Add the site's DNS records"**. Add both CNAMEs,
+   DNS only:
 
-### 7. Deploy
+   | Name | Value | Why |
+   | --- | --- | --- |
+   | `play.ottawaplaysbotc.com` | the CloudFront domain (`dxxxx.cloudfront.net`) | the site |
+   | `play-origin.ottawaplaysbotc.com` | the ALB's DNS name | how CloudFront reaches the server (its certificate names this host). Nobody else can use it: the ALB admits only CloudFront, with the secret header |
 
-The deploy role trusts only the **`main`** branch of `mittonface/townsquare`,
-and the workflow runs on pushes to `main`. If `main` doesn't exist yet, create
-it from `develop`:
+   Until `play-origin` resolves, `/api` and `/v2` answer 502.
 
-```shell
-git push origin origin/develop:refs/heads/main
-```
+### 7. Turn off GitHub Pages
 
-Later merges to `main` deploy on their own. To redeploy without a change (e.g.
-after a Terraform change to the task settings), run **Actions > Deploy > Run
-workflow** on `main`.
+**Settings → Pages → Build and deployment → Source: None** (or *Unpublish
+site*). The site now lives on AWS.
 
-The workflow builds the server image on an ARM64 runner, pushes
-`townsquare-server:<commit sha>`, registers the newest task definition with that
-image, rolls the service and waits until it's stable (failing if the
-circuit breaker rolled it back). Then it builds the app, syncs `dist/` to the
-bucket and invalidates CloudFront.
-
-### 8. Check
+### 8. Check, and turn on the smoke tests
 
 - `https://play.ottawaplaysbotc.com` loads; register an account and start a
   live game.
@@ -154,7 +192,170 @@ bucket and invalidates CloudFront.
   security headers.
 - `curl -sI https://play-origin.ottawaplaysbotc.com/api/me` does **not**
   connect (the ALB admits only CloudFront).
-- Logs: `aws logs tail /ecs/townsquare-production/server --follow --region ca-central-1`.
+- Logs: **CloudWatch → Log groups → `/ecs/townsquare-production/server`**.
+
+Then set the repository variable **`SMOKE_ENABLED`** = `true`: every deploy
+then runs the smoke suite (`tests/smoke`) against the live site (or
+`SMOKE_BASE_URL`). It registers and deletes two throwaway accounts per run.
+**Actions → Smoke test → Run workflow** still runs it by hand.
+
+## Cloudflare DNS (optional)
+
+If `ottawaplaysbotc.com` is on Cloudflare, Terraform can manage every record
+(the two ACM validation CNAMEs and the `play` / `play-origin` CNAMEs). Then the
+two-phase dance is unnecessary: set `site_enabled = true` before the first
+release and **one apply** creates the certificates, their validation records,
+waits for them to be issued, builds the site and points DNS at it.
+
+All records are **DNS only** (`proxied = false`, the grey cloud), TTL Auto. Do
+not proxy them: a proxied validation record answers with Cloudflare's
+addresses, so ACM validation (and every renewal) fails; and a proxied `play`
+would put a second CDN in front of CloudFront, with its own TLS and caching,
+hiding the browser from CloudFront's headers and the server's origin checks.
+`play-origin` must reach the ALB directly, which admits only CloudFront.
+
+1. **The zone ID.** Cloudflare dashboard → the `ottawaplaysbotc.com` zone →
+   **Overview**. In the right-hand column, under **API**, copy **Zone ID**.
+2. **The apply token** (edit). **My Profile** (top right) → **API Tokens →
+   Create Token →** *Edit zone DNS* → **Use template** (or *Custom token*):
+   - **Permissions:** `Zone` · `DNS` · `Edit` (only this one).
+   - **Zone Resources:** `Include` · `Specific zone` · `ottawaplaysbotc.com`.
+   - Optionally a **TTL** (expiry) you'll remember to renew.
+   - **Continue to summary → Create Token**, and copy it (it is shown once).
+3. **The plan token** (read-only, recommended). **Create Token → Create Custom
+   Token**: name `townsquare-plan`, **Permissions** `Zone` · `DNS` · `Read`,
+   **Zone Resources** `Include` · `Specific zone` · `ottawaplaysbotc.com`.
+4. **In GitHub:**
+   - **Settings → Environments → production → Environment secrets → Add
+     environment secret:** `CLOUDFLARE_API_TOKEN` = the edit token. As an
+     environment secret, only the deploy's `infra` job (on `main`) can read
+     it; a pull request can't.
+   - **Settings → Secrets and variables → Actions → Secrets tab → New
+     repository secret:** `CLOUDFLARE_API_TOKEN_READ` = the read token. Plans
+     on pull requests use it. Any same-repository PR can read it, which is
+     why it's read-only.
+   - **Variables tab → New repository variable:** `CLOUDFLARE_ZONE_ID` = the
+     zone ID.
+5. Set `site_enabled = true` in `terraform.tfvars` and release (step 4).
+
+If `play`, `play-origin` or the `_….play…` validation names already exist in
+Cloudflare, delete them first: Terraform creates records, and Cloudflare
+refuses a CNAME next to another record of the same name.
+
+**Careful:** removing `CLOUDFLARE_ZONE_ID` (or the token) makes the next
+deploy delete the records Terraform made, which takes the site off the air
+until you add them by hand. The site itself stays: only `site_enabled`
+creates or destroys it.
+
+The plan role needs nothing extra for Cloudflare: Terraform reads the records
+with the token, not through AWS.
+
+## How deploys work
+
+`deploy.yml`, on a push to `main`:
+
+1. **`infra`** (environment `production`, role `townsquare-tf-apply`):
+   `terraform init` (backend from `TF_STATE_BUCKET`), `plan -out=tfplan`,
+   `apply tfplan` (exactly what was planned). Its outputs (`deploy`,
+   `site_enabled`) become the job's outputs; the DNS records go to the job
+   summary. If it fails, nothing else runs.
+2. **`server`** (if `site_enabled`, role `townsquare-production-github-deploy`):
+   build the image on a native ARM64 runner, push
+   `townsquare-server:<commit sha>`, take the newest task definition revision
+   (it carries Terraform's settings), swap in the image, register it, roll the
+   service and wait until it's stable, failing if the circuit breaker rolled
+   it back.
+3. **`app-build`** (in parallel, no AWS credentials): `npm ci`, `npm run
+   build`, the CSP test.
+4. **`app`** (after `server`, so the new app never talks to an old API): sync
+   `dist/` to the bucket (hashed bundles immutable and never deleted,
+   `index.html` last with `no-cache`) and invalidate CloudFront.
+5. **`smoke`** (if `SMOKE_ENABLED` is `true`).
+
+One deploy runs at a time, and a running one is never cancelled (concurrency
+group `deploy-production`).
+
+## Security model
+
+| Who | Assumes | Trusted for (OIDC `sub`) | Can |
+| --- | --- | --- | --- |
+| Pull request plan job | `townsquare-tf-plan` | `repo:mittonface/townsquare:pull_request` | `ReadOnlyAccess`; write and delete only the state lock file (`*.tflock`); `GetSecretValue` on `townsquare-production/*` |
+| Deploy `infra` job | `townsquare-tf-apply` | `repo:mittonface/townsquare:environment:production` | `AdministratorAccess` within the `townsquare-workload-boundary` |
+| Deploy `server` / `app` jobs | `townsquare-production-github-deploy` | `repo:mittonface/townsquare:ref:refs/heads/main` | sync the app bucket, invalidate the distribution, push to the ECR repository, register task definitions, update the service, pass its two roles to ECS |
+
+- **The plan role is reachable by any same-repository PR.** A PR can change
+  `infra-plan.yml` itself, so anyone who can push a branch to this repository
+  can run code with the plan role. It can read nearly everything in the
+  account, **including the Terraform state, which holds the database password
+  and the origin secret**, and the two stack secrets (refreshing
+  `aws_secretsmanager_secret_version` reads its value, which `ReadOnlyAccess`
+  doesn't allow, so it's granted on exactly those secrets). It can write
+  nothing but lock files. The database is in private subnets with no route
+  from the internet, so its password alone gets nobody in, but the origin
+  secret would let someone bypass CloudFront's headers. **Only give write
+  access to people you'd trust with that.** Fork PRs get no OIDC token and are
+  skipped.
+- **The apply role** is administrator because the stack makes VPCs, IAM roles,
+  RDS, CloudFront and more, and a hand-kept list of every action breaks with
+  each new resource. Its permissions boundary keeps it from undoing the
+  bootstrap: it can't change the plan or apply roles, the OIDC provider, the
+  boundary policy, the state bucket's settings or old versions, or the
+  bootstrap stack; it can create IAM roles only with the same boundary (so it
+  can't mint an unbounded admin role to get around that), can't remove a
+  boundary, and can't create IAM users or access keys. Only `main`, through
+  the `production` environment, gets it; add required reviewers to gate every
+  apply.
+- **The deploy jobs** install and build third-party code (npm, Docker), so
+  they get the narrow deploy role, never the apply role; `app-build` gets no
+  AWS credentials at all.
+- **Cloudflare:** the edit token is a `production` environment secret (only
+  the `infra` job); plans use a read-only token.
+- **Plan output is public** on a public repository: resource names, IDs and
+  the account ID appear in the comment. Sensitive values are redacted by
+  Terraform; the plan file itself (which holds them) never leaves the runner.
+
+### The site
+
+- **The ALB accepts only CloudFront.** Its security group allows 443 only from
+  the `com.amazonaws.global.cloudfront.origin-facing` prefix list, and the
+  listener forwards only requests carrying a secret `X-Origin-Verify` header
+  (random, in Terraform state) for `/api/*` or `/v2/*`; everything else gets
+  403. The prefix list alone would admit any distribution, including someone
+  else's.
+- **The task** accepts connections only from the ALB's security group. Its
+  outbound traffic is HTTPS (AWS APIs) and Postgres to the database group.
+  It runs as the non-root `node` user.
+- **RDS** is in private subnets with no route to the internet, accepts only the
+  task's security group, is encrypted, requires TLS (`rds.force_ssl`), keeps
+  7 days of automated backups and has deletion protection. A final snapshot is
+  taken on deletion.
+- **Secrets** (`DATABASE_URL`, `METRICS_TOKEN`) are in Secrets Manager; the
+  task execution role reads them. They are also in the Terraform state, which
+  is why the state bucket is private, encrypted, TLS-only and versioned.
+- **Headers** (CloudFront response headers policy, on every response): HSTS for
+  two years, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
+  `Cross-Origin-Opener-Policy` and this CSP:
+  - `script-src 'self' 'sha256-…' https://www.googletagmanager.com`: the bundle,
+    the inline Google Analytics snippet in `index.html` (by hash, computed from
+    the file at apply time) and gtag.js. **If that snippet changes, the next
+    deploy re-applies the hash**; the plan comment shows the CSP change.
+  - `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`: Font Awesome
+    and Vue set inline styles; Google Fonts' stylesheet.
+  - `font-src 'self' https://fonts.gstatic.com`.
+  - `img-src 'self' data: blob: https:` and `connect-src 'self'
+    wss://play.ottawaplaysbotc.com https:`, because custom scripts can be loaded
+    from any HTTPS URL and name character art on any host. This also covers
+    Google Analytics' beacons.
+  - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
+    `frame-ancestors 'none'`.
+- ECR scans images on push; tags are immutable.
+
+Not set up yet, to keep costs down (add when needed): AWS WAF on CloudFront
+(about USD 6+/month; the accounts API already rate-limits logins and
+registrations per IP and per email), CloudFront access logs, VPC flow logs,
+customer managed KMS keys, Container Insights. `trivy config infra` passes
+with these recorded as inline `trivy:ignore` comments.
 
 ## How requests flow
 
@@ -198,55 +399,6 @@ with 1001, so clients reconnect to the new task, which loads the session from
 Postgres. For those 30 s two tasks can hold the same session; the store's
 version check stops a stale write from overwriting a newer one.
 
-## Security
-
-- **The ALB accepts only CloudFront.** Its security group allows 443 only from
-  the `com.amazonaws.global.cloudfront.origin-facing` prefix list, and the
-  listener forwards only requests carrying a secret `X-Origin-Verify` header
-  (random, in Terraform state) for `/api/*` or `/v2/*`; everything else gets
-  403. The prefix list alone would admit any distribution, including someone
-  else's.
-- **The task** accepts connections only from the ALB's security group. Its
-  outbound traffic is HTTPS (AWS APIs) and Postgres to the database group.
-  It runs as the non-root `node` user.
-- **RDS** is in private subnets with no route to the internet, accepts only the
-  task's security group, is encrypted, requires TLS (`rds.force_ssl`), keeps
-  7 days of automated backups and has deletion protection. A final snapshot is
-  taken on deletion.
-- **Secrets** (`DATABASE_URL`, `METRICS_TOKEN`) are in Secrets Manager and only
-  the task execution role can read them. The database password, metrics token
-  and origin header secret are also in the Terraform state, which is why the
-  state bucket is private, encrypted and TLS-only.
-- **Deploys use OIDC.** The role trusts only
-  `repo:mittonface/townsquare:ref:refs/heads/main`, not pull requests, other
-  branches or tags, and may only sync the app bucket, invalidate this
-  distribution, push to this ECR repository, register task definitions, update
-  this service and pass its two roles to ECS.
-- **Headers** (CloudFront response headers policy, on every response): HSTS for
-  two years, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
-  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
-  `Cross-Origin-Opener-Policy` and this CSP:
-  - `script-src 'self' 'sha256-…' https://www.googletagmanager.com`: the bundle,
-    the inline Google Analytics snippet in `index.html` (by hash, computed from
-    the file at apply time) and gtag.js. **If that snippet changes, run
-    `terraform apply`**, or Analytics stops loading.
-  - `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`: Font Awesome
-    and Vue set inline styles; Google Fonts' stylesheet.
-  - `font-src 'self' https://fonts.gstatic.com`.
-  - `img-src 'self' data: blob: https:` and `connect-src 'self'
-    wss://play.ottawaplaysbotc.com https:`, because custom scripts can be loaded
-    from any HTTPS URL and name character art on any host. This also covers
-    Google Analytics' beacons.
-  - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
-    `frame-ancestors 'none'`.
-- ECR scans images on push; tags are immutable.
-
-Not set up yet, to keep costs down (add when needed): AWS WAF on CloudFront
-(about USD 6+/month; the accounts API already rate-limits logins and
-registrations per IP and per email), CloudFront access logs, VPC flow logs,
-customer managed KMS keys, Container Insights. `trivy config infra` passes
-with these recorded as inline `trivy:ignore` comments.
-
 ## Why no NAT gateway
 
 The task needs outbound HTTPS to pull its image from ECR, read its secrets,
@@ -267,16 +419,26 @@ subnet with VPC endpoints and endpoint policies would give.
 
 ## Operations
 
-### Resetting a password (`node server/admin.js`) through ECS Exec
+### Changing infrastructure
+
+Edit `infra/` (or `terraform.tfvars`) on a branch, PR into `develop`, then
+release (`develop` → `main`). The release PR's plan comment is the review;
+the merge applies it. Task settings (`site/ecs.tf`: environment, CPU, memory)
+take effect in the same deploy, since the server job registers its revision
+from the newest one Terraform made.
+
+To re-run a deploy without a code change: **Actions → Deploy → Run workflow**,
+branch `main`.
+
+### Running `server/admin.js` (resetting a password) through ECS Exec
 
 The service has ECS Exec enabled, and the container already has
-`DATABASE_URL`. Install the
-[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
-then:
+`DATABASE_URL`. From **AWS CloudShell** (the terminal icon in the console's top
+bar, region ca-central-1), which has the AWS CLI and your console credentials:
 
 ```shell
-terraform output -raw ecs_exec_example
-# or by hand:
+# ECS Exec needs the Session Manager plugin; if `session-manager-plugin` isn't
+# found, install it (docs.aws.amazon.com: "Install the Session Manager plugin")
 TASK=$(aws ecs list-tasks --region ca-central-1 --cluster townsquare-production \
   --service-name server --query 'taskArns[0]' --output text)
 aws ecs execute-command --region ca-central-1 --cluster townsquare-production \
@@ -286,19 +448,44 @@ aws ecs execute-command --region ca-central-1 --cluster townsquare-production \
 
 It prompts twice for the new password (the session is interactive). The working
 directory is `/app/server`. The same works for `--command "sh"` to look around.
+(The `ecs_exec_example` output, in the deploy's `terraform apply` log, prints
+these commands.)
 
-### Changing task settings
+### Rolling back
 
-Edit `ecs.tf` (environment, CPU, memory) and `terraform apply`. That registers
-a new task definition revision but doesn't roll the service; the next deploy
-uses it. To apply it at once, run the Deploy workflow by hand.
+- **A bad release:** revert it. **Pull requests → the merged release PR →
+  Revert** opens a PR into `main` that undoes it; its plan comment shows the
+  infrastructure going back too. Merge it to deploy. Then merge `main` back
+  into `develop` (or revert there too), so the next release doesn't bring the
+  change back.
+- **Just the server or app, fast:** **Actions → Deploy →** the last good run
+  → re-run the `server` job (the jobs after it, `app` and `smoke`, re-run
+  too). It reuses that run's image (tags are immutable) and Terraform
+  outputs, without re-applying its Terraform. Or, for the server only: **ECS → Clusters →
+  townsquare-production → Services → server → Update service →** pick the
+  previous task definition revision → **Update**.
+- **The app's files:** the bucket keeps overwritten and deleted files for 30
+  days (versioning), if you need one back.
+- **The database:** RDS point-in-time restore (**RDS → Databases →
+  townsquare-production → Actions → Restore to point in time**) makes a new
+  instance; point the `townsquare-production/database-url` secret at it and
+  re-run the deploy.
+- **Terraform state:** the state bucket is versioned (90 days of old
+  versions), so a damaged state can be restored from **S3 → the bucket →
+  `townsquare/production.tfstate` → Versions**.
+
+### A stuck lock
+
+A cancelled or crashed run can leave `townsquare/production.tfstate.tflock` in
+the state bucket; the next plan or apply then waits and fails with "state
+locked". Make sure no Deploy is running, then delete that object in **S3 →
+the state bucket** (the console, as an administrator).
 
 ### Database access
 
 Postgres is only reachable from the task's security group. For a `psql`
-session, run a one-off task (or ECS Exec into the server and use `node` with
-`pg`). Restore from backups with RDS point-in-time restore to a new instance,
-then point the `database-url` secret at it.
+session, ECS Exec into the server (above) and use `node` with `pg`, or run a
+one-off task in the same security group.
 
 ### Voice later (ADR 0001)
 
@@ -308,6 +495,14 @@ IP and its own security group allowing UDP 7882 and TCP 7881 from anywhere,
 signalling (TCP 7880) behind the ALB or its own hostname, and a TURN hostname
 and certificate. The `Permissions-Policy` header will need
 `microphone=(self)`, and the CSP `connect-src` the LiveKit and TURN URLs.
+Its IAM roles must carry the `townsquare-workload-boundary` boundary, like
+every role here (`var.permissions_boundary_arn`).
+
+### Testing Terraform changes without AWS
+
+`terraform -chdir=infra init -backend=false && terraform -chdir=infra test`
+runs [`tests/phases.tftest.hcl`](tests/phases.tftest.hcl) with mocked
+providers (no credentials). The plan workflow runs it too.
 
 ## Cost (rough, USD/month, ca-central-1, light traffic)
 
@@ -318,23 +513,49 @@ and certificate. The `Permissions-Policy` header will need
 | Fargate ARM64, 0.25 vCPU / 1 GiB, one task | ~9 |
 | Public IPv4: the task, and the ALB's two | ~11 |
 | Secrets Manager (2 secrets) | ~1 |
-| CloudFront, S3, ECR (20 images), CloudWatch Logs | ~1–3 |
+| CloudFront, S3, ECR (20 images), CloudWatch Logs, state bucket | ~1–3 |
 | **Total** | **~USD 60** |
 
-CloudFront's free tier (1 TB and 10 million requests a month) covers this app.
-The largest items are fixed: the ALB and RDS.
+Phase 1 (certificates only) costs nothing. CloudFront's free tier (1 TB and
+10 million requests a month) covers this app. The largest items are fixed:
+the ALB and RDS.
 
 ## Teardown
 
+All through pull requests, like any change:
+
+1. **Allow deletion.** In `terraform.tfvars` add `deletion_protection = false`;
+   release it (the plan shows RDS and the ALB losing deletion protection).
+2. **Destroy the site.** Set `site_enabled = false`; release it. The plan
+   comment lists every resource being destroyed. On merge, RDS takes a final
+   snapshot (`townsquare-production-final`); the app bucket and ECR images
+   go with the stack. Secrets are deleted after a 7-day recovery window. Only
+   the two certificates (free) remain, and with Cloudflare, their validation
+   records.
+3. **Remove DNS:** the `play` and `play-origin` CNAMEs (by hand; Terraform
+   already removed them with Cloudflare), and the validation records if you
+   won't come back.
+4. **Stop the workflows:** delete the `TF_*` repository variables (both
+   workflows then skip), and the Cloudflare secrets and variable.
+5. **The bootstrap:** **CloudFormation → townsquare-bootstrap → Delete**
+   (turn off termination protection first, if set). The state bucket is kept
+   on purpose; empty and delete it by hand (**S3 → the bucket → Empty**, then
+   **Delete**) once you're sure. The two certificates can be deleted in
+   **Certificate Manager** (us-east-1 and ca-central-1) once nothing uses them,
+   and the final RDS snapshot in **RDS → Snapshots**.
+
+## Break glass: running Terraform by hand
+
+Not part of the normal flow. If CI is unavailable and something must change,
+an administrator can, from CloudShell or a workstation with Terraform 1.10+:
+
 ```shell
-# allow deletion of the database and load balancer
-terraform apply -var deletion_protection=false
-# RDS takes a final snapshot (townsquare-production-final); the app bucket and
-# ECR images go with the stack (both are rebuilt from git)
-terraform destroy
+cd infra
+cp backend.hcl.example backend.hcl
+terraform init -backend-config=backend.hcl
+terraform plan
 ```
 
-Then remove the DNS records, and the GitHub variables. The final snapshot and
-the state bucket remain (the bootstrap's bucket has `prevent_destroy`); delete
-them by hand if you no longer want them. Secrets are deleted after a 7-day
-recovery window.
+The `townsquare-workload-boundary` doesn't apply to your own administrator
+credentials, so be careful. Bring `main` back in line with whatever you
+changed, or the next deploy undoes it.

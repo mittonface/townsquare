@@ -1,25 +1,12 @@
-# GitHub Actions deploys with OIDC: no AWS keys are stored in GitHub. The role
-# can be assumed only by workflows of var.github_repository running on
-# var.github_deploy_branch, and can only do what .github/workflows/deploy.yml
-# needs.
-
-locals {
-  github_oidc_url = "https://token.actions.githubusercontent.com"
-  github_oidc_provider_arn = (
-    var.create_github_oidc_provider
-    ? aws_iam_openid_connect_provider.github[0].arn
-    : "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/token.actions.githubusercontent.com"
-  )
-}
-
-resource "aws_iam_openid_connect_provider" "github" {
-  count = var.create_github_oidc_provider ? 1 : 0
-
-  url            = local.github_oidc_url
-  client_id_list = ["sts.amazonaws.com"]
-  # IAM trusts GitHub's certificate through its own CA store; no thumbprint
-  # needs pinning
-}
+# The role the app and server deploy jobs of .github/workflows/deploy.yml
+# assume, through GitHub OIDC (no AWS keys are stored in GitHub). It can only
+# do what those jobs need: sync the app bucket, invalidate the distribution,
+# push the server image and roll the service.
+#
+# Infrastructure changes use a different role, townsquare-tf-apply, made by
+# infra/bootstrap/bootstrap.cfn.yml. The deploy jobs build the app and the
+# image (npm install, third-party code), so they get this narrow role, not
+# the administrator one. The OIDC provider is the bootstrap's too.
 
 data "aws_iam_policy_document" "deploy_assume" {
   statement {
@@ -27,7 +14,7 @@ data "aws_iam_policy_document" "deploy_assume" {
 
     principals {
       type        = "Federated"
-      identifiers = [local.github_oidc_provider_arn]
+      identifiers = [var.github_oidc_provider_arn]
     }
 
     condition {
@@ -51,6 +38,7 @@ resource "aws_iam_role" "deploy" {
   description          = "GitHub Actions deploys from ${var.github_repository}@${var.github_deploy_branch}"
   assume_role_policy   = data.aws_iam_policy_document.deploy_assume.json
   max_session_duration = 3600
+  permissions_boundary = var.permissions_boundary_arn
 }
 
 data "aws_iam_policy_document" "deploy" {

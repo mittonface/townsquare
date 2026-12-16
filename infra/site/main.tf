@@ -1,0 +1,113 @@
+# Everything that serves the site: network, ALB, CloudFront and the app
+# bucket, ECS, RDS and the deploy role.
+#
+# The root stack (infra/main.tf) instantiates this module only once both
+# certificates can be issued (site_enabled = true): an
+# ALB listener and a CloudFront distribution can't use a certificate that
+# isn't. The variables mirror the root's; infra/variables.tf describes them.
+
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+    random = {
+      source = "hashicorp/random"
+    }
+  }
+}
+
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
+variable "region" { type = string }
+variable "environment" { type = string }
+variable "domain_name" { type = string }
+variable "origin_domain_name" { type = string }
+variable "github_repository" { type = string }
+variable "github_deploy_branch" { type = string }
+variable "vpc_cidr" { type = string }
+variable "server_cpu" { type = number }
+variable "server_memory" { type = number }
+variable "server_desired_count" { type = number }
+variable "server_log_level" { type = string }
+variable "db_instance_class" { type = string }
+variable "db_allocated_storage" { type = number }
+variable "db_max_allocated_storage" { type = number }
+variable "db_backup_retention_days" { type = number }
+variable "log_retention_days" { type = number }
+variable "deletion_protection" { type = bool }
+variable "cloudfront_price_class" { type = string }
+
+variable "app_certificate_arn" {
+  description = "The issued us-east-1 certificate for domain_name (CloudFront)."
+  type        = string
+}
+
+variable "origin_certificate_arn" {
+  description = "The issued certificate for origin_domain_name (the ALB)."
+  type        = string
+}
+
+variable "github_oidc_provider_arn" {
+  description = "The token.actions.githubusercontent.com provider (made by the bootstrap stack)."
+  type        = string
+}
+
+variable "permissions_boundary_arn" {
+  description = "Boundary every IAM role here carries: the apply role may only create roles with it."
+  type        = string
+}
+
+output "app_bucket" {
+  value = aws_s3_bucket.app.id
+}
+
+output "cloudfront_distribution_id" {
+  value = aws_cloudfront_distribution.main.id
+}
+
+output "cloudfront_domain_name" {
+  value = aws_cloudfront_distribution.main.domain_name
+}
+
+output "alb_dns_name" {
+  value = aws_lb.main.dns_name
+}
+
+output "ecr_repository" {
+  value = aws_ecr_repository.server.name
+}
+
+output "ecr_repository_url" {
+  value = aws_ecr_repository.server.repository_url
+}
+
+output "ecs_cluster" {
+  value = aws_ecs_cluster.main.name
+}
+
+output "ecs_service" {
+  value = aws_ecs_service.server.name
+}
+
+output "ecs_task_family" {
+  value = aws_ecs_task_definition.server.family
+}
+
+output "ecs_container" {
+  value = local.server_container
+}
+
+output "deploy_role_arn" {
+  value = aws_iam_role.deploy.arn
+}
+
+output "network" {
+  value = {
+    vpc_id             = aws_vpc.main.id
+    public_subnet_ids  = aws_subnet.public[*].id
+    private_subnet_ids = aws_subnet.private[*].id
+    cluster_name       = aws_ecs_cluster.main.name
+  }
+}

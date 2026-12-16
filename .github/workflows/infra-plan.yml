@@ -1,0 +1,190 @@
+# terraform plan for pull requests into main (infra/README.md).
+#
+# Every release PR (develop -> main) gets one sticky comment: the counts,
+# anything destroyed or replaced, the DNS records once known, and the full
+# plan. Merging applies it (.github/workflows/deploy.yml).
+#
+# AWS access is the read-only townsquare-tf-plan role (infra/bootstrap),
+# which trusts only pull_request runs of this repository. Fork PRs get no
+# OIDC token and are skipped. A same-repository PR can change this workflow,
+# so anyone who can push a branch can use the role's read access: that is
+# why it can't write anything but the state lock file.
+name: Infrastructure plan
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: infra-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: 1.17.3
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  skipped:
+    name: Plan skipped
+    if: >-
+      vars.TF_STATE_BUCKET == '' || vars.TF_PLAN_ROLE_ARN == '' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain
+        env:
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$FORK" = "true" ]; then
+            msg="Pull requests from forks get no AWS credentials, so there is no plan. A maintainer can push the branch to this repository."
+          else
+            msg="Set the TF_STATE_BUCKET, TF_PLAN_ROLE_ARN and AWS_REGION repository variables from the bootstrap stack's outputs (infra/README.md, steps 1 and 2)."
+          fi
+          echo "::notice title=Terraform plan skipped::$msg"
+          printf '### Terraform plan skipped\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+  plan:
+    name: Terraform plan
+    if: >-
+      vars.TF_STATE_BUCKET != '' && vars.TF_PLAN_ROLE_ARN != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC token for the plan role
+      pull-requests: write # the sticky comment
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      # Cloudflare DNS automation (optional). Plans use a read-only token, a
+      # repository secret: any same-repository PR can reach it. The edit
+      # token is a production environment secret, for the apply only.
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: AWS credentials (read-only plan role)
+        id: aws
+        continue-on-error: true # reported in the comment
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: tf-plan-pr-${{ github.event.pull_request.number }}
+          # the account ID is in resource names the plan shows anyway
+          mask-aws-account-id: false
+
+      - name: fmt, init, validate, plan
+        id: tf
+        if: steps.aws.outcome == 'success'
+        working-directory: infra
+        run: |
+          set -uo pipefail
+          logs="$RUNNER_TEMP/tf"
+          mkdir -p "$logs"
+          echo "logs=$logs" >> "$GITHUB_OUTPUT"
+
+          # run a stage, keep its output; on failure, record it and stop
+          stage() {
+            local name=$1
+            shift
+            echo "::group::terraform $name"
+            "$@" 2>&1 | tee "$logs/$name.log"
+            local rc=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::terraform $name failed"
+              echo "failed=$name" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          }
+
+          if [ -n "$TF_VAR_cloudflare_zone_id" ] && [ -z "$TF_VAR_cloudflare_api_token" ]; then
+            echo "CLOUDFLARE_ZONE_ID is set, but the CLOUDFLARE_API_TOKEN_READ repository secret is not (infra/README.md, Cloudflare DNS)." > "$logs/cloudflare.log"
+            echo "failed=cloudflare" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          stage fmt terraform fmt -check -recursive -diff -no-color
+          stage init terraform init -input=false -no-color \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=townsquare/production.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          stage validate terraform validate -no-color
+          # infra/tests: what each phase creates, with mocked providers
+          stage test terraform test -no-color
+          stage plan terraform plan -input=false -no-color -lock-timeout=5m -out=tfplan
+
+          # the outputs as they'd be after the apply (unknown ones are left
+          # out); the plan file holds secrets, so only this leaves it
+          terraform show -json tfplan \
+            | jq '(.planned_values.outputs // {}) | map_values(.value)' > "$logs/outputs.json"
+
+      - name: Build the comment
+        if: always()
+        env:
+          LOGS: ${{ steps.tf.outputs.logs }}
+          FAILED: ${{ steps.aws.outcome == 'failure' && 'aws-credentials' || steps.tf.outputs.failed }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          args=(plan)
+          if [ "$FAILED" = "aws-credentials" ]; then
+            printf '%s\n' "Could not assume the plan role (TF_PLAN_ROLE_ARN). Check the variable and the role's trust policy (infra/bootstrap/bootstrap.cfn.yml); the step's log has the error." > "$RUNNER_TEMP/aws.log"
+            args+=(--failed-stage aws-credentials --log "$RUNNER_TEMP/aws.log")
+          elif [ -n "$FAILED" ]; then
+            args+=(--failed-stage "$FAILED" --log "$LOGS/$FAILED.log")
+          else
+            args+=(--plan "$LOGS/plan.log" --outputs "$LOGS/outputs.json")
+          fi
+          node .github/scripts/infra-summary.mjs "${args[@]}" > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post or update the PR comment
+        if: always()
+        uses: actions/github-script@v9
+        env:
+          COMMENT: ${{ runner.temp }}/comment.md
+        with:
+          script: |
+            const fs = require("fs");
+            if (!fs.existsSync(process.env.COMMENT)) return;
+            const body = fs.readFileSync(process.env.COMMENT, "utf8");
+            const marker = "<!-- townsquare-infra-plan -->";
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user.type === "Bot" && c.body.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+      - name: Fail if a stage failed
+        if: always()
+        env:
+          FAILED: ${{ steps.aws.outcome == 'failure' && 'aws-credentials' || steps.tf.outputs.failed }}
+          TF_OUTCOME: ${{ steps.tf.outcome }}
+        run: |
+          if [ -n "$FAILED" ] || [ "$TF_OUTCOME" = "failure" ]; then
+            echo "::error::terraform $FAILED failed: see the PR comment"
+            exit 1
+          fi

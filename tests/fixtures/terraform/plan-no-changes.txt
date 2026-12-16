@@ -1,0 +1,7 @@
+aws_acm_certificate.app: Refreshing state... [id=arn:aws:acm:us-east-1:009960124252:certificate/1111]
+aws_acm_certificate.origin: Refreshing state... [id=arn:aws:acm:ca-central-1:009960124252:certificate/2222]
+
+No changes. Your infrastructure matches the configuration.
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.

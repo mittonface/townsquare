@@ -1,0 +1,341 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  townsquare bootstrap: the Terraform state bucket, the GitHub OIDC provider,
+  and the roles GitHub Actions uses to plan (pull requests) and apply (main,
+  production environment) infra/. Created once, by hand, in the CloudFormation
+  console, in ca-central-1 (infra/README.md, step 1).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: GitHub }
+        Parameters: [GitHubRepository, GitHubEnvironment, CreateOidcProvider]
+      - Label: { default: Terraform state }
+        Parameters: [StateBucketName]
+    ParameterLabels:
+      GitHubRepository: { default: Repository (owner/name) }
+      GitHubEnvironment: { default: GitHub environment that may apply }
+      CreateOidcProvider: { default: Create the GitHub OIDC provider? }
+      StateBucketName: { default: State bucket name (optional) }
+
+Parameters:
+  GitHubRepository:
+    Type: String
+    Default: mittonface/townsquare
+    AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    Description: The only repository whose workflows may assume the roles.
+
+  GitHubEnvironment:
+    Type: String
+    Default: production
+    AllowedPattern: "[A-Za-z0-9_.-]+"
+    Description: >-
+      Jobs in this GitHub environment (restricted to the main branch in the
+      repository's settings) may assume the apply role. Nothing else may.
+
+  CreateOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      false if IAM > Identity providers already lists
+      token.actions.githubusercontent.com (an account can have only one).
+
+  StateBucketName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    Description: Empty for townsquare-tfstate-<account id>.
+
+Conditions:
+  CreateOidc: !Equals [!Ref CreateOidcProvider, "true"]
+  DefaultBucketName: !Equals [!Ref StateBucketName, ""]
+
+Resources:
+  # --- Terraform state ---------------------------------------------------------
+
+  # The state holds the database password and other secrets: private,
+  # encrypted, TLS only, versioned. Kept if the stack is deleted.
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !If
+        - DefaultBucketName
+        - !Sub townsquare-tfstate-${AWS::AccountId}
+        - !Ref StateBucketName
+      VersioningConfiguration:
+        Status: Enabled
+      # SSE-S3 rather than a customer managed key (USD 1/month): access is
+      # controlled by IAM, and the bucket is private
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      # old state versions are kept for 90 days, to recover from a bad apply
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-state-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - { Key: Project, Value: townsquare }
+        - { Key: ManagedBy, Value: cloudformation-bootstrap }
+
+  StateBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StateBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt StateBucket.Arn
+              - !Sub ${StateBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # --- GitHub OIDC ---------------------------------------------------------------
+
+  # IAM trusts GitHub's certificate through its own CA store: no thumbprint
+  # needs pinning.
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidc
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      Tags:
+        - { Key: Project, Value: townsquare }
+
+  # --- Guardrails ------------------------------------------------------------------
+
+  # The permissions boundary of the apply role, and of every role it creates
+  # (it may create roles only with this boundary). Everything is allowed except
+  # undoing this bootstrap: the roles, the OIDC provider, this policy, the state
+  # bucket's settings and history, and this stack. Without the boundary
+  # requirement the apply role could make a fresh, unbounded admin role and
+  # use it to do any of that.
+  WorkloadBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: townsquare-workload-boundary
+      Description: townsquare guardrails (bootstrap stack); boundary for the apply role and every role Terraform creates
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowEverythingElse
+            Effect: Allow
+            Action: "*"
+            Resource: "*"
+
+          - Sid: ProtectBootstrapRoles
+            Effect: Deny
+            Action:
+              - iam:Attach*
+              - iam:Create*
+              - iam:Delete*
+              - iam:Detach*
+              - iam:Put*
+              - iam:Tag*
+              - iam:Untag*
+              - iam:Update*
+            Resource:
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/townsquare-tf-plan
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/townsquare-tf-apply
+
+          - Sid: ProtectOidcProvider
+            Effect: Deny
+            Action:
+              - iam:AddClientIDToOpenIDConnectProvider
+              - iam:DeleteOpenIDConnectProvider
+              - iam:RemoveClientIDFromOpenIDConnectProvider
+              - iam:TagOpenIDConnectProvider
+              - iam:UntagOpenIDConnectProvider
+              - iam:UpdateOpenIDConnectProviderThumbprint
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+
+          - Sid: ProtectBoundary
+            Effect: Deny
+            Action:
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicy
+              - iam:DeletePolicyVersion
+              - iam:SetDefaultPolicyVersion
+              - iam:TagPolicy
+              - iam:UntagPolicy
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/townsquare-workload-boundary
+
+          # objects may still be written (state, lock files); the bucket's
+          # settings and old versions may not be touched
+          - Sid: ProtectStateBucket
+            Effect: Deny
+            Action:
+              - s3:DeleteBucket
+              - s3:DeleteBucketPolicy
+              - s3:DeleteObjectVersion
+              - s3:PutBucketAcl
+              - s3:PutBucketOwnershipControls
+              - s3:PutBucketPolicy
+              - s3:PutBucketPublicAccessBlock
+              - s3:PutBucketVersioning
+              - s3:PutEncryptionConfiguration
+              - s3:PutLifecycleConfiguration
+            Resource:
+              - !GetAtt StateBucket.Arn
+              - !Sub ${StateBucket.Arn}/*
+
+          - Sid: ProtectThisStack
+            Effect: Deny
+            Action: "cloudformation:*"
+            Resource: !Ref AWS::StackId
+
+          # roles are created, and their policies changed, only with this
+          # boundary attached
+          - Sid: RequireBoundary
+            Effect: Deny
+            Action:
+              - iam:AttachRolePolicy
+              - iam:CreateRole
+              - iam:DeleteRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePermissionsBoundary
+              - iam:PutRolePolicy
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/townsquare-workload-boundary
+
+          - Sid: KeepBoundary
+            Effect: Deny
+            Action: iam:DeleteRolePermissionsBoundary
+            Resource: "*"
+
+          # no long-lived credentials: the stack has no IAM users
+          - Sid: NoIamUsers
+            Effect: Deny
+            Action:
+              - iam:CreateAccessKey
+              - iam:CreateLoginProfile
+              - iam:CreateUser
+              - iam:UpdateLoginProfile
+            Resource: "*"
+
+  # --- Roles ---------------------------------------------------------------------
+
+  # terraform plan for pull requests. Same-repository pull requests only
+  # (fork PRs get no OIDC token); anyone who can push a branch can run code
+  # with it, so it can read, never write.
+  PlanRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: townsquare-tf-plan
+      Description: !Sub terraform plan for pull requests of ${GitHubRepository} (read-only)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !GetAtt GitHubOidcProvider.Arn
+                - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:pull_request
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/ReadOnlyAccess
+      Policies:
+        - PolicyName: terraform-plan
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # ReadOnlyAccess already reads the state; stated so it can't
+              # silently go away
+              - Sid: ReadState
+                Effect: Allow
+                Action: [s3:GetObject, s3:ListBucket]
+                Resource:
+                  - !GetAtt StateBucket.Arn
+                  - !Sub ${StateBucket.Arn}/*
+              # S3 native locking (use_lockfile): plan writes and removes
+              # <key>.tflock, and nothing else
+              - Sid: StateLockFileOnly
+                Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject]
+                Resource: !Sub ${StateBucket.Arn}/*.tflock
+              # Refreshing aws_secretsmanager_secret_version reads the value
+              # (GetSecretValue), which ReadOnlyAccess doesn't grant. Only the
+              # stack's own secrets; their values are in the state anyway.
+              - Sid: RefreshStackSecrets
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:townsquare-production/*
+      Tags:
+        - { Key: Project, Value: townsquare }
+
+  # terraform apply on merges to main. Administrator, inside the boundary:
+  # the stack makes VPCs, IAM roles, RDS, CloudFront and more, and a hand-kept
+  # list of every action those need breaks on each new resource. What it must
+  # not do is undo the bootstrap or escape the boundary (see WorkloadBoundary).
+  ApplyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: townsquare-tf-apply
+      Description: !Sub terraform apply for ${GitHubRepository}, environment ${GitHubEnvironment}
+      # a first apply waits for certificates, RDS and CloudFront
+      MaxSessionDuration: 7200
+      PermissionsBoundary: !Ref WorkloadBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !GetAtt GitHubOidcProvider.Arn
+                - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:${GitHubEnvironment}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess
+      Tags:
+        - { Key: Project, Value: townsquare }
+
+Outputs:
+  StateBucket:
+    Description: Repository variable TF_STATE_BUCKET
+    Value: !Ref StateBucket
+  PlanRoleArn:
+    Description: Repository variable TF_PLAN_ROLE_ARN
+    Value: !GetAtt PlanRole.Arn
+  ApplyRoleArn:
+    Description: Repository variable TF_APPLY_ROLE_ARN
+    Value: !GetAtt ApplyRole.Arn
+  Region:
+    Description: Repository variable AWS_REGION
+    Value: !Ref AWS::Region

@@ -18,7 +18,7 @@ pull requests). Needs `npx playwright install chromium` once.
   SPA fallback (HTML) and the test just notes that;
 - `/metrics` is not readable without the token (no Prometheus text, with no
   token or a wrong one);
-- the security headers of `infra/cdn.tf` on `/` and `/api/me`: HSTS, CSP
+- the security headers of `infra/site/cdn.tf` on `/` and `/api/me`: HSTS, CSP
   directives, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
   `Permissions-Policy`, `Cross-Origin-Opener-Policy`;
 - the served CSP's `script-src` contains the SHA-256 of every inline script in
