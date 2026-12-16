@@ -8,7 +8,9 @@ import {
   votingOrder,
 } from "../../engine/votes.ts";
 import { createGame } from "../../engine/state.ts";
+import { view } from "../../engine/index.ts";
 import type { GameState } from "../../engine/index.ts";
+import { as, must, seatedGame } from "./fixtures.ts";
 
 /** A game with `n` seats s0..s(n-1) and a nomination of `nominee`. */
 function game(
@@ -157,5 +159,18 @@ describe("majority and exile", () => {
     expect(isExile(s, "s0")).toBe(false);
     s.public.seatsById.s0.travellerRole = "thief";
     expect(isExile(s, "s0")).toBe(true);
+  });
+});
+
+describe("vote maths from a view", () => {
+  it("gives a storyteller's view the same answers as the state", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
+    const v = view(s, "st");
+    expect(voteCount(v)).toBe(voteCount(s));
+    expect(countedSeats(v)).toEqual(countedSeats(s));
+    expect(majority(v, false)).toBe(majority(s, false));
+    expect(isExile(v, "s2")).toBe(false);
   });
 });

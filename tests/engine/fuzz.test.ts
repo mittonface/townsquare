@@ -52,6 +52,12 @@ const FIELDS = [
   "used",
   "hasTwoVotes",
   "responded",
+  "at",
+  "record",
+  "script",
+  "npcs",
+  "seats",
+  "grimoire",
 ];
 const HUGE = "x".repeat(200_000);
 

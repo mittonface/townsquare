@@ -52,6 +52,55 @@ describe("voting", () => {
       false,
     );
   });
+
+  describe("the ghost vote rule", () => {
+    const dead = (ghostVoteUsed: boolean) => {
+      let s = must(seatedGame(), st, {
+        type: "setDead",
+        seat: "s1",
+        isDead: true,
+      });
+      s = must(s, st, {
+        type: "setGhostVoteUsed",
+        seat: "s1",
+        used: ghostVoteUsed,
+      });
+      return s;
+    };
+    const nominate = (s: GameState) =>
+      must(s, st, { type: "nominate", nominator: "s3", nominee: "s2" });
+    const vote = (s: GameState, value: 0 | 1 = 1) =>
+      apply(s, as("p1"), { type: "vote", seat: "s1", value });
+
+    it("lets a dead seat with its ghost vote vote", () => {
+      expect(vote(nominate(dead(false))).ok).toBe(true);
+    });
+
+    it("refuses a dead seat whose ghost vote is used, hand up or down", () => {
+      const s = nominate(dead(true));
+      expect(vote(s)).toEqual({
+        ok: false,
+        error: "this seat has used its ghost vote",
+      });
+      expect(vote(s, 0).ok).toBe(false);
+    });
+
+    it("still lets it vote on an exile", () => {
+      const s = must(dead(true), st, {
+        type: "assignRole",
+        seat: "s2",
+        roleId: "bureaucrat",
+      });
+      expect(vote(nominate(s)).ok).toBe(true);
+    });
+
+    it("lets the storyteller set its vote anyway", () => {
+      const s = nominate(dead(true));
+      expect(apply(s, st, { type: "vote", seat: "s1", value: 1 }).ok).toBe(
+        true,
+      );
+    });
+  });
 });
 
 describe("the vote clock", () => {
@@ -233,13 +282,14 @@ describe("ending a nomination", () => {
     base.public.seatsById.s3.isDead = true;
     base.public.seatsById.s4.isDead = true;
     base.public.seatsById.s4.isDead = true;
-    const execution = must(base, st, { type: "endNomination" });
+    const end = { type: "endNomination", record: true } as const;
+    const execution = must(base, st, end);
     expect(execution.grimoire.voteHistory[0]).toMatchObject({
       kind: "execution",
       majority: 1,
     });
     base.public.seatsById.s2.travellerRole = "bureaucrat";
-    const exile = must(base, st, { type: "endNomination" });
+    const exile = must(base, st, end);
     expect(exile.grimoire.voteHistory[0]).toMatchObject({
       kind: "exile",
       majority: 2,
@@ -264,7 +314,7 @@ describe("ending a nomination", () => {
     s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
     s = must(s, st, { type: "startVote", countdown: false });
     s = must(s, SYSTEM, { type: "tickVote" }); // lockedUpTo 2: only s3 counts
-    const r = run(s, st, { type: "endNomination" });
+    const r = run(s, st, { type: "endNomination", record: true });
     expect(r.effects).toEqual([cancel]);
     expect(r.state.grimoire.voteHistory[0]).toMatchObject({
       count: 1,
@@ -285,9 +335,34 @@ describe("ending a nomination", () => {
     expect(view(s, "p1").ballots.votes).toEqual({ s1: 1 });
     expect(view(s, "spec").ballots.votes).toEqual({});
     expect(view(s, "st").ballots.votes).toEqual({ s1: 1, s3: 1 });
-    s = must(s, st, { type: "endNomination" });
+    s = must(s, st, { type: "endNomination", record: true });
     expect(s.grimoire.voteHistory[0].secret).toBe(true);
     expect(view(s, "p1").grimoire).toBeNull();
+  });
+
+  it("records only a vote that ran to the end, unless told otherwise", () => {
+    // closed early: nothing recorded (as in the old app)
+    let s = must(nominated(), st, { type: "startVote", countdown: false });
+    s = must(s, SYSTEM, { type: "tickVote" });
+    s = must(s, st, { type: "endNomination" });
+    expect(s.grimoire.voteHistory).toEqual([]);
+    // never started: nothing recorded
+    s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(s, st, { type: "endNomination" });
+    expect(s.grimoire.voteHistory).toEqual([]);
+    // ran to the end, but the storyteller cancels it
+    s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(finish(s), st, { type: "endNomination", record: false });
+    expect(s.grimoire.voteHistory).toEqual([]);
+    // ran to the end: recorded, with the host's timestamp
+    s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(finish(s), st, { type: "endNomination", at: 1_700_000_000_000 });
+    expect(s.grimoire.voteHistory).toHaveLength(1);
+    expect(s.grimoire.voteHistory[0].at).toBe(1_700_000_000_000);
+    // without a timestamp the record has none
+    s = must(s, st, { type: "nominate", nominator: "s2", nominee: "s1" });
+    s = must(finish(s), st, { type: "endNomination" });
+    expect(s.grimoire.voteHistory[1]).not.toHaveProperty("at");
   });
 
   it("can end a nomination left open at nightfall", () => {
