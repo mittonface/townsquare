@@ -7,6 +7,7 @@ import {
   isStoryteller,
   mySeat,
   npcsInPlay,
+  reminderToken,
   roleById,
   scriptRoles,
   seatName,
@@ -115,6 +116,32 @@ describe("seatRole", () => {
   it("shows everyone the grimoire once revealed", () => {
     const s = must(game(), as("st"), { type: "revealGrimoire" });
     expect(seatRole(view(s, "spec"), "s1")?.role.id).toBe("imp");
+  });
+});
+
+describe("reminderToken", () => {
+  it("maps a character's reminder to its token data", () => {
+    const v = view(seatedGame(), "st");
+    expect(reminderToken(v, { roleId: "imp", text: "Dead" })).toEqual({
+      id: "imp",
+      name: "Dead",
+      team: "demon",
+      edition: "tb",
+      image: undefined,
+      imageAlt: undefined,
+    });
+  });
+
+  it("uses the generic icons for Good, Evil and custom notes", () => {
+    const v = view(seatedGame(), "st");
+    expect(reminderToken(v, { roleId: "custom", text: "Note" })).toEqual({
+      id: "custom",
+      name: "Note",
+      imageAlt: "custom",
+    });
+    expect(reminderToken(v, { roleId: "evil", text: "Evil" }).imageAlt).toBe(
+      "evil",
+    );
   });
 });
 

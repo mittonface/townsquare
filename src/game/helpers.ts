@@ -7,6 +7,7 @@ import { roleOf } from "../../engine/scripts.ts";
 import type {
   Alignment,
   GameView,
+  Reminder,
   RoleDefinition,
   RoleId,
   SeatId,
@@ -80,6 +81,47 @@ export function seatRole(view: GameView, seat: SeatId): SeatRole | null {
     if (told) return { role: told, alignment: 0 };
   }
   return null;
+}
+
+/** The generic reminders every grimoire offers; their `roleId` is this key. */
+export const GENERIC_REMINDERS = ["good", "evil", "custom"] as const;
+
+/** What a reminder token needs to render: `getImage(token)` and its text. */
+export interface ReminderToken {
+  id: string; // the character's id, or "good" / "evil" / "custom"
+  name: string; // the reminder text
+  team?: Team;
+  edition?: string;
+  image?: string | string[];
+  imageAlt?: string;
+}
+
+/**
+ * Turn an engine Reminder (`{ roleId, text }`) into the object the old
+ * reminder UI rendered (`{ role, team, edition, image, imageAlt, name }`,
+ * with `role` renamed `id` so getImage takes it directly). Good, Evil and
+ * custom notes use the generic icons.
+ */
+export function reminderToken(
+  view: GameView,
+  reminder: Reminder,
+): ReminderToken {
+  if ((GENERIC_REMINDERS as readonly string[]).includes(reminder.roleId)) {
+    return {
+      id: reminder.roleId,
+      name: reminder.text,
+      imageAlt: reminder.roleId,
+    };
+  }
+  const role = roleById(view, reminder.roleId);
+  return {
+    id: reminder.roleId,
+    name: reminder.text,
+    team: role?.team,
+    edition: role?.edition,
+    image: role?.image,
+    imageAlt: role?.imageAlt,
+  };
 }
 
 export interface TownStats {
