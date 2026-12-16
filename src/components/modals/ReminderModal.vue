@@ -12,16 +12,18 @@
         <span
           class="icon"
           :style="{
-            backgroundImage: `url(${getImage(
-              {
-                id: reminder.role,
-                team: reminder.team,
-                edition: reminder.edition,
-                image: reminder.image,
-                imageAlt: reminder.imageAlt,
-              },
-              0,
-            )})`,
+            backgroundImage: cssUrl(
+              getImage(
+                {
+                  id: reminder.role,
+                  team: reminder.team,
+                  edition: reminder.edition,
+                  image: reminder.image,
+                  imageAlt: reminder.imageAlt,
+                },
+                0,
+              ),
+            ),
           }"
         ></span>
         <span class="text">{{ reminder.name }}</span>
@@ -38,6 +40,7 @@
 </template>
 
 <script>
+import cssUrl from "../../utils/cssUrl";
 import Modal from "./Modal";
 import { mapGetters, mapMutations, mapState } from "vuex";
 
@@ -152,6 +155,7 @@ export default {
     };
   },
   methods: {
+    cssUrl,
     addReminder(reminder) {
       const player = this.$store.state.players.players[this.playerIndex];
       let value;

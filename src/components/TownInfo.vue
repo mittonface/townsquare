@@ -4,11 +4,11 @@
       class="edition"
       :class="['edition-' + edition.id]"
       :style="{
-        backgroundImage: `url(${
+        backgroundImage: cssUrl(
           edition.logo && grimoire.isImageOptIn
             ? edition.logo
-            : editionUrl(edition.id)
-        })`,
+            : editionUrl(edition.id),
+        ),
       }"
     ></li>
     <li v-if="players.length - teams.traveller < 5">
@@ -72,6 +72,7 @@
 </template>
 
 <script>
+import cssUrl from "../utils/cssUrl";
 import gameJSON from "./../counts.json";
 import { mapState } from "vuex";
 import { editionUrl } from "../utils/assets";
@@ -97,6 +98,7 @@ export default {
     ...mapState("players", ["players"]),
   },
   methods: {
+    cssUrl,
     editionUrl,
   },
 };

@@ -59,7 +59,7 @@
             class="icon"
             v-if="role.id"
             :style="{
-              backgroundImage: `url(${getNightOrderImage(role)})`,
+              backgroundImage: cssUrl(getNightOrderImage(role)),
             }"
           ></span>
           <span
@@ -80,7 +80,7 @@
             class="icon"
             v-if="role.id"
             :style="{
-              backgroundImage: `url(${getNightOrderImage(role)})`,
+              backgroundImage: cssUrl(getNightOrderImage(role)),
             }"
           ></span>
           <span class="name">
@@ -123,6 +123,8 @@
 </template>
 
 <script>
+import formatNightReminder from "../../utils/formatNightReminder";
+import cssUrl from "../../utils/cssUrl";
 import Modal from "./Modal";
 import { mapGetters, mapMutations, mapState } from "vuex";
 import { nightMarkerUrl } from "../../utils/assets";
@@ -314,6 +316,8 @@ export default {
     ...mapState("players", ["players"]),
   },
   methods: {
+    formatNightReminder,
+    cssUrl,
     getNightOrderImage(role) {
       if (
         role.id === "dusk" ||
@@ -324,11 +328,6 @@ export default {
         return nightMarkerUrl(role.id);
       }
       return this.getImage(role, 0);
-    },
-    formatNightReminder(text) {
-      return text
-        .replace(/\*(.*?)\*/g, "<b>$1</b>")
-        .replace(/:reminder:/g, '<i class="reminder-token"></i>');
     },
     setResponded(player, roleId) {
       const hasResponded = { ...player.hasResponded };

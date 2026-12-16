@@ -1,6 +1,7 @@
 # Release Notes
 
 ### Unreleased
+- Fixed stored XSS through night reminder text and custom image URLs: reminders are HTML-escaped before formatting, and image URLs are quoted in CSS `url()`
 - Switched the build from Vue CLI (webpack) to Vite; the dev server starts in about a second and production builds take about a second
 - Added automated tests: Vitest unit, data and WebSocket server tests, plus Playwright multiplayer tests
 - Added a CI workflow that runs lint and all tests on PRs and posts a summary comment

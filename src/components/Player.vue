@@ -277,16 +277,18 @@
         <span
           class="icon"
           :style="{
-            backgroundImage: `url(${getImage(
-              {
-                id: reminder.role,
-                team: reminder.team,
-                edition: reminder.edition,
-                image: reminder.image,
-                imageAlt: reminder.imageAlt,
-              },
-              0,
-            )})`,
+            backgroundImage: cssUrl(
+              getImage(
+                {
+                  id: reminder.role,
+                  team: reminder.team,
+                  edition: reminder.edition,
+                  image: reminder.image,
+                  imageAlt: reminder.imageAlt,
+                },
+                0,
+              ),
+            ),
           }"
         ></span>
         <span class="text">{{ reminder.name }}</span>
@@ -300,6 +302,8 @@
 </template>
 
 <script>
+import formatNightReminder from "../utils/formatNightReminder";
+import cssUrl from "../utils/cssUrl";
 import Token from "./Token";
 import { mapGetters, mapState } from "vuex";
 
@@ -352,11 +356,8 @@ export default {
     };
   },
   methods: {
-    formatNightReminder(text) {
-      return text
-        .replace(/\*(.*?)\*/g, "<b>$1</b>")
-        .replace(/:reminder:/g, '<i class="reminder-token"></i>');
-    },
+    formatNightReminder,
+    cssUrl,
     raiseHand() {
       if (this.session.isSpectator && this.player.id !== this.session.playerId)
         return;
