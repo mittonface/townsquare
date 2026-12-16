@@ -31,7 +31,7 @@ function remoteView(kind: Member["kind"], players = 0): GameView {
       { kind: "system" },
       {
         type: "addMember",
-        member: { id, kind: k, name: id },
+        member: { id, kind: k, name: "" },
       },
     );
     if (!r.ok) throw new Error(r.error);

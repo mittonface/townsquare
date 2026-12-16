@@ -52,7 +52,7 @@ describe("VoteHistoryModal", () => {
       value: true,
     });
     state = st(state, { type: "nominate", nominator: "s1", nominee: "s2" });
-    state = st(state, { type: "endNomination" });
+    state = st(state, { type: "endNomination", record: true });
     const { wrapper, ui } = mountWithGame(VoteHistoryModal, { state });
     ui.toggleModal("voteHistory");
     await nextTick();

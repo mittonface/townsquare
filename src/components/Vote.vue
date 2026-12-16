@@ -232,8 +232,8 @@ export default {
       return this.send({ type: "stopVote" });
     },
     finish() {
-      // GAP: endNomination { record }: every close is recorded
-      return this.send({ type: "endNomination" });
+      // records only votes that ran to the end (the engine default)
+      return this.send({ type: "endNomination", at: Date.now() });
     },
     /** Cast the viewer's own vote: `true`/`false` (arrow keys) or 0, 1, 2 (buttons). */
     async vote(value) {

@@ -87,16 +87,15 @@ describe("LocalGameClient: send", () => {
   });
 
   it("turns an engine crash into an error result", async () => {
-    const { client } = testClient({ state: seatedGame() });
+    // the state is corrupted behind the engine's back (a stray null seat
+    // record), so a valid command makes its handler throw
+    const state = structuredClone(seatedGame());
+    (state.public.seatsById as Record<string, unknown>)["stray"] = null;
+    const { client } = testClient({ state });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const before = client.view.value;
-    // a malformed command the engine doesn't validate: .trim() throws
-    const result = await client.send({
-      type: "setPronouns",
-      seat: "s1",
-      pronouns: undefined as unknown as string,
-    });
-    expect(result).toEqual({ ok: false, error: "couldn't setPronouns" });
+    const result = await client.send({ type: "lowerHands" });
+    expect(result).toEqual({ ok: false, error: "couldn't lowerHands" });
     expect(console.error).toHaveBeenCalled();
     expect(client.view.value).toBe(before);
   });

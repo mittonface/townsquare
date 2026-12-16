@@ -393,7 +393,10 @@ describe("Menu: session tab", () => {
         nominator: "s1",
         nominee: "s2",
       });
-      state = must(state, as("st"), { type: "endNomination" });
+      state = must(state, as("st"), {
+        type: "endNomination",
+        record: true,
+      });
       const { wrapper, ui } = mountMenu({ state });
       const summary = wrapper.find(".nomlog-summary");
       expect(summary.text()).toBe("1");
