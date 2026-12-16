@@ -1,7 +1,7 @@
 <template>
   <Modal
     class="vote-history"
-    v-if="modals.voteHistory && (session.voteHistory || !session.isSpectator)"
+    v-if="modals.voteHistory && !session.isSpectator"
     @close="toggleModal('voteHistory')"
   >
     <font-awesome-icon
@@ -9,28 +9,10 @@
       icon="trash-alt"
       class="clear"
       title="Clear vote history"
-      v-if="session.isSpectator"
     />
 
     <h3>Vote history</h3>
 
-    <template v-if="!session.isSpectator">
-      <div class="options">
-        <div class="option" @click="setRecordVoteHistory">
-          <font-awesome-icon
-            :icon="[
-              'fas',
-              session.isVoteHistoryAllowed ? 'check-square' : 'square',
-            ]"
-          />
-          Accessible to players
-        </div>
-        <div class="option" @click="clearVoteHistory">
-          <font-awesome-icon icon="trash-alt" />
-          Clear for everyone
-        </div>
-      </div>
-    </template>
     <table>
       <thead>
         <tr>
@@ -92,17 +74,6 @@ export default {
   methods: {
     clearVoteHistory() {
       this.$store.commit("session/clearVoteHistory");
-    },
-    setRecordVoteHistory() {
-      this.$store.commit(
-        "session/setVoteHistoryAllowed",
-        !this.session.isVoteHistoryAllowed,
-      );
-
-      if (this.session.isVoteHistoryAllowed) {
-        // Enable vote watching if vote history is re-enabled.
-        this.$store.commit("session/setVoteWatchingAllowed", true);
-      }
     },
     ...mapMutations(["toggleModal"]),
   },

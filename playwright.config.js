@@ -35,7 +35,7 @@ module.exports = defineConfig({
       env: {
         NODE_ENV: "development",
         PORT: String(WS_PORT),
-        // keep heartbeats from interfering, and avoid the rate limiter
+        // keep heartbeats from interfering
         PING_INTERVAL: "30000",
       },
       port: WS_PORT,

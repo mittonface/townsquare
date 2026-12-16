@@ -27,6 +27,8 @@ export const customScript = () => [
     setup: true,
     image: "https://example.com/seer.png",
     jinxes: [{ id: "imp", reason: "The Imp cannot see the Custom Seer." }],
+    special: [{ name: "grimoire", type: "signal", value: "bluff" }],
+    flavor: "Sees all, tells little.",
   },
   {
     id: "wanderer",

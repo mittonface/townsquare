@@ -1,72 +1,33 @@
-// Helpers for black-box integration tests of server/index.js.
-// The server is spawned as a child process in development mode (plain ws,
-// no TLS, no metrics endpoint) on a free port.
-import { spawn } from "node:child_process";
-import net from "node:net";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+// Helpers for black-box integration tests of the live session server.
+// Each test file starts its own in-process server (server/server.js) on a
+// free port, without TLS, and talks to it through real ws clients.
+import { createRequire } from "node:module";
 import WebSocket from "ws";
 
-const ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const require = createRequire(import.meta.url);
+const { createServer } = require("../../server/server.js");
+
 export const ALLOWED_ORIGIN = "http://localhost:8080";
 
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-function canConnect(port) {
-  return new Promise((resolve) => {
-    const sock = net.connect(port, "127.0.0.1");
-    sock.once("connect", () => {
-      sock.destroy();
-      resolve(true);
-    });
-    sock.once("error", () => resolve(false));
-  });
-}
+/** A logger that drops everything; pass `logger` to capture records instead. */
+export const silentLogger = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+};
 
 /**
- * Start a server instance and wait until it accepts TCP connections.
- * Returns { port, url, connect, stop }.
+ * Start a server instance on a free port.
+ * Options are passed to createServer(). Returns { port, url, connect, stop }.
  */
-export async function startServer({ pingInterval } = {}) {
-  const port = await getFreePort();
-  const env = { ...process.env, NODE_ENV: "development", PORT: String(port) };
-  if (pingInterval) env.PING_INTERVAL = String(pingInterval);
-  const proc = spawn(process.execPath, ["server/index.js"], {
-    cwd: ROOT,
-    env,
-    stdio: ["ignore", "ignore", "pipe"],
+export async function startServer(options = {}) {
+  const server = await createServer({
+    logger: silentLogger,
+    ...options,
+    port: 0,
   });
-  let stderr = "";
-  proc.stderr.on("data", (d) => (stderr += d));
-  let exited = false;
-  const exitPromise = new Promise((resolve) =>
-    proc.once("exit", () => {
-      exited = true;
-      resolve();
-    }),
-  );
-
-  const deadline = Date.now() + 5000;
-  while (!(await canConnect(port))) {
-    if (exited || Date.now() > deadline) {
-      proc.kill("SIGKILL");
-      throw new Error(`server did not start on port ${port}: ${stderr}`);
-    }
-    await new Promise((r) => setTimeout(r, 25));
-  }
+  const { port } = server;
 
   const clients = new Set();
   const url = `ws://127.0.0.1:${port}/`;
@@ -74,6 +35,8 @@ export async function startServer({ pingInterval } = {}) {
   return {
     port,
     url,
+    httpUrl: `http://127.0.0.1:${port}`,
+    close: () => server.close(),
     /**
      * Connect a client. Resolves once open; rejects if the handshake fails
      * (e.g. origin rejected). Defaults to an allowed origin.
@@ -92,10 +55,7 @@ export async function startServer({ pingInterval } = {}) {
     async stop() {
       for (const c of clients) c.ws.terminate();
       clients.clear();
-      if (!exited) {
-        proc.kill("SIGTERM");
-        await exitPromise;
-      }
+      await server.close();
     },
   };
 }

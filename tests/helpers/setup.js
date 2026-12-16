@@ -1,4 +1,4 @@
-import { vi, beforeEach } from "vitest";
+import { beforeEach } from "vitest";
 import Vue from "vue";
 import DialogPlugin, { reset as resetDialogs } from "@/utils/dialog";
 
@@ -10,9 +10,6 @@ if (globalThis.jsdom) {
     value: globalThis.jsdom.window.localStorage,
   });
 }
-
-// Globals the app expects from index.html / the browser.
-globalThis.gtag = vi.fn();
 
 // components use this.$dialog (in-app alert / confirm / prompt / toast)
 Vue.use(DialogPlugin);

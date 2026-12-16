@@ -2,7 +2,9 @@
   <div id="controls">
     <span
       class="nomlog-summary"
-      v-show="session.voteHistory.length && session.sessionId"
+      v-show="
+        !session.isSpectator && session.voteHistory.length && session.sessionId
+      "
       @click="toggleModal('voteHistory')"
       :title="`${session.voteHistory.length} recent ${
         session.voteHistory.length == 1 ? 'nomination' : 'nominations'
@@ -150,10 +152,7 @@
               Send Characters
               <em><font-awesome-icon icon="seedling" /></em>
             </li>
-            <li
-              v-if="session.voteHistory.length || !session.isSpectator"
-              @click="toggleModal('voteHistory')"
-            >
+            <li v-if="!session.isSpectator" @click="toggleModal('voteHistory')">
               Vote History<em>[V]</em>
             </li>
             <li v-if="!session.isSpectator" @click="setVoteWatching">
@@ -484,11 +483,6 @@ export default {
         "session/setVoteWatchingAllowed",
         !this.session.isVoteWatchingAllowed,
       );
-
-      if (!this.session.isVoteWatchingAllowed) {
-        // Disable vote history if votes are hidden
-        this.$store.commit("session/setVoteHistoryAllowed", false);
-      }
     },
     ...mapMutations([
       "toggleGrimoire",

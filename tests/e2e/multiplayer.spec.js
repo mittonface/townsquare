@@ -152,17 +152,20 @@ test("a nomination and vote are seen consistently by all clients", async ({
   ).toBeVisible({ timeout: 20 * 1000 });
   await st.locator("#vote").getByText("Close", { exact: true }).click();
 
-  // the vote ends for everyone and lands in the vote history
+  // the vote ends for everyone; only the storyteller gets a vote history
   for (const page of everyone) {
     await expect(page.locator("#vote")).toHaveCount(0);
-    await expect(page.locator("#controls .nomlog-summary")).toContainText("1");
   }
-  for (const page of everyone) {
-    await shortcut(page, "v");
-    const history = page.getByRole("dialog");
-    const row = history.locator("tbody tr");
-    await expect(row).toHaveCount(1);
-    await expect(row).toContainText("Alice");
-    await expect(row).toContainText("Bob");
+  await expect(st.locator("#controls .nomlog-summary")).toContainText("1");
+  await shortcut(st, "v");
+  const row = st.getByRole("dialog").locator("tbody tr");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Alice");
+  await expect(row).toContainText("Bob");
+
+  for (const player of [alice, bob]) {
+    await expect(player.locator("#controls .nomlog-summary")).toBeHidden();
+    await shortcut(player, "v");
+    await expect(player.getByRole("dialog")).toHaveCount(0);
   }
 });

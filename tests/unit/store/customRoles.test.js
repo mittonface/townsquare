@@ -45,13 +45,7 @@ describe("setCustomRoles", () => {
     ]);
   });
 
-  // Bug: the JSDoc says "Array of role IDs or full role definitions", but a
-  // bare string id is treated as a numeric-key-encoded role ("washerwoman"[0]
-  // is truthy). Its characters are mapped onto customRole keys, producing a
-  // junk custom role (id "w", name "a", ability "h", firstNight NaN) that
-  // passes the filter and also triggers the auto-added bootlegger. Every
-  // current caller wraps ids in { id } first, so this is latent (#43).
-  it.fails("accepts bare string ids as documented [known bug #43]", () => {
+  it("accepts bare string ids as documented", () => {
     const store = createTestStore();
     store.commit("setCustomRoles", ["washerwoman", "imp"]);
     expect([...store.state.roles.keys()].sort()).toEqual([
@@ -254,31 +248,24 @@ describe("setCustomRoles", () => {
     );
   });
 
-  // Bug: the "state.roles.get(role.id)" fallback means a custom role that is
-  // already loaded is reused as-is, so loading an updated version of a
-  // homebrew role (or a player receiving the host's edited script) keeps the
-  // stale name/ability.
-  it.fails(
-    "replaces a previously loaded custom role with the new definition [known bug #41]",
-    () => {
-      const store = createTestStore();
-      const v1 = {
-        id: "brew",
-        name: "Brew",
-        ability: "Old ability.",
-        team: "townsfolk",
-      };
-      const v2 = {
-        id: "brew",
-        name: "Brew",
-        ability: "New ability.",
-        team: "townsfolk",
-      };
-      store.commit("setCustomRoles", [v1]);
-      store.commit("setCustomRoles", [v2]);
-      expect(store.state.roles.get("brew").ability).toBe("New ability.");
-    },
-  );
+  it("replaces a previously loaded custom role with the new definition", () => {
+    const store = createTestStore();
+    const v1 = {
+      id: "brew",
+      name: "Brew",
+      ability: "Old ability.",
+      team: "townsfolk",
+    };
+    const v2 = {
+      id: "brew",
+      name: "Brew",
+      ability: "New ability.",
+      team: "townsfolk",
+    };
+    store.commit("setCustomRoles", [v1]);
+    store.commit("setCustomRoles", [v2]);
+    expect(store.state.roles.get("brew").ability).toBe("New ability.");
+  });
 });
 
 describe("customRolesStripped", () => {
@@ -408,16 +395,18 @@ describe("custom script round trip (host -> player wire format)", () => {
     expect(summarize(player)).toEqual(summarize(host));
   });
 
-  // Bug: customRolesStripped only keeps keys of the base customRole object,
-  // so a custom role's `jinxes` (and `special`, `flavor`) never reach players;
-  // the ReferenceModal shows players no homebrew jinxes.
-  it.fails("player receives custom role jinxes [known bug #40]", () => {
+  it("player receives custom role jinxes, special and flavor", () => {
     const { host, player } = roundTrip();
     const hostJinxes = host.state.roles.get("customseer").jinxes;
     expect(hostJinxes.get("imp")).toBeTruthy();
     const playerJinxes = player.state.roles.get("customseer").jinxes;
     expect(playerJinxes).toBeInstanceOf(Map);
     expect([...playerJinxes]).toEqual([...hostJinxes]);
+    const hostRole = host.state.roles.get("customseer");
+    const playerRole = player.state.roles.get("customseer");
+    expect(hostRole.special).toBeTruthy();
+    expect(playerRole.special).toEqual(hostRole.special);
+    expect(playerRole.flavor).toBe("Sees all, tells little.");
   });
 });
 

@@ -186,25 +186,99 @@ describe("sender identity", () => {
 });
 
 describe("oversized messages", () => {
-  // Bug: no maxPayload is set, so ws@7's 100 MiB default lets huge
-  // messages through and fans them out to the whole channel (#46)
-  it.fails(
-    "rejects messages over 1 MiB instead of relaying them [known bug #46]",
-    async () => {
-      const ch = channel();
-      const sender = await server.connect(ch, "alice");
-      const receiver = await server.connect(ch, "bob");
-      sender.send("chat", "x".repeat(1024 * 1024 + 1));
-      const outcome = await Promise.race([
-        sender.closed.then(() => "closed"),
-        receiver
-          .next(() => true, 3000)
-          .then(
-            () => "relayed",
-            () => "dropped",
-          ),
-      ]);
-      expect(outcome).not.toBe("relayed");
-    },
-  );
+  it("rejects messages over 1 MiB instead of relaying them", async () => {
+    const ch = channel();
+    const sender = await server.connect(ch, "alice");
+    const receiver = await server.connect(ch, "bob");
+    sender.send("chat", "x".repeat(1024 * 1024 + 1));
+    const outcome = await Promise.race([
+      sender.closed.then(() => "closed"),
+      receiver
+        .next(() => true, 3000)
+        .then(
+          () => "relayed",
+          () => "dropped",
+        ),
+    ]);
+    expect(outcome).not.toBe("relayed");
+  });
+
+  it("closes the sender with 1009 and keeps the channel working", async () => {
+    const ch = channel();
+    const sender = await server.connect(ch, "alice");
+    const receiver = await server.connect(ch, "bob");
+    const other = await server.connect(ch, "carol");
+    sender.send("chat", "x".repeat(1024 * 1024));
+    expect((await sender.closed).code).toBe(1009);
+    other.send("marker", 1);
+    expect(await receiver.next()).toEqual(["marker", 1]);
+  });
+
+  it("relays a message just under the limit", async () => {
+    const ch = channel();
+    const sender = await server.connect(ch, "alice");
+    const receiver = await server.connect(ch, "bob");
+    const text = "x".repeat(1024 * 1024 - 20);
+    sender.send("chat", text);
+    expect(await receiver.next()).toEqual(["chat", text]);
+  });
+});
+
+describe("invalid messages", () => {
+  it.each([
+    ["not JSON", "hello"],
+    ["a JSON object", '{"command":"chat"}'],
+    ["a JSON string", '"chat"'],
+    ["an empty array", "[]"],
+    ["a non-string command", "[1, 2]"],
+    ["an extra element", '["chat", 1, 2]'],
+  ])("drops %s without closing the sender", async (_, raw) => {
+    const ch = channel();
+    const a = await server.connect(ch, "alice");
+    const b = await server.connect(ch, "bob");
+    a.sendRaw(raw);
+    a.send("marker", 1);
+    expect(await b.next()).toEqual(["marker", 1]);
+    expect(a.isOpen).toBe(true);
+  });
+
+  it("drops binary messages", async () => {
+    const ch = channel();
+    const a = await server.connect(ch, "alice");
+    const b = await server.connect(ch, "bob");
+    a.ws.send(Buffer.from('["chat",1]'), { binary: true });
+    a.send("marker", 1);
+    expect(await b.next()).toEqual(["marker", 1]);
+  });
+
+  it("relays text frames as text", async () => {
+    const ch = channel();
+    const a = await server.connect(ch, "alice");
+    const b = await server.connect(ch, "bob");
+    const binary = new Promise((resolve) =>
+      b.ws.once("message", (data, isBinary) => resolve(isBinary)),
+    );
+    a.send("chat", 1);
+    expect(await binary).toBe(false);
+  });
+
+  it("parses commands with whitespace", async () => {
+    const ch = channel();
+    const host = await server.connect(ch, "host");
+    const a = await server.connect(ch, "alice");
+    const b = await server.connect(ch, "bob");
+    a.sendRaw(' [ "direct" , { "host": ["hi", 1] } ]');
+    expect(await host.next()).toEqual(["hi", 1]);
+    a.send("marker", 1);
+    expect(await b.next()).toEqual(["marker", 1]);
+  });
+
+  it("does not deliver direct messages through inherited keys", async () => {
+    const ch = channel();
+    const a = await server.connect(ch, "alice");
+    const b = await server.connect(ch, "constructor");
+    a.send("direct", {});
+    a.send("marker", 1);
+    expect(await b.next()).toEqual(["marker", 1]);
+  });
 });

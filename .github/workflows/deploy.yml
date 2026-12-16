@@ -9,12 +9,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout 🛎️
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+
+      - name: Cache icons
+        uses: actions/cache@v6
+        with:
+          path: src/assets/icons
+          key: icons-${{ hashFiles('assets.lock.json') }}
 
       - name: Install and Build 🔧
         run: |
@@ -22,7 +28,7 @@ jobs:
           npm run build
 
       - name: Deploy 🚀
-        uses: JamesIves/github-pages-deploy-action@v4.2.5
+        uses: JamesIves/github-pages-deploy-action@v4
         with:
           branch: gh-pages
           folder: dist
