@@ -200,6 +200,22 @@
                   ]"
               /></em>
             </li>
+            <template v-if="isStoryteller">
+              <template v-if="!view.public.result">
+                <li data-test="end-game-good" @click="endGame('good')">
+                  End Game: Good Wins
+                  <em><font-awesome-icon icon="flag-checkered" /></em>
+                </li>
+                <li data-test="end-game-evil" @click="endGame('evil')">
+                  End Game: Evil Wins
+                  <em><font-awesome-icon icon="flag-checkered" /></em>
+                </li>
+              </template>
+              <li v-else data-test="new-game" @click="newGame">
+                New Game
+                <em><font-awesome-icon icon="redo" /></em>
+              </li>
+            </template>
             <li @click="leaveSession">
               Leave Session
               <em>{{ live.sessionId }}</em>
@@ -465,6 +481,22 @@ export default {
           this.ui.isRolesDistributed = false;
         }, 2000);
       }
+    },
+    /** Record the winner (the server stores the game) after a confirmation. */
+    async endGame(winner) {
+      if (!this.isStoryteller || this.view.public.result) return;
+      const side = winner === "good" ? "Good" : "Evil";
+      const popup = `End the game with ${side} winning? Everyone will see the result and the game is recorded.`;
+      if (!(await this.$dialog.confirm(popup))) return;
+      await this.send({ type: "endGame", winner });
+    },
+    /** Same players, seats and script; a new game. */
+    async newGame() {
+      if (!this.isStoryteller || !this.view.public.result) return;
+      const popup =
+        "Start a new game? Characters, reminders and votes are cleared; seats and players stay.";
+      if (!(await this.$dialog.confirm(popup))) return;
+      await this.send({ type: "resetGame" });
     },
     async imageOptIn() {
       const popup =

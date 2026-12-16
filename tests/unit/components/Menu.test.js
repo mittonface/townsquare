@@ -568,3 +568,45 @@ describe("Menu: help tab", () => {
     expect(ui.modals.gameState).toBe(true);
   });
 });
+
+describe("Menu: ending a game", () => {
+  const liveGame = () => {
+    live.state = ref({ ...localSession(), mode: "live", sessionId: "abc" });
+  };
+
+  it("ends the game for the side picked, after a confirmation", async () => {
+    liveGame();
+    const { wrapper, client } = mountMenu();
+    const confirm = vi.spyOn(dialog, "confirm").mockResolvedValue(true);
+    await clickItem(wrapper, "session", "End Game: Evil Wins");
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Evil"));
+    expect(pub(client).result).toEqual({ winner: "evil" });
+    expect(item(wrapper, "End Game: Good Wins")).toBeUndefined();
+    expect(item(wrapper, "New Game")).toBeTruthy();
+  });
+
+  it("does nothing when the confirmation is declined", async () => {
+    liveGame();
+    const { wrapper, client } = mountMenu();
+    vi.spyOn(dialog, "confirm").mockResolvedValue(false);
+    await clickItem(wrapper, "session", "End Game: Good Wins");
+    expect(pub(client).result).toBeNull();
+  });
+
+  it("starts a new game after the result, clearing it", async () => {
+    liveGame();
+    const { wrapper, client } = mountMenu();
+    vi.spyOn(dialog, "confirm").mockResolvedValue(true);
+    await clickItem(wrapper, "session", "End Game: Good Wins");
+    await clickItem(wrapper, "session", "New Game");
+    expect(pub(client).result).toBeNull();
+    expect(item(wrapper, "End Game: Good Wins")).toBeTruthy();
+  });
+
+  it("is not offered outside a live game", async () => {
+    const { wrapper } = mountMenu();
+    wrapper.vm.tab = "session";
+    await nextTick();
+    expect(item(wrapper, "End Game")).toBeUndefined();
+  });
+});

@@ -1,6 +1,7 @@
 # Release Notes
 
 ### Unreleased
+- Storytellers can end a live game from the menu (End Game: Good or Evil Wins) and everyone sees the result; "New Game" then starts the next one. The server records each finished game (players, characters, votes) in its database; nothing about it is shown to players yet
 - Player accounts: sign in (or create an account with an email, password and display name) to host or join a live game. A share link asks you to sign in, then joins. Your name in live games is your account's display name; change it in your account settings, even mid-game, and everyone sees it at once. Signing out leaves the live game, and changing your password signs out your other devices. The offline grimoire still works without an account
 - Live games now need the server's database (`DATABASE_URL`); without one the app says they are unavailable. The app talks to the game server on its own origin (Vite proxies `/api` and `/v2` in development); `VITE_WS_URL` still overrides the WebSocket address
 - Rebuilt the game on a shared game engine that runs in the browser for your own grimoire and on the server for live games. The server now holds the live game: each player's browser receives only what that player may see, so other players' characters, reminders, bluffs and the vote history never reach them

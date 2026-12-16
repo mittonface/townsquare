@@ -280,6 +280,23 @@ phases only add code:
 | `live_sessions` | The session store: engine state as JSONB, `version`, `expires_at` |
 | `games`, `game_participants`, `game_votes`, `game_ballots` | Finished games. Deleting an account sets `game_participants.account_id` to null and keeps the rows |
 
+#### Game history
+
+When a storyteller sends `endGame`, the engine emits a `gameEnded` effect and
+the hub (`perform` in `v2.js`) hands it to `server/history/writer.js`, which
+writes the game, its participants, votes and ballots in one transaction. The
+effect holds every character, so it is **never forwarded to a client**. The
+write waits for the session's own pending save (history points at its
+`live_sessions` row). `games` is unique on (live session, game number), so a
+retried or duplicated record writes nothing. Choices: every member (including
+spectators and the storyteller) is a participant, so ballots always have one;
+a vote's nominator/nominee is null for a seat nobody held, and a raised hand
+from such a seat has no ballot row (`game_votes.count` still includes it);
+`started_at` is null; `script` is stored for custom scripts only. A failed
+write is logged (`writing game history failed`), counted in the
+`history_write_failures` metric, and never affects the live game. Without
+`DATABASE_URL` nothing is written (a debug log line).
+
 ### Rate limit and close codes
 
 Each socket has a token bucket: it may send `RATE_LIMIT_BURST` messages at
