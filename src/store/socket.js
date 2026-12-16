@@ -11,7 +11,7 @@ class LiveSession {
     this._reconnectTimer = null;
     this._players = {}; // map of players connected to a session
     this._pings = {}; // map of player IDs to ping
-    this._notify = new Audio(require("@/assets/sounds/roles-notify.mp3"));
+    this._notify = new Audio(require("../assets/sounds/roles-notify.mp3"));
     // reconnect to previous session
     if (this._store.state.session.sessionId) {
       this.connect(this._store.state.session.sessionId);
@@ -795,7 +795,7 @@ class LiveSession {
         this._store.commit("players/update", {
           player: player,
           property: "connected",
-          value: "false",
+          value: false,
         });
       }
     });
@@ -864,7 +864,7 @@ class LiveSession {
       });
     }
     // update player session list as if this was a ping
-    this._handlePing([true, value, 0]);
+    this._handlePing([value, 0]);
   }
 
   /**
