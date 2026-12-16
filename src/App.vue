@@ -10,9 +10,9 @@
     }"
     :style="{
       backgroundImage: grimoire.background
-        ? `url('${grimoire.background}')`
+        ? cssUrl(grimoire.background)
         : edition.background && grimoire.isImageOptIn
-          ? `url('${edition.background}')`
+          ? cssUrl(edition.background)
           : '',
     }"
   >
@@ -45,6 +45,7 @@
 </template>
 
 <script>
+import cssUrl from "./utils/cssUrl";
 import { mapState } from "vuex";
 import { version } from "../package.json";
 import TownSquare from "./components/TownSquare";
@@ -89,6 +90,7 @@ export default {
     };
   },
   methods: {
+    cssUrl,
     keyup({ key, ctrlKey, metaKey }) {
       if (ctrlKey || metaKey) return;
       switch (key.toLocaleLowerCase()) {

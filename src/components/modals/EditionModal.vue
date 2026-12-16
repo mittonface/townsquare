@@ -8,7 +8,7 @@
           class="edition"
           :class="['edition-' + edition.id]"
           :style="{
-            backgroundImage: `url(${editionUrl(edition.id)})`,
+            backgroundImage: cssUrl(editionUrl(edition.id)),
           }"
           :key="edition.id"
           @click="loadOfficial(edition)"
@@ -19,7 +19,7 @@
           class="edition edition-custom"
           @click="isCustom = true"
           :style="{
-            backgroundImage: `url(${editionUrl('custom')})`,
+            backgroundImage: cssUrl(editionUrl('custom')),
           }"
         >
           Custom Script / Characters
@@ -90,6 +90,7 @@
 </template>
 
 <script>
+import cssUrl from "../../utils/cssUrl";
 import customsJSON from "../../customs";
 import editionJSON from "../../editions";
 import { mapMutations, mapState } from "vuex";
@@ -109,6 +110,7 @@ export default {
   },
   computed: mapState(["roles", "modals", "edition"]),
   methods: {
+    cssUrl,
     editionUrl,
     openUpload() {
       this.$refs.upload.click();

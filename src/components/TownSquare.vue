@@ -100,6 +100,7 @@
 </template>
 
 <script>
+import formatNightReminder from "../utils/formatNightReminder";
 import { mapGetters, mapState } from "vuex";
 import Player from "./Player";
 import Token from "./Token";
@@ -130,11 +131,7 @@ export default {
     };
   },
   methods: {
-    formatNightReminder(text) {
-      return text
-        .replace(/\*(.*?)\*/g, "<b>$1</b>")
-        .replace(/:reminder:/g, '<i class="reminder-token"></i>');
-    },
+    formatNightReminder,
     toggleBluffs() {
       this.isBluffsOpen = !this.isBluffsOpen;
     },

@@ -4,7 +4,7 @@
       class="icon"
       v-if="role.id"
       :style="{
-        backgroundImage: `url(${getImage(role, alignmentIndex)})`,
+        backgroundImage: cssUrl(getImage(role, alignmentIndex)),
       }"
     ></span>
     <span
@@ -43,6 +43,7 @@
 </template>
 
 <script>
+import cssUrl from "../utils/cssUrl";
 import { mapGetters, mapState } from "vuex";
 
 export default {
@@ -74,6 +75,7 @@ export default {
     nameToFontSize: (name) => (name && name.length > 10 ? "90%" : "110%"),
   },
   methods: {
+    cssUrl,
     setRole() {
       this.$emit("set-role");
     },
