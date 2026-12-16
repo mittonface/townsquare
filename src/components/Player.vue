@@ -311,6 +311,7 @@ export default {
   components: {
     Token,
   },
+  emits: ["trigger"],
   props: {
     player: {
       type: Object,

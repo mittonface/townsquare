@@ -1,5 +1,5 @@
 <template>
-  <Modal v-if="isDisplayed" @close="toggleModal('npc')">
+  <Modal :show="!!isDisplayed" @close="toggleModal('npc')">
     <h3>Choose a {{ type }} character to add to the game:</h3>
     <ul class="tokens">
       <li v-for="role in displayedRoles" :key="role.id" @click="setNpcs(role)">

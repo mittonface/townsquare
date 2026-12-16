@@ -26,8 +26,8 @@
     <div class="backdrop"></div>
     <transition name="blur">
       <Intro v-if="!players.length"></Intro>
-      <TownInfo v-if="players.length && !session.nomination"></TownInfo>
-      <Vote v-if="session.nomination" ref="vote"></Vote>
+      <TownInfo v-else-if="!session.nomination"></TownInfo>
+      <Vote v-else ref="vote"></Vote>
     </transition>
     <TownSquare></TownSquare>
     <Menu ref="menu"></Menu>
@@ -230,8 +230,13 @@ ul {
   padding: 0;
 }
 
+// Vue 3 mounts inside #root rather than replacing it
+#root,
 #app {
   height: 100%;
+}
+
+#app {
   background-position: center center;
   background-size: cover;
   display: flex;

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { toRaw } from "vue";
 import { createTestStore } from "../../helpers/store";
 import { analyticsPlugin } from "@/utils/analytics";
 import editionJSON from "../../../engine/reference/editions.json";
@@ -16,7 +17,8 @@ describe("setEdition", () => {
   it("resolves an official id to the editions.json entry and its roles", () => {
     const store = createTestStore();
     store.commit("setEdition", { id: "bmr" });
-    expect(store.state.edition).toBe(bmr);
+    // state is reactive, so compare the underlying object
+    expect(toRaw(store.state.edition)).toBe(bmr);
     expect(store.state.edition.isOfficial).toBe(true);
     expect([...store.state.roles.keys()].sort()).toEqual([...bmr.roles].sort());
     expect(store.state.otherTravellers.has("beggar")).toBe(true);
@@ -34,7 +36,7 @@ describe("setEdition", () => {
     store.commit("setCustomRoles", [{ id: "imp" }, { id: "chef" }]);
     const edition = { id: "custom", name: "Mine", firstNight: ["dusk"] };
     store.commit("setEdition", edition);
-    expect(store.state.edition).toBe(edition);
+    expect(toRaw(store.state.edition)).toBe(edition);
     expect([...store.state.roles.keys()].sort()).toEqual(["chef", "imp"]);
   });
 

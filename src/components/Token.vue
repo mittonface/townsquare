@@ -28,7 +28,7 @@
         x="66.6%"
         text-anchor="middle"
         class="label mozilla"
-        :font-size="role.name | nameToFontSize"
+        :font-size="nameToFontSize(role.name)"
       >
         <textPath xlink:href="#curve">
           {{ role.name }}
@@ -68,14 +68,10 @@ export default {
     ...mapGetters(["getImage"]),
     ...mapState(["grimoire"]),
   },
-  data() {
-    return {};
-  },
-  filters: {
-    nameToFontSize: (name) => (name && name.length > 10 ? "90%" : "110%"),
-  },
+  emits: ["set-role"],
   methods: {
     cssUrl,
+    nameToFontSize: (name) => (name && name.length > 10 ? "90%" : "110%"),
     setRole() {
       this.$emit("set-role");
     },

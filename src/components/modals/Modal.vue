@@ -1,6 +1,6 @@
 <template>
   <transition name="modal-fade">
-    <div class="modal-backdrop" @click="close">
+    <div class="modal-backdrop" v-if="show" @click="close">
       <div
         class="modal"
         :class="{ maximized: isMaximized }"
@@ -30,11 +30,27 @@
 </template>
 
 <script>
+// Show and hide with the `show` prop rather than v-if on <Modal>: in Vue 3 a
+// <transition> that is unmounted together with its content skips the leave
+// animation, so the transition has to stay mounted.
 export default {
+  props: {
+    show: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  emits: ["close"],
   data: function () {
     return {
       isMaximized: false,
     };
+  },
+  watch: {
+    show(show) {
+      // open un-maximized each time, as when the modal was re-created
+      if (!show) this.isMaximized = false;
+    },
   },
   methods: {
     close() {
