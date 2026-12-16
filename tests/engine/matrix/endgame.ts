@@ -3,4 +3,5 @@ import type { MatrixRows } from "./shared.ts";
 
 export const rows: MatrixRows<EndgameCommand> = {
   revealGrimoire: [{ type: "revealGrimoire" }, ["storyteller"]],
+  resetGame: [{ type: "resetGame" }, ["storyteller"]],
 };

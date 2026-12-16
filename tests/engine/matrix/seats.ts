@@ -10,6 +10,26 @@ export const rows: MatrixRows<SeatCommand> = {
   ],
   claimSeat: [{ type: "claimSeat", seat: "s4" }, players],
   setDead: [{ type: "setDead", seat: "s1", isDead: true }, ["storyteller"]],
+  moveSeat: [{ type: "moveSeat", seat: "s1", toIndex: 2 }, ["storyteller"]],
+  swapSeats: [{ type: "swapSeats", a: "s1", b: "s2" }, ["storyteller"]],
+  randomizeSeats: [
+    { type: "randomizeSeats", order: ["s4", "s3", "s2", "s1"] },
+    ["storyteller"],
+  ],
+  clearSeats: [{ type: "clearSeats" }, ["storyteller"]],
+  setPronouns: [
+    { type: "setPronouns", seat: "s1", pronouns: "they/them" },
+    ["storyteller", "ownSeatPlayer"],
+  ],
+  setGhostVoteUsed: [
+    { type: "setGhostVoteUsed", seat: "s1", used: true },
+    ["storyteller"],
+  ],
+  setTwoVotes: [
+    { type: "setTwoVotes", seat: "s1", hasTwoVotes: true },
+    ["storyteller"],
+  ],
+  markSeat: [{ type: "markSeat", seat: "s1" }, ["storyteller"]],
   raiseHand: [
     { type: "raiseHand", seat: "s1", raised: true },
     ["storyteller", "ownSeatPlayer"],
