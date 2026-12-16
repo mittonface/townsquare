@@ -72,10 +72,27 @@ Open the app in two browser profiles (or a normal and a private window) to play 
 player at the same time. The server's `PORT` can be changed in development; if you do, set
 `VITE_WS_URL` to match.
 
+By default the server keeps sessions in memory, so a restart loses them. To keep them in Postgres
+(and to run the database tests), start the database with Docker (needs Docker Compose):
+
+``` bash
+$ docker compose up -d db   # Postgres 17 on localhost:55432, data in a named volume
+$ DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/townsquare npm run dev:server
+$ docker compose down       # when you're done; the data stays
+```
+
+The server applies the migrations in `server/migrations/` when it starts. See
+[`server/README.md`](server/README.md#database).
+
 ### Tests
 
 See [`tests/README.md`](tests/README.md). In short: `npm test` for unit, data and server tests and
 `npm run test:e2e` for the Playwright multiplayer tests. Pull requests get a test summary comment.
+The Postgres tests skip unless `TEST_DATABASE_URL` is set; with the database above running:
+
+``` bash
+$ TEST_DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/postgres npm test
+```
 
 ### Deploying to GitHub pages or with a non-root path
 
