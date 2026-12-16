@@ -23,7 +23,11 @@ const {
   stepBucket,
   stepEmail,
 } = require("../../../server/accounts/throttle.js");
-const { clientKey, readCookie } = require("../../../server/accounts/api.js");
+const {
+  clientKey,
+  clientNetwork,
+  readCookie,
+} = require("../../../server/accounts/api.js");
 
 describe("normalizeEmail", () => {
   it("trims, NFC-normalises and lowercases", () => {
@@ -261,6 +265,17 @@ describe("throttle arithmetic", () => {
     });
     const old = { failures: 9, updatedAt: 0, lockedUntil: null };
     expect(stepEmail(old, 25 * 3600 * 1000, email).failures).toBe(1);
+  });
+});
+
+describe("clientNetwork", () => {
+  it("is an IPv6 address's /48, and IPv4 as is", () => {
+    expect(clientNetwork("2001:db8:aa:bb::1")).toBe("2001:db8:aa::/48");
+    expect(clientNetwork("2001:DB8:AA:FFFF:1:2:3:4")).toBe("2001:db8:aa::/48");
+    expect(clientNetwork("::1")).toBe("0:0:0::/48");
+    expect(clientNetwork("203.0.113.9")).toBe("203.0.113.9");
+    expect(clientNetwork("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(clientNetwork(undefined)).toBe("unknown");
   });
 });
 

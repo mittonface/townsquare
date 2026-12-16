@@ -170,18 +170,18 @@ describeDb("throttling", () => {
     expect((await wrong(uniqueEmail(), "2001:db8:5:7::1")).status).toBe(401);
   });
 
-  it("limits registrations to 5 an hour per IP", async () => {
+  it("limits registrations to 10 an hour per IP", async () => {
     const ip = "203.0.113.50";
     const attempt = () =>
       server.api("POST", "/api/register", {
         body: { email: uniqueEmail(), password: PASSWORD, displayName: "R" },
         ip,
       });
-    for (let i = 0; i < 5; i++) expect((await attempt()).status).toBe(201);
+    for (let i = 0; i < 10; i++) expect((await attempt()).status).toBe(201);
     const blocked = await attempt();
     expect(blocked.status).toBe(429);
-    expect(blocked.headers["retry-after"]).toBe("720");
-    clock.advance(12 * MINUTE);
+    expect(blocked.headers["retry-after"]).toBe("360");
+    clock.advance(6 * MINUTE);
     expect((await attempt()).status).toBe(201);
     expect((await attempt()).status).toBe(429);
   });
@@ -212,8 +212,8 @@ describeDb("throttling", () => {
       "UPDATE login_throttle SET updated_at = updated_at - interval '2 days'",
     );
     const throttle = createThrottle({ pool: db.pool, now: clock.now });
-    // the IP and email rows go; the locked email on that network stays
-    expect(await throttle.sweep()).toBe(3);
+    // the IP, email and global rows go; the locked email on that network stays
+    expect(await throttle.sweep()).toBe(4);
     const { rows } = await db.pool.query("SELECT key FROM login_throttle");
     expect(rows).toEqual([{ key: `email:${email} net:192.0.2.1` }]);
     clock.advance(16 * MINUTE);

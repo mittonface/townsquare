@@ -196,6 +196,16 @@ function clientKey(address) {
 }
 
 /**
+ * The client's network, for limits a routed IPv6 prefix mustn't multiply:
+ * an IPv6 address's /48 (a site's usual allocation); IPv4 as clientKey.
+ */
+function clientNetwork(address) {
+  const key = clientKey(address);
+  if (!key.endsWith("::/64")) return key;
+  return `${key.split(":").slice(0, 3).join(":")}::/48`;
+}
+
+/**
  * The client's address. Behind `trustProxy` proxies (each appending to
  * X-Forwarded-For), it is the entry the outermost trusted proxy added.
  */
@@ -399,7 +409,10 @@ function createAccountsApi({
           : "Password must be 8 to 128 characters";
         if (problem) throw badRequest(problem, "invalid_password");
 
-        const allowed = await throttle.register({ ip: req.clientKey });
+        const allowed = await throttle.register({
+          ip: req.clientKey,
+          net: req.clientNet,
+        });
         if (!allowed.ok) throw throttled(allowed.retryAfter);
 
         const passwordHash = await hasher.hash(password);
@@ -410,7 +423,10 @@ function createAccountsApi({
         });
         if (!account) {
           // ADR 0002: with no email to send a quiet notice to, registration
-          // reveals that an address is taken; the IP limit bounds probing
+          // reveals that an address is taken; the IP and network limits, and
+          // a cap on these answers across all clients, bound probing
+          const capped = await throttle.emailTaken();
+          if (!capped.ok) throw throttled(capped.retryAfter);
           throw new HttpError(
             409,
             "email_taken",
@@ -445,7 +461,7 @@ function createAccountsApi({
           : false;
         const allowed = await throttle.login({
           ip: req.clientKey,
-          net: req.clientKey,
+          net: req.clientNet,
           email: email.normalized,
           knownDevice,
         });
@@ -470,7 +486,7 @@ function createAccountsApi({
 
         await throttle.succeeded({
           email: email.normalized,
-          net: req.clientKey,
+          net: req.clientNet,
         });
         if (hasher.needsRehash(found.passwordHash)) {
           const fresh = await hasher.hash(password);
@@ -516,6 +532,7 @@ function createAccountsApi({
         // never by the email's login limits, which anyone can fill
         const allowed = await throttle.reauthenticate({
           ip: req.clientKey,
+          net: req.clientNet,
           accountId: account.id,
         });
         if (!allowed.ok) throw throttled(allowed.retryAfter);
@@ -605,6 +622,7 @@ function createAccountsApi({
         // account and IP, never by the email's login limits
         const allowed = await throttle.reauthenticate({
           ip: req.clientKey,
+          net: req.clientNet,
           accountId: account.id,
         });
         if (!allowed.ok) throw throttled(allowed.retryAfter);
@@ -656,7 +674,9 @@ function createAccountsApi({
         }
         body = parseJson(await readBody(req, maxBodyBytes));
       }
-      req.clientKey = clientKey(clientAddress(req, trustProxy));
+      const address = clientAddress(req, trustProxy);
+      req.clientKey = clientKey(address);
+      req.clientNet = clientNetwork(address);
       await handler(req, res, body);
     } catch (error) {
       for (const [name, value] of Object.entries(closeIfUnread(req))) {
@@ -714,6 +734,7 @@ module.exports = {
   SECURE_COOKIE,
   INSECURE_COOKIE,
   clientKey,
+  clientNetwork,
   createAccountsApi,
   createUnavailableApi,
   readCookie,

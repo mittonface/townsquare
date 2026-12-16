@@ -7,8 +7,13 @@
 //   `failures` is the bucket's level; one unit drains every `interval` ms
 //   (`updated_at` advances by whole intervals so nothing is lost to rounding).
 //   An attempt that would overflow `burst` is refused. Keys:
-//   - `ip:<addr>`: logins (and signed-in password checks) per client;
-//   - `ip:register:<addr>`: registrations per client;
+//   - `ip:<addr>`: logins (and signed-in password checks) per client (an
+//     IPv4 address or IPv6 /64), and per IPv6 /48 (`ip:<prefix>::/48`), so a
+//     routed /48 isn't 65,536 clients;
+//   - `ip:register:<addr>`: registrations per client and per IPv6 /48;
+//   - `global:register` and `global:email-taken`: high ceilings on
+//     registrations and on "email taken" (409) answers across all clients,
+//     against probing from very many addresses;
 //   - `email:<normalized>`: logins to one email from *every* client, whether
 //     or not an account exists. It bounds the guesses at an account however
 //     many addresses an attacker has. A **known device** of the account (its
@@ -39,8 +44,18 @@ const HOUR = 60 * MINUTE;
 const DEFAULT_LIMITS = Object.freeze({
   // per IP: 10 logins a minute, burst 20
   loginIp: { burst: 20, interval: MINUTE / 10 },
-  // per IP: 5 registrations an hour
-  registerIp: { burst: 5, interval: HOUR / 5 },
+  // per IPv6 /48: 60 logins, then 30 a minute
+  loginNet: { burst: 60, interval: MINUTE / 30 },
+  // per IP: 10 registrations an hour (a deploy smoke test registers 2 a run)
+  registerIp: { burst: 10, interval: HOUR / 10 },
+  // per IPv6 /48: 20 registrations an hour
+  registerNet: { burst: 20, interval: HOUR / 20 },
+  // every client: 300 registrations an hour, a safety ceiling far above a
+  // real sign-up burst (a game group of 20)
+  registerGlobal: { burst: 300, interval: HOUR / 300 },
+  // every client: 100 "email taken" answers an hour; past it a taken email
+  // gets 429 instead of 409
+  emailTaken: { burst: 100, interval: HOUR / 100 },
   // per email, from every client: 30 logins, then 30 an hour (known
   // devices skip it)
   emailGlobal: { burst: 30, interval: HOUR / 30 },
@@ -91,6 +106,19 @@ function stepEmail(row, t, limits) {
   return { failures, updatedAt: t, lockedUntil };
 }
 
+/**
+ * The per-client bucket `ip:<ip>`, and `ip:<net>` too when the client's
+ * network is coarser (an IPv6 /48).
+ */
+function ipBuckets(ip, net, clientLimits, netLimits) {
+  return {
+    [`ip:${ip}`]: (row, t) => stepBucket(row, t, clientLimits),
+    ...(net === ip
+      ? {}
+      : { [`ip:${net}`]: (row, t) => stepBucket(row, t, netLimits) }),
+  };
+}
+
 /** The key of the escalating lock for an email and a client network. */
 function lockKey(email, net) {
   // normalised emails have no whitespace, so the space can't be forged
@@ -120,6 +148,13 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
   const L = {
     loginIp: { ...DEFAULT_LIMITS.loginIp, ...limits.loginIp },
     registerIp: { ...DEFAULT_LIMITS.registerIp, ...limits.registerIp },
+    loginNet: { ...DEFAULT_LIMITS.loginNet, ...limits.loginNet },
+    registerNet: { ...DEFAULT_LIMITS.registerNet, ...limits.registerNet },
+    registerGlobal: {
+      ...DEFAULT_LIMITS.registerGlobal,
+      ...limits.registerGlobal,
+    },
+    emailTaken: { ...DEFAULT_LIMITS.emailTaken, ...limits.emailTaken },
     emailGlobal: { ...DEFAULT_LIMITS.emailGlobal, ...limits.emailGlobal },
     account: { ...DEFAULT_LIMITS.account, ...limits.account },
     email: { ...DEFAULT_LIMITS.email, ...limits.email },
@@ -199,9 +234,9 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
      * account, which skips the email's limit across all clients. Call before
      * verifying the password; call succeeded() if it matched.
      */
-    login({ ip, net, email, knownDevice = false }) {
+    login({ ip, net = ip, email, knownDevice = false }) {
       return attempt({
-        [`ip:${ip}`]: (row, t) => stepBucket(row, t, L.loginIp),
+        ...ipBuckets(ip, net, L.loginIp, L.loginNet),
         [lockKey(email, net)]: (row, t) => stepEmail(row, t, L.email),
         ...(knownDevice
           ? {}
@@ -221,16 +256,31 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
      * deletion) from client `ip`. Never uses the email's keys, so nobody
      * else's guesses can block it.
      */
-    reauthenticate({ ip, accountId }) {
+    reauthenticate({ ip, net = ip, accountId }) {
       return attempt({
-        [`ip:${ip}`]: (row, t) => stepBucket(row, t, L.loginIp),
+        ...ipBuckets(ip, net, L.loginIp, L.loginNet),
         [`account:${accountId}`]: (row, t) => stepBucket(row, t, L.account),
       });
     },
-    /** Count a registration from this IP. */
-    register({ ip }) {
+    /** Count a registration from client `ip` on network `net`. */
+    register({ ip, net = ip }) {
       return attempt({
-        [`ip:register:${ip}`]: (row, t) => stepBucket(row, t, L.registerIp),
+        ...ipBuckets(
+          `register:${ip}`,
+          `register:${net}`,
+          L.registerIp,
+          L.registerNet,
+        ),
+        "global:register": (row, t) => stepBucket(row, t, L.registerGlobal),
+      });
+    },
+    /**
+     * Count an "email taken" answer across all clients; not ok past the
+     * cap, when the answer should be a 429 instead.
+     */
+    emailTaken() {
+      return attempt({
+        "global:email-taken": (row, t) => stepBucket(row, t, L.emailTaken),
       });
     },
     /** Forget one account's failures and locks (the operator reset). */
