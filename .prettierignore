@@ -12,3 +12,6 @@ node_modules/
 !*.ts
 !*.tsx
 !*.vue
+# data files synced from upstream: keep their formatting
+src/*.json
+*.md
