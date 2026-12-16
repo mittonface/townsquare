@@ -179,7 +179,9 @@ export default {
     },
     async loadOfficial(edition) {
       // setEdition also clears the Fabled and Loric in play
-      await this.send({ type: "setEdition", editionId: edition.id });
+      if (await this.send({ type: "setEdition", editionId: edition.id })) {
+        this.close();
+      }
     },
     /** Hand the script to the engine, which cleans and validates it. */
     async loadCustom(raw) {
@@ -191,7 +193,12 @@ export default {
       if (!script.roles.length) return;
       if (await this.send({ type: "loadScript", ...script })) {
         this.isCustom = false;
+        this.close();
       }
+    },
+    /** Close the modal once a script is chosen (as setEdition used to). */
+    close() {
+      if (this.ui.modals.edition) this.ui.toggleModal("edition");
     },
   },
 };

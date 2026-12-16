@@ -292,6 +292,7 @@
 <script>
 import {
   isStoryteller,
+  myNotebook,
   npcsInPlay,
   sendOrToast,
   useGame,
@@ -489,7 +490,22 @@ export default {
       }
     },
     async clearRoles() {
-      if (!this.isStoryteller) return;
+      if (!this.isStoryteller) {
+        // a player clears the guesses in their own notebook (not their notes)
+        const notebook = myNotebook(this.view);
+        if (!notebook) return;
+        await this.send({
+          type: "saveNotebook",
+          notebook: {
+            ...notebook,
+            roles: {},
+            reminders: {},
+            alignments: {},
+            bluffs: [],
+          },
+        });
+        return;
+      }
       if (
         await this.$dialog.confirm(
           "Are you sure you want to remove all player roles?",

@@ -43,6 +43,8 @@ describe("EditionModal", () => {
     await flush();
     expect(client.view.value.public.script.edition.id).toBe("bmr");
     expect(client.view.value.public.npcs).toEqual([]);
+    // ported from tests/unit/store/edition.test.js
+    expect(ui.modals.edition).toBe(false);
   });
 
   it("loads a custom script from a list of ids, with its _meta", async () => {

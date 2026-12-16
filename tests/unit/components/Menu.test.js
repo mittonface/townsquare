@@ -236,6 +236,29 @@ describe("Menu: characters tab", () => {
     await clickItem(wrapper, "characters", "Clear All");
     expect(client.view.value.grimoire.roles).toEqual({});
   });
+
+  // ported from tests/unit/store/players.test.js (clearRoles as a spectator)
+  it("clears a player's own guesses but keeps their notes", async () => {
+    const state = must(seatedGame(), as("p1"), {
+      type: "saveNotebook",
+      notebook: {
+        roles: { s2: "imp" },
+        reminders: { s2: [{ roleId: "imp", text: "Dead" }] },
+        alignments: { s2: 1 },
+        bluffs: ["chef"],
+        notes: "suspicious",
+      },
+    });
+    const { wrapper, client } = mountMenu({ state, me: "p1" });
+    await clickItem(wrapper, "characters", "Clear All");
+    expect(client.view.value.notebook).toEqual({
+      roles: {},
+      reminders: {},
+      alignments: {},
+      bluffs: [],
+      notes: "suspicious",
+    });
+  });
 });
 
 describe("Menu: session tab", () => {
