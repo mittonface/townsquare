@@ -208,7 +208,7 @@ describe("ending a nomination", () => {
     s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
     s = must(s, as("p3"), { type: "vote", seat: "s3", value: 1 });
     s = must(s, as("p2"), { type: "vote", seat: "s2", value: 0 });
-    s = must(s, st, { type: "renameSeat", seat: "s1", name: "Alicia" });
+    s = must(s, st, { type: "setMemberName", member: "p1", name: "Alicia" });
     s = must(finish(s), st, { type: "endNomination" });
     expect(s.public.nomination).toBeNull();
     expect(s.ballots).toEqual({ votes: {} });

@@ -13,7 +13,7 @@ function game(roles: (string | null)[], setup?: (s: GameState) => GameState) {
   });
   if (setup) s = setup(s);
   roles.forEach((roleId, i) => {
-    s = must(s, as("st"), { type: "addSeat", name: `P${i}` });
+    s = must(s, as("st"), { type: "addSeat" });
     const seat = s.public.seats[i];
     s = must(s, as("st"), { type: "assignRole", seat, roleId });
   });

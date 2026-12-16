@@ -5,7 +5,7 @@ import {
   system,
   type Slice,
 } from "../core.ts";
-import { isStoryteller, occupies } from "../state.ts";
+import { isStoryteller, occupies, seatDisplayName } from "../state.ts";
 import type { GameState, Nomination, SeatId } from "../types.ts";
 import {
   canStillVote,
@@ -188,8 +188,7 @@ export const votingSlice: Slice<VotingCommand> = {
     allowed: storyteller,
     apply({ draft, effects }) {
       const nomination = open(draft);
-      const { seatsById } = draft.public;
-      const name = (seat: SeatId) => seatsById[seat]?.name ?? seat;
+      const name = (seat: SeatId) => seatDisplayName(draft, seat);
       const exile = isExile(draft, nomination.nominee);
       const votes: Record<SeatId, 0 | 1 | 2> = {};
       const voters: string[] = [];

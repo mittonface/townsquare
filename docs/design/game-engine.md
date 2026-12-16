@@ -76,7 +76,7 @@ interface PublicState {
 
 interface Seat {
   id: SeatId;
-  name: string;
+  label: string;                          // optional storyteller note; the shown name is the occupant's member name (seatDisplayName)
   pronouns: string;
   occupant: MemberId | null;              // today: player.id + player.connected
   isDead: boolean;
@@ -143,8 +143,11 @@ acting on their own seat.
 | Area | Commands | Who |
 | --- | --- | --- |
 | Script | `loadScript`, `setEdition` | ST |
-| Seats | `addSeat`, `removeSeat`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats` | ST |
-| Seat details | `renameSeat`, `setPronouns` | ST; self if `allowSelfNaming` |
+| Seats | `addSeat` (empty, unnamed), `addSeats`, `setSeatCount` (adds at the end, or removes empty seats from the end), `removeSeat`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats` | ST |
+| Seat details | `setSeatLabel` | ST |
+| Seat details | `setPronouns` | ST; self |
+| Names | `setMyName` | any member, if `allowSelfNaming` (ST always) |
+| Names | `setMemberName` | ST |
 | Seat status | `setDead`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` | ST |
 | Hand | `raiseHand` | ST; self |
 | Membership | `claimSeat`, `leaveSeat` | player (self) |

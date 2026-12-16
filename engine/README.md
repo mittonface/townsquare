@@ -22,19 +22,26 @@ const myView = view(state, "p1"); // only what p1 may see
 | `slices/index.ts` | The registry: merges the slices. **Don't edit it to add a command** |
 | `permissions.ts` | `permissions` and `isAllowed`, read from the slices: **the only place permissions are checked** |
 | `apply.ts` | Runs a command's handler on a cloned draft; a rejection leaves state untouched |
-| `state.ts` | `createGame()` and small read-only queries |
+| `state.ts` | `createGame()` and small read-only queries, including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `votes.ts` | Vote order maths |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `nightOrder.ts` | `nightOrder(state)` (the night sheet) and `nightNumbers` (grimoire badges); pure |
 
+### Names
+
+Seats are unnamed. A seat's name on screen is its occupant's **member** name (later the player's
+account username), shown by `seatDisplayName`. `Seat.label` is an optional storyteller note for
+seats nobody has claimed (in-person games). `setMyName` lets a member rename themselves while the
+`allowSelfNaming` setting is on; `setMemberName` lets a storyteller rename anyone, always.
+
 ### Slices
 
 | Slice | Commands |
 | --- | --- |
-| `membership` | `addMember`, `setConnected` |
-| `seats` | `addSeat`, `removeSeat`, `renameSeat`, `claimSeat`, `setDead`, `raiseHand` |
+| `membership` | `addMember`, `setConnected`, `setMyName`, `setMemberName` |
+| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `setSeatLabel`, `claimSeat`, `setDead`, `raiseHand` |
 | `grimoire` | `assignRole`, `addReminder`, `removeReminder` |
 | `telling` | `sendCharacters` |
 | `phase` | `setPhase`, `setSetting` |

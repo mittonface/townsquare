@@ -6,15 +6,25 @@ import {
   vacate,
   type Slice,
 } from "../core.ts";
-import { isStoryteller, memberOf, newSeat, occupies } from "../state.ts";
+import {
+  isStoryteller,
+  memberOf,
+  newSeat,
+  occupies,
+  seatExists,
+} from "../state.ts";
+import type { GameState } from "../types.ts";
 import type { SeatId } from "../types.ts";
 
 export const MAX_SEATS = 20;
 
 export type SeatCommand =
-  | { type: "addSeat"; name: string }
+  | { type: "addSeat" } // an empty, unnamed seat
+  | { type: "addSeats"; count: number }
+  // grow or shrink to `count` seats, removing only empty seats from the end
+  | { type: "setSeatCount"; count: number }
   | { type: "removeSeat"; seat: SeatId }
-  | { type: "renameSeat"; seat: SeatId; name: string }
+  | { type: "setSeatLabel"; seat: SeatId; label: string }
   | { type: "claimSeat"; seat: SeatId | null }
   | { type: "setDead"; seat: SeatId; isDead: boolean }
   | { type: "raiseHand"; seat: SeatId; raised: boolean }
@@ -32,14 +42,73 @@ const noReorderDuringVote = (nomination: unknown) => {
   if (nomination) reject("can't reorder seats during a vote");
 };
 
+type Draft = GameState;
+
+function requireCount(count: number, min = 1) {
+  if (!Number.isInteger(count) || count < min) reject("invalid seat count");
+}
+
+function addEmptySeats(draft: Draft, count: number) {
+  if (draft.public.seats.length + count > MAX_SEATS) reject("too many seats");
+  for (let i = 0; i < count; i++) {
+    const id = `s${draft.nextId++}`;
+    draft.public.seats.push(id);
+    draft.public.seatsById[id] = newSeat(id);
+  }
+}
+
+/** No occupant and nothing the storyteller has recorded against it. */
+function isEmptySeat(state: GameState, id: SeatId): boolean {
+  return (
+    seatExists(state, id) &&
+    !state.public.seatsById[id].occupant &&
+    !state.public.seatsById[id].travellerRole &&
+    !(id in state.grimoire.roles) &&
+    !(state.grimoire.reminders[id]?.length > 0) &&
+    !(id in state.grimoire.nightProgress)
+  );
+}
+
+function deleteSeat(draft: Draft, seat: SeatId) {
+  draft.public.seats = draft.public.seats.filter((id) => id !== seat);
+  delete draft.public.seatsById[seat];
+  delete draft.grimoire.roles[seat];
+  delete draft.grimoire.reminders[seat];
+  delete draft.grimoire.nightProgress[seat];
+  if (draft.public.markedSeat === seat) draft.public.markedSeat = null;
+}
+
 export const seatSlice: Slice<SeatCommand> = {
   addSeat: {
     allowed: storyteller,
-    apply({ draft, command: { name } }) {
-      if (draft.public.seats.length >= MAX_SEATS) reject("too many seats");
-      const id = `s${draft.nextId++}`;
-      draft.public.seats.push(id);
-      draft.public.seatsById[id] = newSeat(id, name);
+    apply({ draft }) {
+      addEmptySeats(draft, 1);
+    },
+  },
+
+  addSeats: {
+    allowed: storyteller,
+    apply({ draft, command: { count } }) {
+      requireCount(count);
+      addEmptySeats(draft, count);
+    },
+  },
+
+  setSeatCount: {
+    allowed: storyteller,
+    apply({ draft, command: { count } }) {
+      requireCount(count, 0);
+      if (count > MAX_SEATS) reject("too many seats");
+      const { seats } = draft.public;
+      if (count >= seats.length) {
+        return addEmptySeats(draft, count - seats.length);
+      }
+      if (draft.public.nomination) reject("can't remove seats during a vote");
+      const doomed = seats.slice(count);
+      if (doomed.some((id) => !isEmptySeat(draft, id))) {
+        reject("can't remove an occupied seat or one with grimoire data");
+      }
+      for (const id of doomed) deleteSeat(draft, id);
     },
   },
 
@@ -48,22 +117,16 @@ export const seatSlice: Slice<SeatCommand> = {
     apply({ draft, command: { seat } }) {
       requireSeat(draft, seat);
       if (draft.public.nomination) reject("can't remove seats during a vote");
-      draft.public.seats = draft.public.seats.filter((id) => id !== seat);
-      delete draft.public.seatsById[seat];
-      delete draft.grimoire.roles[seat];
-      delete draft.grimoire.reminders[seat];
-      delete draft.grimoire.nightProgress[seat];
-      if (draft.public.markedSeat === seat) draft.public.markedSeat = null;
+      deleteSeat(draft, seat);
     },
   },
 
-  renameSeat: {
-    allowed: (state, actor, { seat }) =>
-      isStoryteller(state, actor) ||
-      (state.public.settings.allowSelfNaming && occupies(state, actor, seat)),
-    apply({ draft, command: { seat, name } }) {
+  // a storyteller note for a seat no member has claimed (e.g. in-person games)
+  setSeatLabel: {
+    allowed: storyteller,
+    apply({ draft, command: { seat, label } }) {
       requireSeat(draft, seat);
-      draft.public.seatsById[seat].name = name.trim().slice(0, 40);
+      draft.public.seatsById[seat].label = label.trim().slice(0, 40);
     },
   },
 

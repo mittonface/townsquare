@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { apply, createGame, MAX_SEATS } from "../../engine/index.ts";
+import {
+  apply,
+  createGame,
+  MAX_SEATS,
+  seatDisplayName,
+} from "../../engine/index.ts";
 import { SYSTEM, as, must, seatedGame } from "./fixtures.ts";
 
 describe("seats", () => {
@@ -23,21 +28,110 @@ describe("seats", () => {
     expect(s.public.seatsById.s4.occupant).toBeNull();
   });
 
-  it("lets players rename only their own seat, and only if self-naming is on", () => {
+  it("shows the occupant's name, else the label, else nothing", () => {
     let s = seatedGame();
-    s = must(s, as("p1"), { type: "renameSeat", seat: "s1", name: "  Ally " });
-    expect(s.public.seatsById.s1.name).toBe("Ally");
-    expect(
-      apply(s, as("p1"), { type: "renameSeat", seat: "s2", name: "x" }).ok,
-    ).toBe(false);
+    expect(seatDisplayName(s, "s1")).toBe("Alice");
+    expect(seatDisplayName(s, "s4")).toBe("Dan"); // empty but labelled
+    s = must(s, as("st"), { type: "addSeat" });
+    expect(seatDisplayName(s, "s5")).toBe("");
+    expect(seatDisplayName(s, "nope")).toBe("");
+  });
+
+  it("keeps a seat's label when a member claims it, but shows the member's name", () => {
+    let s = seatedGame();
+    s = must(s, as("spec"), { type: "setMyName", name: "Spec" });
     s = must(s, as("st"), {
-      type: "setSetting",
-      key: "allowSelfNaming",
-      value: false,
+      type: "setSeatLabel",
+      seat: "s4",
+      label: " Gran ",
     });
+    expect(s.public.seatsById.s4.label).toBe("Gran");
+    s = must(s, as("p1"), { type: "claimSeat", seat: "s4" });
+    expect(s.public.seatsById.s4.label).toBe("Gran");
+    expect(seatDisplayName(s, "s4")).toBe("Alice");
+    // leaving shows the label again
+    s = must(s, as("p1"), { type: "claimSeat", seat: null });
+    expect(seatDisplayName(s, "s4")).toBe("Gran");
+    // the label is the storyteller's
     expect(
-      apply(s, as("p1"), { type: "renameSeat", seat: "s1", name: "x" }).ok,
+      apply(s, as("p1"), { type: "setSeatLabel", seat: "s1", label: "x" }).ok,
     ).toBe(false);
+  });
+
+  it("lets players take any empty seat, not a taken one", () => {
+    let s = must(seatedGame(), as("st"), { type: "addSeat" });
+    s = must(s, as("p1"), { type: "claimSeat", seat: "s5" });
+    expect(s.public.seatsById.s5.occupant).toBe("p1");
+    expect(apply(s, as("p2"), { type: "claimSeat", seat: "s5" }).ok).toBe(
+      false,
+    );
+  });
+
+  it("adds empty unnamed seats quickly, up to the cap", () => {
+    let s = must(createGame(), SYSTEM, {
+      type: "addMember",
+      member: { id: "st", kind: "storyteller", name: "ST" },
+    });
+    s = must(s, as("st"), { type: "addSeats", count: 7 });
+    expect(s.public.seats).toHaveLength(7);
+    expect(s.public.seatsById.s1).toMatchObject({ label: "", occupant: null });
+    for (const count of [0, -1, 1.5, NaN]) {
+      expect(apply(s, as("st"), { type: "addSeats", count }).ok).toBe(false);
+    }
+    expect(
+      apply(s, as("st"), { type: "addSeats", count: MAX_SEATS - 6 }).ok,
+    ).toBe(false);
+    s = must(s, as("st"), { type: "addSeats", count: MAX_SEATS - 7 });
+    expect(s.public.seats).toHaveLength(MAX_SEATS);
+  });
+
+  describe("setSeatCount", () => {
+    const st = as("st");
+
+    it("adds empty seats at the end", () => {
+      let s = must(seatedGame(), st, { type: "setSeatCount", count: 6 });
+      expect(s.public.seats).toEqual(["s1", "s2", "s3", "s4", "s5", "s6"]);
+      s = must(s, st, { type: "setSeatCount", count: 6 });
+      expect(s.public.seats).toHaveLength(6);
+      expect(
+        apply(s, st, { type: "setSeatCount", count: MAX_SEATS + 1 }).ok,
+      ).toBe(false);
+      expect(apply(s, st, { type: "setSeatCount", count: -1 }).ok).toBe(false);
+      expect(apply(s, st, { type: "setSeatCount", count: 2.5 }).ok).toBe(false);
+    });
+
+    it("removes empty seats from the end", () => {
+      let s = must(seatedGame(), st, { type: "setSeatCount", count: 7 });
+      s = must(s, st, { type: "setSeatCount", count: 3 });
+      expect(s.public.seats).toEqual(["s1", "s2", "s3"]);
+      expect(s.public.seatsById.s4).toBeUndefined();
+    });
+
+    it("refuses to remove an occupied seat", () => {
+      const s = seatedGame();
+      expect(apply(s, st, { type: "setSeatCount", count: 2 }).ok).toBe(false);
+    });
+
+    it("refuses to remove a seat with grimoire data", () => {
+      const s = must(seatedGame(), st, {
+        type: "assignRole",
+        seat: "s4",
+        roleId: "imp",
+      });
+      expect(apply(s, st, { type: "setSeatCount", count: 3 }).ok).toBe(false);
+      const r = must(seatedGame(), st, {
+        type: "addReminder",
+        seat: "s4",
+        reminder: { roleId: "custom", text: "x" },
+      });
+      expect(apply(r, st, { type: "setSeatCount", count: 3 }).ok).toBe(false);
+    });
+
+    it("refuses to remove seats during a vote, but may still add", () => {
+      let s = must(seatedGame(), st, { type: "setSeatCount", count: 5 });
+      s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+      expect(apply(s, st, { type: "setSeatCount", count: 4 }).ok).toBe(false);
+    });
   });
 
   it("moves a seat to a position (like players/move)", () => {
@@ -152,9 +246,7 @@ describe("seats", () => {
       member: { id: "st", kind: "storyteller", name: "ST" },
     });
     for (let i = 0; i < MAX_SEATS; i++)
-      s = must(s, as("st"), { type: "addSeat", name: `P${i}` });
-    expect(apply(s, as("st"), { type: "addSeat", name: "extra" }).ok).toBe(
-      false,
-    );
+      s = must(s, as("st"), { type: "addSeat" });
+    expect(apply(s, as("st"), { type: "addSeat" }).ok).toBe(false);
   });
 });

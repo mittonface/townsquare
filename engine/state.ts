@@ -45,10 +45,10 @@ export function createGame(editionId = "tb"): GameState {
   };
 }
 
-export function newSeat(id: SeatId, name: string): Seat {
+export function newSeat(id: SeatId): Seat {
   return {
     id,
-    name,
+    label: "",
     pronouns: "",
     occupant: null,
     isDead: false,
@@ -92,3 +92,13 @@ export const occupies = (
 
 export const seatExists = (state: GameState, seat: SeatId): boolean =>
   seat in state.public.seatsById;
+
+/**
+ * What to show for a seat: the occupant's member name, else the storyteller's
+ * label, else "" (the UI shows a placeholder for an empty seat).
+ */
+export function seatDisplayName(state: GameState, seat: SeatId): string {
+  const s = state.public.seatsById[seat];
+  if (!s) return "";
+  return (s.occupant && state.members[s.occupant]?.name) || s.label || "";
+}
