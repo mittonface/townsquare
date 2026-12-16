@@ -23,7 +23,7 @@ const {
   passwordProblem,
   shapeProblem,
 } = require("./inputs");
-const { SESSION_LIFETIME } = require("./store");
+const { DEVICE_LIFETIME, SESSION_LIFETIME } = require("./store");
 
 /** Live-game hooks (server/v2.js) for account changes; no-ops by default. */
 const NO_EVENTS = {
@@ -31,6 +31,11 @@ const NO_EVENTS = {
   displayNameChanged() {},
   /** These auth sessions (sessionKey values) ended: close their sockets. */
   sessionsRevoked() {},
+  /**
+   * An auth session was replaced by a new one on the same device (password
+   * change): its sockets now belong to the new one (`from`, `to` keys).
+   */
+  sessionRotated() {},
   /**
    * The account was deleted (`{ id, sessionKeys }`): close its sockets and
    * remove its member from its live games. May return a promise, which the
@@ -46,6 +51,10 @@ const SECURE_COOKIE = "__Host-ts_session";
 // Only for plain-HTTP development on localhost, where a Secure (and so a
 // __Host-) cookie isn't stored by every browser.
 const INSECURE_COOKIE = "ts_session";
+// The known-device cookie (throttle.js): set by a successful login or
+// registration, kept after logout.
+const SECURE_DEVICE_COOKIE = "__Host-ts_device";
+const INSECURE_DEVICE_COOKIE = "ts_device";
 
 const JSON_TYPE = /^application\/json\s*(;\s*charset="?utf-8"?\s*)?$/i;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -192,6 +201,16 @@ function clientKey(address) {
 }
 
 /**
+ * The client's network, for limits a routed IPv6 prefix mustn't multiply:
+ * an IPv6 address's /48 (a site's usual allocation); IPv4 as clientKey.
+ */
+function clientNetwork(address) {
+  const key = clientKey(address);
+  if (!key.endsWith("::/64")) return key;
+  return `${key.split(":").slice(0, 3).join(":")}::/48`;
+}
+
+/**
  * The client's address. Behind `trustProxy` proxies (each appending to
  * X-Forwarded-For), it is the entry the outermost trusted proxy added.
  */
@@ -289,9 +308,22 @@ function createAccountsApi({
     return insecure(req) ? INSECURE_COOKIE : SECURE_COOKIE;
   }
 
-  function sessionCookie(req, token, maxAgeMs) {
+  function deviceCookieName(req) {
+    return insecure(req) ? INSECURE_DEVICE_COOKIE : SECURE_DEVICE_COOKIE;
+  }
+
+  /** Add a Set-Cookie header, keeping any set before. */
+  function addCookie(res, cookie) {
+    const previous = res.getHeader("Set-Cookie");
+    res.setHeader(
+      "Set-Cookie",
+      previous === undefined ? [cookie] : [].concat(previous, cookie),
+    );
+  }
+
+  function sessionCookie(req, token, maxAgeMs, name = cookieName(req)) {
     const attributes = [
-      `${cookieName(req)}=${token}`,
+      `${name}=${token}`,
       "Path=/",
       `Max-Age=${Math.floor(maxAgeMs / 1000)}`,
       "HttpOnly",
@@ -317,7 +349,10 @@ function createAccountsApi({
       });
     }
     if (auth.renewed) {
-      res.setHeader("Set-Cookie", sessionCookie(req, token, SESSION_LIFETIME));
+      res.setHeader(
+        "Set-Cookie",
+        sessionCookie(req, token, auth.expiresAt - now()),
+      );
     }
     return { account: auth.account, token };
   }
@@ -336,15 +371,30 @@ function createAccountsApi({
     if (problem) throw badRequest(problem);
   }
 
-  /** Log in as `account`: a new auth session, replacing the request's own. */
-  async function startSession(req, res, account) {
+  /** The request's known-device token, if it sent one. */
+  function deviceOf(req) {
+    return readCookie(req.headers.cookie, deviceCookieName(req));
+  }
+
+  /**
+   * Log in as `account`: a new auth session, replacing the request's own.
+   * The browser becomes (or stays) a known device of the account.
+   */
+  async function startSession(req, res, account, { knownDevice = false } = {}) {
     const previous = tokenOf(req);
     if (previous) await store.deleteSession(previous);
     const token = await store.createSession(
       account.id,
       req.headers["user-agent"],
     );
-    res.setHeader("Set-Cookie", sessionCookie(req, token, SESSION_LIFETIME));
+    addCookie(res, sessionCookie(req, token, SESSION_LIFETIME));
+    let device = knownDevice ? deviceOf(req) : null;
+    if (device) await store.touchDevice(device);
+    else device = await store.createDevice(account.id);
+    addCookie(
+      res,
+      sessionCookie(req, device, DEVICE_LIFETIME, deviceCookieName(req)),
+    );
   }
 
   const routes = {
@@ -367,7 +417,10 @@ function createAccountsApi({
           : "Password must be 8 to 128 characters";
         if (problem) throw badRequest(problem, "invalid_password");
 
-        const allowed = await throttle.register({ ip: req.clientKey });
+        const allowed = await throttle.register({
+          ip: req.clientKey,
+          net: req.clientNet,
+        });
         if (!allowed.ok) throw throttled(allowed.retryAfter);
 
         const passwordHash = await hasher.hash(password);
@@ -378,7 +431,10 @@ function createAccountsApi({
         });
         if (!account) {
           // ADR 0002: with no email to send a quiet notice to, registration
-          // reveals that an address is taken; the IP limit bounds probing
+          // reveals that an address is taken; the IP and network limits, and
+          // a cap on these answers across all clients, bound probing
+          const capped = await throttle.emailTaken();
+          if (!capped.ok) throw throttled(capped.retryAfter);
           throw new HttpError(
             409,
             "email_taken",
@@ -405,9 +461,17 @@ function createAccountsApi({
           );
         }
 
+        // a browser that logged in to this account before skips the email's
+        // limit across all clients (throttle.js)
+        const device = deviceOf(req);
+        const knownDevice = device
+          ? await store.isKnownDevice(device, email.normalized)
+          : false;
         const allowed = await throttle.login({
           ip: req.clientKey,
+          net: req.clientNet,
           email: email.normalized,
+          knownDevice,
         });
         if (!allowed.ok) {
           logger.info("login throttled");
@@ -428,13 +492,16 @@ function createAccountsApi({
           );
         }
 
-        await throttle.succeeded({ email: email.normalized });
+        await throttle.succeeded({
+          email: email.normalized,
+          net: req.clientNet,
+        });
         if (hasher.needsRehash(found.passwordHash)) {
           const fresh = await hasher.hash(password);
           await store.rehash(found.id, found.passwordHash, fresh);
         }
         const { passwordHash, ...account } = found; // eslint-disable-line no-unused-vars
-        await startSession(req, res, account);
+        await startSession(req, res, account, { knownDevice });
         logger.info("logged in");
         send(res, 200, account);
       },
@@ -469,9 +536,13 @@ function createAccountsApi({
         const password = normalizePassword(body.password);
         if (!password)
           throw badRequest("Password is incorrect", "invalid_password");
-        const email = normalizeEmail(account.email).normalized;
-        // the password is a guessable secret: same throttle as login
-        const allowed = await throttle.login({ ip: req.clientKey, email });
+        // the password is a guessable secret: limited per account and IP,
+        // never by the email's login limits, which anyone can fill
+        const allowed = await throttle.reauthenticate({
+          ip: req.clientKey,
+          net: req.clientNet,
+          accountId: account.id,
+        });
         if (!allowed.ok) throw throttled(allowed.retryAfter);
         const digest = await store.passwordHashOf(account.id);
         if (!digest || !(await hasher.verify(digest, password))) {
@@ -555,8 +626,13 @@ function createAccountsApi({
           : "Password must be 8 to 128 characters";
         if (problem) throw badRequest(problem, "invalid_password");
 
-        // the current password is a guessable secret too: same throttle
-        const allowed = await throttle.login({ ip: req.clientKey, email });
+        // the current password is a guessable secret too: limited per
+        // account and IP, never by the email's login limits
+        const allowed = await throttle.reauthenticate({
+          ip: req.clientKey,
+          net: req.clientNet,
+          accountId: account.id,
+        });
         if (!allowed.ok) throw throttled(allowed.retryAfter);
         const digest = await store.passwordHashOf(account.id);
         if (!digest || !(await hasher.verify(digest, current))) {
@@ -566,14 +642,29 @@ function createAccountsApi({
             "Current password is incorrect",
           );
         }
-        await throttle.succeeded({ email });
 
         const passwordHash = await hasher.hash(fresh);
+        // this device gets a new token, so whoever may have copied the old
+        // one loses it too. Its sockets move to the new auth session first,
+        // while both exist, so the periodic check never sees them orphaned.
+        const rotated = await store.createSession(
+          account.id,
+          req.headers["user-agent"],
+        );
+        events.sessionRotated(sessionKey(token), sessionKey(rotated));
         const revoked = await store.setPassword(account.id, passwordHash, {
-          keepToken: token,
+          keepToken: rotated,
         });
+        res.setHeader(
+          "Set-Cookie",
+          sessionCookie(req, rotated, SESSION_LIFETIME),
+        );
         // the other devices are signed out, and leave their live games
-        events.sessionsRevoked(revoked, "Password changed");
+        const old = sessionKey(token);
+        events.sessionsRevoked(
+          revoked.filter((key) => key !== old),
+          "Password changed",
+        );
         logger.info("password changed", { revoked: revoked.length });
         send(res, 204);
       },
@@ -607,7 +698,9 @@ function createAccountsApi({
         }
         body = parseJson(await readBody(req, maxBodyBytes));
       }
-      req.clientKey = clientKey(clientAddress(req, trustProxy));
+      const address = clientAddress(req, trustProxy);
+      req.clientKey = clientKey(address);
+      req.clientNet = clientNetwork(address);
       await handler(req, res, body);
     } catch (error) {
       for (const [name, value] of Object.entries(closeIfUnread(req))) {
@@ -648,11 +741,14 @@ function createAccountsApi({
     hasher,
     store,
     throttle,
+    /** The subset of these session keys that are still live (a Set). */
+    liveSessionKeys: (keys) => store.liveSessionKeys(keys),
     /** Delete expired auth sessions and stale throttle rows. */
     async sweep() {
       const sessions = await store.deleteExpiredSessions();
       const throttleRows = await throttle.sweep();
-      return { sessions, throttleRows };
+      const devices = await store.deleteStaleDevices();
+      return { sessions, throttleRows, devices };
     },
   };
 }
@@ -662,6 +758,7 @@ module.exports = {
   SECURE_COOKIE,
   INSECURE_COOKIE,
   clientKey,
+  clientNetwork,
   createAccountsApi,
   createUnavailableApi,
   readCookie,

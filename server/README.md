@@ -82,7 +82,7 @@ once a new instance is up.
 | `NODE_ENV`      |                                          | `development` serves plain `ws://` when no certificate is set |
 | `PING_INTERVAL` | `30000`                                  | Heartbeat interval in ms; sockets that miss one are dropped   |
 | `METRICS_TOKEN` | unset (metrics off)                      | Bearer token for `/metrics`                                   |
-| `ALLOWED_ORIGINS` | `localhost,*.github.io,clocktower.live` | Comma-separated hostnames whose pages may connect (see below) |
+| `ALLOWED_ORIGINS` | `localhost,*.github.io,clocktower.live`; **required** with `NODE_ENV=production` | Comma-separated hostnames whose pages may connect (see below). In production the server refuses to start without it |
 | `MAX_PAYLOAD`   | `1048576` (1 MiB)                        | Largest message in bytes; bigger ones close the socket (1009) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
@@ -200,7 +200,12 @@ changes reach live games at once:
   **4002**. The account's other devices stay connected.
 - **Password change** (`POST /api/me/password`) revokes the account's other
   auth sessions and closes their sockets the same way (4002, reason
-  "Password changed"); this device stays.
+  "Password changed"). This device gets a new token (the old one is
+  deleted too); its open sockets move to the new auth session and stay.
+- **Operator password reset** (`server/admin.js reset-password`, another
+  process) deletes every auth session of the account in a transaction that
+  sends `NOTIFY sessions_revoked` with their keys; the server `LISTEN`s and
+  closes their sockets (4002, "Password reset").
 - **Account deletion** (`DELETE /api/me`, or `server/admin.js
   delete-account`) closes every socket of the account with
   `account_deleted` and close code **4006** and applies the engine's `removeMember` as `system` in
@@ -208,17 +213,18 @@ changes reach live games at once:
   of (loaded for this). Their seat stays, empty, for the storytellers; the
   game carries on for everyone else. The deletion transaction sends
   `NOTIFY account_deleted`, which the server `LISTEN`s for on a dedicated
-  connection, so a deletion by the operator tool (another process) reaches
-  live games too.
+  connection (`server/accounts/notify.js`, with `sessions_revoked`), so a
+  deletion by the operator tool (another process) reaches live games too.
+- **Expired or otherwise deleted auth sessions**: on every heartbeat
+  (`PING_INTERVAL`) the server checks the auth sessions of its open sockets
+  in one query, and closes (4002, "Signed out") those that expired (30
+  days unused, or 90 days after login) or were deleted without a
+  notification reaching it (another task, or while its listener was
+  reconnecting).
 - After a logout or password change the member stays in the game
   (disconnected, keeping their seat), as when a tab closes. An upgrade authenticated just before a revocation and
   opened just after it is closed too (revoked sessions are remembered for a
   minute).
-
-Not covered yet: an auth session that *expires* while its socket is open
-keeps that socket until it closes; and `server/admin.js reset-password`
-runs in another process, so the sockets of the sessions it deletes stay
-open until they reconnect (and are then refused).
 
 #### Presence and expiry
 
@@ -285,7 +291,8 @@ phases only add code:
 | --- | --- |
 | `accounts` | Login email (`email_normalized` is unique and lowercase), argon2id hash, display name, wrapped notebook key |
 | `auth_sessions` | Cookie token hashes; deleted with the account |
-| `login_throttle` | Failed logins per email or IP |
+| `login_throttle` | Login and registration limits per email, email and network, IP, account, or across all clients |
+| `known_devices` | Browsers that have logged in to an account (the device cookie's SHA-256); deleted with the account (migration 0002) |
 | `live_sessions` | The session store: engine state as JSONB, `version`, `expires_at` |
 | `games`, `game_participants`, `game_votes`, `game_ballots` | Finished games. Deleting an account sets `game_participants.account_id` to null and keeps the rows |
 
@@ -348,9 +355,9 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
 | `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
 | `PATCH /api/me` | `{ displayName }` | `200 { id, email, displayName }`; the member is renamed in every live game |
-| `POST /api/me/password` | `{ currentPassword, newPassword }` | `204`; every *other* auth session is revoked, and its sockets closed (4002). `403` for a wrong current password |
+| `POST /api/me/password` | `{ currentPassword, newPassword }` | `204` and a new session cookie: every other auth session is revoked, and its sockets closed (4002), and this one's token is replaced. `403` for a wrong current password |
 | `GET /api/me/export` | | `200`, a JSON download (`Content-Disposition: attachment`) of the account's data; see [export and deletion](#export-and-deletion) |
-| `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, throttled like a login |
+| `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, limited per account and IP |
 
 Errors are `{ "error": code, "message": text }`. Every response has
 `Cache-Control: no-store`.
@@ -365,8 +372,12 @@ exactly the listed fields, all strings; anything else is `400`.
   rules; refused if it is one of the 10k most common passwords
   (`server/accounts/common-passwords.txt`, from SecLists, MIT) or the email.
   Longer passwords are refused before any hashing.
-- Display name: 1 to 40 characters after trimming; not unique; no control
-  characters or bidi overrides.
+- Display name: 1 to 40 characters after trimming, at least one of them
+  visible; not unique. Refused: control characters, line and paragraph
+  separators, every format character (`\p{Cf}`: bidi overrides and marks,
+  zero-width spaces and joiners, soft hyphens, tags) and the blank fillers
+  U+115F, U+1160, U+2800, U+3164 and U+FFA0. A zero-width joiner inside an
+  emoji sequence (👩‍💻) is allowed.
 
 **Passwords** are hashed with argon2id, m = 64 MiB, t = 3, p = 1, a 16-byte
 salt and a 32-byte tag (the `argon2` package, which ships prebuilt binaries
@@ -379,29 +390,53 @@ both an unknown email and a wrong password, and for an unknown email still
 verifies the password against a dummy hash with the same parameters, so it
 takes as long. Registering a taken email does say so (`409`): with no email
 to send a quiet notice to, ADR 0002 accepts that and relies on the
-registration limit per IP.
+registration limits per IP and /48 and the cap on these answers.
 
 **Throttling** (`login_throttle`, so it survives restarts):
 
+A *client* is an IPv4 address or an IPv6 /64; a *network* is an IPv4
+address or an IPv6 /48 (a routed /48 holds 65,536 /64s).
+
 | Key | Limit |
 | --- | --- |
-| `email:<normalized>`, whether or not the account exists | 5 failed logins, then a lock of 1 min doubling to at most 15 min; never permanent. A success clears it; failures are forgotten after a day |
-| `ip:<addr>` | 10 logins a minute, burst 20, successful or not |
-| `ip:register:<addr>` | 5 registrations an hour |
+| `email:<normalized> net:<network>`, whether or not the account exists | 5 failed logins from that network, then a lock of 1 min doubling to at most 15 min; never permanent. A success clears it; failures are forgotten after a day |
+| `email:<normalized>` | 30 logins from all networks, then 30 an hour (bounds the guesses at one account). A **known device** of the account skips it |
+| `ip:<client>`, and `ip:<network>` for IPv6 | Logins (and signed-in password checks): 10 a minute, burst 20, per client; 30 a minute, burst 60, per /48. Successful or not |
+| `account:<id>` | Password checks by a signed-in account (password change, deletion): 10, then 10 an hour |
+| `ip:register:<client>`, `ip:register:<network>` | Registrations: 10 an hour per client (a deploy smoke test registers 2 a run), 20 an hour per /48 |
+| `global:register` | 300 registrations an hour from all clients: a safety ceiling far above a real sign-up burst (a game group of 20) |
+| `global:email-taken` | 100 `409 email_taken` answers an hour from all clients; past it, a taken email gets `429` instead |
 
 A refused attempt gets `429 too_many_attempts` with `Retry-After`, the
 same for known and unknown emails, and its password isn't checked. An
 attempt is counted before the password is verified, with the rows locked,
-so parallel guesses can't slip past the limit. IPv6 clients are limited per
-/64. A wrong current password on a password change counts like a failed
-login. Stale rows and expired auth sessions are swept hourly.
+so parallel guesses can't slip past the limit. Stale rows, expired auth
+sessions and known devices unused for a year are swept hourly. All of these
+can be overridden with `createServer({ accounts: { limits } })` (tests).
+
+**Nobody can keep someone else locked out** (security review). The
+escalating lock is per email *and network*, so wrong guesses lock only the
+guessing network; a lock on the email alone, which one wrong guess from
+anywhere would renew, kept even the right password out for as long as an
+attacker liked. The per-email limit across all networks still bounds the
+guesses (about 750 a day), and a browser that has logged in to the account
+before skips it: a successful login or registration sets a **device
+cookie**, `__Host-ts_device=<token>; Path=/; Max-Age=31536000; HttpOnly;
+Secure; SameSite=Strict` (`ts_device` for development localhost), kept
+after logout; the database stores its SHA-256 in `known_devices`, and
+another account's device doesn't count. The trade-off: while an attacker
+keeps an email's limit full, its owner can log in from a browser they used
+before but not from a new one. Password change and deletion never use the
+email's limits, only the account's and the client's, so a signed-in owner
+can always change their password or delete their account.
 
 **Sessions.** The cookie is
 `__Host-ts_session=<token>; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict`.
 The token is 32 random bytes; the database stores only its SHA-256, so a
 database leak doesn't leak sessions. Sessions expire after 30 days unused:
 `last_seen_at` and the expiry move forward (and the cookie is sent again)
-at most once an hour. Logging in replaces the session the request came
+at most once an hour. They also end **90 days after login** however often
+they are used: the expiry never slides past `created_at` + 90 days. Logging in replaces the session the request came
 with. With `NODE_ENV=development`, plain-HTTP requests whose `Host` is
 `localhost`, `127.0.0.1` or `[::1]` get a `ts_session` cookie without
 `Secure`, since not every browser stores a Secure cookie over HTTP.
@@ -431,18 +466,18 @@ ADR 0002 section 7; the code is `server/accounts/export.js` and
   ballots: every ballot of an open vote (everyone saw the hands), only its
   own of a secret one.
 
-Never exported: the password hash, session tokens or their hashes, the
+Never exported: the password hash, session and device tokens or their hashes, known devices, the
 notebook key, live-session state, other accounts' ids or emails, other
 participants' characters, told characters, alignments and results (the
 ADR exports only their names; the grimoire reveal isn't recorded, so we
 can't tell who saw it), and games the account wasn't in.
 
-**`DELETE /api/me`** needs `{ password }` (the current password, throttled
-like a login), the usual `Origin` and JSON checks, and a session. In one
+**`DELETE /api/me`** needs `{ password }` (the current password, limited per account and IP), the usual `Origin` and JSON checks, and a session. In one
 transaction it locks the account, anonymises its `game_participants` rows
 (`account_id` null, `name` "Deleted player"; characters, results and votes
 stay, so other players' histories still add up), deletes its auth sessions
-and its email's `login_throttle` row, deletes the account (the email can
+and its email's and account's `login_throttle` rows, deletes the account
+(its known devices go with it) (the email can
 register again at once) and sends `NOTIFY account_deleted`. Then the
 member leaves every live game (above), and the answer is `204` with the
 cookie cleared. RDS backups keep the data until they expire.
@@ -472,8 +507,9 @@ printf '%s' "$NEW_PASSWORD" | DATABASE_URL=postgres://... \
 
 It prompts twice for the new password without echoing it, applies the
 same password rules as the API, and in one transaction sets it, deletes
-every auth session of the account (logging it out everywhere) and clears
-its login lock. Exit codes: 0 done, 1 no such account or a database
+every auth session of the account (logging it out everywhere; a running
+server hears of it through `NOTIFY sessions_revoked` and closes their
+sockets at once), forgets its known devices and clears its login limits. Exit codes: 0 done, 1 no such account or a database
 error, 2 bad usage or a refused password. Tell the user the new password
 over a channel you trust, and ask them to change it.
 
@@ -511,5 +547,6 @@ cookie). **It exists for tests only**; `index.js` never sets it.
 `tests/server/v2/auth.test.js` covers the real cookie on Postgres: refused
 handshakes (no cookie, a bad one, an expired or logged-out one, another
 origin), the member being the account, renames reaching other members, and
-logout and password changes closing sockets. The
+logout and password changes closing sockets, and the periodic check closing
+expired or deleted sessions' sockets. The
 Postgres tests need `TEST_DATABASE_URL` (see `tests/README.md`).

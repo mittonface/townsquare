@@ -23,7 +23,11 @@ const {
   stepBucket,
   stepEmail,
 } = require("../../../server/accounts/throttle.js");
-const { clientKey, readCookie } = require("../../../server/accounts/api.js");
+const {
+  clientKey,
+  clientNetwork,
+  readCookie,
+} = require("../../../server/accounts/api.js");
 
 describe("normalizeEmail", () => {
   it("trims, NFC-normalises and lowercases", () => {
@@ -122,6 +126,46 @@ describe("normalizeDisplayName", () => {
     expect(normalizeDisplayName("a\nb")).toBe(null);
     expect(normalizeDisplayName("evil‮txt.exe")).toBe(null);
     expect(normalizeDisplayName("a⁦b")).toBe(null);
+  });
+
+  it.each([
+    ["a zero-width space", "Ann\u200B"],
+    ["a zero-width joiner between letters", "A\u200Dnn"],
+    ["a zero-width non-joiner", "An\u200Cn"],
+    ["a left-to-right mark", "\u200EAnn"],
+    ["an Arabic letter mark", "Ann\u061C"],
+    ["a word joiner", "A\u2060nn"],
+    ["a byte order mark", "An\uFEFFn"],
+    ["a soft hyphen", "An\u00ADn"],
+    ["a tag character", "Ann\u{E0041}"],
+    ["the Hangul filler", "\u3164"],
+    ["a Hangul choseong filler", "Ann\u115F"],
+    ["a Hangul jungseong filler", "\u1160Ann"],
+    ["a braille blank", "\u2800"],
+    ["a halfwidth Hangul filler", "Ann\uFFA0"],
+  ])("refuses %s", (_, name) => {
+    expect(normalizeDisplayName(name)).toBe(null);
+  });
+
+  it("needs at least one visible character", () => {
+    // only spaces of other kinds, or a lone combining mark
+    expect(normalizeDisplayName("\u3000\u2003")).toBe(null);
+    expect(normalizeDisplayName("\u0301")).toBe(null);
+    expect(normalizeDisplayName("\u00A0")).toBe(null);
+    // fillers and blanks between spaces
+    expect(normalizeDisplayName(" \u2800 \u3164 ")).toBe(null);
+  });
+
+  it("keeps names in other scripts and emoji sequences", () => {
+    expect(normalizeDisplayName("김민준")).toBe("김민준");
+    expect(normalizeDisplayName("محمد")).toBe("محمد");
+    expect(normalizeDisplayName("José")).toBe("José");
+    expect(normalizeDisplayName("Ann \u{1F3F3}\uFE0F\u200D\u{1F308}")).not.toBe(
+      null,
+    );
+    expect(normalizeDisplayName("\u{1F469}\u{1F3FD}\u200D\u{1F4BB}")).not.toBe(
+      null,
+    );
   });
 });
 
@@ -261,6 +305,17 @@ describe("throttle arithmetic", () => {
     });
     const old = { failures: 9, updatedAt: 0, lockedUntil: null };
     expect(stepEmail(old, 25 * 3600 * 1000, email).failures).toBe(1);
+  });
+});
+
+describe("clientNetwork", () => {
+  it("is an IPv6 address's /48, and IPv4 as is", () => {
+    expect(clientNetwork("2001:db8:aa:bb::1")).toBe("2001:db8:aa::/48");
+    expect(clientNetwork("2001:DB8:AA:FFFF:1:2:3:4")).toBe("2001:db8:aa::/48");
+    expect(clientNetwork("::1")).toBe("0:0:0::/48");
+    expect(clientNetwork("203.0.113.9")).toBe("203.0.113.9");
+    expect(clientNetwork("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(clientNetwork(undefined)).toBe("unknown");
   });
 });
 
