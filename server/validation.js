@@ -79,6 +79,31 @@ function parseConnectionUrl(reqUrl) {
 }
 
 /**
+ * Parse a /v2/<session> connection URL (the engine protocol). Session names
+ * follow the same rules as relay channels. Returns null for anything else,
+ * including relay URLs.
+ * @param {string} reqUrl
+ * @returns {{session: string} | null}
+ */
+function parseV2Url(reqUrl) {
+  let url;
+  try {
+    url = new URL(reqUrl, "ws://localhost/");
+  } catch {
+    return null;
+  }
+  const parts = url.pathname.split("/");
+  if (parts.length !== 3 || parts[0] !== "" || parts[1] !== "v2") return null;
+  let session;
+  try {
+    session = decodeURIComponent(parts[2]).toLowerCase();
+  } catch {
+    return null;
+  }
+  return CHANNEL.test(session) ? { session } : null;
+}
+
+/**
  * Parse an incoming text message. Valid messages are JSON arrays whose first
  * element is the command name: [command, params].
  * @returns {[string, *] | null} null for anything else
@@ -107,4 +132,5 @@ module.exports = {
   createOriginCheck,
   parseConnectionUrl,
   parseMessage,
+  parseV2Url,
 };

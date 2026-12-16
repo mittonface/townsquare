@@ -64,6 +64,6 @@
     "url": "git+https://github.com/mittonface/townsquare.git"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   }
 }
