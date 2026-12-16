@@ -307,7 +307,8 @@ function createHub({
       });
       return;
     }
-    const { type, ...record } = effect;
+    const record = { ...effect };
+    delete record.type;
     session.recording = Promise.all([session.saving, session.recording])
       .then(() => history.write(session.id, record))
       .then(

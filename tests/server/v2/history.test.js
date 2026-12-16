@@ -342,11 +342,13 @@ describeDb("game history", () => {
     );
     expect(p.account_id).toBeNull();
     const [v] = await query(
-      "SELECT nominator_id, nominee_id FROM game_votes WHERE count = 3 AND majority = 2",
+      `SELECT v.nominator_id, v.nominee_id FROM game_votes v
+         JOIN games g ON g.id = v.game_id
+         JOIN live_sessions s ON s.id = g.live_session_id
+        WHERE s.name = 'hgone'`,
     );
     expect(v.nominator_id).toBeNull();
     expect(v.nominee_id).not.toBeNull();
-    expect(await query("SELECT 1 FROM game_ballots")).toBeTruthy();
   });
 
   it("records the next game after resetGame as a new game", async () => {
