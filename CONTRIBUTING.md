@@ -138,22 +138,30 @@ $ npm run test:e2e
   
     - **`modals`**: the modals have a separate subfolder
 
-  - **`store`**: the VueX data store and modules
-    
-    - **`modules`**: VueX modules that live in their own namespace
+  - **`game`**: the game clients components talk to (`useGame()`, `useSession()`), and helpers
+    that read a game view
+
+  - **`stores`**: the Pinia store for UI-only state (`useUiStore()`)
+
+  - **`utils`**: small shared helpers (dialogs, images, analytics)
 
 ## Architecture
 
-- **`src/`**: the Vue 3 single-page app. `src/store/` is the Vuex store (game state, players, grimoire
-  and session modules). `src/socket.js` implements the live session: it connects to the server over a
-  WebSocket and mirrors store changes between the storyteller and players.
-- **`server/`**: a small Node WebSocket relay that forwards messages between the members of a live
-  session. It holds no game logic of its own.
-- **`tests/`**: unit, data and server tests (Vitest) and Playwright end-to-end tests; see
+- **`engine/`**: the game engine, pure TypeScript. It owns the game state: `apply(state, actor,
+  command)` changes it and `view(state, viewer)` gives each viewer only what they may see. See
+  [`engine/README.md`](engine/README.md).
+- **`src/`**: the Vue 3 single-page app. Components read the game from a client's `view` and change
+  it with `send(command)` (`src/game/`); UI-only state is in a Pinia store (`src/stores/ui.ts`). The
+  offline grimoire runs the engine in the browser (`LocalGameClient`). Hosting or joining a live
+  session (`useSession()`) switches to a `RemoteGameClient`, which sends commands to the server
+  and shows the views it receives.
+- **`server/`**: a Node WebSocket server that hosts the engine for live games at `/v2/<session>`:
+  it applies each member's commands and sends everyone their own view. See
+  [`server/README.md`](server/README.md).
+- **`tests/`**: engine, unit, data and server tests (Vitest) and Playwright end-to-end tests; see
   [`tests/README.md`](tests/README.md).
 
-The architecture is being migrated towards a game engine that owns the rules and state transitions,
-with the store and the server becoming thinner layers around it. See
-[ADR 0001: server responsibilities and voice](docs/adr/0001-server-responsibilities-and-voice.md) and
-the [game engine design](docs/design/game-engine.md) for the direction and the reasoning. Please read
-them before making larger changes to the store, `socket.js` or the server.
+See [ADR 0001: server responsibilities and voice](docs/adr/0001-server-responsibilities-and-voice.md),
+the [game engine design](docs/design/game-engine.md) and the
+[UI migration guide](docs/design/ui-engine-migration.md) for the reasoning. Please read them before
+making larger changes to the engine, the clients or the server.

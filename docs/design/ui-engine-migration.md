@@ -5,6 +5,10 @@
   whole app (multiplayer e2e included) works again.
 - **Read first:** [engine/README.md](../../engine/README.md) and the
   [engine design](game-engine.md).
+- **Status: done.** Every component runs on the engine, live games use the `/v2` server
+  protocol through `useSession()`, and the Vuex store, `socket.js` and the server's relay are
+  deleted (see "After all three groups" below). The rest of this guide is kept as the record of
+  how the old store maps onto the engine.
 
 This guide is for converting the remaining components. The foundation (`src/game/`, the Pinia UI
 store) and a first vertical slice (`App.vue`, `Intro.vue`, `TownInfo.vue`, `Token.vue`) are
@@ -38,7 +42,6 @@ src/game/
   index.ts        re-exports all of the above
 src/stores/
   ui.ts           useUiStore (Pinia)
-  vuexUiSync.js   TEMPORARY: keeps Vuex's UI fields in step with Pinia, both ways
 src/utils/roleImage.js  getImage(role, alignmentIndex, { isImageOptIn, isArtUnofficial })
 tests/helpers/game.ts   mountWithGame, testClient, memoryStorage, engine fixtures
 ```
@@ -365,8 +368,8 @@ Shared files:
 
 ### After all three groups
 
-1. Delete `src/store/` (`createStore.js`, `modules/`, `persistence.js`, `socket.js`),
+1. Done: deleted `src/store/` (`createStore.js`, `modules/`, `persistence.js`, `socket.js`),
    `src/stores/vuexUiSync.js`, `src/utils/vote.js`, `analyticsPlugin`, the `vuex` dependency and
    the old store tests in `tests/unit/store/` and `tests/unit/socket/`.
-2. Wire the `RemoteGameClient` for live games and bring the multiplayer e2e back to green before
-   `engine-integration` merges into `develop`.
+2. Done: live games run on the `RemoteGameClient` and the multiplayer e2e is green, with reload
+   and leak scenarios added.
