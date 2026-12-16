@@ -1,12 +1,13 @@
 // @vitest-environment node
-// The voice control plane's subscription diff (server/voice, #38), against a
-// mocked RoomService. The real LiveKit behaviour is checked by the spike in
+// The voice control plane (server/voice, #38): allow lists, tokens and the
+// subscription diff, against a mocked RoomService. The real LiveKit behaviour is checked by the spike in
 // spikes/livekit/, which doesn't run in CI.
 import { describe, it, expect, vi } from "vitest";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const {
+  allowLists,
   createVoice,
   diffSubscriptions,
   grantFor,
@@ -70,6 +71,38 @@ describe("hearingFromConversations", () => {
 
   it("someone alone hears nobody", () => {
     expect([...hearingFromConversations({ x: ["a"] }).get("a")]).toEqual([]);
+  });
+});
+
+describe("allowLists", () => {
+  it("lists, for each speaker, who may hear them", () => {
+    const lists = allowLists(
+      hearingFromConversations({
+        square: ["a", "b", "c"],
+        whisper: ["d", "e"],
+      }),
+    );
+    expect(Object.fromEntries(lists)).toEqual({
+      a: ["b", "c"],
+      b: ["a", "c"],
+      c: ["a", "b"],
+      d: ["e"],
+      e: ["d"],
+    });
+  });
+
+  it("gives someone nobody may hear an empty list", () => {
+    expect(allowLists({ a: [], b: ["c"] }).get("a")).toEqual([]);
+  });
+
+  it("includes listeners who publish nothing (spectators)", () => {
+    const lists = allowLists({ a: ["b"], b: ["a"], spec: ["a", "b"] });
+    expect(lists.get("a")).toEqual(["b", "spec"]);
+    expect(lists.get("spec")).toEqual([]);
+  });
+
+  it("never lists a speaker as their own listener", () => {
+    expect(allowLists({ a: ["a"] }).get("a")).toEqual([]);
   });
 });
 
@@ -270,7 +303,7 @@ describe("mintToken", () => {
       jwt,
     );
 
-  it("players can publish their microphone but not subscribe", async () => {
+  it("players can publish their microphone and subscribe", async () => {
     const jwt = await voice.mintToken({
       room: "s1",
       identity: "acc1",
@@ -284,7 +317,7 @@ describe("mintToken", () => {
       room: "s1",
       roomJoin: true,
       canPublish: true,
-      canSubscribe: false,
+      canSubscribe: true,
       canPublishData: false,
       canPublishSources: ["microphone"],
     });
@@ -295,7 +328,7 @@ describe("mintToken", () => {
     expect(grantFor("storyteller", "s1")).toEqual(grantFor("player", "s1"));
   });
 
-  it("spectators are hidden and can neither publish nor subscribe", async () => {
+  it("spectators are hidden and can't publish", async () => {
     const jwt = await voice.mintToken({
       room: "s1",
       identity: "acc2",
@@ -305,7 +338,7 @@ describe("mintToken", () => {
       room: "s1",
       roomJoin: true,
       canPublish: false,
-      canSubscribe: false,
+      canSubscribe: true,
       hidden: true,
     });
   });

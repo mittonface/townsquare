@@ -1,10 +1,26 @@
 // Voice control plane for LiveKit (ADR 0001 section 6, #38). PROTOTYPE from
 // the LiveKit spike (spikes/livekit/RESULTS.md): not wired into the server yet.
 //
-// One LiveKit room per session. Every token is minted with
-// canSubscribe: false, so no client can choose what it hears; the server
-// subscribes each listener to exactly the audio tracks it should hear with
-// RoomService.UpdateSubscriptions (room admin).
+// One LiveKit room per session. ADR 0001 planned tokens with
+// canSubscribe: false and the server subscribing listeners with
+// RoomService.UpdateSubscriptions. The spike showed LiveKit refuses every
+// subscription, the server's included, for a participant without
+// canSubscribe (spikes/livekit/RESULTS.md, Q1). So this prototype follows
+// the spike's recommendation instead:
+//
+// - Tokens have canSubscribe: true.
+// - Privacy is enforced by the *publisher's* track permissions: the control
+//   plane tells each client who may hear it (allowLists()), and the client
+//   calls setTrackSubscriptionPermissions(false, those identities). The SFU
+//   refuses any other subscriber, modified client or not.
+// - Clients connect with autoSubscribe: true, so the allow lists alone
+//   decide who hears whom (p50 171 ms per move in the spike).
+// - applySubscriptions() (UpdateSubscriptions) is optional. Driving honest
+//   clients' subscriptions from the server (autoSubscribe: false) also
+//   works, but the publisher's permission change is asynchronous, so the
+//   server's subscribe sometimes lands first and LiveKit retries it ~200 ms
+//   later (p95 401 ms vs 177 ms). Its use is as a backstop: unsubscribing a
+//   listener at once while a slow publisher's client catches up.
 //
 // Subscriptions are tracked per participant *sid* and track *sid*, not per
 // identity: a reconnect creates a new participant sid with no subscriptions
@@ -23,9 +39,11 @@ const {
 const TOKEN_TTL = "6h";
 
 /**
- * The grant for each kind of member. Nobody can subscribe on their own, and
- * nobody can send data or change their own metadata: the control plane owns
- * both. Spectators can't publish and are hidden from everyone else.
+ * The grant for each kind of member. Subscribing is allowed (LiveKit needs
+ * it even for server-made subscriptions); publishers' track permissions
+ * decide who can actually hear whom. Nobody can send data or change their
+ * own metadata: the control plane owns both. Spectators can't publish and are
+ * hidden from everyone else.
  *
  * @param {VoiceKind} kind
  * @param {string} room
@@ -34,7 +52,7 @@ function grantFor(kind, room) {
   const base = {
     room,
     roomJoin: true,
-    canSubscribe: false,
+    canSubscribe: true,
     canPublishData: false,
     canUpdateOwnMetadata: false,
   };
@@ -143,6 +161,32 @@ function hearingFromConversations(conversations) {
 }
 
 /**
+ * Invert "who hears whom" into what each publisher's client must allow:
+ * speaker -> the identities allowed to subscribe to its tracks (sorted).
+ * Everyone in `hearing` gets a list, empty if nobody may hear them, so a
+ * client can always be told to deny everyone else.
+ * @param {Map<string, Iterable<string>> | Record<string, Iterable<string>>} hearing
+ *   listener -> speakers
+ * @returns {Map<string, string[]>}
+ */
+function allowLists(hearing) {
+  const entries =
+    hearing instanceof Map ? [...hearing] : Object.entries(hearing);
+  const lists = new Map();
+  const listFor = (id) => {
+    if (!lists.has(id)) lists.set(id, new Set());
+    return lists.get(id);
+  };
+  for (const [listener, speakers] of entries) {
+    listFor(listener);
+    for (const speaker of speakers) {
+      if (speaker !== listener) listFor(speaker).add(listener);
+    }
+  }
+  return new Map([...lists].map(([id, set]) => [id, [...set].sort()]));
+}
+
+/**
  * @param {object} options
  * @param {string} options.url LiveKit server URL (http(s) for the API)
  * @param {string} options.apiKey
@@ -175,6 +219,10 @@ function createVoice({ url, apiKey, apiSecret, roomService }) {
    * sends only the changes. Calls run in parallel; if one fails, the
    * applied state keeps what is known to have succeeded and the error is
    * thrown, so the next call retries the rest.
+   *
+   * LiveKit only completes a subscription when the listener's token has
+   * canSubscribe and the publisher allows the listener; until then it keeps
+   * the subscription pending and retries (about 200 ms later in the spike).
    *
    * @param {string} room
    * @param {Map<string, Iterable<string>> | Record<string, Iterable<string>>} desired
@@ -224,6 +272,7 @@ function createVoice({ url, apiKey, apiSecret, roomService }) {
 }
 
 module.exports = {
+  allowLists,
   createVoice,
   diffSubscriptions,
   grantFor,
