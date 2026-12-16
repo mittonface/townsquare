@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+// Operator tool (ADR 0002 section 3). There is no email, so a forgotten
+// password is reset by someone with access to the database:
+//
+//   DATABASE_URL=postgres://... node server/admin.js reset-password <email>
+//   printf '%s' "$NEW_PASSWORD" | node server/admin.js reset-password <email> --password-stdin
+//
+// It sets the new password (same rules as the API), revokes every auth
+// session of the account and clears the email's login lock.
+const { Client } = require("pg");
+const { createPasswordHasher } = require("./accounts/passwords");
+const {
+  normalizeEmail,
+  normalizePassword,
+  passwordProblem,
+} = require("./accounts/inputs");
+
+const USAGE = `Usage:
+  node server/admin.js reset-password <email> [--password-stdin]
+
+Reads DATABASE_URL. Prompts for the new password (not echoed), or reads it
+from standard input with --password-stdin (one trailing newline is dropped).`;
+
+class UsageError extends Error {}
+
+/** Read all of a stream as text. */
+async function readAll(stream) {
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** Ask for a line on a TTY without echoing it. */
+function promptHidden(question, { stdin, stderr }) {
+  return new Promise((resolve, reject) => {
+    stderr.write(question);
+    let input = "";
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    function done(error) {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off("data", onData);
+      stderr.write("\n");
+      if (error) reject(error);
+      else resolve(input);
+    }
+    function onData(data) {
+      for (const ch of data) {
+        if (ch === "\r" || ch === "\n" || ch === "\u0004") return done();
+        if (ch === "\u0003") return done(new UsageError("Cancelled"));
+        if (ch === "\u007f" || ch === "\b")
+          input = [...input].slice(0, -1).join("");
+        else input += ch;
+      }
+    }
+    stdin.on("data", onData);
+  });
+}
+
+async function readNewPassword({ fromStdin, stdin, stderr }) {
+  if (fromStdin) return (await readAll(stdin)).replace(/\r?\n$/, "");
+  if (!stdin.isTTY) {
+    throw new UsageError(
+      "Standard input is not a terminal: pass the password with --password-stdin",
+    );
+  }
+  const first = await promptHidden("New password: ", { stdin, stderr });
+  const second = await promptHidden("Repeat it: ", { stdin, stderr });
+  if (first !== second) throw new UsageError("The passwords don't match");
+  return first;
+}
+
+/**
+ * Set an account's password and revoke all its auth sessions, in one
+ * transaction. Resolves to the number of sessions revoked, or null if no
+ * account has that (normalised) email.
+ */
+async function resetPassword(client, normalizedEmail, passwordHash) {
+  await client.query("BEGIN");
+  try {
+    const { rows } = await client.query(
+      "SELECT id FROM accounts WHERE email_normalized = $1 FOR UPDATE",
+      [normalizedEmail],
+    );
+    if (rows.length === 0) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const { id } = rows[0];
+    await client.query(
+      "UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1",
+      [id, passwordHash],
+    );
+    const { rowCount } = await client.query(
+      "DELETE FROM auth_sessions WHERE account_id = $1",
+      [id],
+    );
+    await client.query("DELETE FROM login_throttle WHERE key = $1", [
+      `email:${normalizedEmail}`,
+    ]);
+    await client.query("COMMIT");
+    return rowCount;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Run the tool. Resolves to the process exit code.
+ * @param {string[]} argv the arguments after the script name
+ */
+async function main(
+  argv,
+  {
+    env = process.env,
+    stdin = process.stdin,
+    stdout = process.stdout,
+    stderr = process.stderr,
+    hasher = createPasswordHasher(),
+  } = {},
+) {
+  try {
+    const [command, ...rest] = argv;
+    if (command !== "reset-password") throw new UsageError(USAGE);
+    const fromStdin = rest.includes("--password-stdin");
+    const positional = rest.filter((a) => a !== "--password-stdin");
+    if (positional.length !== 1 || positional[0].startsWith("-")) {
+      throw new UsageError(USAGE);
+    }
+    const email = normalizeEmail(positional[0]);
+    if (!email) throw new UsageError("That is not a valid email address");
+    if (!env.DATABASE_URL) throw new UsageError("DATABASE_URL is not set");
+
+    const password = normalizePassword(
+      await readNewPassword({ fromStdin, stdin, stderr }),
+    );
+    const problem = password
+      ? passwordProblem(password, email.normalized)
+      : "Password must be 8 to 128 characters";
+    if (problem) throw new UsageError(problem);
+    const passwordHash = await hasher.hash(password);
+
+    const client = new Client({ connectionString: env.DATABASE_URL });
+    await client.connect();
+    try {
+      const revoked = await resetPassword(
+        client,
+        email.normalized,
+        passwordHash,
+      );
+      if (revoked === null) {
+        stderr.write(`No account with the email ${email.normalized}\n`);
+        return 1;
+      }
+      stdout.write(
+        `Password reset for ${email.normalized}; ${revoked} session(s) revoked.\n`,
+      );
+      return 0;
+    } finally {
+      await client.end();
+    }
+  } catch (error) {
+    if (error instanceof UsageError) {
+      stderr.write(`${error.message}\n`);
+      return 2;
+    }
+    stderr.write(`Failed: ${error.message}\n`);
+    return 1;
+  }
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
+}
+
+module.exports = { main, resetPassword };
