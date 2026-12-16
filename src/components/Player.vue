@@ -5,39 +5,21 @@
       class="player"
       :class="[
         {
-          dead: player.isDead,
+          dead: seatState.isDead,
           marked:
-            (!session.isSpectator || session.isVoteWatchingAllowed) &&
-            session.markedPlayer === index,
-          'hand-raised': player.handRaised,
-          'no-vote': player.isVoteless,
-          'two-votes': player.hasTwoVotes,
-          you:
-            player.connected &&
-            session.sessionId &&
-            player.id &&
-            player.id === session.playerId,
-          'vote-yes':
-            (!session.isSpectator ||
-              session.isVoteWatchingAllowed ||
-              (!session.isVoteInProgress && session.lockedVote < 1) ||
-              player.id === session.playerId) &&
-            session.votes[index],
-          'vote-twice':
-            (!session.isSpectator ||
-              session.isVoteWatchingAllowed ||
-              (!session.isVoteInProgress && session.lockedVote < 1) ||
-              player.id === session.playerId) &&
-            session.votes[index] === 2,
-          'vote-hidden':
-            session.isSpectator &&
-            !session.isVoteWatchingAllowed &&
-            (session.isVoteInProgress || session.lockedVote >= 1) &&
-            player.id !== session.playerId,
+            (isStoryteller || !view.public.settings.secretVote) &&
+            view.public.markedSeat === seat,
+          'hand-raised': seatState.handRaised,
+          'no-vote': seatState.ghostVoteUsed,
+          'two-votes': seatState.hasTwoVotes,
+          you: isMine,
+          'vote-yes': !!ballot,
+          'vote-twice': ballot === 2,
+          'vote-hidden': isVoteHidden,
           'vote-lock': voteLocked,
         },
-        player.role.team,
-        'alignment-' + player.alignmentIndex,
+        role.team,
+        'alignment-' + token.alignment,
       ]"
     >
       <div class="shroud" @click="toggleStatus()"></div>
@@ -45,37 +27,27 @@
 
       <div
         class="night-order first"
-        v-if="
-          nightOrder.get(player).first &&
-          grimoire.isNightOrder &&
-          !session.isSpectator
-        "
+        v-if="nightNumbers.first && ui.isNightOrder && isStoryteller"
       >
-        <em>{{ nightOrder.get(player).first }}</em>
-        <span class="description" v-if="player.role.firstNightReminder">
-          <span v-html="formatNightReminder(player.role.firstNightReminder)" />
+        <em>{{ nightNumbers.first }}</em>
+        <span class="description" v-if="role.firstNightReminder">
+          <span v-html="formatNightReminder(role.firstNightReminder)" />
         </span>
       </div>
       <div
         class="night-order other"
-        v-if="
-          nightOrder.get(player).other &&
-          grimoire.isNightOrder &&
-          !session.isSpectator
-        "
+        v-if="nightNumbers.other && ui.isNightOrder && isStoryteller"
       >
-        <em>{{ nightOrder.get(player).other }}</em>
-        <span class="description" v-if="player.role.otherNightReminder">
-          <span v-html="formatNightReminder(player.role.otherNightReminder)" />
+        <em>{{ nightNumbers.other }}</em>
+        <span class="description" v-if="role.otherNightReminder">
+          <span v-html="formatNightReminder(role.otherNightReminder)" />
         </span>
       </div>
 
       <Token
-        :role="player.role"
+        :role="role"
         :alignmentIndex="
-          player.role.team === 'traveller' && grimoire.isPublic
-            ? 0
-            : player.alignmentIndex
+          role.team === 'traveller' && ui.isPublic ? 0 : token.alignment
         "
         @set-role="$emit('trigger', ['openRoleModal'])"
       />
@@ -83,21 +55,21 @@
       <!-- Claimed seat icon -->
       <font-awesome-icon
         icon="chair"
-        v-if="player.id && session.sessionId"
+        v-if="seatState.occupant"
         class="seat"
         :class="{
-          highlight: session.isRolesDistributed,
-          disconnected: !player.connected,
+          highlight: isRolesDistributed,
+          disconnected: !isConnected,
         }"
-        :title="setSeatTitle()"
+        :title="seatTitle"
       />
 
       <!-- Ghost vote icon -->
       <font-awesome-icon
         icon="vote-yea"
         class="has-vote"
-        v-if="player.isDead && !player.isVoteless"
-        @click="updatePlayer('isVoteless', true)"
+        v-if="seatState.isDead && !seatState.ghostVoteUsed"
+        @click="setGhostVoteUsed(true)"
         title="Ghost vote"
       />
 
@@ -105,8 +77,8 @@
       <font-awesome-icon
         icon="sign-language"
         class="two-votes"
-        v-if="player.hasTwoVotes"
-        @click="updatePlayer('hasTwoVotes', false)"
+        v-if="seatState.hasTwoVotes"
+        @click="setTwoVotes(false)"
         title="Has two votes"
       />
 
@@ -116,15 +88,15 @@
         <font-awesome-icon
           icon="hand-paper"
           class="vote first-vote"
-          @click="vote(player)"
+          @click="vote()"
         />
         <font-awesome-icon
           icon="hand-paper"
           class="vote second-vote"
-          @click="vote(player)"
+          @click="vote()"
         />
-        <font-awesome-icon icon="times" class="vote" @click="vote(player)" />
-        <font-awesome-icon icon="question" class="vote" @click="vote(player)" />
+        <font-awesome-icon icon="times" class="vote" @click="vote()" />
+        <font-awesome-icon icon="question" class="vote" @click="vote()" />
         <font-awesome-icon
           icon="times-circle"
           class="cancel"
@@ -134,19 +106,19 @@
         <font-awesome-icon
           icon="exchange-alt"
           class="swap"
-          @click="swapPlayer(player)"
+          @click="swapPlayer(seat)"
           title="Swap seats with this player"
         />
         <font-awesome-icon
           icon="redo-alt"
           class="move"
-          @click="movePlayer(player)"
+          @click="movePlayer(seat)"
           title="Move player to this seat"
         />
         <font-awesome-icon
           icon="hand-point-right"
           class="nominate"
-          @click="nominatePlayer(player)"
+          @click="nominatePlayer(seat)"
           title="Nominate this player"
         />
       </div>
@@ -158,11 +130,11 @@
       <div
         class="name"
         @click="isMenuOpen = !isMenuOpen"
-        :class="{ active: isMenuOpen }"
+        :class="{ active: isMenuOpen, unnamed: !name }"
       >
-        <span>{{ player.name }}</span>
-        <span class="pronouns" v-if="player.pronouns">{{
-          player.pronouns
+        <span>{{ displayName }}</span>
+        <span class="pronouns" v-if="seatState.pronouns">{{
+          seatState.pronouns
         }}</span>
       </div>
 
@@ -170,74 +142,75 @@
         <ul class="menu" v-if="isMenuOpen">
           <li
             @click="raiseHand"
-            v-if="
-              session.isSpectator &&
-              player.connected &&
-              player.id === session.playerId &&
-              !session.nomination
-            "
+            class="raise-hand"
+            v-if="isMine && !view.public.nomination"
           >
             <font-awesome-icon icon="hand-paper" />
             Raise Hand
           </li>
-          <li @click="changeAlignment" v-if="player.role.id">
+          <!-- GAP: saveNotebook alignments (#13): players can't note alignments yet -->
+          <li
+            @click="changeAlignment"
+            class="change-alignment"
+            v-if="isStoryteller && grimoireRole"
+          >
             <font-awesome-icon icon="yin-yang" />
             Change Alignment
           </li>
           <li
             @click="changePronouns"
-            v-if="
-              !session.isSpectator ||
-              (session.isSpectator &&
-                player.connected &&
-                player.id === session.playerId)
-            "
+            class="change-pronouns"
+            v-if="isStoryteller || isMine"
           >
             <font-awesome-icon icon="venus-mars" />
             Change Pronouns
           </li>
           <li
             @click="changeName"
+            class="rename"
             v-if="
-              !session.isSpectator ||
-              (session.allowSelfNaming &&
-                session.isSpectator &&
-                player.connected &&
-                player.id === session.playerId)
+              isStoryteller || (isMine && view.public.settings.allowSelfNaming)
             "
           >
             <font-awesome-icon icon="user-edit" />
             Rename
           </li>
-          <template v-if="!session.isSpectator">
+          <template v-if="isStoryteller">
             <li
-              @click="updatePlayer('hasTwoVotes', !player.hasTwoVotes, true)"
-              v-if="session.isTwoVotesEnabled"
+              @click="setTwoVotes(!seatState.hasTwoVotes, true)"
+              class="toggle-two-votes"
+              v-if="view.public.settings.twoVotesEnabled"
             >
               <font-awesome-icon icon="sign-language" class="two-votes-icon" />
               Has Two Votes
             </li>
-            <li @click="movePlayer()" :class="{ disabled: session.lockedVote }">
+            <li
+              @click="movePlayer()"
+              class="move-player"
+              :class="{ disabled: isVoting }"
+            >
               <font-awesome-icon icon="redo-alt" />
               Move Player
             </li>
-            <li @click="swapPlayer()" :class="{ disabled: session.lockedVote }">
+            <li
+              @click="swapPlayer()"
+              class="swap-player"
+              :class="{ disabled: isVoting }"
+            >
               <font-awesome-icon icon="exchange-alt" />
               Swap Seats
             </li>
-            <li @click="removePlayer" :class="{ disabled: session.lockedVote }">
+            <li
+              @click="removePlayer"
+              class="remove-player"
+              :class="{ disabled: isVoting }"
+            >
               <font-awesome-icon icon="times-circle" />
               Remove
             </li>
-            <li
-              @click="updatePlayer('id', '', true)"
-              v-if="player.id && session.sessionId"
-            >
-              <font-awesome-icon icon="chair" />
-              Empty Seat
-            </li>
-            <template v-if="!session.nomination">
-              <li @click="nominatePlayer()">
+            <!-- GAP: unseat (#5): "Empty Seat" comes back with the command -->
+            <template v-if="!view.public.nomination">
+              <li @click="nominatePlayer()" class="start-nomination">
                 <font-awesome-icon icon="hand-point-right" />
                 {{ isNominating ? "Cancel Nomination" : "Nomination" }}
               </li>
@@ -245,55 +218,32 @@
           </template>
           <li
             @click="claimSeat"
-            v-if="session.isSpectator"
-            :class="{ disabled: player.id && player.id !== session.playerId }"
+            v-if="view.me?.kind === 'player'"
+            class="claim-seat"
+            :class="{ disabled: seatState.occupant && !isMine }"
           >
             <font-awesome-icon icon="chair" />
-            <template
-              v-if="
-                !player.id ||
-                (player.id === session.playerId && !player.connected)
-              "
-            >
-              Claim seat</template
-            >
-            <template v-else-if="player.id === session.playerId">
-              Vacate Seat
-            </template>
+            <template v-if="!seatState.occupant"> Claim seat</template>
+            <template v-else-if="isMine"> Vacate Seat </template>
             <template v-else> Seat Occupied</template>
           </li>
         </ul>
       </transition>
     </div>
 
-    <template v-if="player.reminders">
-      <div
-        class="reminder"
-        :key="reminder.role + ' ' + reminder.name"
-        v-for="reminder in player.reminders"
-        :class="[{ custom: reminder.imageAlt === 'custom' }, reminder.role]"
-        @click="removeReminder(reminder)"
-      >
-        <span
-          class="icon"
-          :style="{
-            backgroundImage: cssUrl(
-              getImage(
-                {
-                  id: reminder.role,
-                  team: reminder.team,
-                  edition: reminder.edition,
-                  image: reminder.image,
-                  imageAlt: reminder.imageAlt,
-                },
-                0,
-              ),
-            ),
-          }"
-        ></span>
-        <span class="text">{{ reminder.name }}</span>
-      </div>
-    </template>
+    <div
+      class="reminder"
+      :key="index + ' ' + reminder.id + ' ' + reminder.name"
+      v-for="(reminder, index) in reminders"
+      :class="[{ custom: reminder.imageAlt === 'custom' }, reminder.id]"
+      @click="removeReminder(index)"
+    >
+      <span
+        class="icon"
+        :style="{ backgroundImage: cssUrl(getImage(reminder, 0, ui)) }"
+      ></span>
+      <span class="text">{{ reminder.name }}</span>
+    </div>
     <div class="reminder add" @click="$emit('trigger', ['openReminderModal'])">
       <span class="icon"></span>
     </div>
@@ -304,17 +254,42 @@
 <script>
 import formatNightReminder from "../utils/formatNightReminder";
 import cssUrl from "../utils/cssUrl";
+import { getImage } from "../utils/roleImage";
 import Token from "./Token";
-import { mapGetters, mapState } from "vuex";
+import {
+  isStoryteller,
+  myNotebook,
+  mySeat,
+  nextAlignment,
+  notebookWithoutReminder,
+  reminderToken,
+  seatDisplayName,
+  seatName,
+  seatReminders,
+  seatToken,
+  sendOrToast,
+  useGame,
+  viewCanStillVote,
+  viewNightNumbers,
+} from "../game";
+import { useUiStore } from "../stores/ui";
 
 export default {
   components: {
     Token,
   },
   emits: ["trigger"],
+  setup() {
+    const game = useGame();
+    return {
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
+  },
   props: {
-    player: {
-      type: Object,
+    seat: {
+      type: String,
       required: true,
     },
     isNominating: {
@@ -322,139 +297,208 @@ export default {
     },
   },
   computed: {
-    ...mapState("players", ["players"]),
-    ...mapState(["grimoire", "session"]),
-    ...mapGetters({ nightOrder: "players/nightOrder" }),
-    ...mapGetters(["getImage"]),
-    index: function () {
-      return this.players.indexOf(this.player);
+    isStoryteller() {
+      return isStoryteller(this.view);
     },
-    voteLocked: function () {
-      const session = this.session;
-      const players = this.players.length;
-      if (!session.nomination) return false;
-      const indexAdjusted =
-        (this.index - 1 + players - session.nomination[1]) % players;
-      return indexAdjusted < session.lockedVote - 1;
+    seatState() {
+      return this.view.public.seatsById[this.seat];
     },
-    zoom: function () {
+    name() {
+      return seatName(this.view, this.seat);
+    },
+    displayName() {
+      return seatDisplayName(this.view, this.seat);
+    },
+    isMine() {
+      return !!this.view.me && mySeat(this.view) === this.seat;
+    },
+    occupant() {
+      const id = this.seatState.occupant;
+      return id ? this.view.members.find((m) => m.id === id) : undefined;
+    },
+    isConnected() {
+      return !!this.occupant?.connected;
+    },
+    token() {
+      return seatToken(this.view, this.seat);
+    },
+    role() {
+      return this.token.role || {};
+    },
+    /** The storyteller's grimoire entry, which setAlignment needs. */
+    grimoireRole() {
+      return this.view.grimoire?.roles[this.seat];
+    },
+    reminders() {
+      return seatReminders(this.view, this.seat).map((r) =>
+        reminderToken(this.view, r),
+      );
+    },
+    nightNumbers() {
+      return (this.role.id && viewNightNumbers(this.view)[this.role.id]) || {};
+    },
+    // LIVE: remote client. The 2-second "characters sent" highlight is still
+    // set on Vuex by the old distributeRoles path (Menu / RolesModal).
+    isRolesDistributed() {
+      return this.$store.state.session.isRolesDistributed;
+    },
+    ballot() {
+      return this.view.ballots.votes[this.seat];
+    },
+    isVoting() {
+      return !!this.view.public.nomination;
+    },
+    /** A secret vote shows players a "?" on other seats once voting starts. */
+    isVoteHidden() {
+      const nomination = this.view.public.nomination;
+      return (
+        !this.isStoryteller &&
+        this.view.public.settings.secretVote &&
+        !!nomination &&
+        (nomination.inProgress || nomination.lockedUpTo >= 1) &&
+        !this.isMine
+      );
+    },
+    voteLocked() {
+      return this.isVoting && !viewCanStillVote(this.view, this.seat);
+    },
+    seatTitle() {
+      const name = this.displayName;
+      if (this.isConnected) {
+        return this.isMine ? "Your claimed seat" : "Seat claimed by " + name;
+      }
+      return this.isMine
+        ? "Your reserved seat. Click 'Claim seat' to reconnect"
+        : "Seat reserved for " + name;
+    },
+    zoom() {
       const unit = window.innerWidth > window.innerHeight ? "vh" : "vw";
-      if (this.players.length < 7) {
-        return { width: 18 + this.grimoire.zoom + unit };
-      } else if (this.players.length <= 10) {
-        return { width: 16 + this.grimoire.zoom + unit };
-      } else if (this.players.length <= 15) {
-        return { width: 14 + this.grimoire.zoom + unit };
+      const seats = this.view.public.seats.length;
+      if (seats < 7) {
+        return { width: 18 + this.ui.zoom + unit };
+      } else if (seats <= 10) {
+        return { width: 16 + this.ui.zoom + unit };
+      } else if (seats <= 15) {
+        return { width: 14 + this.ui.zoom + unit };
       } else {
-        return { width: 12 + this.grimoire.zoom + unit };
+        return { width: 12 + this.ui.zoom + unit };
       }
     },
   },
   data() {
     return {
       isMenuOpen: false,
-      isSwap: false,
     };
   },
   methods: {
     formatNightReminder,
     cssUrl,
-    raiseHand() {
-      if (this.session.isSpectator && this.player.id !== this.session.playerId)
-        return;
-      this.updatePlayer("handRaised", !this.player.handRaised, false);
+    getImage,
+    async raiseHand() {
+      if (!this.isMine) return;
+      await this.send({
+        type: "raiseHand",
+        seat: this.seat,
+        raised: !this.seatState.handRaised,
+      });
     },
-    changeAlignment() {
-      let newAlignment = this.player.alignmentIndex + 1;
-      if (
-        (this.player.role.team !== "traveller" && newAlignment > 1) ||
-        newAlignment > 2
-      )
-        newAlignment = 0;
-      this.updatePlayer("alignmentIndex", newAlignment);
+    async changeAlignment() {
+      if (!this.grimoireRole) return;
+      await this.send({
+        type: "setAlignment",
+        seat: this.seat,
+        alignment: nextAlignment(this.grimoireRole.alignment, this.role.team),
+      });
     },
     async changePronouns() {
-      if (this.session.isSpectator && this.player.id !== this.session.playerId)
-        return;
+      if (!this.isStoryteller && !this.isMine) return;
       const pronouns = await this.$dialog.prompt(
         "Player pronouns",
-        this.player.pronouns,
+        this.seatState.pronouns,
       );
-      //Only update pronouns if not null (prompt was not cancelled)
-      if (pronouns !== null) {
-        this.updatePlayer("pronouns", pronouns, true);
-      }
+      // only update pronouns if the prompt wasn't cancelled
+      if (pronouns === null) return;
+      this.isMenuOpen = false;
+      await this.send({ type: "setPronouns", seat: this.seat, pronouns });
     },
-    toggleStatus() {
-      if (this.grimoire.isPublic) {
-        if (!this.player.isDead) {
-          this.updatePlayer("isDead", true);
-          if (this.player.isMarked) {
-            this.updatePlayer("isMarked", false);
+    /**
+     * The storyteller clicks the shroud: in the town square view alive →
+     * dead → ghost vote used → alive; in the grimoire alive ↔ dead.
+     */
+    async toggleStatus() {
+      if (!this.isStoryteller) return;
+      const { isDead, ghostVoteUsed } = this.seatState;
+      const seat = this.seat;
+      if (this.ui.isPublic) {
+        if (!isDead) {
+          await this.send({ type: "setDead", seat, isDead: true });
+        } else if (ghostVoteUsed) {
+          if (await this.setGhostVoteUsed(false)) {
+            await this.send({ type: "setDead", seat, isDead: false });
           }
-        } else if (this.player.isVoteless) {
-          this.updatePlayer("isVoteless", false);
-          this.updatePlayer("isDead", false);
         } else {
-          this.updatePlayer("isVoteless", true);
+          await this.setGhostVoteUsed(true);
         }
       } else {
-        this.updatePlayer("isDead", !this.player.isDead);
-        if (this.player.isMarked) {
-          this.updatePlayer("isMarked", false);
+        if (!(await this.send({ type: "setDead", seat, isDead: !isDead }))) {
+          return;
         }
-        if (this.player.isVoteless) {
-          this.updatePlayer("isVoteless", false);
-        }
+        if (ghostVoteUsed) await this.setGhostVoteUsed(false);
       }
+    },
+    async setGhostVoteUsed(used) {
+      if (!this.isStoryteller) return false;
+      return this.send({ type: "setGhostVoteUsed", seat: this.seat, used });
+    },
+    async setTwoVotes(hasTwoVotes, closeMenu = false) {
+      if (!this.isStoryteller) return;
+      if (closeMenu) this.isMenuOpen = false;
+      await this.send({ type: "setTwoVotes", seat: this.seat, hasTwoVotes });
     },
     async changeName() {
-      const name =
-        (await this.$dialog.prompt("Player name", this.player.name)) ||
-        this.player.name;
-      if (name !== null && name !== "") {
-        this.updatePlayer("name", name, true);
+      // an occupied seat shows its member's name; an empty one, its label
+      const current = this.name;
+      const name = (await this.$dialog.prompt("Player name", current)) || "";
+      if (!name.trim() || name === current) return;
+      this.isMenuOpen = false;
+      const occupant = this.seatState.occupant;
+      if (this.isStoryteller) {
+        await this.send(
+          occupant
+            ? { type: "setMemberName", member: occupant, name }
+            : { type: "setSeatLabel", seat: this.seat, label: name },
+        );
+      } else if (this.isMine) {
+        await this.send({ type: "setMyName", name });
       }
     },
-    removeReminder(reminder) {
-      const reminders = [...this.player.reminders];
-      reminders.splice(this.player.reminders.indexOf(reminder), 1);
-      this.updatePlayer("reminders", reminders, true);
-    },
-    updatePlayer(property, value, closeMenu = false) {
-      if (
-        this.session.isSpectator &&
-        property !== "reminders" &&
-        property !== "handRaised" &&
-        property !== "pronouns" &&
-        property !== "name" &&
-        property !== "alignmentIndex"
-      )
+    async removeReminder(index) {
+      if (this.isStoryteller) {
+        await this.send({ type: "removeReminder", seat: this.seat, index });
         return;
-      this.$store.commit("players/update", {
-        player: this.player,
-        property,
-        value,
-      });
-      if (closeMenu) {
-        this.isMenuOpen = false;
       }
+      const notebook = myNotebook(this.view);
+      if (!notebook) return;
+      await this.send({
+        type: "saveNotebook",
+        notebook: notebookWithoutReminder(notebook, this.seat, index),
+      });
     },
     removePlayer() {
       this.isMenuOpen = false;
       this.$emit("trigger", ["removePlayer"]);
     },
-    swapPlayer(player) {
+    swapPlayer(seat) {
       this.isMenuOpen = false;
-      this.$emit("trigger", ["swapPlayer", player]);
+      this.$emit("trigger", ["swapPlayer", seat]);
     },
-    movePlayer(player) {
+    movePlayer(seat) {
       this.isMenuOpen = false;
-      this.$emit("trigger", ["movePlayer", player]);
+      this.$emit("trigger", ["movePlayer", seat]);
     },
-    nominatePlayer(player) {
+    nominatePlayer(seat) {
       this.isMenuOpen = false;
-      this.$emit("trigger", ["nominatePlayer", player]);
+      this.$emit("trigger", ["nominatePlayer", seat]);
     },
     cancel() {
       this.$emit("trigger", ["cancel"]);
@@ -463,39 +507,15 @@ export default {
       this.isMenuOpen = false;
       this.$emit("trigger", ["claimSeat"]);
     },
-    setSeatTitle() {
-      if (this.player.connected) {
-        if (this.player.id === this.session.playerId) {
-          return "Your claimed seat";
-        }
-        return "Seat claimed by " + this.player.name;
-      } else {
-        if (this.player.id === this.session.playerId) {
-          return "Your reserved seat. Click 'Claim seat' to reconnect";
-        }
-        return "Seat reserved for " + this.player.name;
-      }
-    },
     /**
-     * Allow the ST to override a locked vote.
+     * Allow the storyteller to override a locked vote.
      */
-    vote(player) {
-      if (this.session.isSpectator) return;
-      if (!this.voteLocked) return;
-
-      var count = this.session.votes[this.index];
-      if (player.hasTwoVotes && count === 1) {
-        count = 2;
-      } else if (count === 0) {
-        count = 1;
-      } else {
-        count = 0;
-      }
-
-      this.$store.commit("session/voteSync", [
-        this.index,
-        (this.session.votes[this.index] = count),
-      ]);
+    async vote() {
+      if (!this.isStoryteller || !this.voteLocked) return;
+      const count = this.ballot ?? 0;
+      const value =
+        this.seatState.hasTwoVotes && count === 1 ? 2 : count === 0 ? 1 : 0;
+      await this.send({ type: "vote", seat: this.seat, value });
     },
   },
 };
@@ -989,6 +1009,12 @@ li.move:not(.from) .player .overlay svg.move {
 
 .player.dead > .name {
   opacity: 0.5;
+}
+
+/* the placeholder of a seat nobody has claimed or labelled */
+.player > .name.unnamed span:first-child {
+  font-style: italic;
+  opacity: 0.7;
 }
 
 /***** Player menu *****/
