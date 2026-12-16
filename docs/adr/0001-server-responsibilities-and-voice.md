@@ -1,6 +1,6 @@
 # ADR 0001: What the server is responsible for, and how voice fits in
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-16). The ECS/Fargate deployment detail is pending the validation spike.
 - **Date:** 2026-12-16
 - **Related:** #38 (voice/video epic), #1, #3, #18, #20, #21, #23, #36
 
@@ -112,7 +112,7 @@ Decided on 2026-12-16. The control plane enforces all of these; clients only dis
 | Joining an existing conversation (2+ players) | A player sends a **join request**. **Any one current member** can approve it. |
 | Storyteller | Can **enter any private conversation at any time without a request**, and is visible to its members when they do. |
 | Night | The town square stays open. The **only** private conversations allowed are ones the **storyteller** starts with one or more players. Players accept the invite. Players can't start private conversations or send join requests at night. |
-| Nightfall | Player-only conversations end when night starts, and their members return to the town square. Conversations that include the storyteller continue. *(Follows from the night rule; confirm in review.)* |
+| Nightfall | Player-only conversations end when night starts, and their members return to the town square. Conversations that include the storyteller continue. |
 | Dead players | Exactly the same conversation abilities as living players. |
 | Visibility | Players can see every private conversation and who is in it, so they can request to join. |
 | Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are **listen-only and can never be heard by players**: their token has no publish permission. **Players are never told** a spectator is present. |
@@ -166,9 +166,7 @@ Implications for the control plane:
 ## Open questions
 
 All product questions were resolved on 2026-12-16 (see [Conversation rules](#conversation-rules)).
-Still to do:
-- Confirm the **nightfall** behaviour above.
-- Run the validation spike below before committing to Fargate.
+Still to do: run the validation spike below before committing to Fargate.
 
 ## Validation plan (spike before committing)
 
