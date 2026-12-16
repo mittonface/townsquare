@@ -25,6 +25,9 @@ const myView = view(state, "p1"); // only what p1 may see
 | `state.ts` | `createGame()` and small read-only queries |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `votes.ts` | Vote order maths |
+| `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
+| `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
+| `nightOrder.ts` | `nightOrder(state)` (the night sheet) and `nightNumbers` (grimoire badges); pure |
 
 ### Slices
 
@@ -36,7 +39,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `telling` | `sendCharacters` |
 | `phase` | `setPhase`, `setSetting` |
 | `voting` | `nominate`, `vote`, `endNomination` |
-| `script` | none yet |
+| `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
 | `endgame` | `revealGrimoire` |
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown` |
