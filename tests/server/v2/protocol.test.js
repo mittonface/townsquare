@@ -5,10 +5,7 @@ import { makeMember } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { parseClientMessage } = require("../../../engine/protocol.ts");
-const {
-  parseV2Url,
-  parseConnectionUrl,
-} = require("../../../server/validation.js");
+const { parseV2Url } = require("../../../server/validation.js");
 const { verifyMember } = require("../../../server/identity.js");
 
 const parse = (msg) => parseClientMessage(JSON.stringify(msg));
@@ -74,9 +71,25 @@ describe("parseV2Url", () => {
     expect(parseV2Url("/v2/")).toBeNull();
     expect(parseV2Url("/v2/a/b")).toBeNull();
     expect(parseV2Url("/v2/not-valid!")).toBeNull();
+    // the old relay's /<channel>/<playerId>
     expect(parseV2Url("/chan/host")).toBeNull();
-    // relay URLs still parse as before
-    expect(parseConnectionUrl("/chan/host")).toMatchObject({ channel: "chan" });
+  });
+
+  it.each([
+    "/",
+    "/v2",
+    "/game",
+    "//game",
+    "/v3/game",
+    "/v2/game%2Fx",
+    "/v2/%E0%A4%A",
+    "/v2/abcdefghijk",
+  ])("rejects %s", (url) => {
+    expect(parseV2Url(url)).toBeNull();
+  });
+
+  it("decodes percent-encoded names and ignores the query", () => {
+    expect(parseV2Url("/v2/ga%6De?x=1")).toEqual({ session: "game" });
   });
 });
 

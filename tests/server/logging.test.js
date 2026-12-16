@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
-import { startServer, makePlayerIdentity, delay } from "./helpers.js";
+import { delay } from "./helpers.js";
+import { makeMember, seatedGame, startV2Server } from "./v2/helpers.js";
 
 const require = createRequire(import.meta.url);
 const { createLogger } = require("../../server/logger.js");
@@ -72,49 +73,63 @@ describe("createLogger", () => {
 describe("server logs", () => {
   // debug is the most verbose level: if nothing leaks here, nothing leaks
   const stream = memoryStream();
-  let server;
-  beforeAll(async () => {
-    server = await startServer({
-      logger: createLogger({ level: "debug", stream }),
-    });
-  });
-  afterAll(async () => {
-    await server?.stop();
-  });
 
   it("records connection lifecycle events, but never payloads or IPs", async () => {
-    const { playerId, playerSecret } = await makePlayerIdentity();
-    const host = await server.connect("logs1", "host");
-    const player = await server.connect("logs1", playerId, {
-      secret: playerSecret,
+    const srv = await startV2Server({
+      logger: createLogger({ level: "debug", stream }),
     });
-    host.send("direct", { [playerId]: ["role", "SECRET-ROLE-imp"] });
-    await player.next();
-    player.send("chat", "SECRET-CHAT-text");
-    await host.next();
-    player.sendRaw("SECRET-GARBAGE");
-    const dupe = await server.connect("logs1", "host");
-    await dupe.closed;
-    const fake = await server.connect("logs1", playerId, { secret: "nope" });
-    await fake.closed;
-    await player.close();
-    await delay(50);
+    try {
+      const { st, a, seats } = await seatedGame(srv, "logs1");
+      await st.must({
+        type: "setMemberName",
+        member: a.me.id,
+        name: "SECRET-NAME",
+      });
+      await a.must({
+        type: "setPronouns",
+        seat: seats[0],
+        pronouns: "SECRET-PRONOUNS",
+      });
+      a.send("SECRET-GARBAGE");
+      await a.next((m) => m.t === "error");
+      const fake = await srv.connect("logs1");
+      fake.send({
+        t: "join",
+        member: { id: a.member.id, secret: "SECRET-WRONG", name: "x" },
+        as: "player",
+      });
+      await fake.closed;
+      const usurper = await srv.connect("logs1");
+      const member = await makeMember();
+      usurper.send({
+        t: "join",
+        member: { ...member, name: "x" },
+        as: "storyteller",
+      });
+      await usurper.closed;
+      await a.close();
+      await delay(50);
+    } finally {
+      await srv.stop();
+    }
 
     const output = stream.lines.join("");
     const msgs = stream.records.map((r) => r.msg);
     expect(msgs).toEqual(
       expect.arrayContaining([
         "connected",
+        "session created",
+        "joined",
+        "command",
+        "left",
         "disconnected",
-        "rejected duplicate host",
-        "rejected player secret",
-        "message",
+        "rejected member secret",
+        "rejected storyteller join",
         "dropped invalid message",
       ]),
     );
     expect(output).not.toMatch(/SECRET/);
     expect(output).not.toMatch(/127\.0\.0\.1|::1|::ffff/);
-    expect(output).not.toContain(playerSecret);
     for (const record of stream.records) {
       expect(["debug", "info", "warn", "error"]).toContain(record.level);
     }
@@ -122,13 +137,13 @@ describe("server logs", () => {
 
   it("logs nothing at debug level for messages when the level is info", async () => {
     const quiet = memoryStream();
-    const s = await startServer({ logger: createLogger({ stream: quiet }) });
-    const a = await s.connect("logs2", "alice");
-    const b = await s.connect("logs2", "bob");
-    a.send("chat", 1);
-    await b.next();
-    await s.stop();
-    expect(quiet.records.map((r) => r.msg)).not.toContain("message");
+    const srv = await startV2Server({
+      logger: createLogger({ stream: quiet }),
+    });
+    const st = await srv.join("logs2", "storyteller");
+    await st.must({ type: "addSeats", count: 1 });
+    await srv.stop();
+    expect(quiet.records.map((r) => r.msg)).not.toContain("command");
     expect(quiet.records.map((r) => r.msg)).toContain("connected");
   });
 });

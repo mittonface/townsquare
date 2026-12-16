@@ -1,6 +1,6 @@
 // Today's player credentials (until accounts, #67): a client picks a random
 // secret and its public id is "__s_" + base64url(SHA-256(pepper + secret)),
-// computed the same way as src/store/socket.js. Knowing the id doesn't let
+// computed the same way as src/game/identity.ts. Knowing the id doesn't let
 // anyone act as that member; knowing the secret does.
 const crypto = require("crypto");
 

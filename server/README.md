@@ -1,14 +1,24 @@
 ## Live session server
 
-This is the home of the NodeJS live session backend. It speaks two protocols
-on the same port:
+This is the home of the NodeJS live session backend. **The server hosts the
+game engine** (`engine/`, ADR 0001, #60): clients connect to `/v2/<session>`,
+send engine commands and receive only their own view. See
+[The engine protocol](#the-engine-protocol-v2session).
 
-- **`/v2/<session>`: the server hosts the game engine** (`engine/`, ADR 0001,
-  #60 step 2). Clients send engine commands and receive only their own view.
-  See [The engine protocol](#the-engine-protocol-v2session).
-- **`/<channel>/<playerId>`: the old relay**, which forwards messages between
-  the storyteller's browser and the players. The current app still uses it;
-  it is removed once the app has switched to `/v2` (#60 step 3).
+The old relay (`/<channel>/<playerId>`, which forwarded messages between the
+storyteller's browser and the players) was removed in #60 step 3. Its URLs
+are refused with HTTP 400.
+
+**Why the URL keeps `/v2/`.** The protocol version stays in the path, rather
+than moving to `/<session>`, so that:
+
+- a browser still running an old cached app, which connects to
+  `/<channel>/<playerId>`, is refused at the handshake instead of reaching a
+  session and failing on its first message;
+- a later incompatible protocol can live beside this one at `/v3/` while
+  clients update;
+- the app and its tests need no change (`sessionUrl()` in
+  `src/game/remoteClient.ts`).
 
 The server is its own package: its dependencies are in `server/package.json`,
 not the app's. It needs **Node.js 22.18 or newer**: the server is CommonJS and
@@ -60,7 +70,7 @@ once a new instance is up.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
 | `RATE_LIMIT_PER_SECOND` | `10` | Sustained messages per second per socket |
-| `SESSION_TTL` | `86400000` (24 h) | ms a `/v2` session is kept once nobody is connected |
+| `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
 
 ### Allowed origins
 
@@ -72,10 +82,11 @@ exactly one DNS label, so `*.github.io` accepts `someone.github.io` but not
 
 ### The engine protocol (`/v2/<session>`)
 
-The session name follows the same rules as a relay channel (1 to 10 letters
-or digits, case-insensitive). Because of this route, a relay channel can't be
-called `v2`. Every message is one JSON object with a `t` field; the types are
-in [`engine/protocol.ts`](../engine/protocol.ts), shared with the app.
+The session name is 1 to 10 letters or digits, case-insensitive; any other
+path is refused with HTTP 400. Every message is one JSON object with a `t`
+field; the types are in [`engine/protocol.ts`](../engine/protocol.ts), shared
+with the app. Anything else (not JSON, a binary frame, an unknown type) is
+answered with `bad_message`, or dropped if binary; the socket stays open.
 
 Client to server:
 
@@ -117,10 +128,9 @@ A rejected command gets `result` with the engine's error and changes nothing.
 #### Identity (until accounts, #67)
 
 Members use today's credential: a random secret, and the public id
-`"__s_" + base64url(SHA-256(pepper + secret))`, computed as in
-`src/store/socket.js` and checked by `server/identity.js`. Unlike the relay,
-the secret travels in the `join` message, not the URL, so it doesn't end up in
-access logs.
+`"__s_" + base64url(SHA-256(pepper + secret))`, computed in
+`src/game/identity.ts` and checked by `server/identity.js`. The secret travels
+in the `join` message, not the URL, so it doesn't end up in access logs.
 
 - **The first `join` as storyteller creates the session** with a new game and
   makes that member its storyteller.
@@ -151,13 +161,6 @@ memory and lost on restart. A durable store (DynamoDB / Redis) only needs
 session loaded from the store marks every member disconnected and restarts a
 running vote clock.
 
-### Relay connections and messages
-
-Clients connect to `/<channel>/<playerId>`. The channel is 1 to 10 letters or
-digits (case-insensitive) and the player id is 1 to 64 characters from
-`A-Z a-z 0-9 _ -`; anything else is refused with HTTP 400. Messages must be
-JSON arrays of the form `[command, params]`; anything else is dropped.
-
 ### Rate limit and close codes
 
 Each socket has a token bucket: it may send `RATE_LIMIT_BURST` messages at
@@ -168,36 +171,38 @@ these codes:
 | ---- | ------------------------------- | ---------------------------- |
 | 1001 | Server shutting down            | Reconnects                   |
 | 1009 | Message over `MAX_PAYLOAD`      | Reconnects                   |
-| 4001 | The channel already has a host  | Leaves, shows the reason     |
-| 4002 | Player secret failed validation | Leaves, shows the reason     |
+| 4002 | Member secret failed validation | Leaves, shows the reason     |
 | 4003 | Rate limited                    | Reconnects after 3 seconds   |
-| 4004 | `/v2`: no such session          | Retries later                |
-| 4005 | `/v2`: not a storyteller here   | Leaves, shows the reason     |
+| 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
+| 4005 | Not a storyteller in this session | Leaves, shows the reason   |
 
-The rate limit, `MAX_PAYLOAD`, origin check and heartbeat apply to both
-protocols.
+4001 (the relay's "channel already has a host") is no longer used.
 
 ### Logs
 
 The server writes one JSON object per line to stdout. `info` logs connection
-lifecycle events (connected, disconnected, rejected, rate limited, timeouts)
-and, for `/v2`, sessions created, loaded and expired, and members joining
-(by kind, not id); `debug` adds the command name and size of every message,
-and whether a `/v2` command was applied. Message payloads
-(which contain secret role assignments) and client IP addresses are never
-logged.
+lifecycle events (connected, disconnected, rejected, rate limited, timeouts),
+sessions created, loaded and expired, and members joining and leaving (by
+kind, not id); `debug` adds each command's name and whether it was applied,
+and the size of dropped messages. Message payloads (which contain secret
+role assignments) and client IP addresses are never logged.
 
 ### HTTP endpoints
 
 - `GET /healthz`: `200 {"status":"ok"}`, or `503` while shutting down.
 - `GET /metrics`: Prometheus metrics, only when `METRICS_TOKEN` is set, and
-  only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise). Besides
-  the relay's metrics there are `sessions_concurrent`, `commands_applied` and
-  `commands_rejected` for `/v2`.
+  only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise):
+  `players_concurrent` (open sockets), `sessions_concurrent`,
+  `messages_incoming`, `messages_outgoing`, `commands_applied`,
+  `commands_rejected`, `connection_terminated_spam` and
+  `connection_terminated_timeout`. The relay's `channels_concurrent`,
+  `channel_sockets`, `connection_terminated_host` and
+  `connection_terminated_player_validate` are gone.
 - Everything else: 404.
 
 ### Using it from code
 
 `createServer(options)` in `server.js` starts a server and resolves to
-`{ port, close() }`. The tests in `tests/server/` use it with `port: 0`; the
-`/v2` tests are in `tests/server/v2/`.
+`{ port, close() }`. The tests in `tests/server/` use it with `port: 0`: the
+transport protections (origins, URLs, payload size, rate limit, logs, HTTP)
+at the top level, the protocol in `tests/server/v2/`.

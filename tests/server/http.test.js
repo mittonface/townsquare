@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
 import { startServer } from "./helpers.js";
+import { startV2Server } from "./v2/helpers.js";
 
 const require = createRequire(import.meta.url);
 const { loadConfig } = require("../../server/config.js");
@@ -11,26 +12,28 @@ const TOKEN = "s3cret-metrics-token";
 describe("with a metrics token", () => {
   let server;
   beforeAll(async () => {
-    server = await startServer({ metrics: { token: TOKEN } });
+    server = await startV2Server({ metrics: { token: TOKEN } });
   });
   afterAll(async () => {
     await server?.stop();
   });
 
   const get = (path, headers = {}) =>
-    fetch(`${server.httpUrl}${path}`, { headers });
+    fetch(`http://127.0.0.1:${server.port}${path}`, { headers });
 
   it("serves metrics at /metrics with the bearer token", async () => {
-    await server.connect("httpchan", "alice");
+    const st = await server.join("httpgame", "storyteller");
+    await st.must({ type: "addSeats", count: 1 });
     const res = await get("/metrics", { Authorization: `Bearer ${TOKEN}` });
     expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).toMatch(/^players_concurrent\{app="clocktower-online"\} 1$/m);
-    expect(body).toMatch(/^channels_concurrent\{app="clocktower-online"\} 1$/m);
+    expect(body).toMatch(/^sessions_concurrent\{app="clocktower-online"\} 1$/m);
+    expect(body).toMatch(/^commands_applied\{app="clocktower-online"\} 1$/m);
   });
 
-  it("does not expose channel names", async () => {
-    await server.connect("secretgame", "alice");
+  it("does not expose session names", async () => {
+    await server.join("secretgame", "storyteller");
     const res = await get("/metrics", { Authorization: `Bearer ${TOKEN}` });
     expect(await res.text()).not.toMatch(/secretgame/);
   });
@@ -45,7 +48,7 @@ describe("with a metrics token", () => {
     expect(await res.text()).toBe("");
   });
 
-  it.each(["/", "/foo", "/metrics/extra", "/channel/host"])(
+  it.each(["/", "/foo", "/metrics/extra", "/v2/game"])(
     "returns 404 for %s",
     async (path) => {
       const res = await get(path, { Authorization: `Bearer ${TOKEN}` });

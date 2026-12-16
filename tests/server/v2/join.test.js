@@ -1,10 +1,9 @@
 // Joining a /v2 session: creating it, identity checks, and storyteller
-// binding (#3). The old relay keeps working on the same server.
+// binding (#3).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import WebSocket from "ws";
 import { makeMember, startV2Server } from "./helpers";
-import { ALLOWED_ORIGIN } from "../helpers";
 
 const require = createRequire(import.meta.url);
 const { PROTOCOL_VERSION } = require("../../../engine/protocol.ts");
@@ -165,27 +164,5 @@ describe("storyteller binding (#3)", () => {
     });
     expect(promoted.me.kind).toBe("storyteller");
     expect(promoted.view.grimoire).not.toBeNull();
-  });
-});
-
-describe("alongside the relay", () => {
-  it("still relays /<channel>/<playerId> on the same server", async () => {
-    const open = (path) =>
-      new Promise((resolve, reject) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${srv.port}${path}`, {
-          origin: ALLOWED_ORIGIN,
-        });
-        ws.once("open", () => resolve(ws));
-        ws.once("error", reject);
-      });
-    const host = await open("/chan/host");
-    const player = await open("/chan/player1");
-    const received = new Promise((r) =>
-      player.once("message", (d) => r(JSON.parse(d.toString()))),
-    );
-    host.send(JSON.stringify(["gs", { hello: 1 }]));
-    expect(await received).toEqual(["gs", { hello: 1 }]);
-    host.terminate();
-    player.terminate();
   });
 });

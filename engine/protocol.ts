@@ -76,7 +76,7 @@ export const ERROR_CODES = {
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
 /**
- * WebSocket close codes. 4002 and 4003 match the old relay. Clients should
+ * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
  * not reconnect automatically after AUTH_FAILED or NOT_STORYTELLER.
  */
 export const CLOSE_CODES = {
