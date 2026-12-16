@@ -1,0 +1,208 @@
+// The browser's live-session stack (useSession + RemoteGameClient, with real
+// identities) against the real /v2 server. Sockets come from `ws`, so the
+// handshake carries an allowed Origin like a browser's.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
+import { ALLOWED_ORIGIN } from "../helpers";
+import { delay, startV2Server } from "./helpers";
+import { LocalGameClient } from "@/game/localClient";
+import { SwitchableGameClient } from "@/game/switchableClient";
+import { createSession } from "@/game/session";
+import { memoryStorage } from "../../helpers/game.ts";
+
+let srv;
+const browsers = [];
+
+beforeEach(async () => {
+  srv = await startV2Server();
+});
+afterEach(async () => {
+  for (const b of browsers.splice(0)) b.game.dispose();
+  await srv.stop();
+});
+
+/**
+ * One browser tab: its own storage (so its own identity), local grimoire,
+ * provided client and session. `sockets` lists every socket it opened.
+ */
+function browser() {
+  const sockets = [];
+  const local = new LocalGameClient({ storage: null });
+  const game = new SwitchableGameClient(local);
+  const playSound = vi.fn();
+  const session = createSession({
+    game,
+    local,
+    url: `ws://127.0.0.1:${srv.port}/`,
+    storage: memoryStorage(),
+    location: { href: "http://localhost:8080/", hash: "" },
+    setHash: () => {},
+    remote: {
+      createSocket: (url) => {
+        const ws = new WebSocket(url, { origin: ALLOWED_ORIGIN });
+        sockets.push(ws);
+        return ws;
+      },
+      playSound,
+      backoff: { initialMs: 50, maxMs: 200, jitter: 0 },
+    },
+  });
+  const b = { game, local, session, sockets, playSound };
+  browsers.push(b);
+  return b;
+}
+
+/** Wait until `predicate(view)` holds for the browser's view. */
+const viewWhere = (b, predicate) =>
+  vi.waitFor(
+    () => {
+      if (!predicate(b.game.view.value)) throw new Error("not yet");
+      return b.game.view.value;
+    },
+    { timeout: 3000, interval: 10 },
+  );
+
+async function must(b, command) {
+  const result = await b.game.send(command);
+  if (!result.ok) throw new Error(`${command.type}: ${result.error}`);
+  return b.game.view.value;
+}
+
+/** A storyteller hosting, two players joined, two seats claimed. */
+async function seated() {
+  const st = browser();
+  await st.session.host("game1");
+  const alice = browser();
+  await alice.session.join(st.session.shareUrl());
+  const bob = browser();
+  await bob.session.join("game1", "player", { name: "Bob" });
+  const view = await must(st, { type: "addSeats", count: 2 });
+  const [seatA, seatB] = view.public.seats;
+  await viewWhere(alice, (v) => v.public.seats.length === 2);
+  await must(alice, { type: "claimSeat", seat: seatA });
+  await viewWhere(bob, (v) => v.public.seats.length === 2);
+  await must(bob, { type: "claimSeat", seat: seatB });
+  await viewWhere(st, (v) => v.public.seatsById[seatB].occupant !== null);
+  return { st, alice, bob, seatA, seatB };
+}
+
+describe("browser client against the /v2 server", () => {
+  it("a storyteller hosts a new session", async () => {
+    const st = browser();
+    await st.session.host("game1");
+    expect(st.session.state.value).toMatchObject({
+      mode: "remote",
+      sessionId: "game1",
+      role: "storyteller",
+      connected: true,
+      error: null,
+    });
+    expect(st.game.mode).toBe("remote");
+    expect(st.game.view.value.me.kind).toBe("storyteller");
+    expect(st.game.view.value.grimoire).not.toBeNull();
+    expect(st.session.shareUrl()).toBe("http://localhost:8080/#game1");
+  });
+
+  it("a player joins from the share link and the storyteller sees them", async () => {
+    const st = browser();
+    await st.session.host("game1");
+    const p = browser();
+    await p.session.join(st.session.shareUrl(), "player", { name: "Pat" });
+    expect(p.session.state.value).toMatchObject({
+      role: "player",
+      connected: true,
+    });
+    expect(p.game.view.value.grimoire).toBeNull();
+    await viewWhere(st, (v) => v.members.length === 2);
+    expect(st.session.state.value.playerCount).toBe(1);
+    expect(st.game.view.value.members.find((m) => m.kind === "player")).toEqual(
+      { id: p.game.me.value, kind: "player", name: "Pat", connected: true },
+    );
+  });
+
+  it("a second storyteller is refused and stays local", async () => {
+    const st = browser();
+    await st.session.host("game1");
+    const other = browser();
+    await other.session.host("game1");
+    expect(other.session.state.value).toMatchObject({
+      mode: "local",
+      error: "not_storyteller",
+    });
+    expect(other.game.active).toBe(other.local);
+  });
+
+  it("the storyteller assigns roles and sends characters; each player sees only their own", async () => {
+    const { st, alice, bob, seatA, seatB } = await seated();
+    const [roleA, roleB] = st.game.view.value.public.script.roles;
+    await must(st, { type: "assignRole", seat: seatA, roleId: roleA });
+    await must(st, { type: "assignRole", seat: seatB, roleId: roleB });
+    await must(st, { type: "sendCharacters" });
+
+    const aliceView = await viewWhere(
+      alice,
+      (v) => !!v.told[alice.game.me.value],
+    );
+    expect(aliceView.told).toEqual({
+      [alice.game.me.value]: { roleId: roleA },
+    });
+    expect(aliceView.grimoire).toBeNull();
+    const bobView = await viewWhere(bob, (v) => !!v.told[bob.game.me.value]);
+    expect(Object.keys(bobView.told)).toEqual([bob.game.me.value]);
+    expect(bobView.told[bob.game.me.value].roleId).toBe(roleB);
+
+    // the notify effect played each player's sound, not the storyteller's
+    await vi.waitFor(() => expect(alice.playSound).toHaveBeenCalledOnce());
+    expect(bob.playSound).toHaveBeenCalledOnce();
+    expect(st.playSound).not.toHaveBeenCalled();
+  });
+
+  it("a player's vote reaches the storyteller", async () => {
+    const { st, alice, seatA, seatB } = await seated();
+    await must(st, { type: "nominate", nominator: seatB, nominee: seatA });
+    await viewWhere(alice, (v) => v.public.nomination !== null);
+    await must(alice, { type: "vote", seat: seatA, value: 1 });
+    const view = await viewWhere(st, (v) => v.ballots.votes[seatA] === 1);
+    expect(view.ballots.votes).toEqual({ [seatA]: 1 });
+    // and a player can't vote for someone else's seat
+    expect(
+      await alice.game.send({ type: "vote", seat: seatB, value: 1 }),
+    ).toEqual({ ok: false, error: expect.any(String) });
+  });
+
+  it("a dropped connection reconnects and resumes the same member and seat", async () => {
+    const { st, alice, seatA } = await seated();
+    const me = alice.game.me.value;
+    alice.sockets.at(-1).terminate(); // like a network drop: no close frame
+
+    await vi.waitFor(() =>
+      expect(alice.session.state.value.reconnecting).toBe(true),
+    );
+    await viewWhere(st, (v) => !v.members.find((m) => m.id === me).connected);
+    expect(st.session.state.value.playerCount).toBe(1);
+
+    await vi.waitFor(
+      () => expect(alice.session.state.value.connected).toBe(true),
+      { timeout: 3000 },
+    );
+    expect(alice.sockets.length).toBeGreaterThan(1);
+    expect(alice.game.me.value).toBe(me);
+    expect(alice.game.view.value.public.seatsById[seatA].occupant).toBe(me);
+    await viewWhere(st, (v) => v.members.find((m) => m.id === me).connected);
+    expect(st.session.state.value.playerCount).toBe(2);
+    // and it can act again
+    await must(alice, { type: "claimSeat", seat: null });
+  });
+
+  it("leaving returns the storyteller to the local grimoire", async () => {
+    const st = browser();
+    await st.local.send({ type: "addSeats", count: 4 });
+    await st.session.host("game1");
+    expect(st.game.view.value.public.seats).toHaveLength(0); // GAP: importGame
+    await st.session.leave();
+    expect(st.game.active).toBe(st.local);
+    expect(st.game.view.value.public.seats).toHaveLength(4);
+    await delay(20);
+    expect(st.sockets[0].readyState).toBe(WebSocket.CLOSED);
+  });
+});
