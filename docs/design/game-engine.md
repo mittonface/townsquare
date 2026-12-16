@@ -1,0 +1,233 @@
+# Design: the shared game engine (migration step 1)
+
+- **Status:** Draft for review
+- **Implements:** [ADR 0001](../adr/0001-server-responsibilities-and-voice.md), sections 1–4
+- **Replaces:** #20 (protocol), most of #21 (socket split), #22 (pure store)
+
+## Goal
+
+One pure module that holds the game state, applies commands with permission checks, and produces
+a filtered view per viewer. In step 1 it runs **only in the browser**, replacing the Vuex game
+mutations, with no network change. Step 2 moves the same code onto the server for live games.
+
+**Non-goals:**
+- No rules automation. Character abilities, win conditions and jinx effects stay the
+  storyteller's call.
+- No new features in step 1. Behaviour should match today's app, verified by the existing tests.
+
+## Module layout
+
+```
+engine/                  pure TypeScript, no Vue, no DOM, no I/O
+  state.ts               GameState and partition types
+  commands.ts            command union and payload types
+  permissions.ts         who may issue each command (a table)
+  apply.ts               apply(state, actor, command) -> { state, effects } | rejection
+  view.ts                view(state, viewer) -> GameView
+  reference/             roles, editions, jinxes, night sheet (moved from src/*.json)
+  scripts.ts             custom script parsing (from EditionModal + setCustomRoles)
+  votes.ts               vote maths (from src/utils/vote.js)
+src/                     Vue app: renders a GameView, sends commands
+server/                  step 2: hosts the engine for live sessions
+```
+
+## State shape
+
+**Guiding rule:** the **public** partition contains exactly what today's `gs` message already
+sends to players. Everything else the storyteller has is **grimoire**. That keeps today's
+visibility as the baseline, so this refactor neither hides nor reveals anything new by accident.
+
+```ts
+type SeatId = string;    // stable, never an array index (#18)
+type MemberId = string;  // the authenticated identity (today's playerId)
+type RoleId = string;
+
+interface GameState {
+  version: number;                        // +1 per applied command
+  members: Record<MemberId, Member>;      // storytellers, players, spectators
+  public: PublicState;
+  ballots: Ballots;                       // votes, with their own visibility rule
+  grimoire: Grimoire;                     // storytellers only, until revealed
+  told: Record<MemberId, ToldInfo>;       // what each player has been told
+  notebooks: Record<MemberId, Notebook>;  // ciphertext on the server, plaintext locally
+  requests: Request[];                    // promotions (later: invites, join requests)
+}
+
+interface Member {
+  kind: "storyteller" | "player" | "spectator";
+  name: string;
+  connected: boolean;
+}
+
+interface PublicState {
+  script: Script;                         // edition/meta and custom role definitions
+  seats: Seat[];                          // in seating order
+  npcs: RoleId[];                         // Fabled and Loric in play
+  phase: { time: "day" | "night"; number: number };
+  nomination: Nomination | null;
+  markedSeat: SeatId | null;              // on the block
+  voteHistory: VoteRecord[];
+  settings: {
+    allowSelfNaming: boolean;
+    voteHistoryAllowed: boolean;
+    secretVote: boolean;                  // today: !isVoteWatchingAllowed (Organ Grinder)
+    twoVotesEnabled: boolean;
+  };
+}
+
+interface Seat {
+  id: SeatId;
+  name: string;
+  pronouns: string;
+  occupant: MemberId | null;              // today: player.id + player.connected
+  isDead: boolean;
+  ghostVoteUsed: boolean;                 // today: isVoteless
+  hasTwoVotes: boolean;
+  handRaised: boolean;
+  travellerRole: RoleId | null;           // Travellers are public
+}
+
+interface Nomination {
+  nominator: SeatId;
+  nominee: SeatId;
+  inProgress: boolean;
+  lockedUpTo: number;                     // today: lockedVote
+  speedMs: number;
+}
+
+interface Ballots {
+  votes: Record<SeatId, 0 | 1 | 2>;       // current nomination only
+}
+
+interface Grimoire {
+  roles: Record<SeatId, { roleId: RoleId; alignment: 0 | 1 | 2 }>;
+  reminders: Record<SeatId, Reminder[]>;
+  bluffs: [RoleId | null, RoleId | null, RoleId | null];
+  nightProgress: Record<SeatId, Record<RoleId, boolean>>; // today: hasResponded
+  revealed: boolean;                      // end of game: everyone can see the grimoire
+}
+
+interface ToldInfo { roleId: RoleId | null }
+
+type Notebook =                           // a player's own grimoire
+  | { encrypted: string }                 // server: opaque ciphertext
+  | { roles: Record<SeatId, RoleId>; reminders: Record<SeatId, Reminder[]> }; // local
+```
+
+## Views
+
+`view(state, viewer)` assembles **whole partitions** and never strips fields out of one:
+
+| Partition | Storyteller | Player X | Spectator |
+| --- | --- | --- | --- |
+| `public` | ✔ | ✔ (spectators removed from members) | ✔ |
+| `ballots` | ✔ | ✔ unless `secretVote`; then only X's own vote | ✔ unless `secretVote` |
+| `grimoire` | ✔ | only if `revealed` | only if `revealed` |
+| `told[X]` | ✔ (all players) | ✔ (own only) | ✘ |
+| `notebooks[X]` | ✘ | ✔ (own only) | ✘ |
+| spectator list and locations | ✔ | ✘ | ✘ |
+
+`ballots` is the one place where visibility depends on game state, so it lives in its own small
+partition with its own tests. Secret votes' entries in `voteHistory` follow the same rule (see
+question 3). This fixes two current leaks: today, secret votes are only hidden in the UI while
+every client receives all votes, and the vote history afterwards lists who voted.
+
+## Commands
+
+Every command is `{ type, ...payload }`. Permissions are a table in `permissions.ts`; the engine
+rejects anything not allowed for the actor's kind. `ST` = any storyteller, `self` = a player
+acting on their own seat.
+
+| Area | Commands | Who |
+| --- | --- | --- |
+| Script | `loadScript`, `setEdition` | ST |
+| Seats | `addSeat`, `removeSeat`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats` | ST |
+| Seat details | `renameSeat`, `setPronouns` | ST; self if `allowSelfNaming` |
+| Seat status | `setDead`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` | ST |
+| Hand | `raiseHand` | ST; self |
+| Membership | `claimSeat`, `leaveSeat` | player (self) |
+| Grimoire | `assignRole`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `addNpc`, `removeNpc`, `setNightResponded`, `clearRoles`, `mockAssign` | ST |
+| Telling | `sendCharacters` (copies grimoire to `told`, with per-player overrides), `tellPlayer` | ST |
+| Phase | `setPhase` | ST |
+| Voting | `nominate`, `startVote`, `pauseVote`, `stopVote`, `finishVote`, `setVotingSpeed` | ST |
+| Voting | `vote` | ST (any seat); self (own seat, if not yet locked) |
+| Voting | `tickVote` | system (the vote clock) |
+| Settings | `setSetting` | ST |
+| Reveal | `revealGrimoire`, `resetGame` | ST |
+| Storytellers | `requestPromotion`, `removeStoryteller` | ST |
+| Storytellers | `respondToPromotion`, `stepDown` | the member concerned |
+| Storytellers | `claimStoryteller` | anyone, only after the grace period with no storyteller |
+| Notebook | `saveNotebook` | player (self) |
+
+Conversations (`startConversation`, `respondToInvite`, `requestJoin`, `approveJoin`,
+`leaveConversation`, `enterConversation`) are designed in step 4 and are listed here only so the
+state leaves room for them.
+
+**`apply` returns effects** instead of performing side effects itself: `playSound` (the
+role-notification sound), `analytics` (today's `gtag` calls), and later `mediaSubscriptions`. The
+engine stays pure; the browser or server performs the effects.
+
+**Time** is never read inside the engine. The vote clock and grace period are driven by a
+`system` actor issuing `tickVote` and similar commands from a timer, so tests can step time
+deterministically.
+
+## Local mode (step 1)
+
+- The browser holds one `GameState` and treats the local user as the only storyteller.
+- `send(command)` runs `apply` locally, and the store renders `view(state, me)`.
+- **Persistence:** the whole `GameState` is saved to localStorage under a single versioned key,
+  replacing `persistence.js`'s piecemeal keys and its restore guards. The fork has no users yet,
+  so there's **no migration** from the old keys.
+- **The Vuex store shrinks to UI state** (zoom, modals, art preferences, menu) plus the current
+  view. Components dispatch commands instead of committing mutations.
+- The live session keeps using today's `socket.js` in step 1. The bridge translates engine changes
+  into the old messages, so live games keep working until step 2 replaces them.
+
+## Testing
+
+- **Ported tests:** the ~250 existing store, persistence and vote tests move onto the engine.
+  Known-bug tests stay `it.fails` and are fixed where the new design fixes them (e.g. #44, #45).
+- **Permission matrix:** table-driven tests covering every command × actor kind (storyteller,
+  seated player, other player, spectator, system), checking allowed or rejected.
+- **Leak tests (the security boundary):**
+  - Property-based tests with fast-check generate random command sequences and assert that no
+    player's view ever contains the grimoire (unless revealed), another player's `told`, any
+    notebook other than their own, or spectators.
+  - Secret-vote tests assert that a player's view contains only their own vote.
+- **Determinism:** the same command sequence always produces the same state, so a
+  "replay a bug report" helper comes for free.
+
+## Prerequisite decision: TypeScript and the build
+
+The engine should be TypeScript; it's shared between client and server, and the state and
+command types are its main documentation. Vue CLI (webpack) can't use `.ts` files without
+`@vue/cli-plugin-typescript`, which is end-of-life tooling. Options:
+
+1. **(Recommended) Move to Vite first**, which is step 1 of #25, still on Vue 2.7. Vite, Vitest
+   and Node (22.18+ / 23.6+ strip TypeScript types natively) can all use the same `.ts` files with
+   no extra build step. That's about a day of work, and #25 needed doing before big new UI anyway.
+2. Write the engine in JavaScript with JSDoc types, checked by `tsc --checkJs`. No build change,
+   but weaker ergonomics for a module this central.
+
+## Plan for step 1
+
+1. Vite migration (#25, part 1), if option 1 is chosen.
+2. Engine skeleton: types, `apply`, `view`, permissions table, leak tests. No UI changes yet.
+3. Port the store logic into engine commands with the existing tests (setup, grimoire, votes,
+   phase).
+4. Switch the app to `send(command)` and `view`, with Vuex reduced to UI state.
+5. Single-key local persistence; delete `persistence.js` and the old game mutations.
+6. Bridge to the old `socket.js` for live games (removed in step 2).
+
+Each item is a reviewable PR with the existing e2e tests passing.
+
+## Questions for review
+
+1. **Vite first** (recommended) or JavaScript with JSDoc?
+2. Is **"public = what today's `gs` sends"** the right baseline? It means `hasTwoVotes`, ghost
+   votes, deaths and Travellers stay public, as they are today.
+3. **Secret vote aftermath:** during and after a secret vote, today's UI shows players "The vote is
+   secret" instead of the count. But **vote history (when enabled) still records who voted**, and
+   players can open it afterwards, so the secret leaks. Should a secret vote's history entry show
+   players who voted and the tally, only the tally, or nothing? Storytellers always see
+   everything.
