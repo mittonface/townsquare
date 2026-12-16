@@ -12,7 +12,7 @@ export function must(state: GameState, actor: Actor, command: Command) {
 }
 
 /**
- * A storyteller "st", players p1..p3 seated in s1..s3, one empty seat s4,
+ * A storyteller "st", players p1..p3 seated in s1..s3, one empty seat s4 (labelled "Dan"),
  * and a spectator "spec".
  */
 export function seatedGame(): GameState {
@@ -21,20 +21,23 @@ export function seatedGame(): GameState {
     type: "addMember",
     member: { id: "st", kind: "storyteller", name: "Storyteller" },
   });
-  for (const id of ["p1", "p2", "p3"]) {
+  for (const [id, name] of [
+    ["p1", "Alice"],
+    ["p2", "Bob"],
+    ["p3", "Cara"],
+  ]) {
     s = must(s, SYSTEM, {
       type: "addMember",
-      member: { id, kind: "player", name: id },
+      member: { id, kind: "player", name },
     });
   }
   s = must(s, SYSTEM, {
     type: "addMember",
     member: { id: "spec", kind: "spectator", name: "Spectator" },
   });
-  for (const name of ["Alice", "Bob", "Cara", "Dan"]) {
-    s = must(s, as("st"), { type: "addSeat", name });
-  }
-  const [a, b, c] = s.public.seats;
+  s = must(s, as("st"), { type: "addSeats", count: 4 });
+  const [a, b, c, d] = s.public.seats;
+  s = must(s, as("st"), { type: "setSeatLabel", seat: d, label: "Dan" });
   s = must(s, as("p1"), { type: "claimSeat", seat: a });
   s = must(s, as("p2"), { type: "claimSeat", seat: b });
   s = must(s, as("p3"), { type: "claimSeat", seat: c });

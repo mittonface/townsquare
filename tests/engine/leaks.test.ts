@@ -189,7 +189,7 @@ describe("views never leak", () => {
     const before = structuredClone(state);
     const v = view(state, "st");
     v.grimoire!.roles.s1.roleId = "changed";
-    v.public.seatsById.s1.name = "changed";
+    v.public.seatsById.s1.label = "changed";
     v.members[0].name = "changed";
     expect(state).toEqual(before);
   });

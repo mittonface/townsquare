@@ -23,7 +23,7 @@ function game(
     s.public.seats.push(id);
     s.public.seatsById[id] = {
       id,
-      name: id,
+      label: "",
       pronouns: "",
       occupant: null,
       isDead: false,

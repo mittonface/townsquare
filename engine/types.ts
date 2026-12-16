@@ -43,7 +43,8 @@ export interface Reminder {
 
 export interface Seat {
   id: SeatId;
-  name: string;
+  /** Optional storyteller note for seats not claimed by a member; empty by default. */
+  label: string;
   pronouns: string;
   occupant: MemberId | null;
   isDead: boolean;

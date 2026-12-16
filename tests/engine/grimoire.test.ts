@@ -114,7 +114,7 @@ describe("grimoire", () => {
       expect(s.grimoire.reminders).toEqual({});
       expect(s.grimoire.nightProgress).toEqual({});
       expect(s.public.seatsById.s1).toMatchObject({
-        name: "Alice",
+        label: "",
         pronouns: "they",
         occupant: "p1",
         isDead: false,
