@@ -72,6 +72,7 @@ admin rights on the GitHub repository, and access to the DNS of
    | Parameter | Value |
    | --- | --- |
    | Repository (owner/name) | `mittonface/townsquare` (the default) |
+   | OIDC subject prefix (sub_claim_prefix) | `repo:mittonface@5082908/townsquare@1499348838` (the default) |
    | GitHub environment that may apply | `production` (the default) |
    | Create the GitHub OIDC provider? | `true`, unless **IAM → Identity providers** already lists `token.actions.githubusercontent.com`; then `false` |
    | State bucket name (optional) | leave empty (`townsquare-tfstate-009960124252`) |
@@ -120,8 +121,16 @@ Optional, later: `CLOUDFLARE_ZONE_ID` ([Cloudflare DNS](#cloudflare-dns-optional
   `CLOUDFLARE_API_TOKEN`, see below).
 
 The apply role trusts only the OIDC subject
-`repo:mittonface/townsquare:environment:production`, so only jobs in this
-environment, which only `main` may use, can apply.
+`repo:mittonface@5082908/townsquare@1499348838:environment:production`, so
+only jobs in this environment, which only `main` may use, can apply.
+
+This repository uses GitHub's **immutable OIDC subject**, which carries the
+owner and repository ids instead of only their names, so a renamed or
+transferred repository (or a new one that takes the old name) can't assume the
+roles. The legacy `repo:owner/name:...` form is not trusted. For a fork, find
+your prefix with `gh api repos/OWNER/REPO/actions/oidc/customization/sub` (the
+`sub_claim_prefix` field) and pass it as the `GitHubSubjectPrefix` stack
+parameter and the `github_oidc_subject_prefix` Terraform variable.
 
 ### 4. Create `main`, and the release flow
 
@@ -279,9 +288,9 @@ group `deploy-production`).
 
 | Who | Assumes | Trusted for (OIDC `sub`) | Can |
 | --- | --- | --- | --- |
-| Pull request plan job | `townsquare-tf-plan` | `repo:mittonface/townsquare:pull_request` | `ReadOnlyAccess`; write and delete only the state lock file (`*.tflock`); `GetSecretValue` on `townsquare-production/*` |
-| Deploy `infra` job | `townsquare-tf-apply` | `repo:mittonface/townsquare:environment:production` | `AdministratorAccess` within the `townsquare-workload-boundary` |
-| Deploy `server` / `app` jobs | `townsquare-production-github-deploy` | `repo:mittonface/townsquare:ref:refs/heads/main` | sync the app bucket, invalidate the distribution, push to the ECR repository, register task definitions, update the service, pass its two roles to ECS |
+| Pull request plan job | `townsquare-tf-plan` | `repo:mittonface@5082908/townsquare@1499348838:pull_request` | `ReadOnlyAccess`; write and delete only the state lock file (`*.tflock`); `GetSecretValue` on `townsquare-production/*` |
+| Deploy `infra` job | `townsquare-tf-apply` | `repo:mittonface@5082908/townsquare@1499348838:environment:production` | `AdministratorAccess` within the `townsquare-workload-boundary` |
+| Deploy `server` / `app` jobs | `townsquare-production-github-deploy` | `repo:mittonface@5082908/townsquare@1499348838:ref:refs/heads/main` | sync the app bucket, invalidate the distribution, push to the ECR repository, register task definitions, update the service, pass its two roles to ECS |
 
 - **The plan role is reachable by any same-repository PR.** A PR can change
   `infra-plan.yml` itself, so anyone who can push a branch to this repository

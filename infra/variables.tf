@@ -32,6 +32,12 @@ variable "github_repository" {
   default     = "mittonface/townsquare"
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "Prefix of the OIDC subject GitHub issues for the repository (immutable form, with owner and repository ids). Find it with: gh api repos/OWNER/REPO/actions/oidc/customization/sub (sub_claim_prefix)."
+  type        = string
+  default     = "repo:mittonface@5082908/townsquare@1499348838"
+}
+
 variable "github_deploy_branch" {
   description = "The only branch whose workflows may assume the app/server deploy role."
   type        = string

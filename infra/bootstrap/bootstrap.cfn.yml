@@ -9,11 +9,12 @@ Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
       - Label: { default: "GitHub" }
-        Parameters: [GitHubRepository, GitHubEnvironment, CreateOidcProvider]
+        Parameters: [GitHubRepository, GitHubSubjectPrefix, GitHubEnvironment, CreateOidcProvider]
       - Label: { default: "Terraform state" }
         Parameters: [StateBucketName]
     ParameterLabels:
       GitHubRepository: { default: "Repository (owner/name)" }
+      GitHubSubjectPrefix: { default: "OIDC subject prefix (sub_claim_prefix)" }
       GitHubEnvironment: { default: "GitHub environment that may apply" }
       CreateOidcProvider: { default: "Create the GitHub OIDC provider?" }
       StateBucketName: { default: "State bucket name (optional)" }
@@ -24,6 +25,17 @@ Parameters:
     Default: mittonface/townsquare
     AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
     Description: The only repository whose workflows may assume the roles.
+
+  GitHubSubjectPrefix:
+    Type: String
+    Default: repo:mittonface@5082908/townsquare@1499348838
+    AllowedPattern: "repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+"
+    Description: >-
+      The prefix of the OIDC subject GitHub issues for this repository. The
+      repository uses GitHub's immutable subject (owner and repository ids), so
+      renaming or transferring it cannot hand the roles to another repository.
+      Find it with `gh api repos/OWNER/REPO/actions/oidc/customization/sub`
+      (the sub_claim_prefix field).
 
   GitHubEnvironment:
     Type: String
@@ -263,7 +275,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:pull_request
+                token.actions.githubusercontent.com:sub: !Sub ${GitHubSubjectPrefix}:pull_request
       ManagedPolicyArns:
         - !Sub arn:${AWS::Partition}:iam::aws:policy/ReadOnlyAccess
       Policies:
@@ -320,7 +332,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:${GitHubEnvironment}
+                token.actions.githubusercontent.com:sub: !Sub ${GitHubSubjectPrefix}:environment:${GitHubEnvironment}
       ManagedPolicyArns:
         - !Sub arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess
       Tags:
