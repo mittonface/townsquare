@@ -1,0 +1,14 @@
+PASS  Q1: canSubscribe:false, nobody subscribed before the server acts
+FAIL  Q1: UpdateSubscriptions subscribes a canSubscribe:false participant
+       {"subscribed":{"alice":[],"bob":[],"carol":[],"dave":[],"erin":[]},"audible":{"alice":[],"bob":[],"carol":[],"dave":[],"erin":[]},"apiCalls":5}
+PASS  Q1: a modified client can't subscribe itself (setSubscribed(true), raw UpdateSubscription)
+after UpdateParticipant(canSubscribe: true), alice hears {
+  alice: [ 'bob', 'carol', 'dave', 'erin' ],
+  aliceHeard: [ 'bob', 'carol', 'dave', 'erin' ]
+}
+PASS  Q2: hidden spectator absent from participant lists, events and raw signalling
+PASS  Q2: spectator can't publish (SDK refuses; forced, the server refuses)
+FAIL  Q2: the server can subscribe the hidden spectator to the square
+       {"subscribed":[],"audible":[]}
+
+4/6 checks passed

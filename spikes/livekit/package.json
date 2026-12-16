@@ -1,0 +1,9 @@
+{
+  "name": "townsquare-livekit-spike",
+  "private": true,
+  "description": "LiveKit voice spike (#38): the browser client bundle for page.html. Run with npm run spike:voice from the project root.",
+  "license": "GPL-3.0",
+  "dependencies": {
+    "livekit-client": "2.24.1"
+  }
+}

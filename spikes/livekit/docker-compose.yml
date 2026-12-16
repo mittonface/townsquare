@@ -1,0 +1,22 @@
+# LiveKit for the voice spike (#38, spikes/livekit/RESULTS.md). Not used by
+# the app or CI.
+#
+#   docker compose -f spikes/livekit/docker-compose.yml up -d
+#   docker compose -f spikes/livekit/docker-compose.yml down
+#
+# Ports are the ones ADR 0001 plans for ECS: 7880 signalling (HTTP/WebSocket
+# and the RoomService API), 7881 ICE over TCP (fallback), 7882 ICE over UDP
+# (single-port mode). Docker Desktop can't use host networking, so the
+# server advertises 127.0.0.1 as its ICE candidate address.
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "127.0.0.1"]
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      # LIVEKIT_UDP_HOST_PORT=17882 blackholes UDP: clients must fall back to
+      # ICE over TCP on 7881 (tcp-fallback.mjs)
+      - "127.0.0.1:${LIVEKIT_UDP_HOST_PORT:-7882}:7882/udp"

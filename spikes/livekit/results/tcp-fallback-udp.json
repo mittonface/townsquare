@@ -1,0 +1,51 @@
+{
+  "expect": "udp",
+  "startedAt": "2026-12-16T21:54:53.289Z",
+  "checks": {
+    "both clients connected over udp and hear each other": {
+      "pass": true,
+      "evidence": {
+        "expect": "udp",
+        "startedAt": "2026-12-16T21:54:53.289Z",
+        "firstJoinMs": 364,
+        "secondJoinMs": 175,
+        "joinToMutualAudioMs": 331,
+        "transport": {
+          "a": [
+            {
+              "protocol": "udp",
+              "remote": "127.0.0.1:7882",
+              "remoteType": "host"
+            }
+          ],
+          "b": [
+            {
+              "protocol": "udp",
+              "remote": "127.0.0.1:7882",
+              "remoteType": "host"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "firstJoinMs": 364,
+  "secondJoinMs": 175,
+  "joinToMutualAudioMs": 331,
+  "transport": {
+    "a": [
+      {
+        "protocol": "udp",
+        "remote": "127.0.0.1:7882",
+        "remoteType": "host"
+      }
+    ],
+    "b": [
+      {
+        "protocol": "udp",
+        "remote": "127.0.0.1:7882",
+        "remoteType": "host"
+      }
+    ]
+  }
+}

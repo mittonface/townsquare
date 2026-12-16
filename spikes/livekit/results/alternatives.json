@@ -1,0 +1,1279 @@
+{
+  "startedAt": "2026-12-16T21:52:07.754Z",
+  "R": {
+    "initial": {
+      "alice": [
+        "bob",
+        "carol"
+      ],
+      "bob": [
+        "alice",
+        "carol"
+      ],
+      "carol": [
+        "alice",
+        "bob"
+      ],
+      "dave": [
+        "erin"
+      ],
+      "erin": [
+        "dave"
+      ]
+    },
+    "moves": [
+      {
+        "direction": "square->whisper",
+        "issueMs": 133,
+        "subscribedMs": 79,
+        "audibleMs": 232,
+        "newGroupHearsMoverMs": 285,
+        "oldGroupStopsHearingMoverMs": 127
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 132,
+        "subscribedMs": 80,
+        "audibleMs": 232,
+        "newGroupHearsMoverMs": 287,
+        "oldGroupStopsHearingMoverMs": 130
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 136,
+        "subscribedMs": 82,
+        "audibleMs": 183,
+        "newGroupHearsMoverMs": 336,
+        "oldGroupStopsHearingMoverMs": 132
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 131,
+        "subscribedMs": 78,
+        "audibleMs": 232,
+        "newGroupHearsMoverMs": 286,
+        "oldGroupStopsHearingMoverMs": 128
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 116,
+        "subscribedMs": 68,
+        "audibleMs": 164,
+        "newGroupHearsMoverMs": 268,
+        "oldGroupStopsHearingMoverMs": 113
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 131,
+        "subscribedMs": 80,
+        "audibleMs": 225,
+        "newGroupHearsMoverMs": 276,
+        "oldGroupStopsHearingMoverMs": 127
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 135,
+        "subscribedMs": 81,
+        "audibleMs": 179,
+        "newGroupHearsMoverMs": 287,
+        "oldGroupStopsHearingMoverMs": 131
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 126,
+        "subscribedMs": 76,
+        "audibleMs": 226,
+        "newGroupHearsMoverMs": 273,
+        "oldGroupStopsHearingMoverMs": 123
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 149,
+        "subscribedMs": 80,
+        "audibleMs": 192,
+        "newGroupHearsMoverMs": 295,
+        "oldGroupStopsHearingMoverMs": 145
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 140,
+        "subscribedMs": 84,
+        "audibleMs": 241,
+        "newGroupHearsMoverMs": 295,
+        "oldGroupStopsHearingMoverMs": 136
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 131,
+        "subscribedMs": 78,
+        "audibleMs": 231,
+        "newGroupHearsMoverMs": 287,
+        "oldGroupStopsHearingMoverMs": 127
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 130,
+        "subscribedMs": 76,
+        "audibleMs": 226,
+        "newGroupHearsMoverMs": 284,
+        "oldGroupStopsHearingMoverMs": 127
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 131,
+        "subscribedMs": 77,
+        "audibleMs": 234,
+        "newGroupHearsMoverMs": 328,
+        "oldGroupStopsHearingMoverMs": 127
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 129,
+        "subscribedMs": 79,
+        "audibleMs": 175,
+        "newGroupHearsMoverMs": 275,
+        "oldGroupStopsHearingMoverMs": 126
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 127,
+        "subscribedMs": 76,
+        "audibleMs": 222,
+        "newGroupHearsMoverMs": 277,
+        "oldGroupStopsHearingMoverMs": 124
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 135,
+        "subscribedMs": 85,
+        "audibleMs": 177,
+        "newGroupHearsMoverMs": 286,
+        "oldGroupStopsHearingMoverMs": 133
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 129,
+        "subscribedMs": 76,
+        "audibleMs": 222,
+        "newGroupHearsMoverMs": 272,
+        "oldGroupStopsHearingMoverMs": 126
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 127,
+        "subscribedMs": 74,
+        "audibleMs": 176,
+        "newGroupHearsMoverMs": 272,
+        "oldGroupStopsHearingMoverMs": 124
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 123,
+        "subscribedMs": 74,
+        "audibleMs": 171,
+        "newGroupHearsMoverMs": 270,
+        "oldGroupStopsHearingMoverMs": 121
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 134,
+        "subscribedMs": 82,
+        "audibleMs": 184,
+        "newGroupHearsMoverMs": 280,
+        "oldGroupStopsHearingMoverMs": 130
+      }
+    ],
+    "latency": {
+      "issueMs": {
+        "n": 20,
+        "p50": 131,
+        "p95": 140,
+        "min": 116,
+        "max": 149
+      },
+      "subscribedMs": {
+        "n": 20,
+        "p50": 78,
+        "p95": 84,
+        "min": 68,
+        "max": 85
+      },
+      "audibleMs": {
+        "n": 20,
+        "p50": 222,
+        "p95": 234,
+        "min": 164,
+        "max": 241
+      },
+      "newGroupHearsMoverMs": {
+        "n": 20,
+        "p50": 284,
+        "p95": 328,
+        "min": 268,
+        "max": 336
+      },
+      "oldGroupStopsHearingMoverMs": {
+        "n": 20,
+        "p50": 127,
+        "p95": 136,
+        "min": 113,
+        "max": 145
+      }
+    },
+    "refreshTokenClaims": {
+      "video": {
+        "roomJoin": true,
+        "room": "r-1797457998689-whisper",
+        "canPublish": true,
+        "canSubscribe": true,
+        "canPublishSources": [
+          "microphone"
+        ]
+      },
+      "ttlSeconds": 600
+    },
+    "attacks": {
+      "whisperRefreshTokenAfterLeaving": {
+        "joined": true,
+        "room": "r-1797457998689-whisper",
+        "remotes": [
+          "dave",
+          "erin"
+        ],
+        "subscribed": [
+          "dave",
+          "erin"
+        ]
+      },
+      "expiredWhisperToken": {
+        "joined": false,
+        "error": "ConnectionError: could not establish signal connection: invalid authorization token: token has invalid claims: token is expired"
+      }
+    }
+  },
+  "checks": {
+    "P: each listener hears exactly the publishers that allow it": {
+      "pass": true,
+      "evidence": {
+        "subscribed": {
+          "alice": [
+            "bob",
+            "carol"
+          ],
+          "bob": [
+            "alice",
+            "carol"
+          ],
+          "carol": [
+            "alice",
+            "bob"
+          ],
+          "dave": [
+            "erin"
+          ],
+          "erin": [
+            "dave"
+          ]
+        },
+        "audible": {
+          "alice": [
+            "bob",
+            "carol"
+          ],
+          "bob": [
+            "alice",
+            "carol"
+          ],
+          "carol": [
+            "alice",
+            "bob"
+          ],
+          "dave": [
+            "erin"
+          ],
+          "erin": [
+            "dave"
+          ]
+        }
+      }
+    },
+    "P: a modified listener can't subscribe to a track whose publisher didn't allow it": {
+      "pass": true,
+      "evidence": {
+        "stolen": [],
+        "aliceHearsAfter": [
+          "bob",
+          "carol"
+        ],
+        "view": [
+          {
+            "identity": "bob",
+            "tracks": [
+              {
+                "sid": "TR_AMRefwKJQbv9hs",
+                "subscribed": true
+              }
+            ]
+          },
+          {
+            "identity": "carol",
+            "tracks": [
+              {
+                "sid": "TR_AMz6nmUuZVHUZL",
+                "subscribed": true
+              }
+            ]
+          },
+          {
+            "identity": "dave",
+            "tracks": [
+              {
+                "sid": "TR_AMPz2RqH58iZSc",
+                "subscribed": false
+              }
+            ]
+          },
+          {
+            "identity": "erin",
+            "tracks": [
+              {
+                "sid": "TR_AMCvM53Jw34Y6H",
+                "subscribed": false
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "t": 1797457932067,
+            "type": "subscription-permission",
+            "speaker": "dave",
+            "status": "allowed"
+          },
+          {
+            "t": 1797457932067,
+            "type": "subscription-permission",
+            "speaker": "erin",
+            "status": "allowed"
+          }
+        ]
+      }
+    },
+    "P: hidden spectator hears the square, can't publish, and the server never names it to players": {
+      "pass": true,
+      "evidence": {
+        "visibility": {
+          "alice": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "bob": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "carol": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "dave": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "erin": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          }
+        },
+        "hears": [
+          "alice",
+          "bob",
+          "carol"
+        ],
+        "publish": {
+          "ok": false,
+          "error": "PublishTrackError: failed to publish track, insufficient permissions"
+        }
+      }
+    },
+    "PS: each listener hears exactly the publishers that allow it": {
+      "pass": true,
+      "evidence": {
+        "subscribed": {
+          "alice": [],
+          "bob": [],
+          "carol": [],
+          "dave": [],
+          "erin": []
+        },
+        "audible": {
+          "alice": [
+            "bob",
+            "carol"
+          ],
+          "bob": [
+            "alice",
+            "carol"
+          ],
+          "carol": [
+            "alice",
+            "bob"
+          ],
+          "dave": [
+            "erin"
+          ],
+          "erin": [
+            "dave"
+          ]
+        }
+      }
+    },
+    "PS: a modified listener can't subscribe to a track whose publisher didn't allow it": {
+      "pass": true,
+      "evidence": {
+        "stolen": [],
+        "aliceHearsAfter": [
+          "bob",
+          "carol"
+        ],
+        "view": [
+          {
+            "identity": "bob",
+            "tracks": [
+              {
+                "sid": "TR_AMarcyVw4ha4Za",
+                "subscribed": true
+              }
+            ]
+          },
+          {
+            "identity": "carol",
+            "tracks": [
+              {
+                "sid": "TR_AMHLZnZc49F2qB",
+                "subscribed": true
+              }
+            ]
+          },
+          {
+            "identity": "dave",
+            "tracks": [
+              {
+                "sid": "TR_AM8ci8MCTCEkaV",
+                "subscribed": false
+              }
+            ]
+          },
+          {
+            "identity": "erin",
+            "tracks": [
+              {
+                "sid": "TR_AMsT2SwqFQGVmH",
+                "subscribed": false
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "t": 1797457966977,
+            "type": "subscription-permission",
+            "speaker": "dave",
+            "status": "not_allowed"
+          },
+          {
+            "t": 1797457966977,
+            "type": "subscription-permission",
+            "speaker": "erin",
+            "status": "not_allowed"
+          }
+        ]
+      }
+    },
+    "PS: hidden spectator hears the square, can't publish, and the server never names it to players": {
+      "pass": true,
+      "evidence": {
+        "visibility": {
+          "alice": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "bob": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "carol": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "dave": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          },
+          "erin": {
+            "events": 0,
+            "inParticipantList": false,
+            "rawFramesFromServerNamingSpectator": 0
+          }
+        },
+        "hears": [
+          "alice",
+          "bob",
+          "carol"
+        ],
+        "publish": {
+          "ok": false,
+          "error": "PublishTrackError: failed to publish track, insufficient permissions"
+        }
+      }
+    },
+    "R: each participant hears exactly their conversation's room": {
+      "pass": true,
+      "evidence": {
+        "alice": [
+          "bob",
+          "carol"
+        ],
+        "bob": [
+          "alice",
+          "carol"
+        ],
+        "carol": [
+          "alice",
+          "bob"
+        ],
+        "dave": [
+          "erin"
+        ],
+        "erin": [
+          "dave"
+        ]
+      }
+    },
+    "R: an expired whisper token can't rejoin the whisper": {
+      "pass": true,
+      "evidence": {
+        "joined": false,
+        "error": "ConnectionError: could not establish signal connection: invalid authorization token: token has invalid claims: token is expired"
+      }
+    },
+    "R: a refresh token from the whisper can't rejoin it after leaving": {
+      "pass": false,
+      "evidence": {
+        "attack": {
+          "joined": true,
+          "room": "r-1797457998689-whisper",
+          "remotes": [
+            "dave",
+            "erin"
+          ],
+          "subscribed": [
+            "dave",
+            "erin"
+          ]
+        },
+        "claims": {
+          "video": {
+            "roomJoin": true,
+            "room": "r-1797457998689-whisper",
+            "canPublish": true,
+            "canSubscribe": true,
+            "canPublishSources": [
+              "microphone"
+            ]
+          },
+          "ttlSeconds": 600
+        }
+      }
+    }
+  },
+  "P": {
+    "initial": {
+      "subscribed": {
+        "alice": [
+          "bob",
+          "carol"
+        ],
+        "bob": [
+          "alice",
+          "carol"
+        ],
+        "carol": [
+          "alice",
+          "bob"
+        ],
+        "dave": [
+          "erin"
+        ],
+        "erin": [
+          "dave"
+        ]
+      },
+      "audible": {
+        "alice": [
+          "bob",
+          "carol"
+        ],
+        "bob": [
+          "alice",
+          "carol"
+        ],
+        "carol": [
+          "alice",
+          "bob"
+        ],
+        "dave": [
+          "erin"
+        ],
+        "erin": [
+          "dave"
+        ]
+      }
+    },
+    "attack": {
+      "stolen": [],
+      "aliceHearsAfter": [
+        "bob",
+        "carol"
+      ],
+      "view": [
+        {
+          "identity": "bob",
+          "tracks": [
+            {
+              "sid": "TR_AMRefwKJQbv9hs",
+              "subscribed": true
+            }
+          ]
+        },
+        {
+          "identity": "carol",
+          "tracks": [
+            {
+              "sid": "TR_AMz6nmUuZVHUZL",
+              "subscribed": true
+            }
+          ]
+        },
+        {
+          "identity": "dave",
+          "tracks": [
+            {
+              "sid": "TR_AMPz2RqH58iZSc",
+              "subscribed": false
+            }
+          ]
+        },
+        {
+          "identity": "erin",
+          "tracks": [
+            {
+              "sid": "TR_AMCvM53Jw34Y6H",
+              "subscribed": false
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "t": 1797457932067,
+          "type": "subscription-permission",
+          "speaker": "dave",
+          "status": "allowed"
+        },
+        {
+          "t": 1797457932067,
+          "type": "subscription-permission",
+          "speaker": "erin",
+          "status": "allowed"
+        }
+      ]
+    },
+    "spectator": {
+      "visibility": {
+        "alice": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "bob": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "carol": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "dave": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "erin": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        }
+      },
+      "hears": [
+        "alice",
+        "bob",
+        "carol"
+      ],
+      "publish": {
+        "ok": false,
+        "error": "PublishTrackError: failed to publish track, insufficient permissions"
+      }
+    },
+    "moves": [
+      {
+        "direction": "square->whisper",
+        "issueMs": 2,
+        "subscribedMs": 54,
+        "audibleMs": 162,
+        "newGroupHearsMoverMs": 166,
+        "oldGroupStopsHearingMoverMs": 257
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 4,
+        "subscribedMs": 56,
+        "audibleMs": 168,
+        "newGroupHearsMoverMs": 173,
+        "oldGroupStopsHearingMoverMs": 256
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 5,
+        "subscribedMs": 60,
+        "audibleMs": 177,
+        "newGroupHearsMoverMs": 178,
+        "oldGroupStopsHearingMoverMs": 258
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 4,
+        "subscribedMs": 58,
+        "audibleMs": 166,
+        "newGroupHearsMoverMs": 179,
+        "oldGroupStopsHearingMoverMs": 258
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 4,
+        "subscribedMs": 63,
+        "audibleMs": 175,
+        "newGroupHearsMoverMs": 175,
+        "oldGroupStopsHearingMoverMs": 257
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 6,
+        "subscribedMs": 60,
+        "audibleMs": 176,
+        "newGroupHearsMoverMs": 180,
+        "oldGroupStopsHearingMoverMs": 251
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 6,
+        "subscribedMs": 60,
+        "audibleMs": 172,
+        "newGroupHearsMoverMs": 176,
+        "oldGroupStopsHearingMoverMs": 261
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 3,
+        "subscribedMs": 56,
+        "audibleMs": 174,
+        "newGroupHearsMoverMs": 173,
+        "oldGroupStopsHearingMoverMs": 248
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 6,
+        "subscribedMs": 64,
+        "audibleMs": 171,
+        "newGroupHearsMoverMs": 179,
+        "oldGroupStopsHearingMoverMs": 256
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 4,
+        "subscribedMs": 59,
+        "audibleMs": 168,
+        "newGroupHearsMoverMs": 177,
+        "oldGroupStopsHearingMoverMs": 254
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 8,
+        "subscribedMs": 52,
+        "audibleMs": 168,
+        "newGroupHearsMoverMs": 168,
+        "oldGroupStopsHearingMoverMs": 253
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 4,
+        "subscribedMs": 55,
+        "audibleMs": 218,
+        "newGroupHearsMoverMs": 169,
+        "oldGroupStopsHearingMoverMs": 259
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 3,
+        "subscribedMs": 58,
+        "audibleMs": 175,
+        "newGroupHearsMoverMs": 178,
+        "oldGroupStopsHearingMoverMs": 263
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 3,
+        "subscribedMs": 56,
+        "audibleMs": 168,
+        "newGroupHearsMoverMs": 170,
+        "oldGroupStopsHearingMoverMs": 250
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 3,
+        "subscribedMs": 59,
+        "audibleMs": 167,
+        "newGroupHearsMoverMs": 172,
+        "oldGroupStopsHearingMoverMs": 251
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 4,
+        "subscribedMs": 61,
+        "audibleMs": 177,
+        "newGroupHearsMoverMs": 176,
+        "oldGroupStopsHearingMoverMs": 253
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 3,
+        "subscribedMs": 51,
+        "audibleMs": 168,
+        "newGroupHearsMoverMs": 171,
+        "oldGroupStopsHearingMoverMs": 254
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 8,
+        "subscribedMs": 58,
+        "audibleMs": 172,
+        "newGroupHearsMoverMs": 177,
+        "oldGroupStopsHearingMoverMs": 263
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 7,
+        "subscribedMs": 60,
+        "audibleMs": 174,
+        "newGroupHearsMoverMs": 177,
+        "oldGroupStopsHearingMoverMs": 256
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 3,
+        "subscribedMs": 52,
+        "audibleMs": 165,
+        "newGroupHearsMoverMs": 167,
+        "oldGroupStopsHearingMoverMs": 248
+      }
+    ],
+    "latency": {
+      "issueMs": {
+        "n": 20,
+        "p50": 4,
+        "p95": 8,
+        "min": 2,
+        "max": 8
+      },
+      "subscribedMs": {
+        "n": 20,
+        "p50": 58,
+        "p95": 63,
+        "min": 51,
+        "max": 64
+      },
+      "audibleMs": {
+        "n": 20,
+        "p50": 171,
+        "p95": 177,
+        "min": 162,
+        "max": 218
+      },
+      "newGroupHearsMoverMs": {
+        "n": 20,
+        "p50": 175,
+        "p95": 179,
+        "min": 166,
+        "max": 180
+      },
+      "oldGroupStopsHearingMoverMs": {
+        "n": 20,
+        "p50": 256,
+        "p95": 263,
+        "min": 248,
+        "max": 263
+      }
+    },
+    "transport": [
+      {
+        "protocol": "udp",
+        "remote": "127.0.0.1:7882",
+        "remoteType": "host"
+      }
+    ]
+  },
+  "PS": {
+    "initial": {
+      "subscribed": {
+        "alice": [],
+        "bob": [],
+        "carol": [],
+        "dave": [],
+        "erin": []
+      },
+      "audible": {
+        "alice": [
+          "bob",
+          "carol"
+        ],
+        "bob": [
+          "alice",
+          "carol"
+        ],
+        "carol": [
+          "alice",
+          "bob"
+        ],
+        "dave": [
+          "erin"
+        ],
+        "erin": [
+          "dave"
+        ]
+      }
+    },
+    "attack": {
+      "stolen": [],
+      "aliceHearsAfter": [
+        "bob",
+        "carol"
+      ],
+      "view": [
+        {
+          "identity": "bob",
+          "tracks": [
+            {
+              "sid": "TR_AMarcyVw4ha4Za",
+              "subscribed": true
+            }
+          ]
+        },
+        {
+          "identity": "carol",
+          "tracks": [
+            {
+              "sid": "TR_AMHLZnZc49F2qB",
+              "subscribed": true
+            }
+          ]
+        },
+        {
+          "identity": "dave",
+          "tracks": [
+            {
+              "sid": "TR_AM8ci8MCTCEkaV",
+              "subscribed": false
+            }
+          ]
+        },
+        {
+          "identity": "erin",
+          "tracks": [
+            {
+              "sid": "TR_AMsT2SwqFQGVmH",
+              "subscribed": false
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "t": 1797457966977,
+          "type": "subscription-permission",
+          "speaker": "dave",
+          "status": "not_allowed"
+        },
+        {
+          "t": 1797457966977,
+          "type": "subscription-permission",
+          "speaker": "erin",
+          "status": "not_allowed"
+        }
+      ]
+    },
+    "spectator": {
+      "visibility": {
+        "alice": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "bob": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "carol": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "dave": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        },
+        "erin": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesFromServerNamingSpectator": 0
+        }
+      },
+      "hears": [
+        "alice",
+        "bob",
+        "carol"
+      ],
+      "publish": {
+        "ok": false,
+        "error": "PublishTrackError: failed to publish track, insufficient permissions"
+      }
+    },
+    "moves": [
+      {
+        "direction": "square->whisper",
+        "issueMs": 15,
+        "subscribedMs": 60,
+        "audibleMs": 174,
+        "newGroupHearsMoverMs": 181,
+        "oldGroupStopsHearingMoverMs": 257
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 19,
+        "subscribedMs": 65,
+        "audibleMs": 181,
+        "newGroupHearsMoverMs": 176,
+        "oldGroupStopsHearingMoverMs": 267
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 9,
+        "subscribedMs": 57,
+        "audibleMs": 173,
+        "newGroupHearsMoverMs": 169,
+        "oldGroupStopsHearingMoverMs": 257
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 11,
+        "subscribedMs": 60,
+        "audibleMs": 172,
+        "newGroupHearsMoverMs": 173,
+        "oldGroupStopsHearingMoverMs": 249
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 12,
+        "subscribedMs": 257,
+        "audibleMs": 365,
+        "newGroupHearsMoverMs": 181,
+        "oldGroupStopsHearingMoverMs": 258
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 14,
+        "subscribedMs": 66,
+        "audibleMs": 177,
+        "newGroupHearsMoverMs": 180,
+        "oldGroupStopsHearingMoverMs": 260
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 13,
+        "subscribedMs": 264,
+        "audibleMs": 382,
+        "newGroupHearsMoverMs": 177,
+        "oldGroupStopsHearingMoverMs": 264
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 17,
+        "subscribedMs": 58,
+        "audibleMs": 166,
+        "newGroupHearsMoverMs": 176,
+        "oldGroupStopsHearingMoverMs": 269
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 14,
+        "subscribedMs": 65,
+        "audibleMs": 226,
+        "newGroupHearsMoverMs": 173,
+        "oldGroupStopsHearingMoverMs": 259
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 11,
+        "subscribedMs": 260,
+        "audibleMs": 367,
+        "newGroupHearsMoverMs": 218,
+        "oldGroupStopsHearingMoverMs": 257
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 23,
+        "subscribedMs": 67,
+        "audibleMs": 175,
+        "newGroupHearsMoverMs": 185,
+        "oldGroupStopsHearingMoverMs": 263
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 17,
+        "subscribedMs": 265,
+        "audibleMs": 378,
+        "newGroupHearsMoverMs": 183,
+        "oldGroupStopsHearingMoverMs": 264
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 14,
+        "subscribedMs": 59,
+        "audibleMs": 166,
+        "newGroupHearsMoverMs": 178,
+        "oldGroupStopsHearingMoverMs": 259
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 15,
+        "subscribedMs": 260,
+        "audibleMs": 367,
+        "newGroupHearsMoverMs": 226,
+        "oldGroupStopsHearingMoverMs": 263
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 14,
+        "subscribedMs": 254,
+        "audibleMs": 361,
+        "newGroupHearsMoverMs": 177,
+        "oldGroupStopsHearingMoverMs": 253
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 14,
+        "subscribedMs": 59,
+        "audibleMs": 172,
+        "newGroupHearsMoverMs": 172,
+        "oldGroupStopsHearingMoverMs": 257
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 15,
+        "subscribedMs": 62,
+        "audibleMs": 224,
+        "newGroupHearsMoverMs": 175,
+        "oldGroupStopsHearingMoverMs": 256
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 15,
+        "subscribedMs": 266,
+        "audibleMs": 373,
+        "newGroupHearsMoverMs": 227,
+        "oldGroupStopsHearingMoverMs": 267
+      },
+      {
+        "direction": "square->whisper",
+        "issueMs": 10,
+        "subscribedMs": 257,
+        "audibleMs": 369,
+        "newGroupHearsMoverMs": 180,
+        "oldGroupStopsHearingMoverMs": 261
+      },
+      {
+        "direction": "whisper->square",
+        "issueMs": 12,
+        "subscribedMs": 59,
+        "audibleMs": 176,
+        "newGroupHearsMoverMs": 168,
+        "oldGroupStopsHearingMoverMs": 251
+      }
+    ],
+    "latency": {
+      "issueMs": {
+        "n": 20,
+        "p50": 14,
+        "p95": 19,
+        "min": 9,
+        "max": 23
+      },
+      "subscribedMs": {
+        "n": 20,
+        "p50": 65,
+        "p95": 265,
+        "min": 57,
+        "max": 266
+      },
+      "audibleMs": {
+        "n": 20,
+        "p50": 181,
+        "p95": 378,
+        "min": 166,
+        "max": 382
+      },
+      "newGroupHearsMoverMs": {
+        "n": 20,
+        "p50": 177,
+        "p95": 226,
+        "min": 168,
+        "max": 227
+      },
+      "oldGroupStopsHearingMoverMs": {
+        "n": 20,
+        "p50": 259,
+        "p95": 267,
+        "min": 249,
+        "max": 269
+      }
+    },
+    "transport": [
+      {
+        "protocol": "udp",
+        "remote": "127.0.0.1:7882",
+        "remoteType": "host"
+      }
+    ]
+  }
+}

@@ -20,6 +20,7 @@
     "preview": "vite preview",
     "update-assets": "node scripts/fetch-assets.mjs --update && node scripts/fetch-assets.mjs",
     "typecheck": "tsc -p tsconfig.json",
+    "spike:voice": "bash spikes/livekit/run.sh",
     "test:smoke": "playwright test -c playwright.smoke.config.js"
   },
   "dependencies": {
@@ -47,6 +48,7 @@
     "eslint-plugin-vue": "^9.18.1",
     "fast-check": "^4.11.0",
     "jsdom": "^29.1.1",
+    "livekit-server-sdk": "^2.20.2",
     "pg": "^8.23.1",
     "prettier": "~3.2.5",
     "prom-client": "^15.1.3",

@@ -1,0 +1,2 @@
+{"expect":"tcp","startedAt":"2026-12-16T21:54:54.783Z","checks":{},"firstJoinMs":599,"secondJoinMs":368,"joinToMutualAudioMs":515,"transport":{"a":[{"protocol":"tcp","remote":"127.0.0.1:7881","remoteType":"host"}],"b":[{"protocol":"tcp","remote":"127.0.0.1:7881","remoteType":"host"}]}}
+PASS  both clients connected over tcp and hear each other
