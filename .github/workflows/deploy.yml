@@ -13,8 +13,8 @@
 #              the new app never talks to an old API.
 #   smoke      the smoke suite against the live site, if SMOKE_ENABLED.
 #
-# server and app run only once the site exists (site_enabled, or Cloudflare
-# DNS automation), and use the main stack's narrow deploy role, not the apply
+# server and app run only once the site exists (site_enabled = true in
+# infra/terraform.tfvars), and use the main stack's narrow deploy role, not the apply
 # role: they install and build third-party code.
 name: Deploy
 

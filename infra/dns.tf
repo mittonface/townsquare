@@ -18,11 +18,19 @@
 locals {
   dns_automated = var.cloudflare_zone_id != ""
 
-  # Cloudflare takes names and targets without the trailing dot ACM gives
+  # Static keys: the records themselves are only known once the certificates
+  # exist, and for_each keys must be known at plan time. Each certificate
+  # names one domain, so it has one record. Cloudflare takes names and
+  # targets without the trailing dot ACM gives.
   cloudflare_validation_records = local.dns_automated ? {
-    for domain, r in local.acm_validation_records : domain => {
-      name  = trimsuffix(r.name, ".")
-      value = trimsuffix(r.value, ".")
+    for key, cert in {
+      app    = aws_acm_certificate.app
+      origin = aws_acm_certificate.origin
+    } :
+    key => {
+      domain = cert.domain_name
+      name   = trimsuffix(tolist(cert.domain_validation_options)[0].resource_record_name, ".")
+      value  = trimsuffix(tolist(cert.domain_validation_options)[0].resource_record_value, ".")
     }
   } : {}
 }
@@ -36,7 +44,7 @@ resource "cloudflare_dns_record" "acm_validation" {
   content = each.value.value
   ttl     = 1
   proxied = false
-  comment = "ACM validation for ${each.key} (Terraform, townsquare infra/). Keep: renewals use it."
+  comment = "ACM validation for ${each.value.domain} (Terraform, townsquare infra/). Keep: renewals use it."
 }
 
 resource "cloudflare_dns_record" "app" {

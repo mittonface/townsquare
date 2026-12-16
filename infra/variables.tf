@@ -43,8 +43,9 @@ variable "site_enabled" {
     false: create only the two ACM certificates and output their DNS
     validation records (phase 1). true: wait for both certificates to be
     issued, then create the site (phase 2). Set in terraform.tfvars, through a
-    pull request (infra/README.md). Ignored when Cloudflare DNS automation is
-    on: the records are created in the same apply, so the site is too.
+    pull request (infra/README.md). With Cloudflare DNS automation the records
+    are created in the same apply, so it can be true from the first apply.
+    Setting it back to false destroys the site.
   EOT
   type        = bool
   default     = false

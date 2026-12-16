@@ -3,7 +3,7 @@
 # comment, once known). Nothing is copied into repository variables by hand.
 
 output "site_enabled" {
-  description = "Whether the site exists (site_enabled, or Cloudflare DNS automation)."
+  description = "Whether the site exists (site_enabled in terraform.tfvars)."
   value       = local.site_enabled
 }
 

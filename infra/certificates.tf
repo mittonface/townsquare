@@ -1,8 +1,8 @@
 # TLS certificates, validated by DNS. infra/README.md has both flows:
 #
-# - Cloudflare DNS automation (cloudflare_zone_id set): dns.tf creates the
-#   validation records, and one apply creates the certificates, waits until
-#   they're issued and builds the site.
+# - Cloudflare DNS automation (cloudflare_zone_id set) with site_enabled =
+#   true: dns.tf creates the validation records, and one apply creates the
+#   certificates, waits until they're issued and builds the site.
 # - By hand (the fallback): with site_enabled = false an apply creates only
 #   the certificates, and the deploy job prints their validation records. Add
 #   them at the DNS provider, then set site_enabled = true in a pull request;

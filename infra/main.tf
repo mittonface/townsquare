@@ -4,9 +4,13 @@
 #
 # The site (network, ALB, CloudFront, ECS, RDS) is a module that exists only
 # once the certificates can be validated: see certificates.tf.
+#
+# Only the committed site_enabled switches it, never Cloudflare automation on
+# its own: otherwise removing the CLOUDFLARE_ZONE_ID variable would make the
+# next deploy destroy the whole site, with no pull request to show it.
 
 locals {
-  site_enabled = var.site_enabled || local.dns_automated
+  site_enabled = var.site_enabled
 
   # Made by the bootstrap stack (infra/bootstrap/bootstrap.cfn.yml), not here
   account_id               = data.aws_caller_identity.current.account_id

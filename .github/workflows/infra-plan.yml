@@ -124,6 +124,8 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
           stage validate terraform validate -no-color
+          # infra/tests: what each phase creates, with mocked providers
+          stage test terraform test -no-color
           stage plan terraform plan -input=false -no-color -lock-timeout=5m -out=tfplan
 
           # the outputs as they'd be after the apply (unknown ones are left

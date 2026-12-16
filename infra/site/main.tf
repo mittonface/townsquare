@@ -2,7 +2,7 @@
 # bucket, ECS, RDS and the deploy role.
 #
 # The root stack (infra/main.tf) instantiates this module only once both
-# certificates can be issued (site_enabled, or Cloudflare DNS automation): an
+# certificates can be issued (site_enabled = true): an
 # ALB listener and a CloudFront distribution can't use a certificate that
 # isn't. The variables mirror the root's; infra/variables.tf describes them.
 
