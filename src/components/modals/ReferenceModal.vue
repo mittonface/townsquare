@@ -29,10 +29,12 @@
           <span
             class="icon"
             :style="{
-              backgroundImage: `url(${getImage(
-                { id: 'bootlegger', team: 'loric', edition: 'loric' },
-                0,
-              )})`,
+              backgroundImage: cssUrl(
+                getImage(
+                  { id: 'bootlegger', team: 'loric', edition: 'loric' },
+                  0,
+                ),
+              ),
             }"
           ></span>
           <div class="role">
@@ -58,7 +60,7 @@
             class="icon"
             v-if="role.id"
             :style="{
-              backgroundImage: `url(${getImage(role, 0)})`,
+              backgroundImage: cssUrl(getImage(role, 0)),
             }"
           ></span>
           <div class="role">
@@ -83,13 +85,13 @@
           <span
             class="icon"
             :style="{
-              backgroundImage: `url(${getImage(jinx.first, 0)})`,
+              backgroundImage: cssUrl(getImage(jinx.first, 0)),
             }"
           ></span>
           <span
             class="icon"
             :style="{
-              backgroundImage: `url(${getImage(jinx.second, 0)})`,
+              backgroundImage: cssUrl(getImage(jinx.second, 0)),
             }"
           ></span>
           <div class="role">
@@ -107,6 +109,7 @@
 </template>
 
 <script>
+import cssUrl from "../../utils/cssUrl";
 import Modal from "./Modal";
 import { mapGetters, mapMutations, mapState } from "vuex";
 
@@ -167,6 +170,7 @@ export default {
     ...mapState("players", ["players"]),
   },
   methods: {
+    cssUrl,
     ...mapMutations(["toggleModal"]),
   },
 };
