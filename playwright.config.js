@@ -47,6 +47,9 @@ module.exports = defineConfig({
         // tests register from a random X-Forwarded-For each, so they don't
         // share the per-IP registration limit (tests/e2e/helpers.js)
         TRUST_PROXY: "1",
+        // a short grace before the storyteller role opens to claims, so
+        // tests/e2e/storytellers.spec.js needn't wait 5 minutes
+        STORYTELLER_GRACE_MS: "3000",
       },
       port: WS_PORT,
       reuseExistingServer: !process.env.CI,

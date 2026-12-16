@@ -302,6 +302,25 @@ describe("session: joining", () => {
     expect(session.state.value.role).toBe("storyteller");
   });
 
+  it("remembers a new role (promoted, stepped down) to resume as after a reload", async () => {
+    const session = setup();
+    const joining = session.join("abc");
+    await opened();
+    welcome("player");
+    await joining;
+    net.latest.receive({ t: "view", view: remoteView("storyteller") });
+    await vi.waitFor(() =>
+      expect(JSON.parse(storage.data.get(SESSION_KEY)!)).toEqual({
+        id: "abc",
+        role: "storyteller",
+      }),
+    );
+    net.latest.receive({ t: "view", view: remoteView("spectator") });
+    await vi.waitFor(() =>
+      expect(JSON.parse(storage.data.get(SESSION_KEY)!).role).toBe("spectator"),
+    );
+  });
+
   it("shows reconnecting while the connection is down, and recovers", async () => {
     vi.useFakeTimers();
     const session = setup();

@@ -16,4 +16,13 @@ export const rows: MatrixRows<StorytellerCommand> = {
     ["storyteller"],
   ],
   stepDown: [{ type: "stepDown" }, ["storyteller"]],
+  // the host's grace timer; whether claims are open is checked when applied
+  openStorytellerClaims: [{ type: "openStorytellerClaims" }, ["system"]],
+  closeStorytellerClaims: [{ type: "closeStorytellerClaims" }, ["system"]],
+  // anyone in the game who isn't a storyteller (and only while claims are
+  // open: see tests/engine/storytellers.test.ts)
+  claimStoryteller: [
+    { type: "claimStoryteller" },
+    ["ownSeatPlayer", "otherPlayer", "spectator"],
+  ],
 };

@@ -93,6 +93,12 @@ describe("loadConfig", () => {
     expect(loadConfig({}, { readFile }).sessionTtl).toBeUndefined();
   });
 
+  it("reads STORYTELLER_GRACE_MS, leaving the default when unset", () => {
+    const config = loadConfig({ STORYTELLER_GRACE_MS: "2000" }, { readFile });
+    expect(config.storytellerGrace).toBe(2000);
+    expect(loadConfig({}, { readFile }).storytellerGrace).toBeUndefined();
+  });
+
   it("rejects a non-numeric PORT", () => {
     expect(() => loadConfig({ PORT: "abc" }, { readFile })).toThrow(/PORT/);
   });
