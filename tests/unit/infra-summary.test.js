@@ -204,6 +204,21 @@ describe("buildPlanComment", () => {
     );
   });
 
+  it("leaves out records whose values aren't known yet", () => {
+    const body = buildPlanComment({
+      planText: fixture("plan-phase1.txt"),
+      outputs: {
+        site_enabled: false,
+        acm_validation_records: {
+          "play.ottawaplaysbotc.com": {},
+          "play-origin.ottawaplaysbotc.com": { type: "CNAME" },
+        },
+      },
+    });
+    expect(body).toContain("will be known after the apply");
+    expect(body).not.toContain("| Type | Name | Value |");
+  });
+
   it("says when Cloudflare manages the records", () => {
     const body = buildPlanComment({
       planText: fixture("plan-no-changes.txt"),

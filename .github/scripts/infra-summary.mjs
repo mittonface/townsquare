@@ -186,20 +186,23 @@ export function dnsSection(outputs, mode = "plan") {
   const lines = [];
   const automated = outputs.dns_automated === true;
   const siteEnabled = outputs.site_enabled === true;
-  const validation = outputs.acm_validation_records;
   const status = outputs.certificate_status || {};
-  const site = outputs.dns_records;
+  // unknown values (before the first apply) are missing from a plan's
+  // outputs: list only complete records
+  const complete = (r) => r && r.name && r.value;
+  const validationRows = Object.values(
+    outputs.acm_validation_records || {},
+  ).filter(complete);
+  const siteRows = Object.entries(outputs.dns_records || {})
+    .map(([name, r]) => ({ ...r, name }))
+    .filter(complete);
 
   const pending = Object.entries(status).filter(
     ([, s]) => s && s !== "ISSUED",
   );
 
-  if (validation && Object.keys(validation).length) {
-    const rows = Object.values(validation).map((r) => ({
-      type: r.type,
-      name: r.name,
-      value: r.value,
-    }));
+  if (validationRows.length) {
+    const rows = validationRows;
     const statusLine = Object.entries(status).length
       ? `Certificate status: ${Object.entries(status)
           .map(([d, s]) => `\`${d}\` ${s || "(not created yet)"}`)
@@ -245,12 +248,8 @@ export function dnsSection(outputs, mode = "plan") {
     );
   }
 
-  if (site && Object.keys(site).length) {
-    const rows = Object.entries(site).map(([name, r]) => ({
-      type: r.type,
-      name,
-      value: r.value,
-    }));
+  if (siteRows.length) {
+    const rows = siteRows;
     if (automated) {
       lines.push(
         "### DNS: the site",

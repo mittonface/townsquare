@@ -1,13 +1,21 @@
-# Deploy to AWS (ADR 0002 phase 8; infra/README.md).
+# Deploy production (infra/README.md).
 #
-# On every push to main: build the server image and roll the ECS service,
-# then build the app, sync it to S3 and invalidate CloudFront. Run it by hand
-# (Actions > Deploy > Run workflow, on main) to apply task settings changed in
-# Terraform without a code change.
+# On every push to main (a merged release PR) and by hand (Actions > Deploy >
+# Run workflow, on main):
 #
-# AWS access is through OIDC: the role trusts only this repository's main
-# branch, so no AWS keys are stored here. The repository variables it reads
-# come from `terraform output github_variables`.
+#   infra      terraform plan + apply, as the townsquare-tf-apply role, in the
+#              production environment. Its outputs feed the jobs below; the
+#              DNS records to add go to the job summary.
+#   server     build the ARM64 image, push it to ECR, register a task
+#              definition revision and roll the ECS service.
+#   app-build  build the app (no AWS credentials at all).
+#   app        sync it to S3 and invalidate CloudFront, after the server, so
+#              the new app never talks to an old API.
+#   smoke      the smoke suite against the live site, if SMOKE_ENABLED.
+#
+# server and app run only once the site exists (site_enabled, or Cloudflare
+# DNS automation), and use the main stack's narrow deploy role, not the apply
+# role: they install and build third-party code.
 name: Deploy
 
 on:
@@ -15,37 +23,179 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# one deploy at a time, and never cancel one halfway
+# one deploy at a time, and never cancel one halfway (an apply cut short
+# leaves a lock and half-made resources)
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
 permissions:
   contents: read
-  id-token: write # OIDC token for the AWS role
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION }}
+  TF_VERSION: 1.17.3
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
 
 jobs:
+  not-configured:
+    name: Deploy skipped
+    if: vars.TF_STATE_BUCKET == '' || vars.TF_APPLY_ROLE_ARN == ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain
+        run: |
+          msg="Set the TF_STATE_BUCKET, TF_APPLY_ROLE_ARN and AWS_REGION repository variables from the bootstrap stack's outputs (infra/README.md, steps 1 and 2). Nothing was deployed."
+          echo "::notice title=Deploy skipped::$msg"
+          printf '### Deploy skipped\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+  infra:
+    name: Infrastructure (terraform apply)
+    if: >-
+      vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != '' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # a first apply waits for certificates (up to 45 min), RDS and CloudFront
+    timeout-minutes: 110
+    environment:
+      name: production
+      url: https://play.ottawaplaysbotc.com
+    permissions:
+      contents: read
+      id-token: write # OIDC token for the apply role
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      # Cloudflare DNS automation (optional): the edit token is a secret of
+      # the production environment, so only this job can read it
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    outputs:
+      site_enabled: ${{ steps.outputs.outputs.site_enabled }}
+      region: ${{ steps.outputs.outputs.region }}
+      app_bucket: ${{ steps.outputs.outputs.app_bucket }}
+      cloudfront_distribution_id: ${{ steps.outputs.outputs.cloudfront_distribution_id }}
+      ecr_repository: ${{ steps.outputs.outputs.ecr_repository }}
+      ecs_cluster: ${{ steps.outputs.outputs.ecs_cluster }}
+      ecs_service: ${{ steps.outputs.outputs.ecs_service }}
+      ecs_task_family: ${{ steps.outputs.outputs.ecs_task_family }}
+      ecs_container: ${{ steps.outputs.outputs.ecs_container }}
+      deploy_role_arn: ${{ steps.outputs.outputs.deploy_role_arn }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: tf-apply-${{ github.run_id }}
+          role-duration-seconds: 7200
+          # the job outputs carry names with the account ID in them; masked,
+          # GitHub would drop them
+          mask-aws-account-id: false
+
+      - name: init, plan, apply
+        id: tf
+        working-directory: infra
+        run: |
+          set -uo pipefail
+          logs="$RUNNER_TEMP/tf"
+          mkdir -p "$logs"
+          echo "logs=$logs" >> "$GITHUB_OUTPUT"
+
+          stage() {
+            local name=$1
+            shift
+            echo "::group::terraform $name"
+            "$@" 2>&1 | tee "$logs/$name.log"
+            local rc=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::terraform $name failed"
+              echo "failed=$name" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          }
+
+          if [ -n "$TF_VAR_cloudflare_zone_id" ] && [ -z "$TF_VAR_cloudflare_api_token" ]; then
+            msg="CLOUDFLARE_ZONE_ID is set, but the production environment has no CLOUDFLARE_API_TOKEN secret (infra/README.md, Cloudflare DNS)."
+            echo "$msg" > "$logs/cloudflare.log"
+            echo "::error::$msg"
+            echo "failed=cloudflare" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+          stage init terraform init -input=false -no-color \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=townsquare/production.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          stage plan terraform plan -input=false -no-color -lock-timeout=10m -out=tfplan
+          # exactly the plan above, nothing re-planned in between
+          stage apply terraform apply -input=false -no-color -lock-timeout=10m tfplan
+
+      - name: Read the outputs
+        id: outputs
+        if: steps.tf.outcome == 'success'
+        working-directory: infra
+        env:
+          LOGS: ${{ steps.tf.outputs.logs }}
+        run: |
+          terraform output -json | jq 'map_values(.value)' > "$LOGS/outputs.json"
+          jq -r '
+            "site_enabled=\(.site_enabled)",
+            (.deploy // {} | to_entries[] | "\(.key)=\(.value)")
+          ' "$LOGS/outputs.json" >> "$GITHUB_OUTPUT"
+
+      - name: Job summary (DNS records to add)
+        if: always() && steps.tf.outputs.logs != ''
+        env:
+          LOGS: ${{ steps.tf.outputs.logs }}
+          FAILED: ${{ steps.tf.outputs.failed }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          args=(apply --outputs "$LOGS/outputs.json")
+          # the plan, unless it never got that far
+          case "$FAILED" in
+            "" | apply) args+=(--plan "$LOGS/plan.log") ;;
+          esac
+          if [ -n "$FAILED" ]; then
+            args+=(--failed-stage "$FAILED" --log "$LOGS/$FAILED.log")
+          fi
+          node .github/scripts/infra-summary.mjs "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
+
   server:
     name: Server image and ECS service
+    needs: infra
+    if: needs.infra.outputs.site_enabled == 'true'
     # native ARM64, the architecture the Fargate task runs on
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC token for the deploy role
     env:
-      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
-      ECS_SERVICE: ${{ vars.ECS_SERVICE }}
-      ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY }}
-      ECS_CONTAINER: ${{ vars.ECS_CONTAINER }}
+      AWS_REGION: ${{ needs.infra.outputs.region }}
+      ECR_REPOSITORY: ${{ needs.infra.outputs.ecr_repository }}
+      ECS_CLUSTER: ${{ needs.infra.outputs.ecs_cluster }}
+      ECS_SERVICE: ${{ needs.infra.outputs.ecs_service }}
+      ECS_TASK_FAMILY: ${{ needs.infra.outputs.ecs_task_family }}
+      ECS_CONTAINER: ${{ needs.infra.outputs.ecs_container }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ needs.infra.outputs.deploy_role_arn }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: false
 
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
@@ -83,7 +233,7 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.uri }}
         run: |
-          # the newest revision carries Terraform's settings (infra/ecs.tf)
+          # the newest revision carries Terraform's settings (infra/site/ecs.tf)
           aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" \
             --query taskDefinition --output json > current.json
           jq --arg image "$IMAGE" --arg container "$ECS_CONTAINER" '
@@ -113,16 +263,16 @@ jobs:
             echo "::error::The deployment did not complete (rolled back?). See the ECS service events and the server logs."
             exit 1
           fi
+          printf "### Server\n\nRunning \`%s\` (image \`%s\`).\n" "$running" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-  app:
-    name: App to S3 and CloudFront
-    # after the server, so the new app never talks to an old API
-    needs: server
+  app-build:
+    name: Build the app
+    # in parallel with infra; no AWS credentials
+    if: >-
+      vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != '' &&
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      APP_BUCKET: ${{ vars.APP_BUCKET }}
-      CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
     steps:
       - uses: actions/checkout@v7
 
@@ -143,13 +293,40 @@ jobs:
           npm run build
 
       - name: Check the CSP allows the built page's inline scripts
-        # infra/cdn.tf hashes them; a deploy must not ship one the CSP blocks
+        # infra/site/cdn.tf hashes them; a deploy must not ship one the CSP blocks
         run: npx vitest run tests/unit/csp.test.js
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  app:
+    name: App to S3 and CloudFront
+    # after the server, so the new app never talks to an old API
+    needs: [infra, server, app-build]
+    if: needs.infra.outputs.site_enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC token for the deploy role
+    env:
+      APP_BUCKET: ${{ needs.infra.outputs.app_bucket }}
+      CLOUDFRONT_DISTRIBUTION_ID: ${{ needs.infra.outputs.cloudfront_distribution_id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ needs.infra.outputs.deploy_role_arn }}
+          aws-region: ${{ needs.infra.outputs.region }}
+          mask-aws-account-id: false
 
       - name: Upload to S3
         run: |
@@ -171,3 +348,32 @@ jobs:
             --paths "/*" --query Invalidation.Id --output text)
           aws cloudfront wait invalidation-completed \
             --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
+          printf "### App\n\nSynced to \`%s\`; CloudFront invalidated.\n" "$APP_BUCKET" >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    name: Smoke test
+    # opt in once the site answers on its domain (DNS in place)
+    needs: [infra, app]
+    if: vars.SMOKE_ENABLED == 'true' && needs.infra.outputs.site_enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run the smoke tests
+        run: npm run test:smoke
+        env:
+          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || 'https://play.ottawaplaysbotc.com' }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: smoke-report
+          path: |
+            playwright-report/
+            test-results-smoke/
+          if-no-files-found: ignore
