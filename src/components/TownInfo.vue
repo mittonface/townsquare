@@ -11,6 +11,14 @@
         ),
       }"
     ></li>
+    <li
+      v-if="view.public.result"
+      class="result"
+      :class="view.public.result.winner"
+      data-test="game-result"
+    >
+      {{ view.public.result.winner === "good" ? "Good" : "Evil" }} wins
+    </li>
     <li v-if="!stats.setup">Please add more players!</li>
     <li>
       <span class="meta" v-if="!(edition.isOfficial || edition.hideTitle)">
@@ -113,6 +121,15 @@ export default {
   @media (orientation: portrait) {
     width: 30%;
     background-size: contain;
+  }
+  li.result {
+    font-size: 150%;
+    &.good {
+      color: $townsfolk;
+    }
+    &.evil {
+      color: $demon;
+    }
   }
   li {
     font-weight: bold;

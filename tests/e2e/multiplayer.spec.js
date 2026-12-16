@@ -7,6 +7,7 @@ const {
   expectConnected,
   openAccountSettings,
   openMenu,
+  answerDialog,
   registerInForm,
   uniqueSessionId,
   openPerson,
@@ -177,6 +178,32 @@ test("a nomination and vote are seen consistently by all clients", async ({
     for (const view of receivedViews(player)) {
       expect(view.grimoire).toBeNull();
     }
+  }
+
+  // the storyteller ends the game: everyone sees who won (and the history
+  // is recorded on the server, which no client ever hears about)
+  await shortcut(st, "v");
+  await expect(st.getByRole("dialog")).toHaveCount(0);
+  const menu = await openMenu(st, "broadcast-tower");
+  await menu.getByText("End Game: Good Wins").click();
+  await answerDialog(st, true);
+  for (const page of everyone) {
+    await expect(page.locator('[data-test="game-result"]')).toHaveText(
+      /Good wins/,
+    );
+  }
+  await expect(menu.getByText("End Game: Evil Wins")).toHaveCount(0);
+  for (const player of [alice, bob]) {
+    for (const view of receivedViews(player)) {
+      expect(view.grimoire).toBeNull();
+    }
+  }
+
+  // and a new game clears it
+  await menu.getByText("New Game").click();
+  await answerDialog(st, true);
+  for (const page of everyone) {
+    await expect(page.locator('[data-test="game-result"]')).toHaveCount(0);
   }
 });
 
