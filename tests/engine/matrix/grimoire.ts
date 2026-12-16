@@ -14,6 +14,20 @@ export const rows: MatrixRows<GrimoireCommand> = {
     },
     ["storyteller"],
   ],
+  setAlignment: [
+    { type: "setAlignment", seat: "s1", alignment: 2 },
+    ["storyteller"],
+  ],
+  setBluff: [{ type: "setBluff", index: 0, roleId: "imp" }, ["storyteller"]],
+  setNightResponded: [
+    { type: "setNightResponded", seat: "s1", roleId: "imp", responded: true },
+    ["storyteller"],
+  ],
+  clearRoles: [{ type: "clearRoles" }, ["storyteller"]],
+  assignRoles: [
+    { type: "assignRoles", roles: { s1: "imp", s2: "chef" } },
+    ["storyteller"],
+  ],
   removeReminder: [
     { type: "removeReminder", seat: "s1", index: 0 },
     ["storyteller"],

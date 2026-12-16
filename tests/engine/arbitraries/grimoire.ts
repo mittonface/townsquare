@@ -19,4 +19,44 @@ export const arbitraries: Weighted<GrimoireCommand>[] = [
     }),
     weight: 2,
   },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setAlignment" as const),
+      seat: seatArb,
+      alignment: fc.constantFrom(0 as const, 1 as const, 2 as const),
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setBluff" as const),
+      index: fc.constantFrom(0 as const, 1 as const, 2 as const),
+      roleId: fc.option(
+        seatArb.map((s) => `GRIM-bluff-${s}`),
+        { nil: null },
+      ),
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setNightResponded" as const),
+      seat: seatArb,
+      roleId: seatArb.map((s) => `GRIM-${s}`),
+      responded: fc.boolean(),
+    }),
+    weight: 1,
+  },
+  { arbitrary: fc.constant({ type: "clearRoles" as const }), weight: 1 },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("assignRoles" as const),
+      roles: fc
+        .uniqueArray(seatArb, { maxLength: 4 })
+        .map((seats) =>
+          Object.fromEntries(seats.map((s) => [s, `GRIM-bulk-${s}`])),
+        ),
+    }),
+    weight: 2,
+  },
 ];
