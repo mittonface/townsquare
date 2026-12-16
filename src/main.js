@@ -1,6 +1,10 @@
 import { createApp } from "vue";
+import { createPinia } from "pinia";
 import App from "./App";
 import store from "./store";
+import { createGamePlugin, LocalGameClient } from "./game";
+import { useUiStore } from "./stores/ui";
+import { syncUiWithVuex } from "./stores/vuexUiSync";
 import DialogPlugin from "./utils/dialog";
 import { library } from "@fortawesome/fontawesome-svg-core";
 import { fas } from "@fortawesome/free-solid-svg-icons";
@@ -65,8 +69,18 @@ library.add(
   ...faIcons.map((i) => fas["fa" + i]),
   ...fabIcons.map((i) => fab["fa" + i]),
 );
+
+const pinia = createPinia();
+const ui = useUiStore(pinia);
+// until a component is converted it reads UI state from Vuex; see the file
+syncUiWithVuex(store, ui);
+// offline grimoire; live games will use a RemoteGameClient (#60, step 2)
+const game = new LocalGameClient({ isMuted: () => ui.isMuted });
+
 createApp(App)
   .component("font-awesome-icon", FontAwesomeIcon)
+  .use(pinia)
+  .use(createGamePlugin(game))
   .use(store)
   .use(DialogPlugin)
   .mount("#root");

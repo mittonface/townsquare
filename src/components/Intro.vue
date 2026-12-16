@@ -5,7 +5,7 @@
       Welcome to the (unofficial)
       <b>Virtual Town Square and Grimoire</b> for Blood on the Clocktower!
       Please add more players through the
-      <span class="button" @click="toggleMenu">
+      <span class="button" @click="ui.toggleMenu()">
         <font-awesome-icon icon="cog" /> Menu
       </span>
       on the top right or by pressing <b>[A]</b>. You can also join a game
@@ -32,9 +32,12 @@
 </template>
 
 <script>
-import { mapMutations } from "vuex";
+import { useUiStore } from "../stores/ui";
 
 export default {
+  setup() {
+    return { ui: useUiStore() };
+  },
   data() {
     return {
       language: window.navigator.userLanguage || window.navigator.language,
@@ -42,7 +45,6 @@ export default {
       logoUrl: `${import.meta.env.BASE_URL}static/apple-icon.png`,
     };
   },
-  methods: mapMutations(["toggleMenu"]),
 };
 </script>
 
