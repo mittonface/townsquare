@@ -197,6 +197,73 @@ describe("toast", () => {
     }
   });
 
+  describe("form", () => {
+    const confirmDelete = () =>
+      dialog.form(
+        "Delete your account?",
+        [
+          { name: "email", label: "Your email", expect: "Alice@Example.com" },
+          { name: "password", label: "Your password", type: "password" },
+        ],
+        { ok: "Delete my account", danger: true },
+      );
+
+    it("shows its fields, focuses the first, and labels OK", async () => {
+      mountDialog();
+      await open(confirmDelete);
+      const email = find("field-email");
+      const password = find("field-password");
+      expect(email.attributes("type")).toBe("text");
+      expect(password.attributes("type")).toBe("password");
+      expect(document.activeElement).toBe(email.element);
+      expect(wrapper.text()).toContain("Your email");
+      expect(find("ok").text()).toBe("Delete my account");
+      expect(find("ok").classes()).toContain("demon");
+    });
+
+    it("can't be confirmed until every field is filled in and the email matches", async () => {
+      mountDialog();
+      const { answer } = await open(confirmDelete);
+      const settled = vi.fn();
+      answer.then(settled);
+      const ok = find("ok");
+      expect(ok.element.disabled).toBe(true);
+
+      await find("field-email").setValue("bob@example.com");
+      await find("field-password").setValue("a long password");
+      expect(ok.element.disabled).toBe(true);
+      // neither a click nor Enter gets past it
+      ok.element.click();
+      await press(find("field-password").element, "Enter");
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+
+      await find("field-email").setValue("  alice@example.COM ");
+      await find("field-password").setValue("   ");
+      expect(ok.element.disabled).toBe(true);
+      await find("field-password").setValue("a long password");
+      expect(ok.element.disabled).toBe(false);
+      await press(find("field-password").element, "Enter");
+      await expect(answer).resolves.toEqual({
+        email: "  alice@example.COM ",
+        password: "a long password",
+      });
+    });
+
+    it("resolves null on Cancel or Escape", async () => {
+      mountDialog();
+      let { answer } = await open(confirmDelete);
+      await find("field-password").setValue("typed already");
+      await find("cancel").trigger("click");
+      await expect(answer).resolves.toBeNull();
+      ({ answer } = await open(confirmDelete));
+      // the fields start empty again
+      expect(find("field-password").element.value).toBe("");
+      await press(find("field-email").element, "Escape");
+      await expect(answer).resolves.toBeNull();
+    });
+  });
+
   it("announces errors as alerts", async () => {
     mountDialog();
     dialog.toast("Failed", { type: "error" });
