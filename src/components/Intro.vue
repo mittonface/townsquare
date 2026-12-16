@@ -1,6 +1,6 @@
 <template>
   <div class="intro">
-    <img src="static/apple-icon.png" alt="" class="logo" />
+    <img :src="logoUrl" alt="" class="logo" />
     <div>
       Welcome to the (unofficial)
       <b>Virtual Town Square and Grimoire</b> for Blood on the Clocktower!
@@ -38,6 +38,8 @@ export default {
   data() {
     return {
       language: window.navigator.userLanguage || window.navigator.language,
+      // files in public/ are served from the base path (see vite.config.mjs)
+      logoUrl: `${import.meta.env.BASE_URL}static/apple-icon.png`,
     };
   },
   methods: mapMutations(["toggleMenu"]),

@@ -7,7 +7,7 @@
  *   error is logged. Shape is checked first so apply rarely fails half way.
  * @returns {"missing"|"restored"|"dropped"|"failed"}
  */
-const restoreJSON = (storage, key, isValid, apply) => {
+export const restoreJSON = (storage, key, isValid, apply) => {
   const raw = storage.getItem(key);
   if (raw === null) return "missing";
   let value;
@@ -30,7 +30,7 @@ const restoreJSON = (storage, key, isValid, apply) => {
   }
 };
 
-module.exports = (store) => {
+export default (store) => {
   const updatePagetitle = (isPublic) =>
     (document.title = `Blood on the Clocktower ${
       isPublic ? "Town Square" : "Grimoire"
@@ -279,5 +279,3 @@ module.exports = (store) => {
     }
   });
 };
-
-module.exports.restoreJSON = restoreJSON;

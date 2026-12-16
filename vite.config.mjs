@@ -1,12 +1,31 @@
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue2";
 import { fileURLToPath } from "node:url";
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue({
+      template: {
+        // also rewrite <audio src> (e.g. the vote countdown sound) to bundled URLs
+        transformAssetUrls: {
+          audio: ["src"],
+          video: ["src", "poster"],
+          source: ["src"],
+          img: ["src"],
+          image: ["xlink:href", "href"],
+          use: ["xlink:href", "href"],
+        },
+      },
+    }),
+  ],
+  base: "/",
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    // existing imports omit the .vue extension
+    extensions: [".mjs", ".js", ".ts", ".json", ".vue"],
   },
+  server: { port: 8080 },
+  build: { outDir: "dist" },
   test: {
     environment: "jsdom",
     include: ["tests/{unit,data,server}/**/*.test.js"],

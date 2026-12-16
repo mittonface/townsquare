@@ -8,9 +8,9 @@ const APP_PORT = Number(process.env.E2E_APP_PORT) || 18080;
 /**
  * End-to-end multiplayer tests.
  *
- * Requires the character icons in src/assets/icons (fetched by the
- * clone-/copy-* npm scripts). The app server below runs vue-cli-service
- * directly so a test run never re-clones them.
+ * Requires the character icons in src/assets/icons (npm run fetch-assets).
+ * The app server below builds and previews directly, so a test run never
+ * re-clones them.
  */
 module.exports = defineConfig({
   testDir: "./tests/e2e",
@@ -45,14 +45,15 @@ module.exports = defineConfig({
       stderr: "pipe",
     },
     {
-      command: `npx vue-cli-service serve --port ${APP_PORT}`,
+      // a production build served by vite preview: no live reload or error
+      // overlay to interfere with tests, and closest to what users run
+      command: `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${APP_PORT} --strictPort`,
       env: {
-        VUE_APP_WS_URL: `ws://localhost:${WS_PORT}/`,
+        VITE_WS_URL: `ws://localhost:${WS_PORT}/`,
       },
       url: `http://localhost:${APP_PORT}/`,
       reuseExistingServer: !process.env.CI,
-      // the first webpack compile (with thousands of icons) is slow
-      timeout: 5 * 60 * 1000,
+      timeout: 2 * 60 * 1000,
       stdout: "ignore",
       stderr: "pipe",
     },

@@ -125,6 +125,7 @@
 <script>
 import Modal from "./Modal";
 import { mapGetters, mapMutations, mapState } from "vuex";
+import { nightMarkerUrl } from "../../utils/assets";
 
 export default {
   components: {
@@ -320,7 +321,7 @@ export default {
         role.id === "minioninfo" ||
         role.id === "demoninfo"
       ) {
-        return require(`../../assets/${role.id}.webp`);
+        return nightMarkerUrl(role.id);
       }
       return this.getImage(role, 0);
     },
