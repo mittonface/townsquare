@@ -1,6 +1,7 @@
 # Release Notes
 
 ### Unreleased
+- Fixed custom scripts: bare string ids are accepted, reloading an edited script uses the new definitions, and players now receive homebrew jinxes, special and flavor
 - Switched the build from Vue CLI (webpack) to Vite; the dev server starts in about a second and production builds take about a second
 - Added automated tests: Vitest unit, data and WebSocket server tests, plus Playwright multiplayer tests
 - Added a CI workflow that runs lint and all tests on PRs and posts a summary comment

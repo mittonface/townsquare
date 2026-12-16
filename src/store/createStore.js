@@ -169,6 +169,7 @@ export const createStore = ({ plugins = [] } = {}) =>
       customRolesStripped: ({ roles, npcs }) => {
         const customRoles = [];
         const customKeys = Object.keys(customRole);
+        const extraKeys = ["jinxes", "special", "flavor"];
         const strippedProps = [];
         new Map([...roles, ...npcs.map((npc) => [npc.id, npc])]).forEach(
           (role) => {
@@ -183,6 +184,12 @@ export const createStore = ({ plugins = [] } = {}) =>
                 const value = role[prop];
                 if (customKeys.includes(prop) && value !== customRole[prop]) {
                   strippedRole[customKeys.indexOf(prop)] = value;
+                } else if (extraKeys.includes(prop) && value !== undefined) {
+                  // jinxes are a Map in memory, which JSON.stringify drops
+                  strippedRole[prop] =
+                    value instanceof Map
+                      ? [...value].map(([id, reason]) => ({ id, reason }))
+                      : value;
                 }
               }
               customRoles.push(strippedRole);
@@ -312,6 +319,7 @@ export const createStore = ({ plugins = [] } = {}) =>
       setCustomRoles(state, roles) {
         const processedRoles = roles
           // replace numerical role object keys with matching key names
+          .map((role) => (typeof role === "string" ? { id: role } : role))
           .map((role) => {
             if (role[0]) {
               const customKeys = Object.keys(customRole);
@@ -319,6 +327,8 @@ export const createStore = ({ plugins = [] } = {}) =>
               for (let prop in role) {
                 if (customKeys[prop]) {
                   mappedRole[customKeys[prop]] = role[prop];
+                } else if (["jinxes", "special", "flavor"].includes(prop)) {
+                  mappedRole[prop] = role[prop];
                 }
               }
               return mappedRole;
@@ -337,9 +347,7 @@ export const createStore = ({ plugins = [] } = {}) =>
           // map existing roles to base definition or pre-populate custom roles to ensure all properties
           .map(
             (role) =>
-              rolesJSONbyId.get(role.id) ||
-              state.roles.get(role.id) ||
-              Object.assign({}, customRole, role),
+              rolesJSONbyId.get(role.id) || Object.assign({}, customRole, role),
           )
           // default empty icons and placeholders, clean up firstNight / otherNight
           .map((role) => {
