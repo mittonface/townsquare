@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { createOriginCheck } = require("../../server/validation.js");
 const { loadConfig } = require("../../server/config.js");
+const INDEX = fileURLToPath(new URL("../../server/index.js", import.meta.url));
 
 describe("createOriginCheck", () => {
   const check = createOriginCheck();
@@ -51,6 +54,38 @@ describe("loadConfig input settings", () => {
     const config = loadConfig(env);
     expect(config.allowedOrigins).toBe(undefined);
     expect(config.maxPayload).toBe(undefined);
+  });
+
+  it("refuses to run in production without ALLOWED_ORIGINS", () => {
+    // fail closed: the default accepts any *.github.io page and localhost
+    const readFile = (file) => `contents of ${file}`;
+    for (const ALLOWED_ORIGINS of [undefined, "", " , "]) {
+      expect(() =>
+        loadConfig({ NODE_ENV: "production", ALLOWED_ORIGINS }, { readFile }),
+      ).toThrow(/ALLOWED_ORIGINS must be set in production/);
+    }
+    expect(
+      loadConfig(
+        { NODE_ENV: "production", ALLOWED_ORIGINS: "https://play.example" },
+        { readFile },
+      ).allowedOrigins,
+    ).toEqual(["https://play.example"]);
+  });
+
+  it("exits with a clear error when started in production without ALLOWED_ORIGINS", () => {
+    const result = spawnSync(process.execPath, [INDEX], {
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: "production",
+        TLS_CERT: "/nonexistent/cert.pem",
+        TLS_KEY: "/nonexistent/key.pem",
+        PORT: "0",
+      },
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/ALLOWED_ORIGINS must be set in production/);
   });
 
   it("reads MAX_PAYLOAD", () => {
