@@ -1,0 +1,75 @@
+import {
+  actorId,
+  reject,
+  requireMember,
+  storyteller,
+  vacate,
+  type Slice,
+} from "../core.ts";
+import type { MemberId, RequestId } from "../types.ts";
+
+/** Co-storytellers: promotion by request, removal and stepping down. */
+export type StorytellerCommand =
+  | { type: "requestPromotion"; member: MemberId }
+  | { type: "respondToPromotion"; request: RequestId; accept: boolean }
+  | { type: "removeStoryteller"; member: MemberId }
+  | { type: "stepDown" };
+
+export const storytellerSlice: Slice<StorytellerCommand> = {
+  requestPromotion: {
+    allowed: storyteller,
+    apply({ draft, actor, command: { member }, effects }) {
+      requireMember(draft, member);
+      if (draft.members[member].kind === "storyteller") {
+        reject("already a storyteller");
+      }
+      if (draft.requests.some((r) => r.to === member)) {
+        reject("already asked");
+      }
+      draft.requests.push({
+        id: `r${draft.nextId++}`,
+        kind: "promotion",
+        from: actorId(actor),
+        to: member,
+      });
+      effects.push({ type: "notify", to: member, reason: "promotion" });
+    },
+  },
+
+  respondToPromotion: {
+    allowed: (state, actor, { request }) =>
+      state.requests.some(
+        (r) => r.id === request && actor.kind === "member" && r.to === actor.id,
+      ),
+    apply({ draft, command: { request, accept } }) {
+      const found = draft.requests.find((r) => r.id === request);
+      if (!found) reject("no such request");
+      draft.requests = draft.requests.filter((r) => r.id !== request);
+      if (!accept) return;
+      const member = found!.to;
+      vacate(draft, member); // a promoted player leaves their seat
+      draft.members[member].kind = "storyteller";
+    },
+  },
+
+  removeStoryteller: {
+    allowed: storyteller,
+    apply({ draft, actor, command: { member } }) {
+      requireMember(draft, member);
+      if (draft.members[member].kind !== "storyteller") {
+        reject("not a storyteller");
+      }
+      if (actor.kind === "member" && member === actor.id) {
+        reject("use stepDown to stop being a storyteller");
+      }
+      draft.members[member].kind = "spectator";
+    },
+  },
+
+  stepDown: {
+    allowed: storyteller,
+    apply({ draft, actor }) {
+      draft.members[actorId(actor)].kind = "spectator";
+    },
+  },
+};

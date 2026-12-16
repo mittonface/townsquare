@@ -19,9 +19,11 @@ mutations, with no network change. Step 2 moves the same code onto the server fo
 
 ```
 engine/                  pure TypeScript, no Vue, no DOM, no I/O (see engine/README.md)
-  types.ts               state, partitions, views, Command union, effects
+  types.ts               state, partitions, views, Command (from the slices' unions), effects
   state.ts               createGame() and read-only queries
-  permissions.ts         who may issue each command (a table)
+  core.ts                what slices are built from: Slice, Rule, Handler, reject, helpers
+  slices/                one file per area: its commands, who may issue each, and its handlers
+  permissions.ts         who may issue each command (a table merged from the slices)
   apply.ts               apply(state, actor, command) -> { state, effects } | rejection
   view.ts                view(state, viewer) -> GameView
   votes.ts               vote order maths
@@ -133,7 +135,8 @@ every client receives all votes, and the vote history afterwards lists who voted
 
 ## Commands
 
-Every command is `{ type, ...payload }`. Permissions are a table in `permissions.ts`; the engine
+Every command is `{ type, ...payload }`. Each command's permission rule sits next to its handler in its slice
+(`engine/slices/`), merged into one table in `permissions.ts`; the engine
 rejects anything not allowed for the actor's kind. `ST` = any storyteller, `self` = a player
 acting on their own seat.
 
