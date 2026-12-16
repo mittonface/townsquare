@@ -1,0 +1,10 @@
+data.aws_caller_identity.current: Reading...
+data.aws_caller_identity.current: Read complete after 0s [id=009960124252]
+
+Error: Reference to undeclared resource
+
+  on main.tf line 40, in module "site":
+  40:   app_certificate_arn = aws_acm_certificate_validation.ap[0].certificate_arn
+
+A managed resource "aws_acm_certificate_validation" "ap" has not been
+declared in the root module.
