@@ -11,6 +11,7 @@ const { createPool } = require("./db");
 const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
+const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 
 const DEFAULTS = {
@@ -87,6 +88,8 @@ function isAuthorized(header, token) {
  *   nobody connected
  * @param {string} [options.databaseUrl] Postgres connection string: migrate
  *   the database on start and keep sessions in it
+ * @param {{write: Function}} [options.history] **tests only**: replaces the
+ *   database history writer (server/history/writer.js)
  * @param {import("./sessions").SessionStore} [options.store] where sessions
  *   are saved; overrides databaseUrl. In memory if neither is set
  * @param {number} [options.sweepInterval=3600000] ms between deletions of
@@ -242,6 +245,16 @@ async function createServer(options = {}) {
       help: "Engine commands applied",
       registers: [register],
     }),
+    history_games_written: new client.Counter({
+      name: "history_games_written",
+      help: "Finished games written to history",
+      registers: [register],
+    }),
+    history_write_failures: new client.Counter({
+      name: "history_write_failures",
+      help: "Finished games whose history could not be written",
+      registers: [register],
+    }),
     commands_rejected: new client.Counter({
       name: "commands_rejected",
       help: "Engine commands rejected",
@@ -253,7 +266,11 @@ async function createServer(options = {}) {
     store,
     sessionTtl,
     logger,
+    // finished games are recorded in the database; memory mode has none
+    history: options.history ?? (pool ? createHistoryWriter(pool) : null),
     count: {
+      historyWritten: () => metrics.history_games_written.inc(),
+      historyFailed: () => metrics.history_write_failures.inc(),
       outgoing: () => metrics.messages_outgoing.inc(),
       applied: () => metrics.commands_applied.inc(),
       rejected: () => metrics.commands_rejected.inc(),

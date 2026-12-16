@@ -46,10 +46,20 @@ function memberName(displayName) {
  * @param {import("./sessions").SessionStore} options.store
  * @param {number} options.sessionTtl ms a session survives with nobody connected
  * @param {object} options.logger
- * @param {{outgoing: () => void, applied: () => void, rejected: () => void}} options.count
+ * @param {{write: (session: string, record: object) => Promise<{written: boolean}>}} [options.history]
+ *   writes finished games to the database (server/history); none in memory mode
+ * @param {{outgoing: () => void, applied: () => void, rejected: () => void,
+ *   historyWritten?: () => void, historyFailed?: () => void}} options.count
  * @param {() => number} [options.now]
  */
-function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
+function createHub({
+  store,
+  sessionTtl,
+  logger,
+  count,
+  history = null,
+  now = Date.now,
+}) {
   /**
    * session id -> { id, state, version, sockets, voteTimer, expiryTimer,
    * expiresAt, saving }. `version` is the store version of the last write.
@@ -103,6 +113,7 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
       expiryTimer: null,
       expiresAt: null,
       saving: Promise.resolve(),
+      recording: Promise.resolve(),
     };
     live.set(id, session);
     return session;
@@ -268,6 +279,11 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
             session.voteTimer = null;
           }
           break;
+        case "gameEnded":
+          // the whole game, every character included: it goes to history and
+          // to no client, ever
+          recordHistory(session, effect);
+          break;
         case "analytics":
           // the browser that acted reports it, timing phases on its own clock
           if (origin) send(origin, { t: "effect", effect });
@@ -276,6 +292,41 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
           break;
       }
     }
+  }
+
+  /**
+   * Write a finished game to history, after the session's own pending write
+   * (history refers to its stored row). A failure is logged and counted; the
+   * live game carries on, and the next gameEnded is a new attempt.
+   */
+  function recordHistory(session, effect) {
+    if (!history) {
+      logger.debug("game history not recorded: no database", {
+        session: session.id,
+        game: effect.gameNumber,
+      });
+      return;
+    }
+    const { type, ...record } = effect;
+    session.recording = Promise.all([session.saving, session.recording])
+      .then(() => history.write(session.id, record))
+      .then(
+        ({ written }) => {
+          if (written) count.historyWritten?.();
+          logger.info(
+            written ? "game history written" : "game history already written",
+            { session: session.id, game: record.gameNumber },
+          );
+        },
+        (error) => {
+          count.historyFailed?.();
+          logger.error("writing game history failed", {
+            session: session.id,
+            game: record.gameNumber,
+            error,
+          });
+        },
+      );
   }
 
   /** The server-side vote clock: one pending tick per session. */
@@ -533,7 +584,9 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
 
     /** Resolves once every pending store write has finished (for shutdown and tests). */
     flush() {
-      return Promise.all([...live.values()].map((s) => s.saving));
+      return Promise.all(
+        [...live.values()].flatMap((s) => [s.saving, s.recording]),
+      );
     },
   };
 }
