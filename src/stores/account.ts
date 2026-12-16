@@ -1,0 +1,217 @@
+/**
+ * The signed-in account (ADR 0002). Loaded from GET /api/me when the app
+ * starts. Hosting or joining a live game needs an account: `ensureSignedIn()`
+ * asks the person to sign in (or register) first. The offline grimoire never
+ * needs one and works whatever this store says.
+ */
+import { defineStore } from "pinia";
+import { computed, ref, shallowRef } from "vue";
+import {
+  ApiError,
+  createAccountApi,
+  type Account,
+  type AccountApi,
+} from "../account/api.ts";
+import { useSession } from "../game/session.ts";
+
+/** Why the sign-in form is showing: what happens once signed in. */
+export type SignInReason = "host" | "join" | "account";
+
+interface SignInRequest {
+  reason: SignInReason;
+  resolve: (signedIn: boolean) => void;
+}
+
+let api: AccountApi = createAccountApi();
+
+/** Use another API (tests). Affects stores created afterwards too. */
+export function setAccountApi(next: AccountApi) {
+  api = next;
+}
+
+export const useAccountStore = defineStore("account", () => {
+  const account = ref<Account | null>(null);
+  /** False until the first GET /api/me has answered (or failed). */
+  const loaded = ref(false);
+  /**
+   * False when the server has no accounts database: live games are
+   * unavailable there (503 accounts_unavailable).
+   */
+  const available = ref(true);
+  /** The pending sign-in, while the form is open. */
+  const request = shallowRef<SignInRequest | null>(null);
+
+  const signedIn = computed(() => account.value !== null);
+
+  function noteUnavailable(error: unknown) {
+    if (error instanceof ApiError && error.code === "accounts_unavailable") {
+      available.value = false;
+    }
+  }
+
+  /** GET /api/me. Never throws: a failure leaves us signed out. */
+  async function load(): Promise<Account | null> {
+    try {
+      account.value = await api.me();
+      available.value = true;
+    } catch (error) {
+      noteUnavailable(error);
+      if (!(error instanceof ApiError && error.code === "network")) {
+        account.value = null;
+      }
+    } finally {
+      loaded.value = true;
+    }
+    return account.value;
+  }
+
+  /**
+   * Whether the session cookie still works, for a live game whose socket
+   * was refused (the server answers 401 to a signed-out upgrade). A network
+   * failure counts as signed in, so the game keeps retrying.
+   */
+  async function stillSignedIn(): Promise<boolean> {
+    try {
+      account.value = await api.me();
+    } catch (error) {
+      noteUnavailable(error);
+      // the server unreachable or busy: keep retrying the game
+      return available.value;
+    }
+    return account.value !== null;
+  }
+
+  function finish(signedInNow: boolean) {
+    const pending = request.value;
+    request.value = null;
+    pending?.resolve(signedInNow);
+  }
+
+  /**
+   * Resolve true once signed in: at once if already, else after the person
+   * signs in or registers in the form (false if they close it). False
+   * straight away when the server has no accounts.
+   */
+  function ensureSignedIn(reason: SignInReason = "account"): Promise<boolean> {
+    if (account.value) return Promise.resolve(true);
+    if (!available.value) return Promise.resolve(false);
+    // a second request replaces the first, which counts as cancelled
+    finish(false);
+    return new Promise((resolve) => {
+      request.value = { reason, resolve };
+    });
+  }
+
+  /** Close the sign-in form without signing in. */
+  function cancelSignIn() {
+    finish(false);
+  }
+
+  /** Open the form for signing in or the account settings (menu). */
+  function openAccount() {
+    if (account.value) {
+      request.value = { reason: "account", resolve: () => {} };
+    } else {
+      void ensureSignedIn("account");
+    }
+  }
+
+  async function register(input: {
+    email: string;
+    password: string;
+    displayName: string;
+  }) {
+    try {
+      account.value = await api.register(input);
+    } catch (error) {
+      noteUnavailable(error);
+      throw error;
+    }
+    finish(true);
+    return account.value;
+  }
+
+  async function login(input: { email: string; password: string }) {
+    try {
+      account.value = await api.login(input);
+    } catch (error) {
+      noteUnavailable(error);
+      throw error;
+    }
+    finish(true);
+    return account.value;
+  }
+
+  /**
+   * Sign out: the server ends this auth session (and closes its sockets), and
+   * a live game goes back to the offline grimoire with "signed_out".
+   */
+  async function logout() {
+    try {
+      await api.logout();
+    } finally {
+      account.value = null;
+      const session = useSession();
+      if (session.state.value.mode === "remote") {
+        await session.leave("signed_out");
+      }
+    }
+  }
+
+  /** Change the display name; everyone in your live games sees it. */
+  async function setDisplayName(displayName: string) {
+    account.value = await api.setDisplayName(displayName);
+    return account.value;
+  }
+
+  /** Change the password; your other devices are signed out. */
+  async function changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+  }) {
+    await api.changePassword(input);
+  }
+
+  return {
+    account,
+    loaded,
+    available,
+    signedIn,
+    /** Why the form is open, or null when it is closed. */
+    signInReason: computed(() => request.value?.reason ?? null),
+    load,
+    stillSignedIn,
+    ensureSignedIn,
+    cancelSignIn,
+    openAccount,
+    closeAccount: () => finish(account.value !== null),
+    register,
+    login,
+    logout,
+    setDisplayName,
+    changePassword,
+  };
+});
+
+export type AccountStore = ReturnType<typeof useAccountStore>;
+
+/**
+ * On load: join the session in the page's `#<session>` share link, signing
+ * in first if needed. Nothing happens without a link; a link on a server
+ * without accounts, or a closed sign-in form, stays in the offline grimoire.
+ */
+export async function resumeFromShareLink(
+  store: AccountStore,
+  session = useSession(),
+): Promise<void> {
+  const pending = session.pendingFromUrl();
+  if (!pending) return;
+  if (!store.loaded) await store.load();
+  if (!store.available) {
+    await session.leave("accounts_unavailable");
+    return;
+  }
+  const reason = pending.role === "storyteller" ? "host" : "join";
+  if (!(await store.ensureSignedIn(reason))) return;
+  await session.resumeFromUrl();
+}

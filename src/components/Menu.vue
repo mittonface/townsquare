@@ -128,9 +128,33 @@
             {{ !isStoryteller ? "Playing" : "Hosting" }}
           </li>
           <li class="headline" v-else>Live Session</li>
+          <li
+            v-if="account.signedIn"
+            class="account"
+            data-test="account-menu"
+            @click="account.openAccount()"
+          >
+            <small>Signed in as</small>
+            <em>{{ account.account.displayName }}</em>
+          </li>
+          <li
+            v-else-if="account.available"
+            data-test="sign-in-menu"
+            @click="account.openAccount()"
+          >
+            Sign In / Register
+            <em><font-awesome-icon icon="user" /></em>
+          </li>
           <template v-if="!isLive">
-            <li @click="hostSession">Host (Storyteller)<em>[H]</em></li>
-            <li @click="joinSession">Join (Player)<em>[J]</em></li>
+            <li v-if="!account.available" class="unavailable">
+              <small>
+                Live games are unavailable: this server has no accounts.
+              </small>
+            </li>
+            <template v-else>
+              <li @click="hostSession">Host (Storyteller)<em>[H]</em></li>
+              <li @click="joinSession">Join (Player)<em>[J]</em></li>
+            </template>
           </template>
           <template v-else>
             <li v-if="live.ping">
@@ -181,6 +205,13 @@
               <em>{{ live.sessionId }}</em>
             </li>
           </template>
+          <li
+            v-if="account.signedIn"
+            data-test="sign-out-menu"
+            @click="signOut"
+          >
+            Sign Out
+          </li>
         </template>
 
         <template v-if="tab === 'players' && isStoryteller">
@@ -293,8 +324,10 @@ import {
   useGame,
   useSession,
 } from "../game";
+import { useAccountStore } from "../stores/account.ts";
 import { useUiStore } from "../stores/ui";
 import { generateSessionId } from "../utils/sessionId";
+import { describeError } from "../account/api.ts";
 
 const MAX_SEATS = 20;
 
@@ -316,6 +349,7 @@ export default {
       game,
       view: game.view,
       ui: useUiStore(),
+      account: useAccountStore(),
       session,
       live: session.state, // the live session: id, ping, reconnecting
       send: (command) => sendOrToast(game, command),
@@ -374,8 +408,34 @@ export default {
       );
       if (background || background === "") this.ui.setBackground(background);
     },
+    /**
+     * Live games need an account: sign in first (resolves false if the
+     * person closes the form, or the server has no accounts).
+     */
+    async signInFor(reason) {
+      if (this.account.signedIn) return true;
+      if (!this.account.available) {
+        this.$dialog.toast(
+          "Live games are unavailable: this server has no accounts.",
+          { type: "error" },
+        );
+        return false;
+      }
+      return this.account.ensureSignedIn(reason);
+    },
+    async signOut() {
+      const live = this.isLive;
+      try {
+        await this.account.logout();
+        // a live game says so itself when it ends ("signed_out")
+        if (!live) this.$dialog.toast("Signed out");
+      } catch (error) {
+        this.$dialog.toast(describeError(error), { type: "error" });
+      }
+    },
     async hostSession() {
       if (this.isLive) return;
+      if (!(await this.signInFor("host")) || this.isLive) return;
       const sessionId = await this.$dialog.prompt(
         "Enter a channel number / name for your session",
         generateSessionId(),
@@ -415,6 +475,7 @@ export default {
     },
     async joinSession() {
       if (this.isLive) return this.leaveSession();
+      if (!(await this.signInFor("join")) || this.isLive) return;
       let sessionId = await this.$dialog.prompt(
         "Enter the channel number / name of the session you want to join",
       );

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { mountWithGame } from "../../helpers/game.ts";
+import { signIn } from "../../helpers/account.ts";
 import { parseSessionId } from "@/game/session.ts";
 import {
   generateSessionId,
@@ -56,6 +57,7 @@ describe("generateSessionId (#5)", () => {
       .spyOn(dialog, "prompt")
       .mockImplementation(async (message, defaultValue) => defaultValue);
     const { wrapper } = mountWithGame(Menu);
+    signIn(); // hosting needs an account
     // the live session (unconfigured in tests) rejects; that only shows a toast
     await wrapper.vm.hostSession();
     const offered = prompt.mock.calls[0][1];
