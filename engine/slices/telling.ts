@@ -1,4 +1,13 @@
-import { reject, requireMember, storyteller, type Slice } from "../core.ts";
+import {
+  command,
+  MAX_SEATS,
+  reject,
+  requireMember,
+  storyteller,
+  validId,
+  type Slice,
+} from "../core.ts";
+import { nullable, optional, record } from "../validate.ts";
 import { seatOf } from "../state.ts";
 import type { MemberId, RoleId, SeatId } from "../types.ts";
 
@@ -17,15 +26,19 @@ export const tellingSlice: Slice<TellingCommand> = {
   // player is told something else. Never automatic: grimoire edits after this
   // don't reach players until characters are sent again.
   sendCharacters: {
+    validate: command("sendCharacters", {
+      overrides: optional(
+        record(validId, nullable(validId), { maxKeys: MAX_SEATS }),
+      ),
+    }),
     allowed: storyteller,
     apply({ draft, command: { overrides = {} }, effects }) {
       for (const seat of draft.public.seats) {
         const occupant = draft.public.seatsById[seat].occupant;
         if (!occupant) continue;
-        const roleId =
-          seat in overrides
-            ? overrides[seat]
-            : draft.grimoire.roles[seat]?.roleId ?? null;
+        const roleId = Object.hasOwn(overrides, seat)
+          ? overrides[seat]
+          : draft.grimoire.roles[seat]?.roleId ?? null;
         draft.told[occupant] = { roleId };
         effects.push({ type: "notify", to: occupant, reason: "characterSent" });
       }
@@ -39,6 +52,10 @@ export const tellingSlice: Slice<TellingCommand> = {
 
   // Tells one seated player their character (or nothing, with null).
   tellPlayer: {
+    validate: command("tellPlayer", {
+      member: validId,
+      roleId: nullable(validId),
+    }),
     allowed: storyteller,
     apply({ draft, command: { member, roleId }, effects }) {
       requireMember(draft, member);
@@ -49,6 +66,7 @@ export const tellingSlice: Slice<TellingCommand> = {
   },
 
   clearTold: {
+    validate: command("clearTold", {}),
     allowed: storyteller,
     apply({ draft }) {
       draft.told = {};

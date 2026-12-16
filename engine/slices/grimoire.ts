@@ -1,5 +1,25 @@
-import { reject, requireSeat, storyteller, type Slice } from "../core.ts";
+import {
+  alignment,
+  command,
+  MAX_REMINDERS,
+  MAX_SEATS,
+  MAX_TEXT,
+  reject,
+  requireSeat,
+  storyteller,
+  validId,
+  type Slice,
+} from "../core.ts";
 import { isTraveller } from "../scripts.ts";
+import {
+  boolean,
+  integer,
+  literal,
+  nullable,
+  object,
+  record,
+  string,
+} from "../validate.ts";
 import type {
   Alignment,
   GameState,
@@ -38,8 +58,18 @@ export type GrimoireCommand =
   // the host picks random or mock assignments and passes them in
   | { type: "assignRoles"; roles: Record<SeatId, RoleId> };
 
+/** A reminder token (also used by notebooks). */
+export const reminder = object({
+  roleId: validId,
+  text: string({ max: MAX_TEXT }),
+});
+
 export const grimoireSlice: Slice<GrimoireCommand> = {
   assignRole: {
+    validate: command("assignRole", {
+      seat: validId,
+      roleId: nullable(validId),
+    }),
     allowed: storyteller,
     apply({ draft, command: { seat, roleId } }) {
       requireSeat(draft, seat);
@@ -48,14 +78,21 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
   },
 
   addReminder: {
+    validate: command("addReminder", { seat: validId, reminder }),
     allowed: storyteller,
     apply({ draft, command: { seat, reminder } }) {
       requireSeat(draft, seat);
-      (draft.grimoire.reminders[seat] ??= []).push(reminder);
+      const reminders = (draft.grimoire.reminders[seat] ??= []);
+      if (reminders.length >= MAX_REMINDERS) reject("too many reminders");
+      reminders.push(reminder);
     },
   },
 
   removeReminder: {
+    validate: command("removeReminder", {
+      seat: validId,
+      index: integer({ min: 0, max: MAX_REMINDERS - 1 }),
+    }),
     allowed: storyteller,
     apply({ draft, command: { seat, index } }) {
       requireSeat(draft, seat);
@@ -68,6 +105,7 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
   },
 
   setAlignment: {
+    validate: command("setAlignment", { seat: validId, alignment }),
     allowed: storyteller,
     apply({ draft, command: { seat, alignment } }) {
       requireSeat(draft, seat);
@@ -79,6 +117,10 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
   },
 
   setBluff: {
+    validate: command("setBluff", {
+      index: literal(0, 1, 2),
+      roleId: nullable(validId),
+    }),
     allowed: storyteller,
     apply({ draft, command: { index, roleId } }) {
       if (![0, 1, 2].includes(index)) reject("no such bluff");
@@ -87,6 +129,11 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
   },
 
   setNightResponded: {
+    validate: command("setNightResponded", {
+      seat: validId,
+      roleId: validId,
+      responded: boolean,
+    }),
     allowed: storyteller,
     apply({ draft, command: { seat, roleId, responded } }) {
       requireSeat(draft, seat);
@@ -96,6 +143,7 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
 
   // Mirrors the storyteller branch of clearRoles in store/modules/players.js.
   clearRoles: {
+    validate: command("clearRoles", {}),
     allowed: storyteller,
     apply({ draft }) {
       draft.grimoire.roles = {};
@@ -113,6 +161,9 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
   },
 
   assignRoles: {
+    validate: command("assignRoles", {
+      roles: record(validId, validId, { maxKeys: MAX_SEATS }),
+    }),
     allowed: storyteller,
     apply({ draft, command: { roles } }) {
       const entries = Object.entries(roles);

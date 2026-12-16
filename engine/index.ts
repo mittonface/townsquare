@@ -1,4 +1,4 @@
-export { apply, MAX_SEATS } from "./apply.ts";
+export { apply, validateCommand, MAX_SEATS } from "./apply.ts";
 export { view } from "./view.ts";
 export { permissions, isAllowed } from "./permissions.ts";
 export { createGame, seatDisplayName } from "./state.ts";

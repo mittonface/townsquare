@@ -53,7 +53,7 @@ function ballotsFor(
   // secret vote: a player sees only their own seat's vote
   const mySeat = viewer ? seatOf(state, viewer) : undefined;
   const votes: Ballots["votes"] = {};
-  if (mySeat && mySeat in state.ballots.votes) {
+  if (mySeat && Object.hasOwn(state.ballots.votes, mySeat)) {
     votes[mySeat] = state.ballots.votes[mySeat];
   }
   return { votes };
@@ -72,7 +72,7 @@ function toldFor(
   kind: MemberKind,
 ): Record<MemberId, ToldInfo> {
   if (kind === "storyteller") return copy(state.told);
-  if (kind === "player" && viewer && viewer in state.told) {
+  if (kind === "player" && viewer && Object.hasOwn(state.told, viewer)) {
     return { [viewer]: copy(state.told[viewer]) };
   }
   return {};
@@ -83,7 +83,7 @@ function notebookFor(
   state: GameState,
   viewer: MemberId | null,
 ): Notebook | null {
-  return viewer && viewer in state.notebooks
+  return viewer && Object.hasOwn(state.notebooks, viewer)
     ? copy(state.notebooks[viewer])
     : null;
 }
