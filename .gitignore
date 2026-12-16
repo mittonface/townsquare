@@ -4,4 +4,6 @@ dist
 tmp
 *.pem
 .DS_Store
-src/assets/icons
+src/assets/iconscoverage
+test-results
+playwright-report
