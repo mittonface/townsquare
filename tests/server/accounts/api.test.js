@@ -624,12 +624,26 @@ describeDb("accounts API", () => {
       ["blank", "   "],
       ["41 characters", "x".repeat(41)],
       ["a newline", "a\nb"],
+      ["invisible (the Hangul filler)", "ㅤ"],
+      ["a zero-width space", "Ann​"],
     ])("refuses a display name that is %s", async (_, displayName) => {
       const res = await api("POST", "/api/register", {
         body: { email: uniqueEmail(), password: PASSWORD, displayName },
       });
       expect(res.status).toBe(400);
       expect(res.json.error).toBe("invalid_display_name");
+    });
+
+    it("refuses an invisible or bidi display name on a rename too", async () => {
+      const { token } = await register(server);
+      for (const displayName of ["⠀", "‮Ann", "A‍nn"]) {
+        const res = await api("PATCH", "/api/me", {
+          body: { displayName },
+          cookie: token,
+        });
+        expect(res.status).toBe(400);
+        expect(res.json.error).toBe("invalid_display_name");
+      }
     });
 
     it("answers 404 for unknown endpoints and 405 for wrong methods", async () => {
