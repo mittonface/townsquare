@@ -792,6 +792,18 @@ const cases: Cases = {
     valid: [{ type: "stepDown" }],
     invalid: [{ type: "stepDown", member: "st" }],
   },
+  openStorytellerClaims: {
+    valid: [{ type: "openStorytellerClaims" }],
+    invalid: [{ type: "openStorytellerClaims", open: true }],
+  },
+  closeStorytellerClaims: {
+    valid: [{ type: "closeStorytellerClaims" }],
+    invalid: [{ type: "closeStorytellerClaims", member: "st" }],
+  },
+  claimStoryteller: {
+    valid: [{ type: "claimStoryteller" }],
+    invalid: [{ type: "claimStoryteller", member: MEMBER }],
+  },
   // game
   importGame: {
     valid: [

@@ -45,6 +45,18 @@ offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
 | `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
+| `storytellerChanged` | Someone became a storyteller (promoted, or claiming the role). Public; the server logs it. Clients show `public.storytellerNotice`, which carries the same news |
+
+### Claiming the storyteller role
+
+When no storyteller is left (ADR 0001 §3), the host (not the engine: it has no clock) starts a
+grace timer once no storyteller is connected. If none is back when it fires, it sends
+`openStorytellerClaims` as `system`; a storyteller reconnecting makes it send
+`closeStorytellerClaims`. Claims count as open only while `public.claimsOpen` is set **and** no
+storyteller is connected (`storytellerClaimsOpen`), so a returning storyteller closes them at
+once. The first player or spectator to send `claimStoryteller` becomes a storyteller and sees the
+whole grimoire (by design); a player leaves their seat, and `public.storytellerNotice` tells
+everyone who claimed it.
 
 ### Names
 
@@ -67,7 +79,7 @@ can rename anyone.
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
 | `endgame` | `revealGrimoire`, `endGame`, `resetGame` |
 | `notebook` | `saveNotebook` |
-| `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown` |
+| `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
 
 ### Voting rules
