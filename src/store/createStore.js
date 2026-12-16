@@ -209,6 +209,11 @@ export const createStore = ({ plugins = [] } = {}) =>
       rolesJSONbyId: () => rolesJSONbyId,
     },
     mutations: {
+      // copies the Pinia UI store in; see src/stores/vuexUiSync.js
+      syncUi({ grimoire, modals }, { modals: openModals, ...fields } = {}) {
+        Object.assign(grimoire, fields);
+        if (openModals) Object.assign(modals, openModals);
+      },
       setZoom: set("zoom"),
       setBackground: set("background"),
       toggleMuted: toggle("isMuted"),
