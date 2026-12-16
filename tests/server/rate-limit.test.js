@@ -63,9 +63,12 @@ describe("rate limit", () => {
 
   // Bug: the spam close uses code 1000, which the client treats as an
   // intentional close and does not reconnect (#36)
-  it.fails("closes with a non-1000 application close code", async () => {
-    const a = await server.connect(channel(), "alice");
-    const { code } = await spam(a, BUDGET * 4);
-    expect(code).not.toBe(1000);
-  });
+  it.fails(
+    "closes with a non-1000 application close code [known bug #36]",
+    async () => {
+      const a = await server.connect(channel(), "alice");
+      const { code } = await spam(a, BUDGET * 4);
+      expect(code).not.toBe(1000);
+    },
+  );
 });

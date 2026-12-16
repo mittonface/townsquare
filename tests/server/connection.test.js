@@ -44,7 +44,7 @@ describe("origin check", () => {
     "https://clocktower.live.evil.com",
     "http://localhost.attacker.net",
     "https://evil.github.io.example.com",
-  ])("rejects look-alike origin %s", async (origin) => {
+  ])("rejects look-alike origin %s [known bug #6]", async (origin) => {
     await expect(
       server.connect(channel(), "player", { origin }),
     ).rejects.toThrow(/handshake rejected: 401/);
@@ -84,7 +84,7 @@ describe("host", () => {
   // Bug: "host" has no secret, so anyone can take over the storyteller seat
   // while the real host is reconnecting (#3)
   it.fails(
-    "rejects a host with a different secret after the first host drops",
+    "rejects a host with a different secret after the first host drops [known bug #3]",
     async () => {
       const ch = channel();
       const first = await server.connect(ch, "host", { secret: "real-host" });

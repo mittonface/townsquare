@@ -1,5 +1,10 @@
 # Release Notes
 
+### Unreleased
+- Added automated tests: Vitest unit, data and WebSocket server tests, plus Playwright multiplayer tests
+- Added a CI workflow that runs lint and all tests on PRs and posts a summary comment
+- The WebSocket URL (`VUE_APP_WS_URL`) and server port (`PORT`) can now be set through environment variables
+
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON
 - Improved consistency of night order overlay when only one of the firstNight and otherNight lists are provided in the JSON

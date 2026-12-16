@@ -123,7 +123,7 @@ describe("toggleNight", () => {
   // Bug #12: the guard is inverted (`if (!session.isSpectator) return;`), so
   // the storyteller never records night numbers or durations.
   it.fails(
-    "records night number and night_end duration for the storyteller",
+    "records night number and night_end duration for the storyteller [known bug #12]",
     () => {
       const store = createTestStore();
       store.commit("session/setSpectator", false);
@@ -148,14 +148,17 @@ describe("toggleNight", () => {
   );
 
   // Bug #12: every spectator records and sends duplicate analytics instead.
-  it.fails("does not record nights or send analytics for spectators", () => {
-    const store = createTestStore();
-    store.commit("session/setSpectator", true);
-    store.commit("toggleNight", true);
-    vi.advanceTimersByTime(60000);
-    store.commit("toggleNight", false);
-    store.commit("toggleNight", true);
-    expect(store.state.grimoire.nightNumber).toBe(0);
-    expect(globalThis.gtag).not.toHaveBeenCalled();
-  });
+  it.fails(
+    "does not record nights or send analytics for spectators [known bug #12]",
+    () => {
+      const store = createTestStore();
+      store.commit("session/setSpectator", true);
+      store.commit("toggleNight", true);
+      vi.advanceTimersByTime(60000);
+      store.commit("toggleNight", false);
+      store.commit("toggleNight", true);
+      expect(store.state.grimoire.nightNumber).toBe(0);
+      expect(globalThis.gtag).not.toHaveBeenCalled();
+    },
+  );
 });

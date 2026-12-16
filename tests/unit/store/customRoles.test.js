@@ -49,7 +49,7 @@ describe("setCustomRoles", () => {
   // bare string id is treated as a numeric-key-encoded role (string indices
   // are truthy) and silently dropped. Every current caller wraps ids in
   // { id } first, so this is a doc/impl mismatch rather than a live bug.
-  it.fails("accepts bare string ids as documented", () => {
+  it.fails("accepts bare string ids as documented [known bug #41]", () => {
     const store = createTestStore();
     store.commit("setCustomRoles", ["washerwoman", "imp"]);
     expect([...store.state.roles.keys()].sort()).toEqual([
@@ -257,7 +257,7 @@ describe("setCustomRoles", () => {
   // homebrew role (or a player receiving the host's edited script) keeps the
   // stale name/ability.
   it.fails(
-    "replaces a previously loaded custom role with the new definition",
+    "replaces a previously loaded custom role with the new definition [known bug #41]",
     () => {
       const store = createTestStore();
       const v1 = {
@@ -409,7 +409,7 @@ describe("custom script round trip (host -> player wire format)", () => {
   // Bug: customRolesStripped only keeps keys of the base customRole object,
   // so a custom role's `jinxes` (and `special`, `flavor`) never reach players;
   // the ReferenceModal shows players no homebrew jinxes.
-  it.fails("player receives custom role jinxes", () => {
+  it.fails("player receives custom role jinxes [known bug #40]", () => {
     const { host, player } = roundTrip();
     const hostJinxes = host.state.roles.get("customseer").jinxes;
     expect(hostJinxes.get("imp")).toBeTruthy();

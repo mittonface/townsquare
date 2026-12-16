@@ -73,12 +73,15 @@ describe("persistence hydration", () => {
   });
 
   // Bug: corrupt JSON in localStorage throws while creating the store (#13)
-  it.fails("survives corrupt players JSON and removes the bad key", () => {
-    localStorage.setItem("players", "{bad");
-    const store = storeFromStorage();
-    expect(store.state.players.players).toEqual([]);
-    expect(localStorage.getItem("players")).toBeNull();
-  });
+  it.fails(
+    "survives corrupt players JSON and removes the bad key [known bug #13]",
+    () => {
+      localStorage.setItem("players", "{bad");
+      const store = storeFromStorage();
+      expect(store.state.players.players).toEqual([]);
+      expect(localStorage.getItem("players")).toBeNull();
+    },
+  );
 });
 
 describe("persistence write-back", () => {

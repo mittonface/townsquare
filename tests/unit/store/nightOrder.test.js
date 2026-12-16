@@ -296,14 +296,17 @@ describe("players/nightOrder getter", () => {
     // the values another store last wrote. Results are only correct because
     // every evaluation rewrites them first. GameStateModal has to delete them
     // before export.
-    it.fails("does not leak night positions onto shared role objects", () => {
-      const { a, b } = setup();
-      orderById(a);
-      const washerwomanInA = official(a, "washerwoman").firstNightInEdition;
-      orderById(b);
-      expect(official(a, "washerwoman").firstNightInEdition).toBe(
-        washerwomanInA,
-      );
-    });
+    it.fails(
+      "does not leak night positions onto shared role objects [known bug #41]",
+      () => {
+        const { a, b } = setup();
+        orderById(a);
+        const washerwomanInA = official(a, "washerwoman").firstNightInEdition;
+        orderById(b);
+        expect(official(a, "washerwoman").firstNightInEdition).toBe(
+          washerwomanInA,
+        );
+      },
+    );
   });
 });

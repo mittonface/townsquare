@@ -30,13 +30,16 @@ describe("players mutations", () => {
   // Bug: new players spread a shared NEWPLAYER, so reminders/role/hasResponded
   // are the same object for every player (latent: the nightOrder getter
   // already mutates player.role in place, which pollutes all unassigned players).
-  it.fails("does not share nested objects between added players", () => {
-    const store = storeWith("A", "B");
-    const [a, b] = store.state.players.players;
-    expect(a.reminders).not.toBe(b.reminders);
-    expect(a.role).not.toBe(b.role);
-    expect(a.hasResponded).not.toBe(b.hasResponded);
-  });
+  it.fails(
+    "does not share nested objects between added players [known bug #41]",
+    () => {
+      const store = storeWith("A", "B");
+      const [a, b] = store.state.players.players;
+      expect(a.reminders).not.toBe(b.reminders);
+      expect(a.role).not.toBe(b.role);
+      expect(a.hasResponded).not.toBe(b.hasResponded);
+    },
+  );
 
   it("update sets a property on the given player", () => {
     const store = storeWith("A", "B");

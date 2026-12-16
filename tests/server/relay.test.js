@@ -158,7 +158,7 @@ describe("sender identity", () => {
   // Bug: the server relays host-only commands from any player, so a player
   // can impersonate the storyteller (#1)
   it.fails.each(["gs", "edition", "player", "clear"])(
-    "does not relay host-only command %s from a non-host",
+    "does not relay host-only command %s from a non-host [known bug #1]",
     async (command) => {
       const ch = channel();
       await server.connect(ch, "host");
@@ -174,15 +174,18 @@ describe("sender identity", () => {
 describe("oversized messages", () => {
   // Bug: no maxPayload is set, so ws@7's 100 MiB default lets huge
   // messages through and fans them out to the whole channel (#6)
-  it.fails("rejects messages over 1 MiB instead of relaying them", async () => {
-    const ch = channel();
-    const sender = await server.connect(ch, "alice");
-    const receiver = await server.connect(ch, "bob");
-    sender.send("chat", "x".repeat(1024 * 1024 + 1));
-    const outcome = await Promise.race([
-      sender.closed.then(() => "closed"),
-      receiver.next(() => true, 5000).then(() => "relayed"),
-    ]);
-    expect(outcome).toBe("closed");
-  });
+  it.fails(
+    "rejects messages over 1 MiB instead of relaying them [known bug #6]",
+    async () => {
+      const ch = channel();
+      const sender = await server.connect(ch, "alice");
+      const receiver = await server.connect(ch, "bob");
+      sender.send("chat", "x".repeat(1024 * 1024 + 1));
+      const outcome = await Promise.race([
+        sender.closed.then(() => "closed"),
+        receiver.next(() => true, 5000).then(() => "relayed"),
+      ]);
+      expect(outcome).toBe("closed");
+    },
+  );
 });
