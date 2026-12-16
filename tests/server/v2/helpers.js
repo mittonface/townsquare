@@ -1,0 +1,188 @@
+// Helpers for black-box tests of the /v2/<session> engine protocol: a real
+// server on a free port and real ws clients. See engine/protocol.ts.
+import { createRequire } from "node:module";
+import WebSocket from "ws";
+import { ALLOWED_ORIGIN, makePlayerIdentity, silentLogger } from "../helpers";
+
+const require = createRequire(import.meta.url);
+const { createServer } = require("../../../server/server.js");
+
+export { makePlayerIdentity };
+
+/** A fresh member credential: { id, secret }. */
+export async function makeMember() {
+  const { playerId, playerSecret } = await makePlayerIdentity();
+  return { id: playerId, secret: playerSecret };
+}
+
+/**
+ * Start a server; returns { url, connect, join, stop, server }.
+ * Options go to createServer().
+ */
+export async function startV2Server(options = {}) {
+  const server = await createServer({
+    logger: silentLogger,
+    ...options,
+    port: 0,
+  });
+  const base = `ws://127.0.0.1:${server.port}/v2/`;
+  const clients = new Set();
+
+  async function connect(session) {
+    const client = createClient(base + encodeURIComponent(session));
+    clients.add(client);
+    await client.opened;
+    return client;
+  }
+
+  return {
+    server,
+    port: server.port,
+    connect,
+    /**
+     * Connect and join. Resolves with the client once its welcome and first
+     * view have arrived. `member` defaults to a new identity.
+     */
+    async join(session, as, { member, name = as } = {}) {
+      const credential = member || (await makeMember());
+      const client = await connect(session);
+      client.member = credential;
+      client.send({
+        t: "join",
+        member: { ...credential, name },
+        as,
+      });
+      const first = await client.next((m) => m.t !== "pong");
+      if (first.t !== "welcome") {
+        throw Object.assign(new Error(`join failed: ${first.code}`), {
+          reply: first,
+        });
+      }
+      client.me = first.me;
+      await client.next((m) => m.t === "view");
+      return client;
+    },
+    async stop() {
+      for (const c of clients) c.ws.terminate();
+      await server.close();
+    },
+  };
+}
+
+let nextCommandId = 1;
+
+function createClient(target) {
+  const ws = new WebSocket(target, { origin: ALLOWED_ORIGIN });
+  const raw = []; // every text frame received, for leak checks
+  const queue = [];
+  const waiters = [];
+  let lastView = null;
+  let closeResolve;
+  const closed = new Promise((r) => (closeResolve = r));
+  const opened = new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("unexpected-response", (req, res) =>
+      reject(new Error(`handshake rejected: ${res.statusCode}`)),
+    );
+    ws.once("error", reject);
+  });
+  opened.catch(() => {});
+
+  ws.on("message", (data) => {
+    const text = data.toString();
+    raw.push(text);
+    const msg = JSON.parse(text);
+    if (msg.t === "view") lastView = msg.view;
+    const i = waiters.findIndex((w) => w.predicate(msg));
+    if (i >= 0) {
+      const [w] = waiters.splice(i, 1);
+      clearTimeout(w.timer);
+      w.resolve(msg);
+    } else {
+      queue.push(msg);
+    }
+  });
+  ws.on("error", () => {});
+  ws.on("close", (code, reason) =>
+    closeResolve({ code, reason: reason.toString() }),
+  );
+
+  const client = {
+    ws,
+    opened,
+    closed,
+    raw,
+    get view() {
+      return lastView;
+    },
+    send(message) {
+      ws.send(typeof message === "string" ? message : JSON.stringify(message));
+    },
+    /** First queued or future message matching predicate. */
+    next(predicate = () => true, timeout = 3000) {
+      const i = queue.findIndex(predicate);
+      if (i >= 0) return Promise.resolve(queue.splice(i, 1)[0]);
+      return new Promise((resolve, reject) => {
+        const w = { predicate, resolve };
+        w.timer = setTimeout(() => {
+          waiters.splice(waiters.indexOf(w), 1);
+          reject(new Error(`timed out waiting for a message on ${target}`));
+        }, timeout);
+        waiters.push(w);
+      });
+    },
+    /** Send a command; resolves with its result message. */
+    async command(command) {
+      const id = nextCommandId++;
+      client.send({ t: "command", id, command });
+      return client.next((m) => m.t === "result" && m.id === id);
+    },
+    /** Send a command that must succeed; resolves with the new view. */
+    async must(command) {
+      const result = await client.command(command);
+      if (!result.ok) {
+        throw new Error(`${command.type} rejected: ${result.error}`);
+      }
+      return lastView;
+    },
+    /** Resolve with the first view (already received or future) matching. */
+    async viewWhere(predicate, timeout) {
+      if (lastView && predicate(lastView)) return lastView;
+      const msg = await client.next(
+        (m) => m.t === "view" && predicate(m.view),
+        timeout,
+      );
+      return msg.view;
+    },
+    /** Resolve once a view at or past `version` has arrived. */
+    viewAt(version, timeout) {
+      return client.viewWhere((v) => v.version >= version, timeout);
+    },
+    close() {
+      ws.close();
+      return closed;
+    },
+  };
+  return client;
+}
+
+/** Resolve after ms milliseconds. */
+export const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A storyteller, two seated players (a, b) and a spectator in `session`.
+ * Returns { st, a, b, spec, seats: [seatA, seatB] } once everyone has the
+ * latest view.
+ */
+export async function seatedGame(srv, session) {
+  const st = await srv.join(session, "storyteller", { name: "Storyteller" });
+  const a = await srv.join(session, "player", { name: "Alice" });
+  const b = await srv.join(session, "player", { name: "Bob" });
+  const spec = await srv.join(session, "spectator", { name: "SPEC-NAME" });
+  const view = await st.must({ type: "addSeats", count: 2 });
+  const seats = view.public.seats;
+  await a.must({ type: "claimSeat", seat: seats[0] });
+  const last = await b.must({ type: "claimSeat", seat: seats[1] });
+  await Promise.all([st, a, b, spec].map((c) => c.viewAt(last.version)));
+  return { st, a, b, spec, seats };
+}

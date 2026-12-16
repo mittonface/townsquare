@@ -61,6 +61,7 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
         "RATE_LIMIT_PER_SECOND",
       ),
     }),
+    sessionTtl: number(env.SESSION_TTL, undefined, "SESSION_TTL"),
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };

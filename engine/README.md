@@ -27,6 +27,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `votes.ts` | Vote order maths |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
+| `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
 | `nightOrder.ts` | `nightOrder(state)` (the night sheet) and `nightNumbers` (grimoire badges); pure |
 
 ### Names

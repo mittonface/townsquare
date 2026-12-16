@@ -6,14 +6,13 @@
  * The objects here are fresh copies, frozen, so nothing (not even the old
  * Vuex store, which mutates the raw JSON) can change them through the engine.
  *
- * The JSON imports have no `with { type: "json" }` attribute yet because the
- * pinned Prettier can't parse it; Vite, Vitest and tsc don't need it, but
- * running the engine under plain Node (step 2) will.
+ * The JSON imports carry `with { type: "json" }` so plain Node (the live
+ * session server) can load them; Vite, Vitest and tsc accept it too.
  */
-import editionsJSON from "./editions.json";
-import jinxesJSON from "./jinxes.json";
-import nightsheetJSON from "./nightsheet.json";
-import rolesJSON from "./roles.json";
+import editionsJSON from "./editions.json" with { type: "json" };
+import jinxesJSON from "./jinxes.json" with { type: "json" };
+import nightsheetJSON from "./nightsheet.json" with { type: "json" };
+import rolesJSON from "./roles.json" with { type: "json" };
 import type {
   EditionMeta,
   Jinx,
