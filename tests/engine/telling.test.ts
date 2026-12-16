@@ -33,3 +33,36 @@ describe("telling players their characters", () => {
     expect(view(s, "p1").told).toEqual({ p1: { roleId: "imp" } });
   });
 });
+
+describe("telling one player or clearing", () => {
+  it("tells a single seated player and notifies them", () => {
+    const s = seatedGame();
+    const result = apply(s, as("st"), {
+      type: "tellPlayer",
+      member: "p2",
+      roleId: "chef",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.told).toEqual({ p2: { roleId: "chef" } });
+    expect(result.effects).toEqual([
+      { type: "notify", to: "p2", reason: "characterSent" },
+    ]);
+  });
+
+  it("refuses unseated or unknown members", () => {
+    const s = seatedGame();
+    for (const member of ["spec", "nobody"]) {
+      expect(
+        apply(s, as("st"), { type: "tellPlayer", member, roleId: "chef" }).ok,
+      ).toBe(false);
+    }
+  });
+
+  it("clears everything players were told", () => {
+    let s = must(seatedGame(), as("st"), { type: "sendCharacters" });
+    s = must(s, as("st"), { type: "clearTold" });
+    expect(s.told).toEqual({});
+    expect(view(s, "p1").told).toEqual({});
+  });
+});

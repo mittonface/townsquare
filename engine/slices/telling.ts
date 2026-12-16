@@ -1,11 +1,15 @@
-import { storyteller, type Slice } from "../core.ts";
-import type { RoleId, SeatId } from "../types.ts";
+import { reject, requireMember, storyteller, type Slice } from "../core.ts";
+import { seatOf } from "../state.ts";
+import type { MemberId, RoleId, SeatId } from "../types.ts";
 
 /** Telling players what they are. */
-export type TellingCommand = {
-  type: "sendCharacters";
-  overrides?: Record<SeatId, RoleId | null>;
-};
+export type TellingCommand =
+  | {
+      type: "sendCharacters";
+      overrides?: Record<SeatId, RoleId | null>;
+    }
+  | { type: "tellPlayer"; member: MemberId; roleId: RoleId | null }
+  | { type: "clearTold" };
 
 export const tellingSlice: Slice<TellingCommand> = {
   // Copies each seated player's character from the grimoire into what that
@@ -30,6 +34,24 @@ export const tellingSlice: Slice<TellingCommand> = {
         event: "send_roles",
         params: { player_count: draft.public.seats.length },
       });
+    },
+  },
+
+  // Tells one seated player their character (or nothing, with null).
+  tellPlayer: {
+    allowed: storyteller,
+    apply({ draft, command: { member, roleId }, effects }) {
+      requireMember(draft, member);
+      if (!seatOf(draft, member)) reject("that member isn't seated");
+      draft.told[member] = { roleId };
+      effects.push({ type: "notify", to: member, reason: "characterSent" });
+    },
+  },
+
+  clearTold: {
+    allowed: storyteller,
+    apply({ draft }) {
+      draft.told = {};
     },
   },
 };
