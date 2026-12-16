@@ -1,6 +1,6 @@
 # ADR 0002: Player accounts, identity and the Postgres datastore
 
-- **Status:** Proposed (2026-12-16)
+- **Status:** Accepted (2026-12-16)
 - **Date:** 2026-12-16
 - **Supersedes in part:** [ADR 0001](0001-server-responsibilities-and-voice.md) section 4
   (identity as a per-browser secret, the "move to another device" link, the DynamoDB/Redis store)
@@ -42,7 +42,6 @@ flowchart LR
     GS[HTTP API + /v2 hub<br/>engine host]
   end
   GS -- "accounts, auth sessions,<br/>live state, history" --> PG[(RDS Postgres)]
-  GS -- "verify / reset mail" --> SES[AWS SES]
 ```
 
 ### 1. Data model
@@ -52,9 +51,8 @@ One database, plain SQL. Ids are UUIDs (`gen_random_uuid()`), which fit the engi
 
 | Table | Columns (main ones) | Written when |
 | --- | --- | --- |
-| `accounts` | `id` uuid PK, `email` (as typed, for sending), `email_normalized` **unique**, `email_verified_at`, `password_hash` (argon2id PHC string), `display_name`, `notebook_key` (wrapped, §6), `notebook_salt`, `created_at`, `updated_at` | Register; profile, email or password change |
-| `auth_sessions` | `token_hash` bytea PK (SHA-256 of the cookie token), `account_id` FK `ON DELETE CASCADE`, `created_at`, `last_seen_at`, `expires_at`, `user_agent` (truncated) | Login; `last_seen_at` at most once an hour; deleted on logout, password change (other sessions) and expiry |
-| `email_tokens` | `token_hash` PK, `account_id` FK cascade, `purpose` (`verify` / `reset`), `expires_at`, `used_at` | Registration, resend, reset request (only if §3 is accepted) |
+| `accounts` | `id` uuid PK, `email` (as typed), `email_normalized` **unique**, `password_hash` (argon2id PHC string), `display_name`, `created_at`, `updated_at` | Register; profile or password change |
+| `auth_sessions` | `token_hash` bytea PK (SHA-256 of the cookie token), `account_id` FK `ON DELETE CASCADE`, `created_at`, `last_seen_at`, `expires_at`, `user_agent` (truncated) | Login; `last_seen_at` at most once an hour; deleted on logout, password change (other sessions), operator reset and expiry |
 | `login_throttle` | `key` text PK (`email:<normalized>` or `ip:<addr>`), `failures`, `locked_until`, `updated_at` | Every failed login; cleared on success; swept daily |
 | `live_sessions` | `id` uuid PK, `name` text **unique** (the `/v2/<name>` path), `state` jsonb (engine `GameState`), `version` int, `expires_at` (null while anyone is connected), `updated_at` | Replaces `SessionStore`: upserted after each change, deleted on expiry |
 | `games` | `id` uuid PK, `live_session_id`, `game_number`, `started_at`, `ended_at`, `winner` (`good`/`evil`), `edition_id`, `script_name`, `script` jsonb (custom definitions only), unique (`live_session_id`, `game_number`) | Once, at `endGame` (below) |
@@ -96,26 +94,22 @@ recorded in `schema_migrations`. Forward-only; no ORM, no migration framework. I
 | Memory | At most **4 concurrent hashes** per task (a semaphore); excess logins wait. That bounds memory at 256 MiB and makes the endpoint a poor amplifier for DoS. |
 | Email | Trim, Unicode NFC, **lowercase the whole address**, check `x@y.z` shape and ≤ 254 characters. `email_normalized` is unique. No provider-specific rules (Gmail dots, `+tags`). |
 | Password rules | NIST SP 800-63B style: **8–128 characters**, any Unicode (NFC-normalised), **no composition rules**, refused if it is in a bundled list of the 10k most common passwords or equals the email. |
-| Rate limits | Login: per IP 10/min (burst 20); per email 5 failures, then a lock of 1 min doubling to at most 15 min. **No permanent lockout** (it would let anyone lock a victim out). Register and reset requests: per IP 5/hour. One task means counters could live in memory, but `login_throttle` survives deploys and works with more tasks. |
+| Rate limits | Login: per IP 10/min (burst 20); per email 5 failures, then a lock of 1 min doubling to at most 15 min. **No permanent lockout** (it would let anyone lock a victim out). Register: per IP 5/hour. One task means counters could live in memory, but `login_throttle` survives deploys and works with more tasks. |
 | No account oracle | Login answers "Incorrect email or password" either way, and for an unknown email **still verifies against a dummy hash** with the same parameters, so timing matches. Throttling is keyed by the **normalised email, whether or not an account exists**, and a lock returns the same 429 for both. |
-| Registration oracle | Registering an existing email can't say "already registered" without revealing the account. With email verification (§3) registration always says "check your inbox" and the existing owner gets a "you already have an account" email. Without it, registration necessarily reveals existence; we accept that and rely on the IP limit. |
-| Password change | Needs the current password; revokes every other auth session; re-wraps the notebook key (§6). |
+| Registration oracle | Registering an existing email necessarily reveals that the account exists (no email to send a quiet notice to); we accept that and rely on the IP limit. |
+| Password change | Needs the current password; revokes every other auth session. |
 
-### 3. Email verification and reset (question for the user)
+### 3. No email, and the operator reset
 
-**Recommendation: verify emails and support password reset by email**, sending through
-**AWS SES** from a domain we control (SPF/DKIM set up, SES out of the sandbox).
+**Decision: no email sending, verification or reset, for now.** There is no SES and no sending
+domain. The email is still the unique, normalised login; it is never mailed.
 
-- Without reset, a forgotten password loses the account and its history for good, and the only
-  fix is someone editing the database by hand.
-- Without verification, anyone can register someone else's address, which then can't be used by
-  its owner, and the registration oracle in §2 stays open.
-- Unverified accounts **can play** (no friction at the table); verification only gates
-  password reset and is shown as a reminder. Tokens: 32 random bytes, stored hashed, single use,
-  24 h for verification, 30 min for reset. A reset revokes every auth session.
-
-If "simple username/password" means no email at all, drop `email_tokens`, SES and phase 8; the
-email is still the unique login.
+- A forgotten password **can't be recovered by email.**
+- An **operator command-line tool** on the server sets a new password and revokes that account's
+  auth sessions: `node server/admin.js reset-password <email>` (reads `DATABASE_URL`, prompts for
+  or prints a new password). It runs on the task or against the database by someone with access.
+- Email features (verification, reset, notices) can be added later; the schema needs only a
+  verified flag and a tokens table then.
 
 ### 4. How the browser authenticates
 
@@ -123,14 +117,13 @@ email is still the unique login.
 
 | Endpoint | Notes |
 | --- | --- |
-| `POST /api/register` | `{ email, password, displayName }` → sets the cookie (or "check your inbox", §2) |
+| `POST /api/register` | `{ email, password, displayName }` → sets the cookie |
 | `POST /api/login` / `POST /api/logout` | Login sets the cookie; logout deletes the auth session |
-| `GET /api/me` | `{ id, email, emailVerified, displayName, notebook: { wrappedKey, salt } }`; 401 when logged out |
+| `GET /api/me` | `{ id, email, displayName }`; 401 when logged out |
 | `PATCH /api/me` | `{ displayName }`; also renames the member in every live session (§5) |
-| `POST /api/me/password` | `{ currentPassword, newPassword, notebookKey }` |
+| `POST /api/me/password` | `{ currentPassword, newPassword }` |
 | `GET /api/me/export` | §7 |
 | `DELETE /api/me` | `{ password }`; §7 |
-| `POST /api/verify-email`, `POST /api/password-reset`, `POST /api/password-reset/confirm` | Only with §3 |
 
 **Recommended: an httpOnly session cookie, with the app and API on the same origin.**
 
@@ -156,10 +149,10 @@ email is still the unique login.
 
 **Hosting.** GitHub Pages can't share a site with the API: `github.io` is on the public suffix
 list, so cookies to our API would be third-party, and blocked by Safari and Firefox by default.
-**Recommended: one hostname behind CloudFront**: the default behaviour serves the built app from
+**Decision: one hostname (`<your-domain>`, to be provided) behind CloudFront**: the default behaviour serves the built app from
 **S3**, and `/api/*` and `/v2/*` go to the game server's **ALB** (CloudFront forwards WebSockets).
 Same origin means no CORS, and the `VITE_WS_URL` becomes a relative path. The fallback is
-`app.<domain>` (CloudFront/S3) plus `api.<domain>` (ALB): same-site, so `SameSite` cookies still
+`app.<your-domain>` (CloudFront/S3) plus `api.<your-domain>` (ALB): same-site, so `SameSite` cookies still
 work, at the cost of CORS with credentials. Serving the app from the Node task was rejected: it
 couples UI deploys to server restarts, which drop every socket.
 
@@ -168,58 +161,44 @@ couples UI deploys to server restarts, which drop every socket.
 | Change | Detail |
 | --- | --- |
 | `MemberId` = account id | The server passes the authenticated account id to `addMember`. Ids are UUIDs; nothing else in the engine changes. |
-| Names come from the account | On join the server uses the account's display name. On `PATCH /api/me` it applies a `system` rename in every **live** session where the account is a member (an in-memory index of account → sessions). A stored session that isn't loaded is corrected on the next join. |
-| `setMemberName` | Becomes **`system`-only**: the host's way to apply a display name change. |
-| `setMyName`, `allowSelfNaming` | **Removed.** Renaming happens in account settings (reachable in-game), so it's always allowed, as #67 asks. `Seat.label` stays for seats nobody has claimed. *Question 2 asks whether storytellers should keep an in-game override.* |
+| Names come from the account | On join the server uses the account's display name (non-unique, max 40 characters). On `PATCH /api/me` it applies a `system` rename in every **live** session where the account is a member (an in-memory index of account → sessions). A stored session that isn't loaded is corrected on the next join. |
+| `setMemberName` | Becomes **`system`-only**: the host's way to apply a display name change. Neither players nor storytellers can call it. |
+| `setMyName`, `allowSelfNaming` | **Removed.** Renaming happens in account settings (reachable in-game), so it's always allowed, as #67 asks. `Seat.label` stays for seats nobody has claimed. Storytellers can't rename players. |
 | `endGame { winner }` | New, storyteller-only, in the `endgame` slice. Stores `public.result = { winner }` (public: everyone learns who won), emits `gameEnded { gameNumber }`. Only once per game; `resetGame` clears the result and increments a new `state.gameNumber`. It doesn't reveal the grimoire; `revealGrimoire` stays separate. |
 | `VoteRecord` member ids | Add `nominatorMember`, `nomineeMember` and `voterMembers` (who occupied the seats when the nomination ended), so history links votes to accounts even if seats are reassigned later, and `day` (the phase number). |
 | `removeMember { member }` | New, `system`-only: vacates their seat, deletes their `told`, notebook and requests. Used by account deletion (§7). |
+| Notebooks | The unused `{ encrypted }` notebook variant is **removed**; notebooks are plain (§6). |
 
 Every change follows the engine's "adding a command" checklist (validator, matrix row, arbitraries,
 tests, invariants), and the protocol version is bumped for the new `join`.
 
-### 6. Player notebooks with passwords
+### 6. Player notebooks
 
-ADR 0001 says the server can't read notebooks. **Today live notebooks are sent in plaintext**:
-the `{ encrypted }` form exists in the engine but no client uses it yet. Accounts give it a key:
-
-- At registration the browser generates a random 256-bit **notebook master key**, and wraps it
-  (AES-KW or AES-GCM) with a key derived **in the browser** by argon2id (WASM, e.g. `hash-wasm`;
-  m = 32 MiB, t = 3 to suit phones) from the password and a per-account `notebook_salt`. The server
-  stores only the wrapped key and the salt.
-- At login the browser gets them from `/api/me`, unwraps the master key, and keeps it as a
-  non-extractable `CryptoKey` in IndexedDB until logout. Each live session's notebook uses
-  AES-GCM with a key from HKDF(master key, `live_sessions.id`).
-- **Password change:** the browser re-wraps the same master key; old notebooks stay readable.
-- **Password reset:** the old password is gone, so the browser makes a **new master key**. Notebooks
-  of games in progress become unreadable and start empty. Notebooks only live as long as their
-  session (24 h once empty), so the loss is at most one game's notes. *Question 3.*
-- **Honest limit:** the server receives the password at login, so a deliberately malicious server
-  could derive the key. The guarantee becomes: the server never stores or logs anything that
-  decrypts a notebook, so a database leak, a backup or a server bug can't expose one. That fits
-  a trust-based game. (A Bitwarden-style split, where the server sees only a password-derived
-  hash, closes this gap but moves password rules and hashing into the browser; rejected as too
-  complex for game notes.)
+**Notebooks are stored plainly and protected by access control, not encryption.** `view()` sends
+a notebook only to its owner: not to storytellers, not to other players. Encryption would only
+protect notes from the server operator, at the cost of browser key handling and losing notes on
+a password reset. This **supersedes ADR 0001**'s claim that the server can't read notebooks.
+Notebooks live as long as their session (24 h once empty). The engine's unused `{ encrypted }`
+variant is removed, and the leak tests keep asserting that no one but the owner receives it.
 
 ### 7. Export and deletion
 
-**Export** (`GET /api/me/export`, a JSON download): the account (email, display name, created,
-verified), active auth sessions (created, last seen, user agent), and every game the account
+**Export** (`GET /api/me/export`, a JSON download): the account (email, display name, created),
+active auth sessions (created, last seen, user agent), and every game the account
 took part in, with its own participation, the other participants' names **as recorded**, and
-the votes it cast or was involved in. It excludes the password hash, the wrapped notebook key
-and live-session state.
+the votes it cast or was involved in. It excludes the password hash and live-session state.
 
 **Deletion** (`DELETE /api/me`, password required), in one transaction:
 
 | Data | Effect |
 | --- | --- |
-| `accounts`, `auth_sessions`, `email_tokens`, throttle rows | **Deleted** (cascade) |
+| `accounts`, `auth_sessions`, throttle rows | **Deleted** (cascade) |
 | Their `game_participants` rows | **Anonymised:** `account_id` becomes null (`ON DELETE SET NULL`), `name` becomes "Deleted player". Characters, results and votes stay, so other players' histories still add up. |
 | Live sessions they are in | The server closes their sockets and applies `removeMember`. Their seat stays, empty, for the storytellers to reassign or remove, as with a promotion. If they were the last storyteller, ADR 0001's grace-period rule applies. |
 | Backups | RDS automated backups keep the data until they expire (7 days); the privacy note says so. |
 
 The email can be registered again immediately. History is otherwise kept until the account is
-deleted; auth sessions, email tokens and throttle rows are swept when they expire.
+deleted; auth sessions and throttle rows are swept when they expire.
 
 ### 8. Local mode
 
@@ -242,13 +221,12 @@ Each phase is one or a few PRs with its own tests. Phases on the same line can r
 | --- | --- | --- | --- |
 | 1 | **Postgres foundation:** `docker-compose.yml` (Postgres 17), `DATABASE_URL`, migration runner, `PostgresSessionStore` behind the existing `SessionStore` interface | — | Store contract tests run against both the memory and Postgres stores; restart test: a session survives `close()` and a new server |
 | 2 | **Accounts API:** register, login, logout, me, display name, password change; argon2id, throttling, cookies, `Origin` checks | 1 | HTTP integration tests on real Postgres: enumeration (same body, status and dummy-hash call for unknown emails), lockout and unlock with an injected clock, CSRF refusals, cookie attributes |
-| 3 | **Engine:** `endGame`, `gameNumber`, `VoteRecord` member ids, `removeMember`, system-only `setMemberName`, remove `setMyName`/`allowSelfNaming`, result helper | — (with 1–2) | The engine checklist: validate, matrix, leak and fuzz tests; result-resolution table tests |
+| 3 | **Engine:** `endGame`, `gameNumber`, `VoteRecord` member ids, `removeMember`, system-only `setMemberName`, remove `setMyName`/`allowSelfNaming` and the `{ encrypted }` notebook variant, result helper | — (with 1–2) | The engine checklist: validate, matrix, leak and fuzz tests; result-resolution table tests |
 | 4 | **Authenticated `/v2` and the app:** cookie on upgrade, new `join`, live renames, login/register UI, delete the `__s_` identity | 2, 3 | Server protocol tests with a test helper that creates accounts and cookies; Playwright multiplayer e2e with seeded accounts, one per browser context |
 | 5 | **History:** write on `gameEnded` | 1, 3 | Integration: play a scripted game through the hub, end it, assert rows; retry is a no-op |
 | 6 | **Export and deletion** | 2, 5 | Export snapshot test; deletion anonymises history, removes the member from a live game, frees the email |
-| 7 | **Notebook encryption** | 4 | Browser unit tests (wrap, unwrap, re-wrap, reset gives a new key); a server-side test that stored notebooks are only `{ encrypted }` |
-| 8 | **Email** (if accepted): SES sender behind an interface, verification, reset | 2 | A fake sender in tests captures tokens; expiry and single use |
-| 9 | **Hosting:** RDS Postgres (small Graviton instance, encrypted, automated backups), CloudFront + S3 + ALB under one hostname, secrets in Secrets Manager, CSP | 4 | A staging deploy; the e2e suite run against it |
+| 7 | **Operator tool:** `server/admin.js reset-password <email>` | 2 | Integration: the password changes and that account's sessions are revoked |
+| 8 | **Hosting** (waits for the domain): RDS Postgres (small Graviton instance, encrypted, automated backups), CloudFront + S3 + ALB under `<your-domain>`, secrets in Secrets Manager, CSP | 4 | A staging deploy; the e2e suite run against it |
 
 **Test strategy.** CI runs a `postgres:17` **service container**; locally `docker compose up db`.
 The runner migrates a template database once; each test file gets a fresh database cloned with
@@ -268,23 +246,22 @@ and need no database. The in-memory `SessionStore` stays for unit tests of the h
 - We now hold personal data (emails, play history): deletion, export and a privacy note are
   required, and the database becomes something to back up, patch and pay for.
 - The frontend must move off GitHub Pages to a domain we control.
-- Notebook privacy becomes "the server never stores a key", not "the server never could".
-- A password reset loses the notes of games in progress.
+- Notebooks are readable by the server operator; they are protected by `view()`, not encryption.
+- A forgotten password needs the operator to reset it.
 
-## Open questions for the user
+## Decisions
 
-1. **Email verification and password reset by email?** This needs SES and a sending domain.
-   *Recommendation: yes, both; unverified accounts can still play.*
-2. **Can storytellers still rename players in-game** (an override of the display name), or do we
-   remove `setMemberName`, `setMyName` and the `allowSelfNaming` setting entirely?
-   *Recommendation: remove them; names always come from the account.*
-3. **Is losing in-progress notebook notes on a password reset acceptable?**
-   *Recommendation: yes; notebooks only last one session.*
-4. **Which domain do we host on?** The app must move off GitHub Pages so the login cookie works.
-   *Recommendation: one hostname (e.g. clocktower.live) with CloudFront serving the app and
-   routing `/api` and `/v2` to the server.*
-5. **Must display names be unique?**
-   *Recommendation: no; they're display names, max 40 characters, and the login is the email.*
+Answers from the user (2026-12-16):
+
+1. **Email:** neither verification nor reset, for now. No SES; the operator tool (§3) resets
+   passwords. Emails stay unique and normalised.
+2. **Renaming:** names come from accounts. `setMyName`, player- or storyteller-facing
+   `setMemberName` and `allowSelfNaming` are removed; a display-name change reaches live games
+   through a system-only command.
+3. **Notebooks:** no encryption; access control by `view()` is enough (§6).
+4. **Domain:** one hostname, `<your-domain>` (to be provided; not `clocktower.live`). Hosting
+   (phase 8) waits for it.
+5. **Display names** are not unique (max 40 characters); the login is the email.
 
 ## References
 

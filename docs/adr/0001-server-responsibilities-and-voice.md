@@ -104,7 +104,8 @@ Rules that follow:
 - **Player notebooks are encrypted in the browser** with a key only that player's devices hold.
   The server stores only ciphertext and **syncs it across the player's devices** (the key travels
   with the "move to another device" link). The server can't read it, and a server bug can't leak
-  it.
+  it. *Superseded by [ADR 0002](0002-accounts-and-identity.md): notebooks are stored plainly and
+  protected by `view()` access control, so the server can read them.*
 - **Grimoire reveal** is an explicit storyteller command at the end of the game. Starting a new
   game resets it.
 
@@ -240,8 +241,8 @@ Implications for the control plane:
   server.
 - Votes, whisper privacy and visibility are enforced by the server, not by trusting browsers
   (#1, #3, #18 are fixed by design).
-- Visibility uses separate partitions, and player notebooks are encrypted, so leaks need a
-  deliberate mistake rather than a missed field.
+- Visibility uses separate partitions (notebooks are no longer encrypted; see ADR 0002), so leaks
+  need a deliberate mistake rather than a missed field.
 - The engine is pure and shared, so it is the most testable part of the system, and the offline
   grimoire keeps working.
 
@@ -253,7 +254,7 @@ Implications for the control plane:
 - More infrastructure: a durable store, two ECS services, a TURN hostname, and an always-on
   LiveKit task.
 - A lost notebook key means a player's notes can't be recovered. That's the intended trade-off
-  for privacy.
+  for privacy. *Superseded by ADR 0002: no notebook key exists.*
 - Claiming the storyteller role mid-game reveals the whole grimoire to the claimer. This is
   accepted as a trust-based trade-off: it only becomes possible after every storyteller has been
   gone past the grace period, and everyone is told who claimed it.
