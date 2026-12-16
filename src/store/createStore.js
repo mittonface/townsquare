@@ -1,7 +1,6 @@
 import Vue from "vue";
 import Vuex from "vuex";
 import { iconUrl } from "../utils/assets";
-import { track } from "../utils/analytics";
 import players from "./modules/players";
 import session from "./modules/session";
 import editionJSON from "../editions.json";
@@ -246,7 +245,7 @@ export const createStore = ({ plugins = [] } = {}) =>
       toggleNightOrder: toggle("isNightOrder"),
       toggleStatic: toggle("isStatic"),
       toggleMockAssignments: toggle("isMockAssignmentsAllowed"),
-      toggleNight({ grimoire, players, edition, session }, val) {
+      toggleNight({ grimoire, players, session }, val) {
         // Reset the hasResponded var for the next night.
         players.players.map((player) => {
           player.hasResponded = {};
@@ -262,35 +261,12 @@ export const createStore = ({ plugins = [] } = {}) =>
         }
 
         // Record the length of days and nights if is ST.
-        if (!session.isSpectator) {
-          return;
-        }
+        if (session.isSpectator) return;
         if (grimoire.isNight) {
           grimoire.nightNumber++;
           grimoire.nightStart = new Date();
-
-          if (grimoire.nightEnd !== null) {
-            const duration = Math.floor(
-              Math.abs(grimoire.nightStart - grimoire.nightEnd) / 1000,
-            );
-            track("day_end", {
-              duration: duration,
-              playerCount: players.players.length,
-              nightNumber: grimoire.nightNumber,
-              edition: edition.name,
-            });
-          }
         } else if (grimoire.nightStart !== null) {
           grimoire.nightEnd = new Date();
-          const duration = Math.floor(
-            Math.abs(grimoire.nightEnd - grimoire.nightStart) / 1000,
-          );
-          track("night_end", {
-            duration: duration,
-            playerCount: players.players.length,
-            nightNumber: grimoire.nightNumber,
-            edition: edition.name,
-          });
         }
       },
       toggleGrimoire: toggle("isPublic"),
