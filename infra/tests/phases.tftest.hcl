@@ -149,6 +149,11 @@ run "cloudflare_with_the_site" {
     condition     = cloudflare_dns_record.app[0].name == "play.ottawaplaysbotc.com" && cloudflare_dns_record.app[0].ttl == 1
     error_message = "The site record is play.ottawaplaysbotc.com, TTL auto."
   }
+
+  assert {
+    condition     = length(cloudflare_dns_record.app[0].comment) <= 100 && length(cloudflare_dns_record.origin[0].comment) <= 100
+    error_message = "Cloudflare rejects record comments over 100 characters (error 9313)."
+  }
 }
 
 # A mocked apply of the certificates and their records, so the values known
@@ -196,6 +201,11 @@ run "cloudflare_apply_values" {
   assert {
     condition     = cloudflare_dns_record.acm_validation["app"].content == "_456.xyz.acm-validations.aws"
     error_message = "The target is ACM's, without the trailing dot."
+  }
+
+  assert {
+    condition     = alltrue([for r in cloudflare_dns_record.acm_validation : length(r.comment) <= 100])
+    error_message = "Cloudflare rejects record comments over 100 characters (error 9313)."
   }
 
   assert {
