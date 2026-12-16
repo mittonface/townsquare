@@ -288,6 +288,10 @@ function createHub({
           // the browser that acted reports it, timing phases on its own clock
           if (origin) send(origin, { t: "effect", effect });
           break;
+        case "conversationsChanged":
+          // where everyone is, spectators included: for the voice layer to
+          // recompute who hears whom (#38), and to no client, ever
+          break;
         default:
           break;
       }
