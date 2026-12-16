@@ -12,6 +12,7 @@ const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
+const { listenForDeletions, storedSessionsOf } = require("./accounts/deletion");
 
 const DEFAULTS = {
   port: 8001,
@@ -155,6 +156,7 @@ async function createServer(options = {}) {
         events: {
           displayNameChanged: (account) => hub.renameAccount(account),
           sessionsRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+          accountDeleted: (deleted) => removeDeletedAccount(deleted),
         },
       })
     : createUnavailableApi();
@@ -259,6 +261,26 @@ async function createServer(options = {}) {
       rejected: () => metrics.commands_rejected.inc(),
     },
   });
+
+  /**
+   * A deleted account (DELETE /api/me, or the operator tool via NOTIFY)
+   * leaves every live game: its auth sessions' sockets close, and its member
+   * is removed from loaded sessions and stored ones it is in.
+   */
+  async function removeDeletedAccount({ id, sessionKeys }) {
+    hub.revokeSessions(sessionKeys, "Account deleted");
+    await hub.removeAccount(id, await storedSessionsOf(pool, id));
+  }
+  const deletions = pool
+    ? await listenForDeletions(
+        pool,
+        (deleted) =>
+          removeDeletedAccount(deleted).catch((error) =>
+            logger.error("removing a deleted account failed", { error }),
+          ),
+        logger,
+      )
+    : null;
 
   /**
    * Start the heartbeat and the per-socket rate limit. `onText` gets each
@@ -403,6 +425,7 @@ async function createServer(options = {}) {
     clearInterval(interval);
     clearInterval(sweep);
     hub.close();
+    deletions?.close();
     // every socket's "close" handler (hub.disconnect) has run once these
     // resolve: they are added after it
     const socketsClosed = [...wss.clients].map(

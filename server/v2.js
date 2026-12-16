@@ -478,6 +478,43 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
       }
     },
 
+    /**
+     * An account was deleted (ADR 0002 section 7): close its sockets with
+     * 4002 ("Account deleted"; the client goes back to the offline
+     * grimoire) and remove its member, as `system`, from every live session
+     * it is in. Their seat stays, empty. `stored` names sessions in the
+     * store that have the member but may not be loaded; they are loaded
+     * first. Safe to call twice.
+     */
+    async removeAccount(id, stored = []) {
+      for (const ws of byAccount.get(id) ?? []) {
+        fail(
+          ws,
+          ERROR_CODES.SIGNED_OUT,
+          "Account deleted",
+          CLOSE_CODES.SIGNED_OUT,
+        );
+      }
+      const sessions = new Set(live.values());
+      for (const name of stored) {
+        try {
+          const session = await open(name);
+          if (session) sessions.add(session);
+        } catch (error) {
+          logger.error("loading session failed", { session: name, error });
+        }
+      }
+      for (const session of sessions) {
+        if (!Object.hasOwn(session.state.members, id)) continue;
+        const result = change(session, SYSTEM, {
+          type: "removeMember",
+          member: id,
+        });
+        if (result.ok) broadcastViews(session);
+        logger.info("removed a deleted account", { session: session.id });
+      }
+    },
+
     /** One text message from a socket (already rate-limited by the caller). */
     message(ws, text) {
       const message = parseClientMessage(text);

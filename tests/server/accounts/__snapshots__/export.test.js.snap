@@ -1,0 +1,131 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`GET /api/me/export > has the account, its sessions and its games (snapshot) 1`] = `
+{
+  "account": {
+    "createdAt": "<now>",
+    "displayName": "Alice",
+    "email": "<alice email>",
+    "id": "<alice id>",
+    "updatedAt": "<now>",
+  },
+  "exportVersion": 1,
+  "games": [
+    {
+      "editionId": "tb",
+      "endedAt": "2026-01-01T20:00:00.000Z",
+      "gameNumber": 1,
+      "id": "<uuid>",
+      "participants": [
+        {
+          "kind": "player",
+          "name": "Bob",
+          "seatIndex": 1,
+        },
+        {
+          "kind": "player",
+          "name": "Deleted player",
+          "seatIndex": 2,
+        },
+        {
+          "kind": "storyteller",
+          "name": "Carol",
+          "seatIndex": null,
+        },
+      ],
+      "script": null,
+      "scriptName": "Trouble Brewing",
+      "startedAt": "2026-01-01T19:00:00.000Z",
+      "votes": [
+        {
+          "at": "2026-01-01T19:30:00.000Z",
+          "ballots": [
+            {
+              "name": "Alice",
+              "seatIndex": 0,
+              "votes": 1,
+              "you": true,
+            },
+            {
+              "name": "Deleted player",
+              "seatIndex": 2,
+              "votes": 1,
+              "you": false,
+            },
+          ],
+          "count": 2,
+          "day": 1,
+          "kind": "execution",
+          "majority": 2,
+          "nominator": {
+            "name": "Alice",
+            "seatIndex": 0,
+            "you": true,
+          },
+          "nominee": {
+            "name": "Bob",
+            "seatIndex": 1,
+            "you": false,
+          },
+          "ordinal": 0,
+          "secret": false,
+        },
+        {
+          "at": "2026-01-01T19:31:00.000Z",
+          "ballots": [
+            {
+              "name": "Alice",
+              "seatIndex": 0,
+              "votes": 1,
+              "you": true,
+            },
+          ],
+          "count": 3,
+          "day": 2,
+          "kind": "execution",
+          "majority": 2,
+          "nominator": {
+            "name": "Bob",
+            "seatIndex": 1,
+            "you": false,
+          },
+          "nominee": {
+            "name": "Deleted player",
+            "seatIndex": 2,
+            "you": false,
+          },
+          "ordinal": 1,
+          "secret": true,
+        },
+      ],
+      "winner": "good",
+      "you": {
+        "alignment": "good",
+        "character": "drunk",
+        "isDead": false,
+        "kind": "player",
+        "name": "Alice",
+        "result": "win",
+        "seatIndex": 0,
+        "toldCharacter": "chef",
+      },
+    },
+  ],
+  "sessions": [
+    {
+      "createdAt": "2026-01-01T12:00:00.000Z",
+      "current": true,
+      "expiresAt": "<now>",
+      "lastSeenAt": "2026-01-01T12:00:00.000Z",
+      "userAgent": null,
+    },
+    {
+      "createdAt": "2026-01-01T12:00:00.000Z",
+      "current": false,
+      "expiresAt": "<now>",
+      "lastSeenAt": "2026-01-01T12:00:00.000Z",
+      "userAgent": "Alice's phone",
+    },
+  ],
+}
+`;

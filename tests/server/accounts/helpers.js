@@ -89,6 +89,10 @@ export function request(
   for (const [k, v] of Object.entries(all)) if (v === null) delete all[k];
   const payload =
     raw ?? (body === undefined ? undefined : JSON.stringify(body));
+  // as a browser does; node:http doesn't frame a DELETE body by itself
+  if (payload !== undefined && !("Content-Length" in all)) {
+    all["Content-Length"] = Buffer.byteLength(payload);
+  }
   return new Promise((resolve, reject) => {
     const req = http.request(
       { host: "127.0.0.1", port, method, path, headers: all },
