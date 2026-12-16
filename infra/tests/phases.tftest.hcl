@@ -42,11 +42,20 @@ mock_provider "aws" {
 mock_provider "random" {}
 mock_provider "cloudflare" {}
 
+# Hermetic: file-level values beat TF_VAR_* from the environment (CI sets the
+# Cloudflare ones), so no run depends on where it executes. Runs override them.
+variables {
+  site_enabled         = false
+  cloudflare_zone_id   = ""
+  cloudflare_api_token = ""
+}
+
 run "phase_1_only_certificates" {
   command = plan
 
   variables {
-    site_enabled = false
+    site_enabled       = false
+    cloudflare_zone_id = ""
   }
 
   assert {
@@ -74,7 +83,8 @@ run "phase_2_the_site" {
   command = plan
 
   variables {
-    site_enabled = true
+    site_enabled       = true
+    cloudflare_zone_id = ""
   }
 
   assert {
@@ -149,6 +159,11 @@ run "cloudflare_with_the_site" {
     condition     = cloudflare_dns_record.app[0].name == "play.ottawaplaysbotc.com" && cloudflare_dns_record.app[0].ttl == 1
     error_message = "The site record is play.ottawaplaysbotc.com, TTL auto."
   }
+
+  assert {
+    condition     = length(cloudflare_dns_record.app[0].comment) <= 100 && length(cloudflare_dns_record.origin[0].comment) <= 100
+    error_message = "Cloudflare rejects record comments over 100 characters (error 9313)."
+  }
 }
 
 # A mocked apply of the certificates and their records, so the values known
@@ -196,6 +211,11 @@ run "cloudflare_apply_values" {
   assert {
     condition     = cloudflare_dns_record.acm_validation["app"].content == "_456.xyz.acm-validations.aws"
     error_message = "The target is ACM's, without the trailing dot."
+  }
+
+  assert {
+    condition     = alltrue([for r in cloudflare_dns_record.acm_validation : length(r.comment) <= 100])
+    error_message = "Cloudflare rejects record comments over 100 characters (error 9313)."
   }
 
   assert {

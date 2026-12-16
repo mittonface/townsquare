@@ -14,6 +14,9 @@
 #     CloudFront's address ranges.
 #
 # ttl = 1 is Cloudflare's "Auto".
+#
+# Cloudflare rejects comments over 100 characters (error 9313, after other
+# records were already created); tests/phases.tftest.hcl checks the length.
 
 locals {
   dns_automated = var.cloudflare_zone_id != ""
@@ -44,7 +47,7 @@ resource "cloudflare_dns_record" "acm_validation" {
   content = each.value.value
   ttl     = 1
   proxied = false
-  comment = "ACM validation for ${each.value.domain} (Terraform, townsquare infra/). Keep: renewals use it."
+  comment = "ACM validation, ${each.value.domain}. Terraform-managed; keep."
 }
 
 resource "cloudflare_dns_record" "app" {
@@ -56,7 +59,7 @@ resource "cloudflare_dns_record" "app" {
   content = module.site[0].cloudfront_domain_name
   ttl     = 1
   proxied = false
-  comment = "The site: CloudFront (Terraform, townsquare infra/)"
+  comment = "The site: CloudFront. Terraform-managed."
 }
 
 resource "cloudflare_dns_record" "origin" {
@@ -68,5 +71,5 @@ resource "cloudflare_dns_record" "origin" {
   content = module.site[0].alb_dns_name
   ttl     = 1
   proxied = false
-  comment = "CloudFront's origin: the ALB (Terraform, townsquare infra/)"
+  comment = "CloudFront's origin: the ALB. Terraform-managed."
 }
