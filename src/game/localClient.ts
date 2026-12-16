@@ -124,7 +124,7 @@ export function loadGame(
   return undefined;
 }
 
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const child of Object.values(value)) deepFreeze(child);
@@ -141,7 +141,8 @@ const defaultStorage = (): StorageLike | null => {
 };
 
 let notifyAudio: HTMLAudioElement | undefined;
-const defaultPlaySound = () => {
+/** Plays the role notification sound (shared with the remote client). */
+export const playNotifySound = () => {
   try {
     notifyAudio ??= new Audio(rolesNotifySound);
     notifyAudio.currentTime = 0;
@@ -173,7 +174,7 @@ export class LocalGameClient implements GameClient {
     this.#storage =
       options.storage === undefined ? defaultStorage() : options.storage;
     this.#isMuted = options.isMuted ?? (() => false);
-    this.#playSound = options.playSound ?? defaultPlaySound;
+    this.#playSound = options.playSound ?? playNotifySound;
     this.#track = options.track ?? defaultTrack;
 
     if (options.state) {

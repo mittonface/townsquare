@@ -2,7 +2,12 @@ import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App";
 import store from "./store";
-import { createGamePlugin, LocalGameClient } from "./game";
+import {
+  configureSession,
+  createGamePlugin,
+  LocalGameClient,
+  SwitchableGameClient,
+} from "./game";
 import { useUiStore } from "./stores/ui";
 import { syncUiWithVuex } from "./stores/vuexUiSync";
 import DialogPlugin from "./utils/dialog";
@@ -74,8 +79,19 @@ const pinia = createPinia();
 const ui = useUiStore(pinia);
 // until a component is converted it reads UI state from Vuex; see the file
 syncUiWithVuex(store, ui);
-// offline grimoire; live games will use a RemoteGameClient (#60, step 2)
-const game = new LocalGameClient({ isMuted: () => ui.isMuted });
+// the offline grimoire, and the client components use: it follows the live
+// session (a RemoteGameClient) while one is hosted or joined
+const local = new LocalGameClient({ isMuted: () => ui.isMuted });
+const game = new SwitchableGameClient(local);
+const session = configureSession({
+  game,
+  local,
+  // set VITE_WS_URL=ws://localhost:8001/ to use a local server (NODE_ENV=development)
+  url: import.meta.env.VITE_WS_URL || "wss://clocktower.live:8001/",
+  remote: { isMuted: () => ui.isMuted },
+});
+// a share link (#<session>) joins that game
+session.resumeFromUrl();
 
 createApp(App)
   .component("font-awesome-icon", FontAwesomeIcon)

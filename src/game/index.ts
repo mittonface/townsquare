@@ -3,7 +3,15 @@
  * through, and helpers for reading a GameView.
  * See docs/design/ui-engine-migration.md.
  */
-export type { GameClient, RemoteGameClient, SendResult } from "./client.ts";
+export type { GameClient, SendResult } from "./client.ts";
+export {
+  RemoteGameClient,
+  type ConnectionState,
+  type ConnectionStatus,
+  type RemoteGameClientOptions,
+} from "./remoteClient.ts";
+export { SwitchableGameClient } from "./switchableClient.ts";
+export { loadIdentity, type Identity } from "./identity.ts";
 export {
   LocalGameClient,
   LOCAL_STORYTELLER,
@@ -14,3 +22,12 @@ export {
 export { createGamePlugin, sendOrToast, useGame } from "./plugin.ts";
 export * from "./helpers.ts";
 export * from "./viewQueries.ts";
+export {
+  configureSession,
+  parseSessionId,
+  useSession,
+  type JoinOptions,
+  type Session,
+  type SessionRole,
+  type SessionState,
+} from "./session.ts";
