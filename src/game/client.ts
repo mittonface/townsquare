@@ -22,12 +22,3 @@ export interface GameClient {
   /** Stop timers and connections. The client can't be used afterwards. */
   dispose(): void;
 }
-
-/**
- * Placeholder for the live-game client (step 2 of #60): it will send
- * commands over the new server protocol and receive views. It has no
- * implementation yet; this type only reserves the shape components rely on.
- */
-export interface RemoteGameClient extends GameClient {
-  readonly mode: "remote";
-}
