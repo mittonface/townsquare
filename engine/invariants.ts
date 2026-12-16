@@ -192,6 +192,24 @@ export function checkInvariants(state: GameState): string[] {
     check(has(members, r.to), `request ${r.id} to a non-member`);
   }
 
+  // storyteller claims and notices (see slices/storytellers.ts)
+  check(
+    pub.claimsOpen === undefined || typeof pub.claimsOpen === "boolean",
+    "claimsOpen",
+  );
+  const notice = pub.storytellerNotice;
+  if (notice) {
+    check(isId(notice.member), "storytellerNotice member");
+    check(notice.name.length <= MAX_NAME, "storytellerNotice name");
+    // only someone who still is a storyteller (or has left the game) is
+    // announced: a former spectator who stepped down is hidden again
+    check(
+      !has(members, notice.member) ||
+        members[notice.member].kind === "storyteller",
+      "storytellerNotice names someone who isn't a storyteller",
+    );
+  }
+
   // script and phase
   check(new Set(pub.npcs).size === pub.npcs.length, "a Fabled/Loric twice");
   check(["day", "night"].includes(pub.phase.time), "phase time");

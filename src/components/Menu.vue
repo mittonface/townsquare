@@ -46,6 +46,11 @@
             v-if="isStoryteller"
             @click="tab = 'players'"
           />
+          <font-awesome-icon
+            icon="user-friends"
+            v-if="isStoryteller && isLive"
+            @click="tab = 'storytellers'"
+          />
           <font-awesome-icon icon="theater-masks" @click="tab = 'characters'" />
           <font-awesome-icon icon="question" @click="tab = 'help'" />
         </li>
@@ -248,6 +253,9 @@
           </li>
         </template>
 
+        <!-- Co-storytellers (live games): StorytellerList.vue -->
+        <StorytellerList v-if="tab === 'storytellers' && isLive" />
+
         <template v-if="tab === 'characters'">
           <!-- Characters -->
           <li class="headline">Characters</li>
@@ -344,6 +352,7 @@ import { useAccountStore } from "../stores/account.ts";
 import { useUiStore } from "../stores/ui";
 import { generateSessionId } from "../utils/sessionId";
 import { describeError } from "../account/api.ts";
+import StorytellerList from "./StorytellerList.vue";
 
 const MAX_SEATS = 20;
 
@@ -358,6 +367,7 @@ const shuffled = (list) => {
 };
 
 export default {
+  components: { StorytellerList },
   setup() {
     const game = useGame();
     const session = useSession();

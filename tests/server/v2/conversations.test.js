@@ -73,4 +73,31 @@ describe("conversations over the wire", () => {
     });
     expect(result).toMatchObject({ ok: false });
   });
+
+  it("a spectator promoted while listening is shown there; neither server-only effect is sent", async () => {
+    const { st, a, spec } = game;
+    const asked = await st.must({
+      type: "requestPromotion",
+      member: spec.member.id,
+    });
+    const v = await spec.viewAt(asked.version);
+    const promoted = await spec.must({
+      type: "respondToPromotion",
+      request: v.requests[0].id,
+      accept: true,
+    });
+    const seen = await a.viewAt(promoted.version);
+    expect(seen.conversations.byId[conversation].members).toContain(
+      spec.member.id,
+    );
+    await delay(100);
+    for (const client of [st, a, game.b, spec]) {
+      for (const frame of client.raw) {
+        const message = JSON.parse(frame);
+        if (message.t !== "effect") continue;
+        expect(message.effect.type).not.toBe("conversationsChanged");
+        expect(message.effect.type).not.toBe("storytellerChanged");
+      }
+    }
+  });
 });

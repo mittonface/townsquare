@@ -56,6 +56,10 @@ function memberName(displayName) {
  * @param {{outgoing: () => void, applied: () => void, rejected: () => void,
  *   historyWritten?: () => void, historyFailed?: () => void}} options.count
  * @param {() => number} [options.now]
+ * @param {number} [options.storytellerGrace] ms with no storyteller
+ *   connected before the role opens to claims (ADR 0001 section 3)
+ * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
+ *   the grace timer's clock (tests replace it)
  */
 function createHub({
   store,
@@ -64,10 +68,13 @@ function createHub({
   count,
   history = null,
   now = Date.now,
+  storytellerGrace = 5 * 60 * 1000,
+  timers = { setTimeout, clearTimeout },
 }) {
   /**
    * session id -> { id, state, version, sockets, voteTimer, expiryTimer,
-   * expiresAt, saving }. `version` is the store version of the last write.
+   * graceTimer, expiresAt, saving }. `version` is the store version of the
+   * last write.
    */
   const live = new Map();
   const loading = new Map();
@@ -116,6 +123,7 @@ function createHub({
       sockets: new Set(),
       voteTimer: null,
       expiryTimer: null,
+      graceTimer: null,
       expiresAt: null,
       saving: Promise.resolve(),
       recording: Promise.resolve(),
@@ -214,6 +222,7 @@ function createHub({
       return startExpiry(session, session.expiresAt);
     }
     clearTimeout(session.voteTimer);
+    cancelGrace(session);
     live.delete(session.id);
     session.saving = session.saving
       .then(() => store.delete(session.id))
@@ -246,7 +255,47 @@ function createHub({
     if (!result.ok) return result;
     session.state = result.state;
     persist(session);
+    watchStorytellers(session);
     return result;
+  }
+
+  // ------------------------------------------- no storyteller left (claims)
+
+  /**
+   * Keep the claims timer in step with who is connected, after every
+   * change. With no storyteller connected, a grace timer starts; if none is
+   * back when it fires, anyone in the session may claim the role
+   * (openStorytellerClaims). A storyteller who is back cancels the timer
+   * and closes claims. The views of a change made here go out with the
+   * caller's.
+   */
+  function watchStorytellers(session) {
+    const here = Object.values(session.state.members).some(
+      (m) => m.kind === "storyteller" && m.connected,
+    );
+    if (here) {
+      cancelGrace(session);
+      if (session.state.public.claimsOpen) {
+        change(session, SYSTEM, { type: "closeStorytellerClaims" });
+      }
+      return;
+    }
+    if (session.graceTimer || session.state.public.claimsOpen || closed) return;
+    session.graceTimer = timers.setTimeout(() => {
+      session.graceTimer = null;
+      if (live.get(session.id) !== session) return;
+      const result = change(session, SYSTEM, { type: "openStorytellerClaims" });
+      if (!result.ok) return;
+      logger.info("storyteller role open to claims", { session: session.id });
+      broadcastViews(session);
+    }, storytellerGrace);
+    session.graceTimer?.unref?.();
+  }
+
+  function cancelGrace(session) {
+    if (!session.graceTimer) return;
+    timers.clearTimeout(session.graceTimer);
+    session.graceTimer = null;
   }
 
   /** Send each connected socket its own member's view, and nobody else's. */
@@ -290,6 +339,13 @@ function createHub({
           // the whole game, every character included: it goes to history and
           // to no client, ever
           recordHistory(session, effect);
+          break;
+        case "storytellerChanged":
+          // everyone sees it in the view (public.storytellerNotice)
+          logger.info("storyteller changed", {
+            session: session.id,
+            kind: effect.kind,
+          });
           break;
         case "analytics":
           // the browser that acted reports it, timing phases on its own clock
@@ -628,6 +684,7 @@ function createHub({
       for (const session of live.values()) {
         clearTimeout(session.voteTimer);
         clearTimeout(session.expiryTimer);
+        cancelGrace(session);
       }
     },
 

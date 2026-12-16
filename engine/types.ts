@@ -159,6 +159,22 @@ export interface PublicState {
   markedSeat: SeatId | null; // on the block
   settings: Settings;
   result: GameResult | null; // set by endGame; everyone learns who won
+  /**
+   * The host opened the storyteller role to claims (no storyteller connected
+   * for the grace period). See engine/slices/storytellers.ts. Missing in
+   * games saved before claims existed.
+   */
+  claimsOpen?: boolean;
+  /** Who last became a storyteller, for everyone to see. */
+  storytellerNotice?: StorytellerNotice | null;
+}
+
+/** Someone became a storyteller: promoted, or claiming the role. */
+export interface StorytellerNotice {
+  kind: "promoted" | "claimed";
+  member: MemberId;
+  name: string; // their name when it happened
+  version: number; // the state version it happened at, to tell notices apart
 }
 
 export type Side = "good" | "evil";
@@ -340,6 +356,8 @@ export type Effect =
   | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
   | { type: "voteClock"; action: "cancel" }
   | { type: "analytics"; event: string; params: Record<string, unknown> }
+  // someone became a storyteller (promotion or claim); public
+  | ({ type: "storytellerChanged" } & Omit<StorytellerNotice, "version">)
   // endGame's record for the server to store: what history needs, and secret
   // (characters), so hosts never forward it to clients
   | ({ type: "gameEnded" } & GameRecord)

@@ -88,6 +88,7 @@ once a new instance is up.
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
 | `RATE_LIMIT_PER_SECOND` | `10` | Sustained messages per second per socket |
 | `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
+| `STORYTELLER_GRACE_MS` | `300000` (5 min) | ms with no storyteller connected before anyone in the session may claim the role |
 | `DATABASE_URL` | unset (no accounts, no live games) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps accounts and sessions there; see [Database](#database). Needed for [accounts](#accounts-api), and so for live games |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
 
@@ -227,6 +228,13 @@ tabs or devices are fine). When the last one closes the server applies
 `setConnected false`; the member, their seat and everything else stay. When
 nobody at all is connected, the session expires after `SESSION_TTL` and is
 deleted; a storyteller can then start a new game under the same name.
+
+When no storyteller is connected (the last one disconnected, stepped down or
+was removed), a grace timer starts. If no storyteller is back after
+`STORYTELLER_GRACE_MS`, the server applies `openStorytellerClaims` as
+`system`, and the first player or spectator to send `claimStoryteller`
+becomes a storyteller (ADR 0001 section 3). A storyteller who reconnects
+first cancels the timer, or closes claims that are already open.
 
 #### Storage
 

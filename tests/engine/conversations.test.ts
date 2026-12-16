@@ -569,3 +569,62 @@ describe("conversation invariants", () => {
     }
   });
 });
+
+describe("claiming the storyteller role", () => {
+  /** The storyteller is gone and claims are open. */
+  const open = (state: GameState) =>
+    run(
+      state,
+      [SYSTEM, { type: "setConnected", member: "st", connected: false }],
+      [SYSTEM, { type: "openStorytellerClaims" }],
+    );
+  const claim = (who: string): [Actor, Command] => [
+    as(who),
+    { type: "claimStoryteller" },
+  ];
+
+  it("a player who claims leaves their seat but stays in their conversation", () => {
+    const s = run(open(p1AndP2()), claim("p1"));
+    expect(s.members.p1.kind).toBe("storyteller");
+    expect(s.public.seatsById.s1.occupant).toBeNull();
+    expect(membersOf(s, "c5")).toEqual(["p1", "p2"]);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("a spectator listening in who claims is now listed there, and seen", () => {
+    const s = run(open(run(p1AndP2(), enter("spec", "c5"))), claim("spec"));
+    expect(membersOf(s, "c5")).toEqual(["p1", "p2", "spec"]);
+    expect(s.spectatorLocations).toEqual({});
+    expect(view(s, "p2").conversations.byId.c5.members).toContain("spec");
+  });
+
+  it("a claimer's conversation survives nightfall: it has a storyteller now", () => {
+    let s = run(open(p1AndP2()), claim("p2"));
+    s = must(s, as("p2"), { type: "setPhase", time: "night" });
+    expect(membersOf(s, "c5")).toEqual(["p1", "p2"]);
+  });
+
+  it("removing the old storyteller at night ends their conversation", () => {
+    let s = run(seatedGame(), start("st", "p3"), respond("p3", "i6"));
+    s = run(open(s), claim("spec"), [
+      as("spec"),
+      { type: "setPhase", time: "night" },
+    ]);
+    expect(membersOf(s, "c5")).toEqual(["st", "p3"]);
+    s = must(s, as("spec"), { type: "removeStoryteller", member: "st" });
+    expect(s.conversations.byId).toEqual({});
+    expect(where(s, "p3")).toBeNull();
+    expect(s.public.storytellerNotice?.member).toBe("spec");
+  });
+
+  it("a claimer who steps down returns to the town square and is forgotten", () => {
+    let s = run(open(p1AndP2()), claim("p1"));
+    s = must(s, as("p1"), { type: "stepDown" });
+    expect(s.public.storytellerNotice).toBeNull();
+    expect(s.conversations.byId).toEqual({}); // p2 was left alone
+    expect(where(s, "p1")).toBeNull();
+    for (const p of ["p2", "p3"]) {
+      expect(JSON.stringify(view(s, p))).not.toContain('"p1"');
+    }
+  });
+});

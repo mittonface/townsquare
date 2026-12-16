@@ -28,6 +28,8 @@ export function normalizeState(saved: GameState): GameState {
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;
+    pub.claimsOpen ??= false; // co-storytellers
+    pub.storytellerNotice ??= null;
     if (isObject(pub.seatsById)) {
       for (const seat of Object.values(pub.seatsById)) {
         if (isObject(seat)) seat.label ??= "";
