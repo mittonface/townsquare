@@ -1,0 +1,263 @@
+<!doctype html>
+<!--
+  One spike participant. The harness (harness.mjs) opens a page per
+  participant in headless Chromium and drives it through window.spike. Every
+  room event is logged with a wall-clock timestamp so the harness can compare
+  it with the time it made a server call. Methods marked "modified client"
+  do things an honest app wouldn't.
+-->
+<meta charset="utf-8" />
+<title>LiveKit spike participant</title>
+<script src="/livekit-client.umd.js"></script>
+<script>
+  const { Room, RoomEvent, Track, LocalAudioTrack } = LivekitClient;
+  const events = [];
+  const log = (type, data = {}) => events.push({ t: Date.now(), type, ...data });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (location.search.includes("debug")) LivekitClient.setLogLevel("debug");
+  let room;
+
+  /**
+   * A "microphone" playing a continuous 440 Hz tone. Chromium's fake capture
+   * device (getUserMedia with --use-fake-device-for-media-stream) never
+   * resolves for audio on this macOS ARM machine (Chromium 141 and 160,
+   * headless shell and new headless), so the track comes from Web Audio. It
+   * is published exactly like a microphone track.
+   */
+  function toneTrack() {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    gain.gain.value = 0.3;
+    const dest = ctx.createMediaStreamDestination();
+    osc.connect(gain).connect(dest);
+    osc.start();
+    return new LocalAudioTrack(dest.stream.getAudioTracks()[0], undefined, false);
+  }
+  const publishMic = (r) =>
+    r.localParticipant.publishTrack(toneTrack(), { source: Track.Source.Microphone });
+
+  /** Poll a subscribed track's receiver stats until audio arrives. */
+  function watchAudio(track, speaker) {
+    const start = Date.now();
+    let gotPacket = false;
+    const timer = setInterval(async () => {
+      if (Date.now() - start > 5000 || !track.receiver) {
+        clearInterval(timer);
+        if (!gotPacket) log("no-audio", { speaker });
+        return;
+      }
+      const stats = await track.receiver.getStats();
+      for (const s of stats.values()) {
+        if (s.type !== "inbound-rtp") continue;
+        if (!gotPacket && s.packetsReceived > 0) {
+          gotPacket = true;
+          log("first-packet", { speaker, packets: s.packetsReceived });
+        }
+        if ((s.audioLevel ?? 0) > 0.01) {
+          log("audible", { speaker, audioLevel: s.audioLevel });
+          clearInterval(timer);
+        }
+      }
+    }, 5);
+  }
+
+  /**
+   * Connect a Room with every event logged. `allow` (identities) restricts
+   * who may subscribe to this participant's tracks, set before publishing.
+   */
+  async function connectRoom(url, token, { publish, autoSubscribe = true, allow }) {
+    const r = new Room({ adaptiveStream: false, dynacast: false });
+    r.on(RoomEvent.ParticipantConnected, (p) =>
+      log("participant-connected", { identity: p.identity }),
+    )
+      .on(RoomEvent.ParticipantDisconnected, (p) =>
+        log("participant-disconnected", { identity: p.identity }),
+      )
+      .on(RoomEvent.TrackPublished, (pub, p) =>
+        log("track-published", { identity: p.identity, sid: pub.trackSid }),
+      )
+      .on(RoomEvent.TrackSubscribed, (track, pub, p) => {
+        log("track-subscribed", { speaker: p.identity, sid: pub.trackSid });
+        track.attach(); // Chrome only decodes remote audio with a sink
+        watchAudio(track, p.identity);
+      })
+      .on(RoomEvent.TrackUnsubscribed, (track, pub, p) =>
+        log("track-unsubscribed", { speaker: p.identity, sid: pub.trackSid }),
+      )
+      .on(RoomEvent.TrackSubscriptionFailed, (sid, p, reason) =>
+        log("track-subscription-failed", { sid, identity: p?.identity, reason }),
+      )
+      .on(RoomEvent.TrackSubscriptionPermissionChanged, (pub, status, p) =>
+        log("subscription-permission", { speaker: p.identity, status }),
+      )
+      .on(RoomEvent.ParticipantPermissionsChanged, (prev, p) =>
+        log("permissions-changed", { identity: p.identity }),
+      )
+      .on(RoomEvent.Reconnecting, () => log("reconnecting"))
+      .on(RoomEvent.Reconnected, () => log("reconnected"))
+      .on(RoomEvent.Disconnected, (reason) => log("disconnected", { reason }));
+    await r.connect(url, token, { autoSubscribe });
+    log("connected", {
+      room: r.name,
+      identity: r.localParticipant.identity,
+      remotes: [...r.remoteParticipants.values()].map((p) => p.identity),
+    });
+    if (allow) setAllowed(r, allow);
+    if (publish) await publishMic(r);
+    return r;
+  }
+
+  function setAllowed(r, identities) {
+    r.localParticipant.setTrackSubscriptionPermissions(
+      false,
+      identities.map((participantIdentity) => ({ participantIdentity, allowAll: true })),
+    );
+  }
+
+  window.spike = {
+    events,
+
+    async join(url, token, opts) {
+      room = await connectRoom(url, token, opts);
+      const perms = room.localParticipant.permissions;
+      return {
+        sid: room.localParticipant.sid,
+        permissions: perms && {
+          canPublish: perms.canPublish,
+          canSubscribe: perms.canSubscribe,
+          hidden: perms.hidden,
+        },
+      };
+    },
+
+    /** Room-per-conversation move: join the new room, then leave the old. */
+    async switchRoom(url, token, opts) {
+      const old = room;
+      room = await connectRoom(url, token, opts);
+      await old.disconnect();
+      return room.localParticipant.sid;
+    },
+
+    roomName() {
+      return room.name;
+    },
+
+    /** Publisher-gated design: only these identities may hear me. */
+    allowListeners(identities) {
+      setAllowed(room, identities);
+    },
+
+    remotes() {
+      return [...room.remoteParticipants.values()].map((p) => ({
+        identity: p.identity,
+        tracks: [...p.trackPublications.values()].map((pub) => ({
+          sid: pub.trackSid,
+          subscribed: pub.isSubscribed,
+          allowed: pub.isAllowed,
+        })),
+      }));
+    },
+
+    /** Modified client: ask the SFU for every remote track itself. */
+    async trySubscribeAll() {
+      for (const p of room.remoteParticipants.values()) {
+        for (const pub of p.trackPublications.values()) pub.setSubscribed(true);
+      }
+      await sleep(3000);
+      return this.remotes();
+    },
+
+    /** Modified client: send a raw UpdateSubscription for every track. */
+    async rawSubscribeAll() {
+      const trackSids = [];
+      for (const p of room.remoteParticipants.values()) {
+        for (const pub of p.trackPublications.values()) trackSids.push(pub.trackSid);
+      }
+      await room.engine.client.sendUpdateSubscription({
+        trackSids,
+        subscribe: true,
+        participantTracks: [],
+      });
+      await sleep(3000);
+      return { trackSids, remotes: this.remotes() };
+    },
+
+    /** Modified client: publish a microphone despite the token. */
+    async tryPublish({ forcePermission }) {
+      if (forcePermission && room.localParticipant.permissions) {
+        // bypass the SDK's own check so the server has to refuse
+        room.localParticipant.permissions.canPublish = true;
+        room.localParticipant.permissions.canPublishSources = [];
+      }
+      try {
+        await publishMic(room);
+        await sleep(2000);
+        return {
+          ok: true,
+          published: [...room.localParticipant.trackPublications.values()].map(
+            (p) => p.trackSid,
+          ),
+        };
+      } catch (e) {
+        return { ok: false, error: String(e) };
+      }
+    },
+
+    /**
+     * Modified client: join some room with some token on a second
+     * connection, try to subscribe to everything for 3 s, and report.
+     */
+    async probeRoom(url, token) {
+      const other = new Room({ adaptiveStream: false, dynacast: false });
+      const heard = new Set();
+      other.on(RoomEvent.TrackSubscribed, (track, pub, p) => heard.add(p.identity));
+      try {
+        await other.connect(url, token, { autoSubscribe: true });
+        for (const p of other.remoteParticipants.values()) {
+          for (const pub of p.trackPublications.values()) pub.setSubscribed(true);
+        }
+        await sleep(3000);
+        const result = {
+          joined: true,
+          room: other.name,
+          remotes: [...other.remoteParticipants.values()].map((p) => p.identity),
+          subscribed: [...heard],
+        };
+        await other.disconnect();
+        return result;
+      } catch (e) {
+        return { joined: false, error: String(e) };
+      }
+    },
+
+    simulate(scenario) {
+      return room.simulateScenario(scenario);
+    },
+
+    /** The selected ICE candidate pairs (transport actually used). */
+    async connectionInfo() {
+      const pcs = [room.engine.pcManager?.publisher, room.engine.pcManager?.subscriber]
+        .map((t) => t?.pc)
+        .filter(Boolean);
+      const out = [];
+      for (const pc of pcs) {
+        const stats = await pc.getStats();
+        for (const s of stats.values()) {
+          if (s.type !== "candidate-pair" || !s.nominated || s.state !== "succeeded") continue;
+          const remote = stats.get(s.remoteCandidateId);
+          out.push({
+            protocol: remote?.protocol,
+            remote: `${remote?.address}:${remote?.port}`,
+            remoteType: remote?.candidateType,
+          });
+        }
+      }
+      return out;
+    },
+
+    leave() {
+      return room?.disconnect();
+    },
+  };
+</script>
