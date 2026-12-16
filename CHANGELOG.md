@@ -17,6 +17,9 @@
 - Fixed an error when cancelling the "join session" prompt
 - Fixed the app failing to load when saved browser data was corrupt or outdated
 - Fixed loading custom scripts on older browsers (Safari before 18.4, Firefox before 131)
+- Replaced the browser's blocking alert, confirm and prompt popups with in-app dialogs (Enter confirms, Escape cancels) that don't freeze the live session
+- The suggested channel name when hosting a session is now 10 random, easy-to-read characters instead of a number up to 10000, so it is much harder to guess
+- Loading a custom script from a URL now shows an error when the request fails or the server answers with an error status, instead of failing silently
 - The live session server is now its own package (`server/package.json`), is configured through environment variables (`PORT`, `TLS_CERT`, `TLS_KEY`, …), shuts down gracefully on SIGTERM and has a `/healthz` endpoint
 - The server no longer answers every HTTP request with its metrics, which listed the names of all live sessions; metrics are now only at `/metrics`, behind a `METRICS_TOKEN` bearer token, without session names
 - Fixed the server accepting connections from look-alike domains such as `clocktower.live.evil.com`; the allowed origins can now be set with `ALLOWED_ORIGINS`

@@ -156,11 +156,11 @@ export default {
   },
   methods: {
     cssUrl,
-    addReminder(reminder) {
+    async addReminder(reminder) {
       const player = this.$store.state.players.players[this.playerIndex];
       let value;
       if (reminder.imageAlt === "custom") {
-        const name = prompt("Add a custom reminder note");
+        const name = await this.$dialog.prompt("Add a custom reminder note");
         if (!name) return;
         value = [...player.reminders, { imageAlt: "custom", name }];
       } else {

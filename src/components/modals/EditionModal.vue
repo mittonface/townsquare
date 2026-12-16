@@ -125,29 +125,35 @@ export default {
             this.parseRoles(roles);
           } catch (e) {
             console.log(e);
-            alert("Error reading custom script: " + e.message);
+            this.$dialog.alert("Error reading custom script: " + e.message);
           }
           this.$refs.upload.value = "";
         });
         reader.readAsText(file);
       }
     },
-    promptURL() {
-      const url = prompt("Enter URL to a custom-script.json file");
+    async promptURL() {
+      const url = await this.$dialog.prompt(
+        "Enter URL to a custom-script.json file",
+      );
       if (url) {
         this.handleURL(url);
       }
     },
     async handleURL(url) {
-      const res = await fetch(url);
-      if (res && res.json) {
-        try {
-          const script = await res.json();
-          this.parseRoles(script);
-        } catch (e) {
-          console.log(e);
-          alert("Error loading custom script: " + e.message);
+      try {
+        // network errors (offline, CORS, bad URL) reject here
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(
+            `the server responded with ${res.status} ${res.statusText}`.trim(),
+          );
         }
+        const script = await res.json();
+        this.parseRoles(script);
+      } catch (e) {
+        console.log(e);
+        this.$dialog.alert("Error loading custom script: " + e.message);
       }
     },
     async readFromClipboard() {
@@ -157,7 +163,7 @@ export default {
         this.parseRoles(roles);
       } catch (e) {
         console.log(e);
-        alert("Error reading custom script: " + e.message);
+        this.$dialog.alert("Error reading custom script: " + e.message);
       }
     },
     loadOfficial(edition) {

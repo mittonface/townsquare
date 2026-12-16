@@ -39,6 +39,7 @@
     <VoteHistoryModal />
     <GameStateModal />
     <Gradients />
+    <AppDialog />
     <span id="version">v{{ version }}</span>
   </div>
 </template>
@@ -60,9 +61,11 @@ import NightOrderModal from "./components/modals/NightOrderModal";
 import NpcModal from "@/components/modals/NpcModal";
 import VoteHistoryModal from "@/components/modals/VoteHistoryModal";
 import GameStateModal from "@/components/modals/GameStateModal";
+import AppDialog from "@/components/AppDialog";
 
 export default {
   components: {
+    AppDialog,
     GameStateModal,
     VoteHistoryModal,
     NpcModal,

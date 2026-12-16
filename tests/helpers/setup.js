@@ -1,4 +1,6 @@
-import { vi, beforeEach } from "vitest";
+import { beforeEach } from "vitest";
+import Vue from "vue";
+import DialogPlugin, { reset as resetDialogs } from "@/utils/dialog";
 
 // Node >= 22 defines an experimental global `localStorage` that shadows
 // jsdom's (and is unusable without --localstorage-file). Use jsdom's.
@@ -9,11 +11,10 @@ if (globalThis.jsdom) {
   });
 }
 
-// Globals the app expects from index.html / the browser.
-globalThis.alert = vi.fn();
-globalThis.confirm = vi.fn(() => true);
-globalThis.prompt = vi.fn(() => null);
+// components use this.$dialog (in-app alert / confirm / prompt / toast)
+Vue.use(DialogPlugin);
 
 beforeEach(() => {
+  resetDialogs();
   if (globalThis.jsdom) localStorage.clear();
 });
