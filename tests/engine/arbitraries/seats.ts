@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import type { SeatCommand } from "../../../engine/slices/seats.ts";
-import { seatArb, type Weighted } from "./shared.ts";
+import { SEATS, seatArb, type Weighted } from "./shared.ts";
 
 export const arbitraries: Weighted<SeatCommand>[] = [
   {
@@ -22,6 +22,61 @@ export const arbitraries: Weighted<SeatCommand>[] = [
     arbitrary: fc.record({
       type: fc.constant("removeSeat" as const),
       seat: seatArb,
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("moveSeat" as const),
+      seat: seatArb,
+      toIndex: fc.integer({ min: -1, max: 4 }),
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("swapSeats" as const),
+      a: seatArb,
+      b: seatArb,
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("randomizeSeats" as const),
+      order: fc.shuffledSubarray(SEATS, { minLength: 0 }),
+    }),
+    weight: 2,
+  },
+  { arbitrary: fc.constant({ type: "clearSeats" as const }), weight: 1 },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setPronouns" as const),
+      seat: seatArb,
+      pronouns: fc.constantFrom("she/her", "he/him", "they/them"),
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setGhostVoteUsed" as const),
+      seat: seatArb,
+      used: fc.boolean(),
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setTwoVotes" as const),
+      seat: seatArb,
+      hasTwoVotes: fc.boolean(),
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("markSeat" as const),
+      seat: fc.option(seatArb, { nil: null }),
     }),
     weight: 1,
   },
