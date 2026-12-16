@@ -188,26 +188,11 @@ describe("session mutations", () => {
       expect(store.state.session.voteHistory).toEqual([]);
     });
 
-    it("does not record for spectators when vote history is not allowed", () => {
+    it("never records for spectators (players)", () => {
       const store = createTestStore();
       store.commit("session/setSpectator", true);
-      store.commit("session/setVoteHistoryAllowed", false);
       finishedVote(store, [0, 1], [1, 0, 0, 0], lockedPlayers());
       expect(store.state.session.voteHistory).toEqual([]);
-    });
-
-    it("still records for spectators when vote history is allowed", () => {
-      const store = createTestStore();
-      store.commit("session/setSpectator", true);
-      finishedVote(store, [0, 1], [1, 0, 0, 0], lockedPlayers());
-      expect(store.state.session.voteHistory).toHaveLength(1);
-    });
-
-    it("still records for the host when history is disallowed", () => {
-      const store = createTestStore();
-      store.commit("session/setVoteHistoryAllowed", false);
-      finishedVote(store, [0, 1], [1, 0, 0, 0], lockedPlayers());
-      expect(store.state.session.voteHistory).toHaveLength(1);
     });
   });
 

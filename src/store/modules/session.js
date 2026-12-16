@@ -28,7 +28,6 @@ const state = () => ({
   isVoteInProgress: false,
   voteHistory: [],
   markedPlayer: -1,
-  isVoteHistoryAllowed: true,
   isVoteWatchingAllowed: true,
   isTwoVotesEnabled: false,
   isRolesDistributed: false,
@@ -56,7 +55,6 @@ const mutations = {
   setMarkedPlayer: set("markedPlayer"),
   setNomination: set("nomination"),
   setAllowSelfNaming: set("allowSelfNaming"),
-  setVoteHistoryAllowed: set("isVoteHistoryAllowed"),
   setVoteWatchingAllowed: set("isVoteWatchingAllowed"),
   setTwoVotesEnabled: set("isTwoVotesEnabled"),
   claimSeat: set("claimedSeat"),
@@ -84,7 +82,8 @@ const mutations = {
    * @param players
    */
   addHistory(state, players) {
-    if (!state.isVoteHistoryAllowed && state.isSpectator) return;
+    // Vote history is storyteller-only; players keep their own records.
+    if (state.isSpectator) return;
     if (!state.nomination || state.lockedVote <= players.length) return;
     const isExile = players[state.nomination[1]].role.team === "traveller";
     const votes = [];
