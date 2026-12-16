@@ -1,6 +1,7 @@
 import Vue from "vue";
 import Vuex from "vuex";
 import { iconUrl } from "../utils/assets";
+import { track } from "../utils/analytics";
 import players from "./modules/players";
 import session from "./modules/session";
 import editionJSON from "../editions.json";
@@ -272,7 +273,7 @@ export const createStore = ({ plugins = [] } = {}) =>
             const duration = Math.floor(
               Math.abs(grimoire.nightStart - grimoire.nightEnd) / 1000,
             );
-            gtag("event", "day_end", {
+            track("day_end", {
               duration: duration,
               playerCount: players.players.length,
               nightNumber: grimoire.nightNumber,
@@ -284,7 +285,7 @@ export const createStore = ({ plugins = [] } = {}) =>
           const duration = Math.floor(
             Math.abs(grimoire.nightEnd - grimoire.nightStart) / 1000,
           );
-          gtag("event", "night_end", {
+          track("night_end", {
             duration: duration,
             playerCount: players.players.length,
             nightNumber: grimoire.nightNumber,

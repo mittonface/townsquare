@@ -1,4 +1,5 @@
 import rolesNotifySound from "../assets/sounds/roles-notify.mp3";
+import { track } from "../utils/analytics";
 
 class LiveSession {
   constructor(store) {
@@ -892,7 +893,7 @@ class LiveSession {
     if (this._isSpectator) return;
     const message = {};
 
-    gtag("event", "send_roles", {
+    track("send_roles", {
       edition: this._store.state.edition.name,
       player_count: this._store.state.players.players.length,
     });
@@ -904,13 +905,13 @@ class LiveSession {
           { index, property: "role", value: player.role.id },
         ];
 
-        gtag("event", "send_role", {
+        track("send_role", {
           edition: this._store.state.edition.name,
           player_count: this._store.state.players.players.length,
           role: player.role.id,
         });
 
-        gtag("event", "send_role_" + player.role.id, {
+        track("send_role_" + player.role.id, {
           edition: this._store.state.edition.name,
           player_count: this._store.state.players.players.length,
         });
@@ -938,7 +939,7 @@ class LiveSession {
       this.setVotingSpeed(this._store.state.session.votingSpeed);
       this._send("nomination", nomination);
 
-      gtag("event", "nomination", {
+      track("nomination", {
         edition: this._store.state.edition.name,
       });
     }
@@ -973,7 +974,7 @@ class LiveSession {
     const enabled = this._store.state.session.isVoteHistoryAllowed
       ? "enabled"
       : "disabled";
-    gtag("event", "vote_history_" + enabled, {
+    track("vote_history_" + enabled, {
       edition: this._store.state.edition.name,
     });
   }
@@ -988,7 +989,7 @@ class LiveSession {
     const enabled = this._store.state.session.allowSelfNaming
       ? "enabled"
       : "disabled";
-    gtag("event", "self_naming_" + enabled, {
+    track("self_naming_" + enabled, {
       edition: this._store.state.edition.name,
     });
   }
@@ -1006,7 +1007,7 @@ class LiveSession {
     const enabled = this._store.state.session.isVoteWatchingAllowed
       ? "enabled"
       : "disabled";
-    gtag("event", "vote_watching_" + enabled, {
+    track("vote_watching_" + enabled, {
       edition: this._store.state.edition.name,
     });
   }

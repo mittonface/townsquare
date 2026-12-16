@@ -10,7 +10,6 @@ if (globalThis.jsdom) {
 }
 
 // Globals the app expects from index.html / the browser.
-globalThis.gtag = vi.fn();
 globalThis.alert = vi.fn();
 globalThis.confirm = vi.fn(() => true);
 globalThis.prompt = vi.fn(() => null);

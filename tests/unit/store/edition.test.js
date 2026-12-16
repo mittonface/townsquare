@@ -79,10 +79,11 @@ describe("toggleNight", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T20:00:00Z"));
-    globalThis.gtag.mockClear();
+    globalThis.gtag = vi.fn();
   });
   afterEach(() => {
     vi.useRealTimers();
+    delete globalThis.gtag;
   });
 
   it("toggles without a value", () => {
