@@ -88,8 +88,9 @@ async function createServer(options = {}) {
     this.isAlive = true;
   }
 
-  // map of channels currently in use
-  const channels = {};
+  // channel name -> Set of sockets that passed validation. A socket is
+  // removed when it closes, and a channel as soon as it is empty.
+  const channels = new Map();
 
   // metrics
   const metrics = {
@@ -106,7 +107,17 @@ async function createServer(options = {}) {
       help: "Concurrent Channels",
       registers: [register],
       collect() {
-        this.set(Object.keys(channels).length);
+        this.set(channels.size);
+      },
+    }),
+    channel_sockets: new client.Gauge({
+      name: "channel_sockets",
+      help: "Sockets joined to a channel",
+      registers: [register],
+      collect() {
+        let count = 0;
+        for (const sockets of channels.values()) count += sockets.size;
+        this.set(count);
       },
     }),
     messages_incoming: new client.Counter({
@@ -146,21 +157,18 @@ async function createServer(options = {}) {
     const { channel, playerId, secret } = req.target;
     ws.channel = channel;
     ws.playerId = playerId;
+    const role = playerId === "host" ? "host" : "player";
     // protocol errors (e.g. a message over maxPayload) close the socket;
     // without a listener they would crash the process
-    const role = playerId === "host" ? "host" : "player";
     ws.on("error", (error) => {
       logger.warn("socket error", { channel, role, error });
     });
     // check for another host on this channel
     if (
       ws.playerId === "host" &&
-      channels[ws.channel] &&
-      channels[ws.channel].some(
+      [...(channels.get(channel) || [])].some(
         (client) =>
-          client !== ws &&
-          client.readyState === WebSocket.OPEN &&
-          client.playerId === "host",
+          client.readyState === WebSocket.OPEN && client.playerId === "host",
       )
     ) {
       logger.info("rejected duplicate host", { channel });
@@ -206,13 +214,14 @@ async function createServer(options = {}) {
     ws.isAlive = true;
     ws.pingStart = new Date().getTime();
     ws.counter = 0;
-    // add channel to list
-    if (!channels[ws.channel]) {
-      channels[ws.channel] = [];
-    }
-    channels[ws.channel].push(ws);
+    // join the channel
+    if (!channels.has(channel)) channels.set(channel, new Set());
+    channels.get(channel).add(ws);
     logger.info("connected", { channel, role, clients: wss.clients.size });
     ws.on("close", (code) => {
+      const sockets = channels.get(channel);
+      sockets.delete(ws);
+      if (!sockets.size) channels.delete(channel);
       logger.info("disconnected", { channel, role, code });
     });
     // start ping pong
@@ -257,7 +266,7 @@ async function createServer(options = {}) {
    * returns the data for that client, or undefined to skip it.
    */
   function sendToChannel(ws, payload) {
-    for (const client of channels[ws.channel]) {
+    for (const client of channels.get(ws.channel)) {
       if (client === ws || client.readyState !== WebSocket.OPEN) continue;
       const data = payload(client);
       if (data === undefined) continue;
@@ -315,20 +324,6 @@ async function createServer(options = {}) {
       ws.pingStart = new Date().getTime();
       ws.ping(noop);
     });
-    // clean up empty channels
-    for (let channel in channels) {
-      if (
-        !channels[channel].length ||
-        !channels[channel].some(
-          (ws) =>
-            ws &&
-            (ws.readyState === WebSocket.OPEN ||
-              ws.readyState === WebSocket.CONNECTING),
-        )
-      ) {
-        delete channels[channel];
-      }
-    }
   }, pingInterval);
 
   // HTTP endpoints: /healthz, and /metrics when a token is configured
