@@ -12,7 +12,8 @@ register.setDefaultLabels({
   app: "clocktower-online",
 });
 
-const PING_INTERVAL = 30000; // 30 seconds
+const PING_INTERVAL = Number(process.env.PING_INTERVAL) || 30000; // 30 seconds
+const PORT = Number(process.env.PORT) || 8001;
 
 const options = {};
 
@@ -27,7 +28,7 @@ if (process.env.NODE_ENV !== "development") {
 
 const server = https.createServer(options);
 const wss = new WebSocket.Server({
-  ...(process.env.NODE_ENV === "development" ? { port: 8001 } : { server }),
+  ...(process.env.NODE_ENV === "development" ? { port: PORT } : { server }),
   verifyClient: (info) =>
     info.origin &&
     !!info.origin.match(
@@ -306,7 +307,7 @@ wss.on("close", function close() {
 // prod mode with stats API
 if (process.env.NODE_ENV !== "development") {
   console.log("server starting");
-  server.listen(8001);
+  server.listen(PORT);
   server.on("request", (req, res) => {
     res.setHeader("Content-Type", register.contentType);
     register.metrics().then((out) => res.end(out));
