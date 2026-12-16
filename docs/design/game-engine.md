@@ -67,8 +67,8 @@ interface PublicState {
   phase: { time: "day" | "night"; number: number };
   nomination: Nomination | null;
   markedSeat: SeatId | null;              // on the block
+  result: { winner: "good" | "evil" } | null; // set by endGame; public
   settings: {
-    allowSelfNaming: boolean;
     secretVote: boolean;                  // today: !isVoteWatchingAllowed (Organ Grinder)
     twoVotesEnabled: boolean;
   };
@@ -109,15 +109,13 @@ interface Grimoire {
 
 interface ToldInfo { roleId: RoleId | null }
 
-type Notebook =                           // a player's own grimoire
-  | { encrypted: string }                 // server: opaque ciphertext
-  | {                                     // local
-      roles: Record<SeatId, RoleId>;
-      reminders: Record<SeatId, Reminder[]>;
-      notes: string;
-      alignments?: Record<SeatId, Alignment>; // guesses on others' tokens
-      bluffs?: RoleId[];                       // "other characters" slots (at most 3)
-    };
+interface Notebook {                      // a player's own grimoire; private by view(), not encrypted
+  roles: Record<SeatId, RoleId>;
+  reminders: Record<SeatId, Reminder[]>;
+  notes: string;
+  alignments?: Record<SeatId, Alignment>; // guesses on others' tokens
+  bluffs?: RoleId[];                       // "other characters" slots (at most 3)
+}
 ```
 
 ## Views
@@ -152,8 +150,8 @@ acting on their own seat.
 | Seats | `addSeat` (empty, unnamed), `addSeats`, `setSeatCount` (adds at the end, or removes empty seats from the end), `removeSeat`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats` | ST |
 | Seat details | `setSeatLabel` | ST |
 | Seat details | `setPronouns` | ST; self |
-| Names | `setMyName` | any member, if `allowSelfNaming` (ST always) |
-| Names | `setMemberName` | ST |
+| Names | `setMemberName` | system (the host applies an account's new display name, even mid-game); nobody in the game can rename anyone |
+| Membership | `removeMember` | system (account deletion, or taking someone out of a live game): vacates the seat, removes their told info, notebook and requests |
 | Seat status | `setDead`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` | ST |
 | Hand | `raiseHand` | ST; self |
 | Membership | `claimSeat`, `leaveSeat` | player (self) |
@@ -165,6 +163,7 @@ acting on their own seat.
 | Voting | `tickVote` | system (the vote clock) |
 | Settings | `setSetting` | ST |
 | Reveal | `revealGrimoire`, `resetGame` | ST |
+| End | `endGame { winner }` | ST |
 | Storytellers | `requestPromotion`, `removeStoryteller` | ST |
 | Storytellers | `respondToPromotion`, `stepDown` | the member concerned |
 | Storytellers | `claimStoryteller` | anyone, only after the grace period with no storyteller |
@@ -177,6 +176,16 @@ state leaves room for them.
 **`apply` returns effects** instead of performing side effects itself: `playSound` (the
 role-notification sound), `analytics` (today's `gtag` calls), and later `mediaSubscriptions`. The
 engine stays pure; the browser or server performs the effects.
+
+**Ending a game.** `endGame { winner: "good" | "evil" }` (storyteller, once per game, not during a
+nomination) stores `public.result` and emits `gameEnded`, which carries what the server needs to
+write history: `gameNumber`, `winner`, the `script`, the `participants` (member id, name, kind,
+seat and seat index, grimoire character, told character, resolved alignment, dead or alive,
+win/loss) and the `votes` (`VoteRecord`s, which hold member ids, the day and display names). It
+holds the grimoire, so hosts never forward it to clients. Alignment 0 resolves from the
+character's team (`engine/result.ts`); Travellers must be set. The game stays playable (the
+grimoire is still revealed separately). `resetGame` clears the result and increments
+`state.gameNumber`.
 
 **Time** is never read inside the engine. The vote clock and grace period are driven by a
 `system` actor issuing `tickVote` and similar commands from a timer, so tests can step time
