@@ -1,6 +1,6 @@
 # Design: the shared game engine (migration step 1)
 
-- **Status:** Draft for review
+- **Status:** Accepted (2026-12-16)
 - **Implements:** [ADR 0001](../adr/0001-server-responsibilities-and-voice.md), sections 1–4
 - **Replaces:** #20 (protocol), most of #21 (socket split), #22 (pure store)
 
@@ -128,8 +128,8 @@ type Notebook =                           // a player's own grimoire
 | spectator list and locations | ✔ | ✘ | ✘ |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
-partition with its own tests. Secret votes' entries in `voteHistory` follow the same rule (see
-question 3). This fixes two current leaks: today, secret votes are only hidden in the UI while
+partition with its own tests. **Players never see vote history entries for secret votes.**
+Storytellers see everything, and normal votes still follow the `voteHistoryAllowed` setting. This fixes two current leaks: today, secret votes are only hidden in the UI while
 every client receives all votes, and the vote history afterwards lists who voted.
 
 ## Commands
@@ -197,17 +197,12 @@ deterministically.
 - **Determinism:** the same command sequence always produces the same state, so a
   "replay a bug report" helper comes for free.
 
-## Prerequisite decision: TypeScript and the build
+## Prerequisite: Vite and TypeScript
 
-The engine should be TypeScript; it's shared between client and server, and the state and
-command types are its main documentation. Vue CLI (webpack) can't use `.ts` files without
-`@vue/cli-plugin-typescript`, which is end-of-life tooling. Options:
-
-1. **(Recommended) Move to Vite first**, which is step 1 of #25, still on Vue 2.7. Vite, Vitest
-   and Node (22.18+ / 23.6+ strip TypeScript types natively) can all use the same `.ts` files with
-   no extra build step. That's about a day of work, and #25 needed doing before big new UI anyway.
-2. Write the engine in JavaScript with JSDoc types, checked by `tsc --checkJs`. No build change,
-   but weaker ergonomics for a module this central.
+**Decided:** move to Vite first (step 1 of #25, still on Vue 2.7). Then Vite, Vitest and Node
+(22.18+ / 23.6+ strip TypeScript types natively) all use the same `.ts` files with no extra build
+step. The engine is written in TypeScript using only erasable syntax (no enums or namespaces), so
+Node can run it directly on the server.
 
 ## Plan for step 1
 
@@ -221,13 +216,9 @@ command types are its main documentation. Vue CLI (webpack) can't use `.ts` file
 
 Each item is a reviewable PR with the existing e2e tests passing.
 
-## Questions for review
+## Decisions from review (2026-12-16)
 
-1. **Vite first** (recommended) or JavaScript with JSDoc?
-2. Is **"public = what today's `gs` sends"** the right baseline? It means `hasTwoVotes`, ghost
-   votes, deaths and Travellers stay public, as they are today.
-3. **Secret vote aftermath:** during and after a secret vote, today's UI shows players "The vote is
-   secret" instead of the count. But **vote history (when enabled) still records who voted**, and
-   players can open it afterwards, so the secret leaks. Should a secret vote's history entry show
-   players who voted and the tally, only the tally, or nothing? Storytellers always see
-   everything.
+1. Move to Vite first, and write the engine in TypeScript.
+2. Baseline: **public = what today's `gs` message sends**, so deaths, ghost votes, double votes
+   and Travellers stay public.
+3. Players don't see vote history entries for secret votes (#52).
