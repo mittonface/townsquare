@@ -5,3 +5,6 @@ tmp
 *.pem
 .DS_Store
 src/assets/icons
+coverage
+test-results
+playwright-report

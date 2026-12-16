@@ -1,7 +1,7 @@
 class LiveSession {
   constructor(store) {
-    this._wss = "wss://clocktower.live:8001/";
-    // this._wss = "ws://localhost:8081/"; // uncomment if using local server with NODE_ENV=development
+    // set VUE_APP_WS_URL=ws://localhost:8001/ to use a local server (NODE_ENV=development)
+    this._wss = process.env.VUE_APP_WS_URL || "wss://clocktower.live:8001/";
     this._socket = null;
     this._isSpectator = true;
     this._gamestate = [];

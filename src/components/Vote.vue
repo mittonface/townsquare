@@ -146,6 +146,7 @@
 
 <script>
 import { mapGetters, mapState } from "vuex";
+import { canSeatStillVote, countVotes } from "../utils/vote";
 
 export default {
   computed: {
@@ -190,31 +191,20 @@ export default {
       if (!this.player.connected) return false;
       if (this.player.isVoteless && this.nominee.role.team !== "traveller")
         return false;
-      const session = this.session;
-      const players = this.players.length;
-      const index = this.players.indexOf(this.player);
-      const indexAdjusted =
-        (index - 1 + players - session.nomination[1]) % players;
-      return indexAdjusted >= session.lockedVote - 1;
+      return canSeatStillVote({
+        seatIndex: this.players.indexOf(this.player),
+        nomineeIndex: this.session.nomination[1],
+        lockedVote: this.session.lockedVote,
+        playerCount: this.players.length,
+      });
     },
     voteCount: function () {
-      const nomination = this.session.nomination[1];
-      const votes = Array(this.players.length)
-        .fill(0)
-        .map((x, index) =>
-          this.session.votes[index] === undefined
-            ? 0
-            : this.session.votes[index],
-        );
-      const reorder = [
-        ...votes.slice(nomination + 1),
-        ...votes.slice(0, nomination + 1),
-      ];
-      return (
-        this.session.lockedVote
-          ? reorder.slice(0, this.session.lockedVote - 1)
-          : reorder
-      ).reduce((a, b) => a + b, 0);
+      return countVotes({
+        votes: this.session.votes,
+        nomineeIndex: this.session.nomination[1],
+        lockedVote: this.session.lockedVote,
+        playerCount: this.players.length,
+      });
     },
     isAnySeatEmpty: function () {
       return this.players.some((player) => !player.connected);
