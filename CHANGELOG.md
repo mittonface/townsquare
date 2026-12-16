@@ -18,6 +18,7 @@
 - Added a CI workflow that runs lint and all tests on PRs and posts a summary comment
 - The WebSocket URL (`VITE_WS_URL`) and server port (`PORT`) can now be set through environment variables
 - Added `npm run dev:server` and `npm run serve:local` for running live sessions fully locally
+- The live session server can keep sessions in Postgres (`DATABASE_URL`), so a restart or deploy no longer loses games in progress. `docker compose up -d db` runs a local database; without one, sessions stay in memory as before
 - Fixed the storyteller's player count being one too high after a player claimed a seat
 - Vote history is now storyteller-only: players no longer record or see it (the `V` shortcut, menu entry and vote counter are hidden), and the "Accessible to players" setting was removed
 - Fixed night and day lengths being recorded (and reported to analytics) by players instead of the storyteller

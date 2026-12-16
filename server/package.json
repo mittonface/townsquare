@@ -7,9 +7,11 @@
   "main": "server.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "NODE_ENV=development node index.js"
+    "dev": "NODE_ENV=development node index.js",
+    "migrate": "node db/migrate.js"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "prom-client": "^15.1.3",
     "ws": "^8.18.0"
   },

@@ -7,6 +7,9 @@ const client = require("prom-client");
 const { createOriginCheck, parseV2Url } = require("./validation");
 const { createLogger } = require("./logger");
 const { createMemoryStore } = require("./sessions");
+const { createPool } = require("./db");
+const { migrate } = require("./db/migrate");
+const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
 
 const DEFAULTS = {
@@ -16,6 +19,7 @@ const DEFAULTS = {
   rateLimit: { burst: 100, perSecond: 10 },
   shutdownTimeout: 10 * 1000,
   sessionTtl: 24 * 60 * 60 * 1000,
+  sweepInterval: 60 * 60 * 1000,
 };
 
 /**
@@ -80,8 +84,12 @@ function isAuthorized(header, token) {
  *   (msg, fields); defaults to JSON lines on stdout at level "info"
  * @param {number} [options.sessionTtl=86400000] ms a session is kept with
  *   nobody connected
+ * @param {string} [options.databaseUrl] Postgres connection string: migrate
+ *   the database on start and keep sessions in it
  * @param {import("./sessions").SessionStore} [options.store] where sessions
- *   are saved; in memory if unset
+ *   are saved; overrides databaseUrl. In memory if neither is set
+ * @param {number} [options.sweepInterval=3600000] ms between deletions of
+ *   expired sessions from the store
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -94,6 +102,7 @@ async function createServer(options = {}) {
     rateLimit,
     shutdownTimeout,
     sessionTtl,
+    sweepInterval,
   } = {
     ...DEFAULTS,
     ...Object.fromEntries(
@@ -101,6 +110,24 @@ async function createServer(options = {}) {
     ),
   };
   const logger = options.logger || createLogger();
+
+  // the session store: given, Postgres (migrated first) or in memory
+  let store = options.store;
+  let pool;
+  if (!store && options.databaseUrl) {
+    pool = createPool(options.databaseUrl, { logger });
+    try {
+      await migrate(pool, { logger });
+    } catch (error) {
+      await pool.end();
+      throw error;
+    }
+    store = createPostgresStore(pool);
+  }
+  logger.info("session store", {
+    store: options.store ? "custom" : pool ? "postgres" : "memory",
+  });
+  store = store || createMemoryStore();
 
   const register = new client.Registry();
   register.setDefaultLabels({ app: "clocktower-online" });
@@ -177,7 +204,7 @@ async function createServer(options = {}) {
   };
 
   const hub = createHub({
-    store: options.store || createMemoryStore(),
+    store,
     sessionTtl,
     logger,
     count: {
@@ -248,6 +275,17 @@ async function createServer(options = {}) {
     });
   }, pingInterval);
 
+  // delete sessions that expired while no server held them in memory
+  const sweep = setInterval(() => {
+    store.deleteExpired?.().then(
+      (removed) => {
+        if (removed) logger.info("expired sessions deleted", { removed });
+      },
+      (error) => logger.error("deleting expired sessions failed", { error }),
+    );
+  }, sweepInterval);
+  sweep.unref();
+
   // HTTP endpoints: /healthz, and /metrics when a token is configured
   const metricsToken = options.metrics && options.metrics.token;
   server.on("request", (req, res) => {
@@ -300,9 +338,22 @@ async function createServer(options = {}) {
     if (closing) return closing;
     shuttingDown = true;
     clearInterval(interval);
+    clearInterval(sweep);
     hub.close();
+    // every socket's "close" handler (hub.disconnect) has run once these
+    // resolve: they are added after it
+    const socketsClosed = [...wss.clients].map(
+      (ws) => new Promise((resolve) => ws.once("close", resolve)),
+    );
     closing = new Promise((resolve) => {
-      server.close(() => resolve());
+      const httpClosed = new Promise((resolve) => server.close(resolve));
+      // once every socket is gone, finish the pending writes (members marked
+      // disconnected, expiry times) before closing the database
+      Promise.all([httpClosed, ...socketsClosed])
+        .then(() => hub.flush())
+        .then(() => pool?.end())
+        .catch((error) => logger.error("closing the store failed", { error }))
+        .then(() => resolve());
       for (const ws of wss.clients) ws.close(1001, "Server shutting down");
       const force = setTimeout(() => {
         for (const ws of wss.clients) ws.terminate();

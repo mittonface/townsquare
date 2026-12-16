@@ -37,6 +37,9 @@ npm run dev:server     # ws://localhost:8001, no TLS
 npm run serve:local    # the app, pointed at the local server
 ```
 
+Sessions are kept in memory unless `DATABASE_URL` is set; see
+[Database](#database) to run with Postgres.
+
 ### Live setup
 
 ```shell
@@ -71,6 +74,7 @@ once a new instance is up.
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
 | `RATE_LIMIT_PER_SECOND` | `10` | Sustained messages per second per socket |
 | `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
+| `DATABASE_URL` | unset (sessions in memory) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps sessions there; see [Database](#database) |
 
 ### Allowed origins
 
@@ -154,12 +158,63 @@ deleted; a storyteller can then start a new game under the same name.
 #### Storage
 
 Active sessions live in memory and are written through to a `SessionStore`
-(`server/sessions.js`) after every change: `{ state, expiresAt }`, where
-`expiresAt` is set only while nobody is connected. The default store is in
-memory and lost on restart. A durable store (DynamoDB / Redis) only needs
-`get`, `set` and `delete`, and is passed as `createServer({ store })`. A
-session loaded from the store marks every member disconnected and restarts a
-running vote clock.
+(`server/sessions.js`) after every change: `{ state, expiresAt, version }`,
+where `expiresAt` is set only while nobody is connected and `version` grows
+by one with every write. A store rejects a write whose version isn't newer
+than the stored one (`VersionConflictError`), so a late write never
+overwrites a newer state; the server logs it as `stale session write
+rejected`. A session loaded from the store marks every member disconnected
+and restarts a running vote clock.
+
+There are two stores, chosen at start (the log line `session store` says
+which):
+
+- **Postgres** when `DATABASE_URL` is set (`server/db/sessions.js`): sessions
+  survive restarts and deploys. See [Database](#database).
+- **In memory** otherwise: lost on restart. Tests and local development
+  without a database use it.
+
+A store implements `get`, `set`, `delete`, `list` and `deleteExpired`;
+another one can be passed as `createServer({ store })`. Every hour the server
+deletes sessions that expired while no server held them.
+`tests/server/sessionStore.test.js` runs the same contract tests against both
+stores.
+
+### Database
+
+The server uses one Postgres database (ADR 0002) for live sessions and,
+later, accounts and game history. Locally, run it with Docker from the
+project root:
+
+```shell
+docker compose up -d db    # Postgres 17 on localhost:55432
+DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/townsquare npm run dev:server
+docker compose down        # stop it; the data stays in a named volume
+```
+
+The host port is 55432, not 5432, so it doesn't clash with a Postgres you
+already run.
+
+**Migrations** are plain SQL files in `server/migrations/`, named
+`NNNN_name.sql` and applied in order. The server applies pending ones on
+start when `DATABASE_URL` is set; `npm run migrate` (in the root or
+`server/`) does the same without starting the server. The runner
+(`server/db/migrate.js`) takes a Postgres advisory lock, applies each
+migration in its own transaction and records it in `schema_migrations` with
+a SHA-256 checksum. It refuses to run if an applied migration was edited or
+its file deleted: migrations are forward-only, so fix mistakes with a new
+one.
+
+`0001_initial_schema.sql` creates the whole ADR 0002 data model, so later
+phases only add code:
+
+| Table | Holds |
+| --- | --- |
+| `accounts` | Login email (`email_normalized` is unique and lowercase), argon2id hash, display name, wrapped notebook key |
+| `auth_sessions` | Cookie token hashes; deleted with the account |
+| `login_throttle` | Failed logins per email or IP |
+| `live_sessions` | The session store: engine state as JSONB, `version`, `expires_at` |
+| `games`, `game_participants`, `game_votes`, `game_ballots` | Finished games. Deleting an account sets `game_participants.account_id` to null and keeps the rows |
 
 ### Rate limit and close codes
 
@@ -203,6 +258,9 @@ role assignments) and client IP addresses are never logged.
 ### Using it from code
 
 `createServer(options)` in `server.js` starts a server and resolves to
-`{ port, close() }`. The tests in `tests/server/` use it with `port: 0`: the
-transport protections (origins, URLs, payload size, rate limit, logs, HTTP)
-at the top level, the protocol in `tests/server/v2/`.
+`{ port, close() }`. `close()` resolves once every socket has closed, the
+pending store writes have finished and the database pool (if any) is closed.
+The tests in `tests/server/` use it with `port: 0`: the transport protections
+(origins, URLs, payload size, rate limit, logs, HTTP) and the store and
+migration tests at the top level, the protocol in `tests/server/v2/`. The
+Postgres tests need `TEST_DATABASE_URL` (see `tests/README.md`).
