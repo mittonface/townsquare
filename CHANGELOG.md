@@ -14,6 +14,13 @@
 - Fixed an error when cancelling the "join session" prompt
 - Fixed the app failing to load when saved browser data was corrupt or outdated
 - Fixed loading custom scripts on older browsers (Safari before 18.4, Firefox before 131)
+- The live session server is now its own package (`server/package.json`), is configured through environment variables (`PORT`, `TLS_CERT`, `TLS_KEY`, …), shuts down gracefully on SIGTERM and has a `/healthz` endpoint
+- The server no longer answers every HTTP request with its metrics, which listed the names of all live sessions; metrics are now only at `/metrics`, behind a `METRICS_TOKEN` bearer token, without session names
+- Fixed the server accepting connections from look-alike domains such as `clocktower.live.evil.com`; the allowed origins can now be set with `ALLOWED_ORIGINS`
+- The server now rejects malformed session and player ids, drops malformed messages, and closes connections that send messages over 1 MiB instead of relaying them to everyone
+- The server no longer logs message contents (which included every player's secret role) or IP addresses; logs are now JSON lines with levels (`LOG_LEVEL`)
+- Fixed the server keeping every closed connection in memory until the whole session ended
+- The server's rate limit now allows short bursts (a token bucket), and a rate-limited client reconnects instead of leaving the session with an error; the server uses distinct close codes for duplicate hosts (4001), failed player secrets (4002) and rate limiting (4003)
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON

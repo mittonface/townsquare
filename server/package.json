@@ -1,0 +1,19 @@
+{
+  "name": "townsquare-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live session WebSocket server for Blood on the Clocktower Town Square",
+  "license": "GPL-3.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "NODE_ENV=development node index.js"
+  },
+  "dependencies": {
+    "prom-client": "^15.1.3",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

@@ -1,19 +1,24 @@
 // @vitest-environment node
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { startServer } from "./helpers.js";
+import { createRequire } from "node:module";
+import { startServer, delay } from "./helpers.js";
 
-// Budget is 5 * PING_INTERVAL / 1000 messages between pongs: 5 here.
-const PING_INTERVAL = 1000;
-const BUDGET = (5 * PING_INTERVAL) / 1000;
-const SPAM_REASON =
-  "Your app seems to be malfunctioning, please clear your browser cache.";
+const require = createRequire(import.meta.url);
+const { createTokenBucket } = require("../../server/server.js");
+const { loadConfig } = require("../../server/config.js");
+
+// a small bucket so tests run quickly: 5 messages at once, then 20 per second
+const BURST = 5;
+const PER_SECOND = 20;
 
 let server;
 let n = 0;
 const channel = () => `rate${++n}`;
 
 beforeAll(async () => {
-  server = await startServer({ pingInterval: PING_INTERVAL });
+  server = await startServer({
+    rateLimit: { burst: BURST, perSecond: PER_SECOND },
+  });
 });
 afterAll(async () => {
   await server?.stop();
@@ -24,36 +29,70 @@ async function spam(client, count) {
   return client.closed;
 }
 
+describe("createTokenBucket", () => {
+  it("allows a burst, then refills at the given rate", () => {
+    let t = 0;
+    const bucket = createTokenBucket({ burst: 3, perSecond: 2 }, () => t);
+    expect([1, 2, 3, 4].map(() => bucket.take())).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    t = 499;
+    expect(bucket.take()).toBe(false);
+    t = 500;
+    expect(bucket.take()).toBe(true);
+    expect(bucket.take()).toBe(false);
+  });
+
+  it("never holds more than the burst", () => {
+    let t = 0;
+    const bucket = createTokenBucket({ burst: 2, perSecond: 100 }, () => t);
+    t = 60 * 1000;
+    expect([1, 2, 3].map(() => bucket.take())).toEqual([true, true, false]);
+  });
+});
+
 describe("rate limit", () => {
-  it("relays messages within the budget", async () => {
+  it("relays a burst within the budget", async () => {
     const ch = channel();
     const a = await server.connect(ch, "alice");
     const b = await server.connect(ch, "bob");
-    for (let i = 0; i < BUDGET; i++) a.send("chat", i);
-    for (let i = 0; i < BUDGET; i++) {
+    for (let i = 0; i < BURST; i++) a.send("chat", i);
+    for (let i = 0; i < BURST; i++) {
       expect(await b.next()).toEqual(["chat", i]);
     }
     expect(a.isOpen).toBe(true);
   });
 
-  it("closes the socket when the budget is exceeded", async () => {
+  it("closes the socket with 4003 when the budget is exceeded", async () => {
     const ch = channel();
     const a = await server.connect(ch, "alice");
     const b = await server.connect(ch, "bob");
-    const { reason } = await spam(a, BUDGET * 4);
-    expect(reason).toBe(SPAM_REASON);
+    const { code } = await spam(a, BURST * 4);
+    expect(code).toBe(4003);
     expect(b.isOpen).toBe(true);
   });
 
-  it("resets the budget after each heartbeat pong", async () => {
+  it("does not relay messages over the budget", async () => {
     const ch = channel();
     const a = await server.connect(ch, "alice");
     const b = await server.connect(ch, "bob");
-    // spread 2x the budget across ~3 ping intervals
-    const total = BUDGET * 2;
+    await spam(a, BURST * 4);
+    await delay(50);
+    expect(b.messages.length).toBeLessThanOrEqual(BURST + 1);
+  });
+
+  it("allows a steady rate below the refill rate indefinitely", async () => {
+    const ch = channel();
+    const a = await server.connect(ch, "alice");
+    const b = await server.connect(ch, "bob");
+    // 3x the burst, at half the refill rate
+    const total = BURST * 3;
     for (let i = 0; i < total; i++) {
       a.send("chat", i);
-      await new Promise((r) => setTimeout(r, (PING_INTERVAL * 3) / total));
+      await delay(1000 / (PER_SECOND / 2));
     }
     for (let i = 0; i < total; i++) {
       expect(await b.next()).toEqual(["chat", i]);
@@ -61,17 +100,47 @@ describe("rate limit", () => {
     expect(a.isOpen).toBe(true);
   });
 
-  // Bug: the spam close uses code 1000, which the client treats as an
-  // intentional close and does not reconnect (#36)
-  it.fails(
-    "closes with a non-1000 application close code [known bug #36]",
-    async () => {
-      const a = await server.connect(channel(), "alice");
-      const timeout = new Promise((r) =>
-        setTimeout(() => r({ code: "not closed" }), 3000),
-      );
-      const { code } = await Promise.race([spam(a, BUDGET * 4), timeout]);
-      expect(code).not.toBe(1000);
-    },
-  );
+  it("gives each connection its own bucket", async () => {
+    const ch = channel();
+    const a = await server.connect(ch, "alice");
+    const b = await server.connect(ch, "bob");
+    await spam(a, BURST * 4);
+    // bob's own full budget, even though alice just ran out
+    for (let i = 0; i < BURST; i++) b.send("chat", i);
+    const c = await server.connect(ch, "carol");
+    c.send("marker", 2);
+    expect(await b.next((m) => m[0] === "marker")).toEqual(["marker", 2]);
+    expect(b.isOpen).toBe(true);
+  });
+});
+
+describe("close codes", () => {
+  it("closes a duplicate host with 4001", async () => {
+    const ch = channel();
+    await server.connect(ch, "host");
+    const dupe = await server.connect(ch, "host");
+    expect((await dupe.closed).code).toBe(4001);
+  });
+
+  it("closes a player with a bad secret with 4002", async () => {
+    const fake = await server.connect(channel(), "__s_fake", { secret: "x" });
+    expect((await fake.closed).code).toBe(4002);
+  });
+});
+
+describe("RATE_LIMIT_* env vars", () => {
+  const env = { NODE_ENV: "development" };
+
+  it("are read when set", () => {
+    expect(
+      loadConfig({ ...env, RATE_LIMIT_BURST: "50", RATE_LIMIT_PER_SECOND: "5" })
+        .rateLimit,
+    ).toEqual({ burst: 50, perSecond: 5 });
+  });
+
+  it("leave the defaults alone when unset", () => {
+    expect(loadConfig({ ...env, RATE_LIMIT_BURST: "50" }).rateLimit).toEqual({
+      burst: 50,
+    });
+  });
 });
