@@ -1,0 +1,216 @@
+/**
+ * What must hold of every game state `apply` produces, whatever commands
+ * anyone sent. Checked by the fuzz and leak tests (tests/engine/); cheap
+ * enough for a host to run in development too. Pure.
+ */
+import {
+  ID_PATTERN,
+  MAX_ID,
+  MAX_NAME,
+  MAX_REMINDERS,
+  MAX_SEATS,
+  MAX_TEXT,
+} from "./core.ts";
+import { isTraveller } from "./scripts.ts";
+import { MAX_NOTEBOOK } from "./slices/notebook.ts";
+import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
+import type { GameState } from "./types.ts";
+
+const has = (o: object, key: string) => Object.hasOwn(o, key);
+const isId = (v: unknown) =>
+  typeof v === "string" &&
+  v.length <= MAX_ID &&
+  ID_PATTERN.test(v) &&
+  v !== "__proto__";
+const isVote = (v: unknown) => v === 0 || v === 1 || v === 2;
+
+/** Every problem found, as messages; empty when the state is sound. */
+export function checkInvariants(state: GameState): string[] {
+  const problems: string[] = [];
+  const check = (ok: unknown, message: string) => {
+    if (!ok) problems.push(message);
+  };
+
+  // plain JSON, all the way down: nothing a client could have smuggled in
+  checkJson(state, "state", problems);
+  if (problems.length) return problems; // the rest assumes the right shapes
+
+  const { members, public: pub, ballots, grimoire, told, notebooks } = state;
+  const { seats, seatsById } = pub;
+
+  check(Number.isInteger(state.version) && state.version >= 0, "version");
+  check(Number.isInteger(state.nextId) && state.nextId >= 1, "nextId");
+
+  // members
+  for (const [id, member] of Object.entries(members)) {
+    check(isId(id), `member id ${id} is not a valid id`);
+    check(member.id === id, `member ${id} is stored under another id`);
+    check(
+      ["storyteller", "player", "spectator"].includes(member.kind),
+      `member ${id} has kind ${member.kind}`,
+    );
+    check(typeof member.name === "string", `member ${id} name`);
+    check(member.name.length <= MAX_NAME, `member ${id} name is too long`);
+    check(typeof member.connected === "boolean", `member ${id} connected`);
+  }
+
+  // seats: the order and the table hold the same seats, once each
+  check(seats.length <= MAX_SEATS, "too many seats");
+  check(new Set(seats).size === seats.length, "a seat appears twice");
+  for (const id of seats) check(has(seatsById, id), `seat ${id} has no entry`);
+  const occupants = new Set<string>();
+  for (const [id, seat] of Object.entries(seatsById)) {
+    check(seats.includes(id), `seat ${id} is not in the seating order`);
+    check(seat.id === id, `seat ${id} is stored under another id`);
+    check(isId(id), `seat id ${id} is not a valid id`);
+    check(seat.label.length <= MAX_NAME, `seat ${id} label is too long`);
+    check(seat.pronouns.length <= MAX_NAME, `seat ${id} pronouns too long`);
+    for (const flag of [
+      "isDead",
+      "ghostVoteUsed",
+      "hasTwoVotes",
+      "handRaised",
+    ] as const) {
+      check(typeof seat[flag] === "boolean", `seat ${id} ${flag}`);
+    }
+    if (seat.occupant !== null) {
+      check(has(members, seat.occupant), `seat ${id} occupant isn't a member`);
+      check(
+        members[seat.occupant]?.kind === "player",
+        `seat ${id} occupant isn't a player`,
+      );
+      check(!occupants.has(seat.occupant), `${seat.occupant} has two seats`);
+      occupants.add(seat.occupant);
+    }
+    // a seat shows a Traveller exactly when the grimoire gives it one
+    const roleId = has(grimoire.roles, id) ? grimoire.roles[id].roleId : null;
+    const expected = isTraveller(pub.script, roleId) ? roleId : null;
+    check(
+      seat.travellerRole === expected,
+      `seat ${id} travellerRole ${seat.travellerRole} should be ${expected}`,
+    );
+  }
+  const seatExists = (id: unknown) =>
+    typeof id === "string" && has(seatsById, id);
+
+  // nomination and votes
+  check(pub.markedSeat === null || seatExists(pub.markedSeat), "markedSeat");
+  const nomination = pub.nomination;
+  if (nomination) {
+    check(seatExists(nomination.nominator), "nominator isn't a seat");
+    check(seatExists(nomination.nominee), "nominee isn't a seat");
+    check(
+      Number.isInteger(nomination.lockedUpTo) &&
+        nomination.lockedUpTo >= 0 &&
+        nomination.lockedUpTo <= seats.length + 1,
+      "lockedUpTo out of range",
+    );
+    check(
+      Number.isInteger(nomination.speedMs) &&
+        nomination.speedMs >= MIN_SPEED_MS &&
+        nomination.speedMs <= MAX_SPEED_MS,
+      "speedMs out of range",
+    );
+  } else {
+    check(
+      Object.keys(ballots.votes).length === 0,
+      "votes without a nomination",
+    );
+  }
+  for (const [seat, value] of Object.entries(ballots.votes)) {
+    check(seatExists(seat), `a vote for missing seat ${seat}`);
+    check(isVote(value), `seat ${seat} voted ${String(value)}`);
+    if (value === 2) {
+      check(seatsById[seat]?.hasTwoVotes, `seat ${seat} voted twice`);
+    }
+  }
+
+  // grimoire
+  for (const [seat, entry] of Object.entries(grimoire.roles)) {
+    check(seatExists(seat), `grimoire role for missing seat ${seat}`);
+    check(isId(entry.roleId), `seat ${seat} has role id ${entry.roleId}`);
+    check(isVote(entry.alignment), `seat ${seat} alignment`);
+  }
+  for (const [seat, list] of Object.entries(grimoire.reminders)) {
+    check(seatExists(seat), `reminders for missing seat ${seat}`);
+    check(list.length <= MAX_REMINDERS, `seat ${seat} has too many reminders`);
+    for (const r of list) {
+      check(isId(r.roleId), `a reminder on ${seat} has role id ${r.roleId}`);
+      check(r.text.length <= MAX_TEXT, `a reminder on ${seat} is too long`);
+    }
+  }
+  for (const [seat, progress] of Object.entries(grimoire.nightProgress)) {
+    check(seatExists(seat), `night progress for missing seat ${seat}`);
+    for (const [role, done] of Object.entries(progress)) {
+      check(isId(role), `night progress role id ${role}`);
+      check(typeof done === "boolean", `night progress ${seat}/${role}`);
+    }
+  }
+  check(grimoire.bluffs.length === 3, "there are exactly three bluffs");
+  for (const bluff of grimoire.bluffs) {
+    check(bluff === null || isId(bluff), `bluff ${bluff}`);
+  }
+
+  // what players were told, their notebooks, and requests
+  for (const [member, info] of Object.entries(told)) {
+    check(has(members, member), `told ${member}, who isn't a member`);
+    check(info.roleId === null || isId(info.roleId), `told ${member} a bad id`);
+  }
+  for (const [member, notebook] of Object.entries(notebooks)) {
+    check(has(members, member), `notebook of ${member}, who isn't a member`);
+    check(
+      JSON.stringify(notebook).length <= MAX_NOTEBOOK + 64,
+      `notebook of ${member} is too big`,
+    );
+  }
+  const requestIds = new Set(state.requests.map((r) => r.id));
+  check(requestIds.size === state.requests.length, "duplicate request ids");
+  for (const r of state.requests) {
+    check(has(members, r.from), `request ${r.id} from a non-member`);
+    check(has(members, r.to), `request ${r.id} to a non-member`);
+  }
+
+  // script and phase
+  check(new Set(pub.npcs).size === pub.npcs.length, "a Fabled/Loric twice");
+  check(["day", "night"].includes(pub.phase.time), "phase time");
+  check(
+    Number.isInteger(pub.phase.number) && pub.phase.number >= 0,
+    "phase number",
+  );
+  for (const [key, value] of Object.entries(pub.settings)) {
+    check(typeof value === "boolean", `setting ${key}`);
+  }
+  check(Object.keys(pub.settings).length === 3, "unknown settings");
+
+  return problems;
+}
+
+/** Plain objects, arrays, strings, finite numbers, booleans and null only. */
+function checkJson(value: unknown, path: string, problems: string[]): void {
+  if (value === null || typeof value === "string") return;
+  if (typeof value === "boolean") return;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) problems.push(`${path} is ${value}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => checkJson(item, `${path}[${i}]`, problems));
+    return;
+  }
+  if (typeof value !== "object") {
+    problems.push(`${path} is a ${typeof value}`);
+    return;
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) {
+    problems.push(`${path} is not a plain object`);
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (key === "__proto__") problems.push(`${path} has a __proto__ key`);
+    checkJson(
+      (value as Record<string, unknown>)[key],
+      `${path}.${key}`,
+      problems,
+    );
+  }
+}
