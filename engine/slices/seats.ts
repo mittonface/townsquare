@@ -1,9 +1,14 @@
 import {
   actorId,
+  command,
+  MAX_SEATS,
   reject,
   requireSeat,
+  seatIndex,
   storyteller,
   vacate,
+  validId,
+  validName,
   type Slice,
 } from "../core.ts";
 import {
@@ -15,8 +20,9 @@ import {
 } from "../state.ts";
 import type { GameState } from "../types.ts";
 import type { SeatId } from "../types.ts";
+import { array, boolean, integer, nullable } from "../validate.ts";
 
-export const MAX_SEATS = 20;
+export { MAX_SEATS };
 
 export type SeatCommand =
   | { type: "addSeat" } // an empty, unnamed seat
@@ -63,9 +69,9 @@ function isEmptySeat(state: GameState, id: SeatId): boolean {
     seatExists(state, id) &&
     !state.public.seatsById[id].occupant &&
     !state.public.seatsById[id].travellerRole &&
-    !(id in state.grimoire.roles) &&
+    !Object.hasOwn(state.grimoire.roles, id) &&
     !(state.grimoire.reminders[id]?.length > 0) &&
-    !(id in state.grimoire.nightProgress)
+    !Object.hasOwn(state.grimoire.nightProgress, id)
   );
 }
 
@@ -80,6 +86,7 @@ function deleteSeat(draft: Draft, seat: SeatId) {
 
 export const seatSlice: Slice<SeatCommand> = {
   addSeat: {
+    validate: command("addSeat", {}),
     allowed: storyteller,
     apply({ draft }) {
       addEmptySeats(draft, 1);
@@ -87,6 +94,9 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   addSeats: {
+    validate: command("addSeats", {
+      count: integer({ min: 1, max: MAX_SEATS }),
+    }),
     allowed: storyteller,
     apply({ draft, command: { count } }) {
       requireCount(count);
@@ -95,6 +105,9 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   setSeatCount: {
+    validate: command("setSeatCount", {
+      count: integer({ min: 0, max: MAX_SEATS }),
+    }),
     allowed: storyteller,
     apply({ draft, command: { count } }) {
       requireCount(count, 0);
@@ -113,6 +126,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   removeSeat: {
+    validate: command("removeSeat", { seat: validId }),
     allowed: storyteller,
     apply({ draft, command: { seat } }) {
       requireSeat(draft, seat);
@@ -123,6 +137,7 @@ export const seatSlice: Slice<SeatCommand> = {
 
   // a storyteller note for a seat no member has claimed (e.g. in-person games)
   setSeatLabel: {
+    validate: command("setSeatLabel", { seat: validId, label: validName }),
     allowed: storyteller,
     apply({ draft, command: { seat, label } }) {
       requireSeat(draft, seat);
@@ -132,6 +147,7 @@ export const seatSlice: Slice<SeatCommand> = {
 
   // players choose their own seat (or leave it with seat: null)
   claimSeat: {
+    validate: command("claimSeat", { seat: nullable(validId) }),
     allowed: (state, actor) => memberOf(state, actor)?.kind === "player",
     apply({ draft, actor, command: { seat } }) {
       const me = actorId(actor);
@@ -145,6 +161,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   setDead: {
+    validate: command("setDead", { seat: validId, isDead: boolean }),
     allowed: storyteller,
     apply({ draft, command: { seat, isDead } }) {
       requireSeat(draft, seat);
@@ -153,6 +170,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   raiseHand: {
+    validate: command("raiseHand", { seat: validId, raised: boolean }),
     allowed: (state, actor, { seat }) =>
       isStoryteller(state, actor) || occupies(state, actor, seat),
     apply({ draft, command: { seat, raised } }) {
@@ -162,6 +180,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   moveSeat: {
+    validate: command("moveSeat", { seat: validId, toIndex: seatIndex }),
     allowed: storyteller,
     apply({ draft, command: { seat, toIndex } }) {
       requireSeat(draft, seat);
@@ -180,6 +199,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   swapSeats: {
+    validate: command("swapSeats", { a: validId, b: validId }),
     allowed: storyteller,
     apply({ draft, command: { a, b } }) {
       requireSeat(draft, a);
@@ -194,6 +214,9 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   randomizeSeats: {
+    validate: command("randomizeSeats", {
+      order: array(validId, { max: MAX_SEATS }),
+    }),
     allowed: storyteller,
     apply({ draft, command: { order } }) {
       noReorderDuringVote(draft.public.nomination);
@@ -209,6 +232,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   clearSeats: {
+    validate: command("clearSeats", {}),
     allowed: storyteller,
     apply({ draft }) {
       draft.public.seats = [];
@@ -225,6 +249,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   setPronouns: {
+    validate: command("setPronouns", { seat: validId, pronouns: validName }),
     allowed: (state, actor, { seat }) =>
       isStoryteller(state, actor) || occupies(state, actor, seat),
     apply({ draft, command: { seat, pronouns } }) {
@@ -234,6 +259,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   setGhostVoteUsed: {
+    validate: command("setGhostVoteUsed", { seat: validId, used: boolean }),
     allowed: storyteller,
     apply({ draft, command: { seat, used } }) {
       requireSeat(draft, seat);
@@ -242,6 +268,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   setTwoVotes: {
+    validate: command("setTwoVotes", { seat: validId, hasTwoVotes: boolean }),
     allowed: storyteller,
     apply({ draft, command: { seat, hasTwoVotes } }) {
       requireSeat(draft, seat);
@@ -250,6 +277,7 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   markSeat: {
+    validate: command("markSeat", { seat: nullable(validId) }),
     allowed: storyteller,
     apply({ draft, command: { seat } }) {
       if (seat !== null) requireSeat(draft, seat);

@@ -1,10 +1,13 @@
 import {
+  command,
   reject,
   requireSeat,
   storyteller,
   system,
+  validId,
   type Slice,
 } from "../core.ts";
+import { boolean, integer, literal } from "../validate.ts";
 import { isStoryteller, occupies, seatDisplayName } from "../state.ts";
 import type { GameState, Nomination, SeatId } from "../types.ts";
 import {
@@ -42,6 +45,7 @@ const open = (draft: GameState): Nomination =>
 
 export const votingSlice: Slice<VotingCommand> = {
   nominate: {
+    validate: command("nominate", { nominator: validId, nominee: validId }),
     allowed: storyteller,
     apply({ draft, command: { nominator, nominee } }) {
       requireSeat(draft, nominator);
@@ -61,6 +65,7 @@ export const votingSlice: Slice<VotingCommand> = {
   },
 
   vote: {
+    validate: command("vote", { seat: validId, value: literal(0, 1, 2) }),
     // a player votes for their own seat; storytellers can set any seat
     allowed: (state, actor, { seat }) =>
       isStoryteller(state, actor) || occupies(state, actor, seat),
@@ -87,6 +92,7 @@ export const votingSlice: Slice<VotingCommand> = {
   },
 
   startVote: {
+    validate: command("startVote", { countdown: boolean }),
     allowed: storyteller,
     apply({ draft, effects, command: { countdown } }) {
       const nomination = open(draft);
@@ -105,6 +111,7 @@ export const votingSlice: Slice<VotingCommand> = {
   },
 
   pauseVote: {
+    validate: command("pauseVote", {}),
     allowed: storyteller,
     apply({ draft, effects }) {
       const nomination = open(draft);
@@ -116,6 +123,7 @@ export const votingSlice: Slice<VotingCommand> = {
   },
 
   resumeVote: {
+    validate: command("resumeVote", {}),
     allowed: storyteller,
     apply({ draft, effects }) {
       const nomination = open(draft);
@@ -133,6 +141,7 @@ export const votingSlice: Slice<VotingCommand> = {
   },
 
   stopVote: {
+    validate: command("stopVote", {}),
     allowed: storyteller,
     apply({ draft, effects }) {
       const nomination = open(draft);
@@ -145,6 +154,9 @@ export const votingSlice: Slice<VotingCommand> = {
   },
 
   setVotingSpeed: {
+    validate: command("setVotingSpeed", {
+      ms: integer({ min: MIN_SPEED_MS, max: MAX_SPEED_MS }),
+    }),
     allowed: storyteller,
     apply({ draft, command: { ms } }) {
       const nomination = open(draft);
@@ -158,6 +170,7 @@ export const votingSlice: Slice<VotingCommand> = {
 
   // The host's timer fired. Ignored (not rejected) unless the clock is running.
   tickVote: {
+    validate: command("tickVote", {}),
     allowed: system,
     apply({ draft, effects }) {
       const nomination = draft.public.nomination;
@@ -185,6 +198,7 @@ export const votingSlice: Slice<VotingCommand> = {
   // point, finished or not; a nomination open when night falls is simply ended
   // by the storyteller. Seats can't be removed mid-vote (see seats.ts).
   endNomination: {
+    validate: command("endNomination", {}),
     allowed: storyteller,
     apply({ draft, effects }) {
       const nomination = open(draft);

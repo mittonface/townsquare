@@ -1,11 +1,14 @@
 import {
   actorId,
+  command,
   reject,
   requireMember,
   storyteller,
   vacate,
+  validId,
   type Slice,
 } from "../core.ts";
+import { boolean } from "../validate.ts";
 import type { MemberId, RequestId } from "../types.ts";
 
 /** Co-storytellers: promotion by request, removal and stepping down. */
@@ -17,6 +20,7 @@ export type StorytellerCommand =
 
 export const storytellerSlice: Slice<StorytellerCommand> = {
   requestPromotion: {
+    validate: command("requestPromotion", { member: validId }),
     allowed: storyteller,
     apply({ draft, actor, command: { member }, effects }) {
       requireMember(draft, member);
@@ -37,6 +41,10 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
   },
 
   respondToPromotion: {
+    validate: command("respondToPromotion", {
+      request: validId,
+      accept: boolean,
+    }),
     allowed: (state, actor, { request }) =>
       state.requests.some(
         (r) => r.id === request && actor.kind === "member" && r.to === actor.id,
@@ -53,6 +61,7 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
   },
 
   removeStoryteller: {
+    validate: command("removeStoryteller", { member: validId }),
     allowed: storyteller,
     apply({ draft, actor, command: { member } }) {
       requireMember(draft, member);
@@ -67,6 +76,7 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
   },
 
   stepDown: {
+    validate: command("stepDown", {}),
     allowed: storyteller,
     apply({ draft, actor }) {
       draft.members[actorId(actor)].kind = "spectator";

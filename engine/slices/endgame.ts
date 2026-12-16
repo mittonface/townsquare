@@ -1,4 +1,4 @@
-import { storyteller, type Slice } from "../core.ts";
+import { command, storyteller, type Slice } from "../core.ts";
 import { createGame } from "../state.ts";
 
 /** The end of the game. */
@@ -6,6 +6,7 @@ export type EndgameCommand = { type: "revealGrimoire" } | { type: "resetGame" };
 
 export const endgameSlice: Slice<EndgameCommand> = {
   revealGrimoire: {
+    validate: command("revealGrimoire", {}),
     allowed: storyteller,
     apply({ draft }) {
       draft.grimoire.revealed = true;
@@ -15,6 +16,7 @@ export const endgameSlice: Slice<EndgameCommand> = {
   // A new game with the same members, seats, occupants, script and Fabled/Loric. Notebooks
   // are the players' own, so they stay.
   resetGame: {
+    validate: command("resetGame", {}),
     allowed: storyteller,
     apply({ draft }) {
       const fresh = createGame();

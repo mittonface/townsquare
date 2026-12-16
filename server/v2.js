@@ -153,7 +153,8 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
     try {
       result = apply(session.state, actor, command);
     } catch (error) {
-      // a malformed payload the engine didn't anticipate; state is untouched
+      // a bug in a handler (the engine validates payloads first); state is
+      // untouched
       logger.warn("command failed", {
         session: session.id,
         command: String(command.type).slice(0, 32),

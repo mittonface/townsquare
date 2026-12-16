@@ -1,0 +1,800 @@
+import { describe, it, expect } from "vitest";
+import { apply, validateCommand } from "../../engine/index.ts";
+import type { CommandOf, CommandType } from "../../engine/index.ts";
+import { registry } from "../../engine/slices/index.ts";
+import { MAX_NOTEBOOK } from "../../engine/slices/notebook.ts";
+import { MAX_SCRIPT_BYTES } from "../../engine/slices/script.ts";
+import { editions, officialRoles } from "../../engine/reference/index.ts";
+import rolesJSON from "../../engine/reference/roles.json" with { type: "json" };
+import {
+  array,
+  boolean,
+  integer,
+  json,
+  literal,
+  nullable,
+  object,
+  optional,
+  record,
+  string,
+  union,
+  type Equal,
+  type Infer,
+} from "../../engine/validate.ts";
+import { as, seatedGame } from "./fixtures.ts";
+
+const x = (n: number) => "x".repeat(n);
+const MEMBER = `__s_${"A".repeat(43)}`; // a real member id's shape
+
+describe("validator toolkit", () => {
+  it("checks strings: type, length and pattern", () => {
+    const v = string({ min: 1, max: 3, pattern: /^[a-z]+$/ });
+    expect(v("abc")).toEqual({ ok: true, value: "abc" });
+    expect(v("").ok).toBe(false);
+    expect(v("abcd").ok).toBe(false);
+    expect(v("AB").ok).toBe(false);
+    expect(v(1).ok).toBe(false);
+    expect(v(null).ok).toBe(false);
+  });
+
+  it("checks integers in range", () => {
+    const v = integer({ min: 0, max: 2 });
+    expect(v(0).ok && v(2).ok).toBe(true);
+    for (const bad of [-1, 3, 1.5, NaN, Infinity, "1", null]) {
+      expect(v(bad).ok).toBe(false);
+    }
+  });
+
+  it("checks literals, booleans, nullable and unions", () => {
+    expect(literal(0, 1, 2)(1).ok).toBe(true);
+    expect(literal(0, 1, 2)("1").ok).toBe(false);
+    expect(boolean(false).ok).toBe(true);
+    expect(boolean(0).ok).toBe(false);
+    expect(nullable(boolean)(null).ok).toBe(true);
+    expect(nullable(boolean)(undefined).ok).toBe(false);
+    const u = union(literal("a"), integer({ min: 0, max: 1 }));
+    expect(u("a").ok && u(1).ok).toBe(true);
+    expect(u("b")).toMatchObject({ ok: false });
+  });
+
+  it("checks arrays and their length", () => {
+    const v = array(boolean, { max: 2 });
+    expect(v([true, false])).toEqual({ ok: true, value: [true, false] });
+    expect(v([true, true, true]).ok).toBe(false);
+    expect(v([true, 1])).toMatchObject({
+      ok: false,
+      error: "[1]: must be true or false",
+    });
+    expect(v({ 0: true, length: 1 }).ok).toBe(false);
+  });
+
+  it("checks objects: required, optional and unknown fields", () => {
+    const v = object({ a: boolean, b: optional(boolean) });
+    expect(v({ a: true })).toEqual({ ok: true, value: { a: true } });
+    expect(v({ a: true, b: false })).toEqual({
+      ok: true,
+      value: { a: true, b: false },
+    });
+    expect(v({})).toMatchObject({ ok: false, error: "a: is required" });
+    expect(v({ a: true, c: 1 })).toMatchObject({
+      ok: false,
+      error: "unknown field c",
+    });
+    expect(v([]).ok).toBe(false);
+    expect(v(null).ok).toBe(false);
+    expect(v(new Date()).ok).toBe(false);
+  });
+
+  it("reports nested paths", () => {
+    const v = object({ list: array(object({ n: boolean }), { max: 5 }) });
+    expect(v({ list: [{ n: true }, { n: 2 }] })).toMatchObject({
+      ok: false,
+      error: "list[1].n: must be true or false",
+    });
+  });
+
+  it("checks records: key count, keys and values", () => {
+    const v = record(string({ max: 2 }), boolean, { maxKeys: 2 });
+    expect(v({ a: true })).toEqual({ ok: true, value: { a: true } });
+    expect(v({ a: true, b: true, c: true }).ok).toBe(false);
+    expect(v({ abc: true }).ok).toBe(false);
+    expect(v({ a: 1 })).toMatchObject({
+      ok: false,
+      error: "a: must be true or false",
+    });
+  });
+
+  it("checks JSON values and their depth", () => {
+    const v = json({ maxDepth: 2 });
+    expect(v({ a: [1, "x", null, true] }).ok).toBe(true);
+    expect(v({ a: [[1]] }).ok).toBe(false);
+    expect(v(NaN).ok).toBe(false);
+    expect(v({ f: () => 1 }).ok).toBe(false);
+    expect(v(new Map()).ok).toBe(false);
+  });
+
+  it("returns copies, never the input itself", () => {
+    const input = { list: [{ a: true }] };
+    const v = object({ list: array(object({ a: boolean }), { max: 1 }) });
+    const result = v(input);
+    expect(result.ok && result.value).toEqual(input);
+    expect(result.ok && result.value).not.toBe(input);
+    expect(result.ok && result.value.list).not.toBe(input.list);
+  });
+
+  it("infers the type it checks", () => {
+    const v = object({
+      a: literal("x", "y"),
+      b: optional(nullable(integer({ min: 0, max: 1 }))),
+      c: record(string({ max: 9 }), array(boolean, { max: 9 }), {
+        maxKeys: 9,
+      }),
+    });
+    type Expected = {
+      a: "x" | "y";
+      b?: number | null;
+      c: Record<string, boolean[]>;
+    };
+    const same: Equal<Infer<typeof v>, Expected> = true;
+    expect(same).toBe(true);
+  });
+});
+
+describe("__proto__ and other prototype keys", () => {
+  const polluted = () => Object.getOwnPropertyNames(Object.prototype).sort();
+
+  it("records and objects refuse an own __proto__ key", () => {
+    const evil = JSON.parse('{"__proto__": {"polluted": true}}');
+    expect(Object.keys(evil)).toEqual(["__proto__"]);
+    expect(
+      record(string({ max: 99 }), json({ maxDepth: 3 }), { maxKeys: 9 })(evil)
+        .ok,
+    ).toBe(false);
+    expect(object({ a: optional(boolean) })(evil).ok).toBe(false);
+    expect(json({ maxDepth: 3 })({ nested: evil }).ok).toBe(false);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it("refuses __proto__ in every place a client can put it", () => {
+    const st = as("st");
+    const p1 = as("p1");
+    const state = seatedGame();
+    const before = polluted();
+    const attempts: [ReturnType<typeof as>, unknown][] = [
+      [p1, { type: "claimSeat", seat: "__proto__" }],
+      [st, { type: "setDead", seat: "__proto__", isDead: true }],
+      [st, { type: "setMemberName", member: "__proto__", name: "x" }],
+      [st, { type: "setSetting", key: "__proto__", value: true }],
+      [st, { type: "assignRoles", roles: JSON.parse('{"__proto__":"imp"}') }],
+      [
+        st,
+        JSON.parse('{"type":"sendCharacters","overrides":{"__proto__":"imp"}}'),
+      ],
+      [st, JSON.parse('{"type":"setPhase","time":"day","__proto__":{"x":1}}')],
+      [
+        st,
+        {
+          type: "setNightResponded",
+          seat: "s1",
+          roleId: "__proto__",
+          responded: true,
+        },
+      ],
+      [st, { type: "__proto__" }],
+      [p1, { type: "toString" }],
+      [p1, { type: "constructor" }],
+      [p1, { type: "hasOwnProperty" }],
+    ];
+    for (const [actor, command] of attempts) {
+      const result = apply(state, actor, command as never);
+      expect(result.ok, JSON.stringify(command)).toBe(false);
+    }
+    expect(polluted()).toEqual(before);
+    expect(({} as Record<string, unknown>).occupant).toBeUndefined();
+    expect(({} as Record<string, unknown>).isDead).toBeUndefined();
+  });
+
+  it("treats inherited names as unknown seats and members", () => {
+    const st = as("st");
+    const state = seatedGame();
+    for (const name of ["constructor", "toString", "hasOwnProperty"]) {
+      expect(apply(state, as("p1"), { type: "claimSeat", seat: name })).toEqual(
+        {
+          ok: false,
+          error: `unknown seat ${name}`,
+        },
+      );
+      expect(
+        apply(state, st, { type: "setMemberName", member: name, name: "x" }).ok,
+      ).toBe(false);
+    }
+    expect(Object.hasOwn(Object, "occupant")).toBe(false);
+  });
+});
+
+/**
+ * For every command: payloads that must pass (exactly as given) and
+ * payloads that must fail validation. Typed so a new command can't be left
+ * out, and checked against the registry at runtime too.
+ */
+type Cases = {
+  [T in CommandType]: { valid: CommandOf<T>[]; invalid: object[] };
+};
+
+const roles20 = Object.fromEntries(
+  Array.from({ length: 20 }, (_, i) => [`s${i}`, "imp"]),
+);
+const seats20 = Array.from({ length: 20 }, (_, i) => `s${i}`);
+
+const cases: Cases = {
+  // membership
+  addMember: {
+    valid: [
+      { type: "addMember", member: { id: MEMBER, kind: "player", name: "" } },
+      {
+        type: "addMember",
+        member: { id: "st", kind: "storyteller", name: x(40) },
+      },
+    ],
+    invalid: [
+      { type: "addMember", member: { id: "st", kind: "admin", name: "x" } },
+      { type: "addMember", member: { id: "a b", kind: "player", name: "x" } },
+      { type: "addMember", member: { id: x(65), kind: "player", name: "x" } },
+      { type: "addMember", member: { id: "p", kind: "player", name: x(41) } },
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", connected: true },
+      },
+      { type: "addMember", member: "p" },
+    ],
+  },
+  setConnected: {
+    valid: [{ type: "setConnected", member: "p1", connected: false }],
+    invalid: [
+      { type: "setConnected", member: "p1", connected: "no" },
+      { type: "setConnected", member: "", connected: true },
+    ],
+  },
+  setMyName: {
+    valid: [{ type: "setMyName", name: x(40) }],
+    invalid: [
+      { type: "setMyName", name: x(41) },
+      { type: "setMyName", name: 5 },
+      { type: "setMyName" },
+    ],
+  },
+  setMemberName: {
+    valid: [{ type: "setMemberName", member: "p1", name: "Al" }],
+    invalid: [
+      { type: "setMemberName", member: "p1", name: x(41) },
+      { type: "setMemberName", member: "p 1", name: "Al" },
+    ],
+  },
+  // seats
+  addSeat: {
+    valid: [{ type: "addSeat" }],
+    invalid: [{ type: "addSeat", count: 1 }],
+  },
+  addSeats: {
+    valid: [
+      { type: "addSeats", count: 1 },
+      { type: "addSeats", count: 20 },
+    ],
+    invalid: [
+      { type: "addSeats", count: 0 },
+      { type: "addSeats", count: 21 },
+      { type: "addSeats", count: 1.5 },
+      { type: "addSeats", count: "3" },
+      { type: "addSeats", count: 1e9 },
+    ],
+  },
+  setSeatCount: {
+    valid: [
+      { type: "setSeatCount", count: 0 },
+      { type: "setSeatCount", count: 20 },
+    ],
+    invalid: [
+      { type: "setSeatCount", count: -1 },
+      { type: "setSeatCount", count: 21 },
+    ],
+  },
+  removeSeat: {
+    valid: [{ type: "removeSeat", seat: "s1" }],
+    invalid: [
+      { type: "removeSeat", seat: null },
+      { type: "removeSeat", seat: "s.1" },
+    ],
+  },
+  setSeatLabel: {
+    valid: [
+      { type: "setSeatLabel", seat: "s1", label: "" },
+      { type: "setSeatLabel", seat: "s1", label: x(40) },
+    ],
+    invalid: [
+      { type: "setSeatLabel", seat: "s1", label: x(41) },
+      { type: "setSeatLabel", seat: "s1", label: null },
+    ],
+  },
+  claimSeat: {
+    valid: [
+      { type: "claimSeat", seat: "s1" },
+      { type: "claimSeat", seat: null },
+    ],
+    invalid: [{ type: "claimSeat" }, { type: "claimSeat", seat: 1 }],
+  },
+  setDead: {
+    valid: [{ type: "setDead", seat: "s1", isDead: true }],
+    invalid: [{ type: "setDead", seat: "s1", isDead: 1 }],
+  },
+  raiseHand: {
+    valid: [{ type: "raiseHand", seat: "s1", raised: false }],
+    invalid: [{ type: "raiseHand", seat: "s1" }],
+  },
+  moveSeat: {
+    valid: [
+      { type: "moveSeat", seat: "s1", toIndex: 0 },
+      { type: "moveSeat", seat: "s1", toIndex: 19 },
+    ],
+    invalid: [
+      { type: "moveSeat", seat: "s1", toIndex: 20 },
+      { type: "moveSeat", seat: "s1", toIndex: -1 },
+      { type: "moveSeat", seat: "s1", toIndex: "0" },
+    ],
+  },
+  swapSeats: {
+    valid: [{ type: "swapSeats", a: "s1", b: "s2" }],
+    invalid: [{ type: "swapSeats", a: "s1", b: ["s2"] }],
+  },
+  randomizeSeats: {
+    valid: [
+      { type: "randomizeSeats", order: [] },
+      { type: "randomizeSeats", order: seats20 },
+    ],
+    invalid: [
+      { type: "randomizeSeats", order: [...seats20, "s20"] },
+      { type: "randomizeSeats", order: "s1,s2" },
+      { type: "randomizeSeats", order: [1, 2] },
+    ],
+  },
+  clearSeats: {
+    valid: [{ type: "clearSeats" }],
+    invalid: [{ type: "clearSeats", all: true }],
+  },
+  setPronouns: {
+    valid: [{ type: "setPronouns", seat: "s1", pronouns: "they/them" }],
+    invalid: [{ type: "setPronouns", seat: "s1", pronouns: x(41) }],
+  },
+  setGhostVoteUsed: {
+    valid: [{ type: "setGhostVoteUsed", seat: "s1", used: true }],
+    invalid: [{ type: "setGhostVoteUsed", seat: "s1", used: null }],
+  },
+  setTwoVotes: {
+    valid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: true }],
+    invalid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: "yes" }],
+  },
+  markSeat: {
+    valid: [
+      { type: "markSeat", seat: null },
+      { type: "markSeat", seat: "s1" },
+    ],
+    invalid: [{ type: "markSeat", seat: {} }],
+  },
+  // grimoire
+  assignRole: {
+    valid: [
+      { type: "assignRole", seat: "s1", roleId: "imp" },
+      { type: "assignRole", seat: "s1", roleId: null },
+    ],
+    invalid: [
+      { type: "assignRole", seat: "s1", roleId: "" },
+      { type: "assignRole", seat: "s1", roleId: x(65) },
+      { type: "assignRole", seat: "s1", roleId: "<img>" },
+    ],
+  },
+  addReminder: {
+    valid: [
+      {
+        type: "addReminder",
+        seat: "s1",
+        reminder: { roleId: "imp", text: "Dead" },
+      },
+      {
+        type: "addReminder",
+        seat: "s1",
+        reminder: { roleId: "custom", text: x(2000) },
+      },
+    ],
+    invalid: [
+      {
+        type: "addReminder",
+        seat: "s1",
+        reminder: { roleId: "imp", text: x(2001) },
+      },
+      { type: "addReminder", seat: "s1", reminder: { roleId: "imp" } },
+      {
+        type: "addReminder",
+        seat: "s1",
+        reminder: { roleId: "imp", text: "x", extra: 1 },
+      },
+    ],
+  },
+  removeReminder: {
+    valid: [
+      { type: "removeReminder", seat: "s1", index: 0 },
+      { type: "removeReminder", seat: "s1", index: 49 },
+    ],
+    invalid: [
+      { type: "removeReminder", seat: "s1", index: 50 },
+      { type: "removeReminder", seat: "s1", index: -1 },
+    ],
+  },
+  setAlignment: {
+    valid: [
+      { type: "setAlignment", seat: "s1", alignment: 0 },
+      { type: "setAlignment", seat: "s1", alignment: 2 },
+    ],
+    invalid: [
+      { type: "setAlignment", seat: "s1", alignment: 3 },
+      { type: "setAlignment", seat: "s1", alignment: "evil" },
+    ],
+  },
+  setBluff: {
+    valid: [
+      { type: "setBluff", index: 2, roleId: "imp" },
+      { type: "setBluff", index: 0, roleId: null },
+    ],
+    invalid: [
+      { type: "setBluff", index: 3, roleId: "imp" },
+      { type: "setBluff", index: "0", roleId: "imp" },
+    ],
+  },
+  setNightResponded: {
+    valid: [
+      { type: "setNightResponded", seat: "s1", roleId: "imp", responded: true },
+    ],
+    invalid: [
+      { type: "setNightResponded", seat: "s1", roleId: null, responded: true },
+    ],
+  },
+  clearRoles: {
+    valid: [{ type: "clearRoles" }],
+    invalid: [{ type: "clearRoles", x: 1 }],
+  },
+  assignRoles: {
+    valid: [
+      { type: "assignRoles", roles: {} },
+      { type: "assignRoles", roles: roles20 },
+    ],
+    invalid: [
+      { type: "assignRoles", roles: { ...roles20, s20: "imp" } },
+      { type: "assignRoles", roles: { s1: null } },
+      { type: "assignRoles", roles: { "s 1": "imp" } },
+      { type: "assignRoles", roles: ["imp"] },
+    ],
+  },
+  // telling
+  sendCharacters: {
+    valid: [
+      { type: "sendCharacters" },
+      { type: "sendCharacters", overrides: { s1: "drunk", s2: null } },
+    ],
+    invalid: [
+      { type: "sendCharacters", overrides: { s1: 5 } },
+      { type: "sendCharacters", overrides: { ...roles20, s20: "imp" } },
+      { type: "sendCharacters", overrides: null },
+    ],
+  },
+  tellPlayer: {
+    valid: [
+      { type: "tellPlayer", member: "p1", roleId: "imp" },
+      { type: "tellPlayer", member: "p1", roleId: null },
+    ],
+    invalid: [{ type: "tellPlayer", member: "p1" }],
+  },
+  clearTold: {
+    valid: [{ type: "clearTold" }],
+    invalid: [{ type: "clearTold", member: "p1" }],
+  },
+  // phase
+  setPhase: {
+    valid: [
+      { type: "setPhase", time: "day" },
+      { type: "setPhase", time: "night" },
+    ],
+    invalid: [{ type: "setPhase", time: "dusk" }],
+  },
+  setSetting: {
+    valid: [{ type: "setSetting", key: "secretVote", value: true }],
+    invalid: [
+      { type: "setSetting", key: "admin", value: true },
+      { type: "setSetting", key: "secretVote", value: "true" },
+    ],
+  },
+  // voting
+  nominate: {
+    valid: [{ type: "nominate", nominator: "s1", nominee: "s2" }],
+    invalid: [{ type: "nominate", nominator: "s1" }],
+  },
+  vote: {
+    valid: [
+      { type: "vote", seat: "s1", value: 0 },
+      { type: "vote", seat: "s1", value: 1 },
+      { type: "vote", seat: "s1", value: 2 },
+    ],
+    invalid: [
+      { type: "vote", seat: "s1", value: "x" },
+      { type: "vote", seat: "s1", value: 3 },
+      { type: "vote", seat: "s1", value: -1 },
+      { type: "vote", seat: "s1", value: 1.5 },
+      { type: "vote", seat: "s1", value: true },
+      { type: "vote", seat: "s1", value: null },
+    ],
+  },
+  startVote: {
+    valid: [{ type: "startVote", countdown: true }],
+    invalid: [{ type: "startVote" }],
+  },
+  pauseVote: {
+    valid: [{ type: "pauseVote" }],
+    invalid: [{ type: "pauseVote", now: 1 }],
+  },
+  resumeVote: {
+    valid: [{ type: "resumeVote" }],
+    invalid: [{ type: "resumeVote", x: 1 }],
+  },
+  stopVote: {
+    valid: [{ type: "stopVote" }],
+    invalid: [{ type: "stopVote", x: 1 }],
+  },
+  setVotingSpeed: {
+    valid: [
+      { type: "setVotingSpeed", ms: 500 },
+      { type: "setVotingSpeed", ms: 4000 },
+    ],
+    invalid: [
+      { type: "setVotingSpeed", ms: 499 },
+      { type: "setVotingSpeed", ms: 4001 },
+    ],
+  },
+  tickVote: {
+    valid: [{ type: "tickVote" }],
+    invalid: [{ type: "tickVote", x: 1 }],
+  },
+  endNomination: {
+    valid: [{ type: "endNomination" }],
+    invalid: [{ type: "endNomination", x: 1 }],
+  },
+  // script
+  setEdition: {
+    valid: [{ type: "setEdition", editionId: "tb" }],
+    invalid: [
+      { type: "setEdition", editionId: 1 },
+      { type: "setEdition", editionId: "" },
+    ],
+  },
+  loadScript: {
+    valid: [
+      { type: "loadScript", roles: ["imp"], meta: {} },
+      {
+        type: "loadScript",
+        roles: [{ id: "custom", name: "C", team: "townsfolk", ability: "x" }],
+        meta: { name: "My script", firstNight: ["dusk"] },
+      },
+      { type: "loadScript", roles: Array(250).fill("imp"), meta: {} },
+    ],
+    invalid: [
+      { type: "loadScript", roles: Array(251).fill("imp"), meta: {} },
+      { type: "loadScript", roles: "imp", meta: {} },
+      { type: "loadScript", roles: ["imp"], meta: null },
+      { type: "loadScript", roles: ["imp"] },
+      { type: "loadScript", roles: [x(101)], meta: {} },
+      {
+        type: "loadScript",
+        roles: [{ id: "a", ability: x(MAX_SCRIPT_BYTES) }],
+        meta: {},
+      },
+      {
+        type: "loadScript",
+        roles: [{ id: "a", n: [[[[[[[1]]]]]]] }],
+        meta: {},
+      },
+      { type: "loadScript", roles: [{ id: "a", n: NaN }], meta: {} },
+    ],
+  },
+  addNpc: {
+    valid: [{ type: "addNpc", roleId: "djinn" }],
+    invalid: [{ type: "addNpc", roleId: 7 }],
+  },
+  removeNpc: {
+    valid: [{ type: "removeNpc", roleId: "djinn" }],
+    invalid: [{ type: "removeNpc" }],
+  },
+  // endgame
+  revealGrimoire: {
+    valid: [{ type: "revealGrimoire" }],
+    invalid: [{ type: "revealGrimoire", to: "p1" }],
+  },
+  resetGame: {
+    valid: [{ type: "resetGame" }],
+    invalid: [{ type: "resetGame", x: 1 }],
+  },
+  // notebook
+  saveNotebook: {
+    valid: [
+      { type: "saveNotebook", notebook: { encrypted: "" } },
+      { type: "saveNotebook", notebook: { encrypted: x(MAX_NOTEBOOK) } },
+      {
+        type: "saveNotebook",
+        notebook: {
+          roles: { s1: "imp" },
+          reminders: { s1: [{ roleId: "imp", text: "Dead" }] },
+          notes: x(10_000),
+        },
+      },
+    ],
+    invalid: [
+      { type: "saveNotebook", notebook: { encrypted: x(MAX_NOTEBOOK + 1) } },
+      { type: "saveNotebook", notebook: { encrypted: 1 } },
+      {
+        type: "saveNotebook",
+        notebook: { roles: {}, reminders: {}, notes: x(10_001) },
+      },
+      { type: "saveNotebook", notebook: { roles: {}, reminders: {} } },
+      { type: "saveNotebook", notebook: { encrypted: "x", notes: "" } },
+      {
+        // within each field's limit, but over the notebook's
+        type: "saveNotebook",
+        notebook: {
+          roles: {},
+          reminders: Object.fromEntries(
+            seats20.map((s) => [
+              s,
+              Array(5).fill({ roleId: "x", text: x(2000) }),
+            ]),
+          ),
+          notes: "",
+        },
+      },
+    ],
+  },
+  // storytellers
+  requestPromotion: {
+    valid: [{ type: "requestPromotion", member: MEMBER }],
+    invalid: [{ type: "requestPromotion", member: `${MEMBER}${x(30)}` }],
+  },
+  respondToPromotion: {
+    valid: [{ type: "respondToPromotion", request: "r5", accept: true }],
+    invalid: [{ type: "respondToPromotion", request: "r5", accept: "yes" }],
+  },
+  removeStoryteller: {
+    valid: [{ type: "removeStoryteller", member: "st" }],
+    invalid: [{ type: "removeStoryteller", member: 1 }],
+  },
+  stepDown: {
+    valid: [{ type: "stepDown" }],
+    invalid: [{ type: "stepDown", member: "st" }],
+  },
+};
+
+describe("command validators", () => {
+  it("covers every command", () => {
+    expect(Object.keys(cases).sort()).toEqual(Object.keys(registry).sort());
+    for (const { valid, invalid } of Object.values(cases)) {
+      expect(valid.length).toBeGreaterThan(0);
+      expect(invalid.length).toBeGreaterThan(0);
+    }
+  });
+
+  for (const [type, { valid, invalid }] of Object.entries(cases)) {
+    it(`${type}: accepts valid payloads unchanged`, () => {
+      for (const command of valid) {
+        expect(validateCommand(command)).toEqual({ ok: true, value: command });
+      }
+    });
+
+    it(`${type}: refuses invalid payloads`, () => {
+      for (const command of invalid) {
+        const result = validateCommand(command);
+        expect(result.ok, JSON.stringify(command).slice(0, 200)).toBe(false);
+        expect(!result.ok && result.error).toMatch(
+          new RegExp(`^invalid ${type}: `),
+        );
+      }
+    });
+  }
+
+  it("refuses commands that aren't objects or have an unknown type", () => {
+    for (const input of [
+      null,
+      undefined,
+      1,
+      "vote",
+      [],
+      {},
+      { type: 1 },
+      { type: "nope" },
+    ]) {
+      const result = validateCommand(input);
+      expect(result.ok).toBe(false);
+      expect(!result.ok && result.error).toMatch(/^unknown command /);
+    }
+  });
+
+  it("keeps error messages short whatever the input", () => {
+    const result = validateCommand({ type: x(10_000) });
+    expect(!result.ok && result.error.length).toBeLessThan(100);
+    const field = validateCommand({ type: "clearRoles", [x(10_000)]: 1 });
+    expect(!field.ok && field.error.length).toBeLessThan(100);
+  });
+
+  it("validates before checking permissions", () => {
+    // a spectator can't vote, but a malformed vote is reported as such
+    expect(
+      apply(seatedGame(), as("spec"), {
+        type: "vote",
+        seat: "s1",
+        value: "x",
+      } as never),
+    ).toEqual({
+      ok: false,
+      error: "invalid vote: value: must be one of 0, 1, 2",
+    });
+  });
+});
+
+describe("official reference data passes validation", () => {
+  it("every edition, by id and as a custom script of its characters", () => {
+    for (const edition of editions) {
+      expect(
+        validateCommand({ type: "setEdition", editionId: edition.id }).ok,
+      ).toBe(true);
+      const { id, name, author } = edition;
+      const command = {
+        type: "loadScript",
+        roles: [...(edition.roles ?? [])],
+        meta: { id, name, author },
+      };
+      expect(validateCommand(command).ok, id).toBe(true);
+    }
+  });
+
+  it("the raw upstream character file, as one script", () => {
+    const command = { type: "loadScript", roles: rolesJSON, meta: {} };
+    expect(validateCommand(command).ok).toBe(true);
+  });
+
+  it("every official character, by id and as a full script entry", () => {
+    const ids = officialRoles.map((r) => r.id);
+    expect(ids.length).toBeLessThanOrEqual(250);
+    const byId = { type: "loadScript", roles: ids, meta: { name: "All" } };
+    expect(validateCommand(byId).ok).toBe(true);
+    const full = {
+      type: "loadScript",
+      roles: structuredClone(officialRoles),
+      meta: {},
+    };
+    expect(validateCommand(full).ok).toBe(true);
+    const result = apply(seatedGame(), as("st"), full as never);
+    expect(result.ok).toBe(true);
+    for (const role of officialRoles) {
+      const { id: roleId } = role;
+      for (const text of [...role.reminders, ...(role.remindersGlobal ?? [])]) {
+        const command = {
+          type: "addReminder",
+          seat: "s1",
+          reminder: { roleId, text },
+        };
+        expect(validateCommand(command).ok).toBe(true);
+      }
+      for (const command of [
+        { type: "assignRole", seat: "s1", roleId },
+        { type: "setBluff", index: 0, roleId },
+        { type: "tellPlayer", member: "p1", roleId },
+        { type: "setNightResponded", seat: "s1", roleId, responded: true },
+        { type: "addNpc", roleId },
+      ]) {
+        expect(validateCommand(command).ok).toBe(true);
+      }
+    }
+  });
+});

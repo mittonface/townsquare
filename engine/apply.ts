@@ -5,33 +5,68 @@ import type {
   Actor,
   ApplyResult,
   Command,
+  CommandType,
   Effect,
   GameState,
 } from "./types.ts";
+import type { Result, Validator } from "./validate.ts";
 
-export { MAX_SEATS } from "./slices/seats.ts";
+export { MAX_SEATS } from "./core.ts";
+
+const isCommandType = (type: unknown): type is CommandType =>
+  typeof type === "string" && Object.hasOwn(registry, type);
+
+const clip = (s: string) => (s.length > 32 ? `${s.slice(0, 32)}...` : s);
+
+/**
+ * Check an untrusted command against its type's validator. The result holds
+ * a fresh copy with only the checked fields.
+ */
+export function validateCommand(input: unknown): Result<Command> {
+  const type =
+    input && typeof input === "object" && !Array.isArray(input)
+      ? (input as { type?: unknown }).type
+      : undefined;
+  if (!isCommandType(type)) {
+    const name = typeof type === "string" ? clip(type) : typeof type;
+    const error = `unknown command ${name}`;
+    return { ok: false, error, path: "type", reason: error };
+  }
+  const validator = registry[type].validate as Validator<Command>;
+  const result = validator(input);
+  if (result.ok) return result;
+  const error = `invalid ${type}: ${result.error}`;
+  return { ...result, error };
+}
 
 /**
  * Apply a command on behalf of an actor. Pure: never mutates `state`, never
  * reads the clock, and the same inputs always give the same result.
- * Handlers live in the slices (engine/slices/).
+ *
+ * The command may come from an untrusted client: it is validated first
+ * (unknown type, then payload), then checked against the permission rules,
+ * and only then handed to its handler (engine/slices/).
  */
 export function apply(
   state: GameState,
   actor: Actor,
-  command: Command,
+  input: Command,
 ): ApplyResult {
-  const handler = registry[command.type]?.apply as Handler<Command> | undefined;
-  if (!handler) return { ok: false, error: `unknown command ${command.type}` };
+  const validated = validateCommand(input);
+  if (!validated.ok) return { ok: false, error: validated.error };
+  const command = validated.value;
   if (!isAllowed(state, actor, command)) {
     return { ok: false, error: `not allowed: ${command.type}` };
   }
+  const handler = registry[command.type].apply as Handler<Command>;
   const draft = structuredClone(state);
   const effects: Effect[] = [];
   try {
     handler({ draft, actor, command, effects });
   } catch (e) {
     if (e instanceof Rejected) return { ok: false, error: e.message };
+    // Anything else is a bug: validated input should never make a handler
+    // throw (tests/engine/fuzz.test.ts). Hosts catch it as a last resort.
     throw e;
   }
   draft.version += 1;

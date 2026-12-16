@@ -67,10 +67,10 @@ describe("applying commands", () => {
       ok: false,
       error: "unknown command launchRockets",
     });
-    // a payload the engine doesn't expect (name is not a string)
+    // a payload that fails validation (name is not a string)
     expect(await a.command({ type: "setMyName", name: 5 })).toMatchObject({
       ok: false,
-      error: "invalid command",
+      error: "invalid setMyName: name: must be a string",
     });
     expect((await a.command({ type: "setMyName", name: "Al" })).ok).toBe(true);
   });
