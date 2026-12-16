@@ -7,7 +7,16 @@
 //
 // It sets the new password (same rules as the API), revokes every auth
 // session of the account and clears the email's login lock.
+//
+//   DATABASE_URL=postgres://... node server/admin.js delete-account <email> [--yes]
+//
+// deletes an account exactly as DELETE /api/me does (server/accounts/
+// deletion.js): history anonymised, auth sessions and throttle row deleted,
+// the email freed. A running server hears of it (NOTIFY) and removes the
+// member from its live games. Asks for the email again unless --yes.
+const readline = require("readline");
 const { Client } = require("pg");
+const { deleteAccount } = require("./accounts/deletion");
 const { createPasswordHasher } = require("./accounts/passwords");
 const {
   normalizeEmail,
@@ -17,9 +26,16 @@ const {
 
 const USAGE = `Usage:
   node server/admin.js reset-password <email> [--password-stdin]
+  node server/admin.js delete-account <email> [--yes]
 
-Reads DATABASE_URL. Prompts for the new password (not echoed), or reads it
-from standard input with --password-stdin (one trailing newline is dropped).`;
+Reads DATABASE_URL.
+
+reset-password prompts for the new password (not echoed), or reads it from
+standard input with --password-stdin (one trailing newline is dropped).
+
+delete-account permanently deletes the account: its auth sessions go, its
+game history is anonymised ("Deleted player") and the email can register
+again. It asks you to type the email again, unless --yes.`;
 
 class UsageError extends Error {}
 
@@ -70,6 +86,27 @@ async function readNewPassword({ fromStdin, stdin, stderr }) {
   const second = await promptHidden("Repeat it: ", { stdin, stderr });
   if (first !== second) throw new UsageError("The passwords don't match");
   return first;
+}
+
+/** Ask for a line on a TTY (echoed). */
+function promptLine(question, { stdin, stderr }) {
+  return new Promise((resolve, reject) => {
+    const rl = readline.createInterface({
+      input: stdin,
+      output: stderr,
+      terminal: false,
+    });
+    let answered = false;
+    stderr.write(question);
+    rl.once("line", (line) => {
+      answered = true;
+      rl.close();
+      resolve(line);
+    });
+    rl.once("close", () => {
+      if (!answered) reject(new UsageError("Cancelled"));
+    });
+  });
 }
 
 /**
@@ -124,6 +161,9 @@ async function main(
 ) {
   try {
     const [command, ...rest] = argv;
+    if (command === "delete-account") {
+      return await deleteAccountCommand(rest, { env, stdin, stdout, stderr });
+    }
     if (command !== "reset-password") throw new UsageError(USAGE);
     const fromStdin = rest.includes("--password-stdin");
     const positional = rest.filter((a) => a !== "--password-stdin");
@@ -169,6 +209,54 @@ async function main(
     }
     stderr.write(`Failed: ${error.message}\n`);
     return 1;
+  }
+}
+
+/** `delete-account <email> [--yes]`; resolves to the exit code. */
+async function deleteAccountCommand(args, { env, stdin, stdout, stderr }) {
+  const yes = args.includes("--yes");
+  const positional = args.filter((a) => a !== "--yes");
+  if (positional.length !== 1 || positional[0].startsWith("-")) {
+    throw new UsageError(USAGE);
+  }
+  const email = normalizeEmail(positional[0]);
+  if (!email) throw new UsageError("That is not a valid email address");
+  if (!env.DATABASE_URL) throw new UsageError("DATABASE_URL is not set");
+  if (!yes) {
+    if (!stdin.isTTY) {
+      throw new UsageError(
+        "Standard input is not a terminal: pass --yes to delete without asking",
+      );
+    }
+    const typed = normalizeEmail(
+      await promptLine(
+        `This permanently deletes the account ${email.normalized}.\n` +
+          "Type its email again to confirm: ",
+        { stdin, stderr },
+      ),
+    );
+    if (typed?.normalized !== email.normalized) {
+      throw new UsageError("The email doesn't match; nothing was deleted");
+    }
+  }
+
+  const client = new Client({ connectionString: env.DATABASE_URL });
+  await client.connect();
+  try {
+    const deleted = await deleteAccount(client, {
+      emailNormalized: email.normalized,
+    });
+    if (!deleted) {
+      stderr.write(`No account with the email ${email.normalized}\n`);
+      return 1;
+    }
+    stdout.write(
+      `Deleted ${email.normalized}; ${deleted.sessionKeys.length} session(s) ` +
+        `revoked, ${deleted.anonymised} game record(s) anonymised.\n`,
+    );
+    return 0;
+  } finally {
+    await client.end();
   }
 }
 
