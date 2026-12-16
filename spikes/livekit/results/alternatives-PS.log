@@ -1,0 +1,36 @@
+PASS  PS: each listener hears exactly the publishers that allow it
+PASS  PS: a modified listener can't subscribe to a track whose publisher didn't allow it
+PASS  PS: hidden spectator hears the square, can't publish, and the server never names it to players
+PS move  1 square->whisper: carol hears new group 371 ms, new group hears carol 180 ms, old group stops 254 ms
+PS move  2 whisper->square: carol hears new group 178 ms, new group hears carol 187 ms, old group stops 260 ms
+PS move  3 square->whisper: carol hears new group 401 ms, new group hears carol 185 ms, old group stops 262 ms
+PS move  4 whisper->square: carol hears new group 189 ms, new group hears carol 189 ms, old group stops 256 ms
+PS move  5 square->whisper: carol hears new group 177 ms, new group hears carol 181 ms, old group stops 255 ms
+PS move  6 whisper->square: carol hears new group 168 ms, new group hears carol 221 ms, old group stops 253 ms
+PS move  7 square->whisper: carol hears new group 175 ms, new group hears carol 175 ms, old group stops 252 ms
+PS move  8 whisper->square: carol hears new group 179 ms, new group hears carol 174 ms, old group stops 252 ms
+PS move  9 square->whisper: carol hears new group 180 ms, new group hears carol 186 ms, old group stops 264 ms
+PS move 10 whisper->square: carol hears new group 173 ms, new group hears carol 173 ms, old group stops 251 ms
+PS move 11 square->whisper: carol hears new group 167 ms, new group hears carol 172 ms, old group stops 249 ms
+PS move 12 whisper->square: carol hears new group 163 ms, new group hears carol 164 ms, old group stops 251 ms
+PS move 13 square->whisper: carol hears new group 180 ms, new group hears carol 180 ms, old group stops 257 ms
+PS move 14 whisper->square: carol hears new group 418 ms, new group hears carol 181 ms, old group stops 257 ms
+PS move 15 square->whisper: carol hears new group 392 ms, new group hears carol 177 ms, old group stops 264 ms
+PS move 16 whisper->square: carol hears new group 167 ms, new group hears carol 169 ms, old group stops 246 ms
+PS move 17 square->whisper: carol hears new group 172 ms, new group hears carol 172 ms, old group stops 253 ms
+PS move 18 whisper->square: carol hears new group 394 ms, new group hears carol 182 ms, old group stops 256 ms
+PS move 19 square->whisper: carol hears new group 383 ms, new group hears carol 176 ms, old group stops 249 ms
+PS move 20 whisper->square: carol hears new group 169 ms, new group hears carol 171 ms, old group stops 248 ms
+
+PS latency (ms)
+┌─────────────────────────────┬────┬─────┬─────┬─────┬─────┐
+│ (index)                     │ n  │ p50 │ p95 │ min │ max │
+├─────────────────────────────┼────┼─────┼─────┼─────┼─────┤
+│ issueMs                     │ 20 │ 16  │ 30  │ 11  │ 30  │
+│ subscribedMs                │ 20 │ 65  │ 260 │ 52  │ 301 │
+│ audibleMs                   │ 20 │ 178 │ 401 │ 163 │ 418 │
+│ newGroupHearsMoverMs        │ 20 │ 177 │ 189 │ 164 │ 221 │
+│ oldGroupStopsHearingMoverMs │ 20 │ 253 │ 264 │ 246 │ 264 │
+└─────────────────────────────┴────┴─────┴─────┴─────┴─────┘
+
+3/3 checks passed

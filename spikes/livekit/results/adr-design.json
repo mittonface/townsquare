@@ -1,0 +1,804 @@
+{
+  "design": "ADR 0001 as written",
+  "startedAt": "2026-12-16T21:51:34.777Z",
+  "checks": {
+    "Q1: canSubscribe:false, nobody subscribed before the server acts": {
+      "pass": true,
+      "evidence": {
+        "alice": 0,
+        "bob": 0,
+        "carol": 0,
+        "dave": 0,
+        "erin": 0
+      }
+    },
+    "Q1: UpdateSubscriptions subscribes a canSubscribe:false participant": {
+      "pass": false,
+      "evidence": {
+        "subscribed": {
+          "alice": [],
+          "bob": [],
+          "carol": [],
+          "dave": [],
+          "erin": []
+        },
+        "audible": {
+          "alice": [],
+          "bob": [],
+          "carol": [],
+          "dave": [],
+          "erin": []
+        },
+        "apiCalls": 5
+      }
+    },
+    "Q1: a modified client can't subscribe itself (setSubscribed(true), raw UpdateSubscription)": {
+      "pass": true,
+      "evidence": {
+        "stolen": []
+      }
+    },
+    "Q2: hidden spectator absent from participant lists, events and raw signalling": {
+      "pass": true,
+      "evidence": {
+        "alice": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesNamingSpectator": 0,
+          "numParticipantsSeen": [
+            0,
+            5
+          ]
+        },
+        "bob": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesNamingSpectator": 0,
+          "numParticipantsSeen": [
+            0,
+            5
+          ]
+        },
+        "carol": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesNamingSpectator": 0,
+          "numParticipantsSeen": [
+            0,
+            5
+          ]
+        },
+        "dave": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesNamingSpectator": 0,
+          "numParticipantsSeen": [
+            0,
+            5
+          ]
+        },
+        "erin": {
+          "events": 0,
+          "inParticipantList": false,
+          "rawFramesNamingSpectator": 0,
+          "numParticipantsSeen": [
+            0,
+            5
+          ]
+        }
+      }
+    },
+    "Q2: spectator can't publish (SDK refuses; forced, the server refuses)": {
+      "pass": true,
+      "evidence": {
+        "plain": {
+          "ok": false,
+          "error": "PublishTrackError: failed to publish track, insufficient permissions"
+        },
+        "forced": {
+          "ok": false,
+          "error": "ConnectionError: publication of local track timed out, no response from server"
+        },
+        "serverTracks": 0,
+        "announced": []
+      }
+    },
+    "Q2: the server can subscribe the hidden spectator to the square": {
+      "pass": false,
+      "evidence": {
+        "subscribed": [],
+        "audible": []
+      }
+    }
+  },
+  "tokenPermissions": {
+    "canPublish": true,
+    "canSubscribe": false,
+    "hidden": false
+  },
+  "initialCalls": [
+    {
+      "identity": "carol",
+      "trackSids": [
+        "TR_AMpCfr2M2r3nXr",
+        "TR_AMrTQJUznLkPzH"
+      ],
+      "subscribe": true
+    },
+    {
+      "identity": "dave",
+      "trackSids": [
+        "TR_AMXVpPhpGf6xmj"
+      ],
+      "subscribe": true
+    },
+    {
+      "identity": "erin",
+      "trackSids": [
+        "TR_AMWf3iB9gjBNzS"
+      ],
+      "subscribe": true
+    },
+    {
+      "identity": "alice",
+      "trackSids": [
+        "TR_AMVNvEkqmKRYg8",
+        "TR_AMrTQJUznLkPzH"
+      ],
+      "subscribe": true
+    },
+    {
+      "identity": "bob",
+      "trackSids": [
+        "TR_AMVNvEkqmKRYg8",
+        "TR_AMpCfr2M2r3nXr"
+      ],
+      "subscribe": true
+    }
+  ],
+  "afterServerSubscribe": {
+    "subscribed": {
+      "alice": [],
+      "bob": [],
+      "carol": [],
+      "dave": [],
+      "erin": []
+    },
+    "audible": {
+      "alice": [],
+      "bob": [],
+      "carol": [],
+      "dave": [],
+      "erin": []
+    }
+  },
+  "afterGrantingCanSubscribe": {
+    "alice": [
+      "bob",
+      "carol",
+      "dave",
+      "erin"
+    ],
+    "aliceHeard": [
+      "bob",
+      "carol",
+      "dave",
+      "erin"
+    ]
+  },
+  "afterRevokingCanSubscribe": [],
+  "spectatorVisibility": {
+    "alice": {
+      "events": 0,
+      "inParticipantList": false,
+      "rawFramesNamingSpectator": 0,
+      "numParticipantsSeen": [
+        0,
+        5
+      ]
+    },
+    "bob": {
+      "events": 0,
+      "inParticipantList": false,
+      "rawFramesNamingSpectator": 0,
+      "numParticipantsSeen": [
+        0,
+        5
+      ]
+    },
+    "carol": {
+      "events": 0,
+      "inParticipantList": false,
+      "rawFramesNamingSpectator": 0,
+      "numParticipantsSeen": [
+        0,
+        5
+      ]
+    },
+    "dave": {
+      "events": 0,
+      "inParticipantList": false,
+      "rawFramesNamingSpectator": 0,
+      "numParticipantsSeen": [
+        0,
+        5
+      ]
+    },
+    "erin": {
+      "events": 0,
+      "inParticipantList": false,
+      "rawFramesNamingSpectator": 0,
+      "numParticipantsSeen": [
+        0,
+        5
+      ]
+    }
+  },
+  "adminListIncludesSpectator": true,
+  "spectatorSees": [
+    "alice",
+    "bob",
+    "carol",
+    "dave",
+    "erin"
+  ],
+  "spectatorPublish": {
+    "plain": {
+      "ok": false,
+      "error": "PublishTrackError: failed to publish track, insufficient permissions"
+    },
+    "forced": {
+      "ok": false,
+      "error": "ConnectionError: publication of local track timed out, no response from server"
+    },
+    "serverTracks": 0,
+    "announced": []
+  },
+  "spectatorHears": {
+    "subscribed": [],
+    "audible": []
+  },
+  "signalling": {
+    "alice": {
+      "identities": [
+        "alice",
+        "bob",
+        "carol",
+        "dave",
+        "erin"
+      ],
+      "numParticipants": [
+        0,
+        5
+      ],
+      "cases": {
+        "join": 1,
+        "refreshToken": 3,
+        "answer": 5,
+        "trickle": 2,
+        "trackPublished": 1,
+        "update": 12,
+        "speakersChanged": 9,
+        "connectionQuality": 6,
+        "roomUpdate": 1,
+        "pong": 6,
+        "pongResp": 6,
+        "subscriptionPermissionUpdate": 4,
+        "mediaSectionsRequirement": 2
+      }
+    },
+    "bob": {
+      "identities": [
+        "alice",
+        "bob",
+        "carol",
+        "dave",
+        "erin"
+      ],
+      "numParticipants": [
+        0,
+        5
+      ],
+      "cases": {
+        "join": 1,
+        "refreshToken": 1,
+        "answer": 3,
+        "trickle": 2,
+        "update": 11,
+        "trackPublished": 1,
+        "speakersChanged": 1,
+        "connectionQuality": 2,
+        "roomUpdate": 1,
+        "pong": 6,
+        "pongResp": 6,
+        "trackSubscribed": 1
+      }
+    },
+    "carol": {
+      "identities": [
+        "alice",
+        "bob",
+        "carol",
+        "dave",
+        "erin"
+      ],
+      "numParticipants": [
+        0,
+        5
+      ],
+      "cases": {
+        "join": 1,
+        "refreshToken": 1,
+        "answer": 3,
+        "trickle": 2,
+        "update": 9,
+        "trackPublished": 1,
+        "speakersChanged": 1,
+        "connectionQuality": 2,
+        "roomUpdate": 1,
+        "pong": 6,
+        "pongResp": 6,
+        "trackSubscribed": 1
+      }
+    },
+    "dave": {
+      "identities": [
+        "alice",
+        "bob",
+        "carol",
+        "dave",
+        "erin"
+      ],
+      "numParticipants": [
+        0,
+        5
+      ],
+      "cases": {
+        "join": 1,
+        "refreshToken": 1,
+        "answer": 3,
+        "trickle": 2,
+        "trackPublished": 1,
+        "update": 6,
+        "speakersChanged": 1,
+        "connectionQuality": 2,
+        "roomUpdate": 1,
+        "pong": 6,
+        "pongResp": 6,
+        "trackSubscribed": 1
+      }
+    },
+    "erin": {
+      "identities": [
+        "alice",
+        "bob",
+        "carol",
+        "dave",
+        "erin"
+      ],
+      "numParticipants": [
+        0,
+        5
+      ],
+      "cases": {
+        "join": 1,
+        "refreshToken": 1,
+        "answer": 3,
+        "trickle": 2,
+        "trackPublished": 1,
+        "update": 4,
+        "speakersChanged": 1,
+        "connectionQuality": 2,
+        "roomUpdate": 1,
+        "pong": 6,
+        "pongResp": 6,
+        "trackSubscribed": 1
+      }
+    },
+    "spectator-sam": {
+      "identities": [
+        "alice",
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "spectator-sam"
+      ],
+      "numParticipants": [
+        5
+      ],
+      "cases": {
+        "join": 1,
+        "refreshToken": 1,
+        "answer": 4,
+        "trickle": 2,
+        "requestResponse": 1,
+        "connectionQuality": 1,
+        "pong": 3,
+        "pongResp": 3
+      }
+    }
+  },
+  "events": {
+    "alice": [
+      {
+        "t": 1797457895195,
+        "type": "connected",
+        "room": "adr-1797457894777",
+        "identity": "alice",
+        "remotes": []
+      },
+      {
+        "t": 1797457895436,
+        "type": "participant-connected",
+        "identity": "bob"
+      },
+      {
+        "t": 1797457895436,
+        "type": "permissions-changed",
+        "identity": "bob"
+      },
+      {
+        "t": 1797457895436,
+        "type": "track-published",
+        "identity": "bob",
+        "sid": "TR_AMrTQJUznLkPzH"
+      },
+      {
+        "t": 1797457895620,
+        "type": "participant-connected",
+        "identity": "carol"
+      },
+      {
+        "t": 1797457895620,
+        "type": "permissions-changed",
+        "identity": "carol"
+      },
+      {
+        "t": 1797457895620,
+        "type": "track-published",
+        "identity": "carol",
+        "sid": "TR_AMVNvEkqmKRYg8"
+      },
+      {
+        "t": 1797457895805,
+        "type": "participant-connected",
+        "identity": "dave"
+      },
+      {
+        "t": 1797457895805,
+        "type": "permissions-changed",
+        "identity": "dave"
+      },
+      {
+        "t": 1797457895805,
+        "type": "track-published",
+        "identity": "dave",
+        "sid": "TR_AMWf3iB9gjBNzS"
+      },
+      {
+        "t": 1797457895989,
+        "type": "participant-connected",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "permissions-changed",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "track-published",
+        "identity": "erin",
+        "sid": "TR_AMXVpPhpGf6xmj"
+      },
+      {
+        "t": 1797457906572,
+        "type": "permissions-changed",
+        "identity": "alice"
+      },
+      {
+        "t": 1797457906630,
+        "type": "track-subscribed",
+        "speaker": "carol",
+        "sid": "TR_AMVNvEkqmKRYg8"
+      },
+      {
+        "t": 1797457906630,
+        "type": "track-subscribed",
+        "speaker": "dave",
+        "sid": "TR_AMWf3iB9gjBNzS"
+      },
+      {
+        "t": 1797457906631,
+        "type": "track-subscribed",
+        "speaker": "erin",
+        "sid": "TR_AMXVpPhpGf6xmj"
+      },
+      {
+        "t": 1797457906631,
+        "type": "track-subscribed",
+        "speaker": "bob",
+        "sid": "TR_AMrTQJUznLkPzH"
+      },
+      {
+        "t": 1797457906638,
+        "type": "first-packet",
+        "speaker": "carol",
+        "packets": 1
+      },
+      {
+        "t": 1797457906638,
+        "type": "first-packet",
+        "speaker": "bob",
+        "packets": 1
+      },
+      {
+        "t": 1797457906692,
+        "type": "first-packet",
+        "speaker": "dave",
+        "packets": 3
+      },
+      {
+        "t": 1797457906692,
+        "type": "first-packet",
+        "speaker": "erin",
+        "packets": 3
+      },
+      {
+        "t": 1797457906749,
+        "type": "audible",
+        "speaker": "carol",
+        "audioLevel": 0.2880031739249855
+      },
+      {
+        "t": 1797457906749,
+        "type": "audible",
+        "speaker": "dave",
+        "audioLevel": 0.28644672994170967
+      },
+      {
+        "t": 1797457906749,
+        "type": "audible",
+        "speaker": "erin",
+        "audioLevel": 0.28748435926389354
+      },
+      {
+        "t": 1797457906749,
+        "type": "audible",
+        "speaker": "bob",
+        "audioLevel": 0.28748435926389354
+      },
+      {
+        "t": 1797457909591,
+        "type": "permissions-changed",
+        "identity": "alice"
+      },
+      {
+        "t": 1797457909842,
+        "type": "track-unsubscribed",
+        "speaker": "carol",
+        "sid": "TR_AMVNvEkqmKRYg8"
+      },
+      {
+        "t": 1797457909842,
+        "type": "track-unsubscribed",
+        "speaker": "dave",
+        "sid": "TR_AMWf3iB9gjBNzS"
+      },
+      {
+        "t": 1797457909842,
+        "type": "track-unsubscribed",
+        "speaker": "erin",
+        "sid": "TR_AMXVpPhpGf6xmj"
+      },
+      {
+        "t": 1797457909843,
+        "type": "track-unsubscribed",
+        "speaker": "bob",
+        "sid": "TR_AMrTQJUznLkPzH"
+      }
+    ],
+    "bob": [
+      {
+        "t": 1797457895391,
+        "type": "connected",
+        "room": "adr-1797457894777",
+        "identity": "bob",
+        "remotes": [
+          "alice"
+        ]
+      },
+      {
+        "t": 1797457895620,
+        "type": "participant-connected",
+        "identity": "carol"
+      },
+      {
+        "t": 1797457895620,
+        "type": "permissions-changed",
+        "identity": "carol"
+      },
+      {
+        "t": 1797457895620,
+        "type": "track-published",
+        "identity": "carol",
+        "sid": "TR_AMVNvEkqmKRYg8"
+      },
+      {
+        "t": 1797457895805,
+        "type": "participant-connected",
+        "identity": "dave"
+      },
+      {
+        "t": 1797457895805,
+        "type": "permissions-changed",
+        "identity": "dave"
+      },
+      {
+        "t": 1797457895805,
+        "type": "track-published",
+        "identity": "dave",
+        "sid": "TR_AMWf3iB9gjBNzS"
+      },
+      {
+        "t": 1797457895989,
+        "type": "participant-connected",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "permissions-changed",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "track-published",
+        "identity": "erin",
+        "sid": "TR_AMXVpPhpGf6xmj"
+      },
+      {
+        "t": 1797457906572,
+        "type": "permissions-changed",
+        "identity": "alice"
+      },
+      {
+        "t": 1797457909591,
+        "type": "permissions-changed",
+        "identity": "alice"
+      }
+    ],
+    "carol": [
+      {
+        "t": 1797457895580,
+        "type": "connected",
+        "room": "adr-1797457894777",
+        "identity": "carol",
+        "remotes": [
+          "alice",
+          "bob"
+        ]
+      },
+      {
+        "t": 1797457895805,
+        "type": "participant-connected",
+        "identity": "dave"
+      },
+      {
+        "t": 1797457895805,
+        "type": "permissions-changed",
+        "identity": "dave"
+      },
+      {
+        "t": 1797457895805,
+        "type": "track-published",
+        "identity": "dave",
+        "sid": "TR_AMWf3iB9gjBNzS"
+      },
+      {
+        "t": 1797457895989,
+        "type": "participant-connected",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "permissions-changed",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "track-published",
+        "identity": "erin",
+        "sid": "TR_AMXVpPhpGf6xmj"
+      },
+      {
+        "t": 1797457906572,
+        "type": "permissions-changed",
+        "identity": "alice"
+      },
+      {
+        "t": 1797457909591,
+        "type": "permissions-changed",
+        "identity": "alice"
+      }
+    ],
+    "dave": [
+      {
+        "t": 1797457895761,
+        "type": "connected",
+        "room": "adr-1797457894777",
+        "identity": "dave",
+        "remotes": [
+          "alice",
+          "bob",
+          "carol"
+        ]
+      },
+      {
+        "t": 1797457895989,
+        "type": "participant-connected",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "permissions-changed",
+        "identity": "erin"
+      },
+      {
+        "t": 1797457895989,
+        "type": "track-published",
+        "identity": "erin",
+        "sid": "TR_AMXVpPhpGf6xmj"
+      },
+      {
+        "t": 1797457906572,
+        "type": "permissions-changed",
+        "identity": "alice"
+      },
+      {
+        "t": 1797457909591,
+        "type": "permissions-changed",
+        "identity": "alice"
+      }
+    ],
+    "erin": [
+      {
+        "t": 1797457895948,
+        "type": "connected",
+        "room": "adr-1797457894777",
+        "identity": "erin",
+        "remotes": [
+          "alice",
+          "bob",
+          "carol",
+          "dave"
+        ]
+      },
+      {
+        "t": 1797457906572,
+        "type": "permissions-changed",
+        "identity": "alice"
+      },
+      {
+        "t": 1797457909591,
+        "type": "permissions-changed",
+        "identity": "alice"
+      }
+    ],
+    "spectator-sam": [
+      {
+        "t": 1797457911256,
+        "type": "connected",
+        "room": "adr-1797457894777",
+        "identity": "spectator-sam",
+        "remotes": [
+          "alice",
+          "bob",
+          "carol",
+          "dave",
+          "erin"
+        ]
+      }
+    ]
+  }
+}
