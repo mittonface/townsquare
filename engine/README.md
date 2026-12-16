@@ -17,11 +17,13 @@ const myView = view(state, "p1"); // only what p1 may see
 | File | What it holds |
 | --- | --- |
 | `types.ts` | State, partitions, views, `Effect`s, and `Command` composed from the slices' unions |
-| `core.ts` | What slices are built from: `Slice`, `Rule`, `Handler`, `reject`, `requireSeat`, `requireMember`, `actorId`, `vacate`, and the `storyteller` and `system` rules |
-| `slices/*.ts` | One file per area. Each owns its command union and, for every command, who may issue it (`allowed`) and what it does (`apply`) |
+| `core.ts` | What slices are built from: `Slice`, `Rule`, `Handler`, `reject`, `requireSeat`, `requireMember`, `actorId`, `vacate`, the `storyteller` and `system` rules, the limits (`MAX_SEATS`, `MAX_NAME`, `MAX_TEXT`, `MAX_REMINDERS`, `MAX_ID`), and the `command`, `validId` and `validName` validators |
+| `validate.ts` | A small validator toolkit (`string`, `integer`, `literal`, `boolean`, `nullable`, `optional`, `union`, `array`, `record`, `object`, `json`, `refine`): checks untrusted input and infers its type |
+| `slices/*.ts` | One file per area. Each owns its command union and, for every command, what a valid payload is (`validate`), who may issue it (`allowed`) and what it does (`apply`) |
 | `slices/index.ts` | The registry: merges the slices. **Don't edit it to add a command** |
 | `permissions.ts` | `permissions` and `isAllowed`, read from the slices: **the only place permissions are checked** |
-| `apply.ts` | Runs a command's handler on a cloned draft; a rejection leaves state untouched |
+| `apply.ts` | `validateCommand`, and `apply`: validates the command, checks permissions, then runs its handler on a cloned draft; a rejection leaves state untouched |
+| `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent (used by the fuzz and leak tests) |
 | `state.ts` | `createGame()` and small read-only queries, including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `votes.ts` | Vote order maths |
@@ -53,8 +55,10 @@ seats nobody has claimed (in-person games). `setMyName` lets a member rename the
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown` |
 
 Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engine/matrix/<slice>.ts`
-(permission matrix rows) and `tests/engine/arbitraries/<slice>.ts` (leak-test generators).
-`core.test.ts`, `permissions.test.ts` and `leaks.test.ts` hold the generic tests and aggregators.
+(permission matrix rows) and `tests/engine/arbitraries/<slice>.ts` (leak and fuzz test generators,
+aggregated in `arbitraries/index.ts`). `core.test.ts`, `permissions.test.ts`, `leaks.test.ts`,
+`validate.test.ts` (every command's valid and invalid payloads) and `fuzz.test.ts` (hostile
+commands must never throw or break `checkInvariants`) hold the generic tests.
 
 ## Rules
 
@@ -66,27 +70,43 @@ Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engi
   it by stripping types. Import with the `.ts` extension.
 - **Visibility uses partitions:** never filter fields out of a partition in `view`. Put secret data
   in a partition with the right audience.
+- **Commands are untrusted:** the server applies commands from any client. Handlers receive only
+  payloads their validator accepted, but look ids up with `Object.hasOwn` (or `requireSeat`,
+  `requireMember`), never `in` or a bare index, so names like `constructor` can't reach
+  `Object.prototype`.
 
 ## Adding a command
 
-To add a command to an existing slice `<slice>`, edit only these four files:
+To add a command to an existing slice `<slice>`, edit only these five files:
 
-1. `engine/slices/<slice>.ts`: add it to the slice's command union, then add an entry with
-   `allowed` (who may issue it) and `apply` (what it does) to the slice object. TypeScript won't
-   compile until both exist. Call `reject("...")` for invalid input. Shared helpers are in
-   `core.ts`.
-2. `tests/engine/matrix/<slice>.ts`: add a row with a sample command and exactly which of the six
+1. `engine/slices/<slice>.ts`: add it to the slice's command union, then add an entry to the slice
+   object with
+   - `validate`: the payload's validator, usually `command("<type>", { field: validator, ... })`
+     from `core.ts` with the combinators in `validate.ts`. Bound everything a client controls:
+     ids with `validId`, names with `validName`, numbers with `integer({ min, max })`, lists and
+     maps with `max`/`maxKeys`, free text with `string({ max })`.
+   - `allowed`: who may issue it.
+   - `apply`: what it does. Call `reject("...")` for input that's well-formed but not allowed in
+     the current state (an unknown seat, a locked vote).
+
+   TypeScript won't compile until all three exist, and only if the validator produces exactly
+   the command's type.
+2. `tests/engine/validate.test.ts`: add valid and invalid payloads (including boundary values) to
+   `cases`. TypeScript won't compile until you do.
+3. `tests/engine/matrix/<slice>.ts`: add a row with a sample command and exactly which of the six
    actors may issue it. TypeScript won't compile until you do.
-3. `tests/engine/arbitraries/<slice>.ts`: if it touches secret data, or could change what anyone
-   sees, add a weighted generator so the leak tests send it. Use the `GRIM-`, `REM-` and `NOTE-`
-   markers for secret values.
-4. `tests/engine/<slice>.test.ts`: behaviour tests (create the file if the slice has none yet).
+4. `tests/engine/arbitraries/<slice>.ts`: if it touches secret data, or could change what anyone
+   sees, add a weighted generator so the leak and fuzz tests send it. Use the `GRIM-`, `REM-` and
+   `NOTE-` markers for secret values.
+5. `tests/engine/<slice>.test.ts`: behaviour tests (create the file if the slice has none yet).
+
+If the command adds state, add what must always hold of it to `engine/invariants.ts`.
 
 You don't touch `types.ts`'s `Command` union, `slices/index.ts`, `permissions.ts`, `apply.ts`,
-`permissions.test.ts` or `leaks.test.ts`. You may still need `types.ts` and `state.ts` if the
-command adds new state, and `view.ts` if that state needs a new audience.
+`permissions.test.ts`, `leaks.test.ts` or `fuzz.test.ts`. You may still need `types.ts` and
+`state.ts` if the command adds new state, and `view.ts` if that state needs a new audience.
 
 A new slice (rare) also needs an entry in `Command` in `types.ts`, in `slices/index.ts`, and in
-the aggregators in `permissions.test.ts` and `leaks.test.ts`.
+the aggregators in `permissions.test.ts` and `tests/engine/arbitraries/index.ts`.
 
 Run `npm run typecheck` and `npx vitest run tests/engine`.
