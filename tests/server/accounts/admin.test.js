@@ -56,8 +56,15 @@ describeDb("admin.js reset-password", () => {
   it("sets the password, revokes every session and clears the lock", async () => {
     const { email, token, account } = await register(server);
     const second = tokenOf(await login(email, PASSWORD));
-    // lock the email with failed guesses
-    for (let i = 0; i < 5; i++) await login(email, "a wrong guess");
+    // lock the email with failed guesses, from one network and from many
+    const ip = randomIp();
+    const guess = (from) =>
+      server.api("POST", "/api/login", {
+        body: { email, password: "a wrong guess" },
+        ip: from,
+      });
+    for (let i = 0; i < 5; i++) await guess(ip);
+    for (let i = 0; i < 30; i++) await guess(randomIp());
     expect((await login(email, PASSWORD)).status).toBe(429);
 
     const result = await admin(
@@ -91,8 +98,39 @@ describeDb("admin.js reset-password", () => {
       /^\$argon2id\$v=19\$m=65536,t=3,p=1\$/,
     );
 
+    const { rows: throttle } = await db.pool.query(
+      "SELECT key FROM login_throttle WHERE starts_with(key, $1)",
+      [`email:${email}`],
+    );
+    expect(throttle).toEqual([]);
+    const { rows: devices } = await db.pool.query(
+      "SELECT count(*)::int AS n FROM known_devices WHERE account_id = $1",
+      [account.id],
+    );
+    expect(devices[0].n).toBe(0);
     expect((await login(email, PASSWORD)).status).toBe(401);
     expect((await login(email, NEW_PASSWORD)).status).toBe(200);
+  });
+
+  it("closes the account's live /v2 sockets at once (NOTIFY), like a logout", async () => {
+    // a hijacker's socket must not keep acting as the member after a reset
+    const { email, token } = await register(server);
+    const socket = await server.connect("reset1", {
+      cookie: `__Host-ts_session=${token}`,
+    });
+    socket.send({ t: "ping" });
+    expect(await socket.next((m) => m.t === "pong")).toEqual({ t: "pong" });
+
+    const result = await admin(["reset-password", email, "--password-stdin"], {
+      stdin: NEW_PASSWORD,
+      env: { DATABASE_URL: db.url },
+    });
+    expect(result.code).toBe(0);
+    // closed by the running server, which heard the reset
+    expect(await socket.closed).toEqual({
+      code: 4002,
+      reason: "Password reset",
+    });
   });
 
   it("fails for an unknown email and changes nothing", async () => {

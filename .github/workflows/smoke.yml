@@ -1,0 +1,41 @@
+# Smoke test of a live deployment (tests/smoke/README.md). Manual only: run it
+# from Actions > Smoke test > Run workflow after a deploy. It registers two
+# throwaway accounts on the target (and deletes them), so it never runs on
+# pull requests or pushes.
+name: Smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: The deployment to check
+        required: true
+        default: https://play.ottawaplaysbotc.com
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run the smoke tests
+        run: npm run test:smoke
+        env:
+          SMOKE_BASE_URL: ${{ inputs.base_url }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: smoke-report
+          path: |
+            playwright-report/
+            test-results-smoke/
+          if-no-files-found: ignore

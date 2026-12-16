@@ -80,9 +80,12 @@ describeDb("login enumeration", () => {
   it("locks unknown and known emails alike, with the same 429", async () => {
     const unknownEmail = uniqueEmail("nobody");
     const results = { known: [], unknown: [] };
+    const ip = randomIp();
     for (let i = 0; i < 6; i++) {
-      results.known.push(observable(await login(known.email)));
-      results.unknown.push(observable(await login(unknownEmail)));
+      results.known.push(observable(await login(known.email, undefined, ip)));
+      results.unknown.push(
+        observable(await login(unknownEmail, undefined, ip)),
+      );
     }
     expect(results.unknown).toEqual(results.known);
     expect(results.known.map((r) => r.status)).toEqual([
@@ -92,18 +95,26 @@ describeDb("login enumeration", () => {
       error: "too_many_attempts",
       message: "Too many attempts. Try again later.",
     });
-    // the throttle row exists for the unknown email too
+    // the throttle rows exist for the unknown email too
     const { rows } = await db.pool.query(
       "SELECT key FROM login_throttle WHERE key LIKE 'email:%' ORDER BY key",
     );
     expect(rows.map((r) => r.key).sort()).toEqual(
-      [`email:${known.email}`, `email:${unknownEmail}`].sort(),
+      [
+        `email:${known.email}`,
+        `email:${known.email} net:${ip}`,
+        `email:${unknownEmail}`,
+        `email:${unknownEmail} net:${ip}`,
+      ].sort(),
     );
   });
 
   it("gives the right password a session, and nothing else does", async () => {
     const ok = await login(known.email, PASSWORD);
     expect(ok.status).toBe(200);
-    expect(ok.cookies).toHaveLength(1);
+    expect(ok.cookies.map((c) => c.name)).toEqual([
+      "__Host-ts_session",
+      "__Host-ts_device",
+    ]);
   });
 });
