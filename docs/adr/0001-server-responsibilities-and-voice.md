@@ -18,6 +18,9 @@ product needs these kinds of conversation:
 - **Storyteller ↔ one player:** e.g. night actions and private information.
 - **Player ↔ player** during the day.
 - **Small groups:** three or more players huddling.
+- **Spectators** who can listen to anything without players knowing.
+
+The detailed product rules are in [Conversation rules](#conversation-rules) below.
 
 In a social deduction game, **who can hear whom is a security property**. Listening in on a
 whisper is cheating, so the rules must be enforced by something the players' browsers don't
@@ -88,11 +91,37 @@ only needed for more than one game-server task.
   anyone moves between conversations, the control plane recalculates "who hears whom" and applies
   the difference. LiveKit webhooks (`participant_joined`, `track_published`) tell it about new
   tracks, e.g. after a reconnect.
-- **Location model.** Each member is in exactly **one** conversation at a time: the town square
+- **Location model.** Each person is in exactly **one** conversation at a time: the town square
   or one private conversation. You hear only the people in the same conversation, like stepping
   away to whisper in person. It's simple to explain and to enforce, and moving doesn't require
   reconnecting the media connection.
+- **Spectators** get tokens with `canPublish: false` and LiveKit's **`hidden: true`** grant, so
+  they don't appear in the room's participant list for anyone. The control plane never sends
+  spectator presence to players. Spectators are subscribed like any other listener in their
+  current conversation.
 - **Video later** is the same model: camera tracks follow the same subscriptions.
+
+### Conversation rules
+
+Decided on 2026-12-16. The control plane enforces all of these; clients only display them.
+
+| Rule | Decision |
+| --- | --- |
+| Town square | Always open, day **and night**. Everyone who isn't in a private conversation is here. |
+| Starting a private conversation | **Anyone** (player or storyteller) can start one with anyone else. |
+| Joining an existing conversation (2+ players) | A player must **send a request** to join. |
+| Storyteller | Can **enter any private conversation at any time without a request**, and is visible to its members when they do. |
+| Night | Nothing is locked down. The storyteller **invites** players into private conversations (e.g. for night actions). |
+| Dead players | Exactly the same conversation abilities as living players. |
+| Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are listen-only, and **players are never told** a spectator is present. |
+
+Implications for the control plane:
+- Conversations have an id, a member list, and pending join requests. The server keeps them in
+  memory with the session.
+- Players receive the conversations they are in, plus only as much about others as the UI needs
+  (proposed: that a conversation exists and its visible members, so players can request to join).
+- The storyteller and spectators receive the full directory of conversations, so they can enter
+  any of them. Spectators are filtered out of every message sent to players.
 
 ### 4. Deployment on ECS
 
@@ -129,14 +158,26 @@ only needed for more than one game-server task.
 
 ## Open questions
 
-1. **Night:** at night, should everyone except the ST be forced out of the town square and into
-   1:1s with the ST? A "night lockdown" switch is cheap in this model.
-2. **Who can start conversations?** Any player? Only during the day? Can the ST pull anyone in?
-   Can someone refuse an invite?
-3. **Does the ST hear everything?** In person the ST can't overhear whispers. Default: no.
-4. **Spectators:** should non-seated viewers hear the town square (listen-only tokens)?
-5. **Dead players:** muted in the town square, or free to talk? Groups vary, so probably an ST
-   setting.
+1. **⚠ Spectators as an eavesdropping loophole.** Invisible spectators who can enter any
+   conversation are, technically, a perfect cheating tool. A player can open a private window, join
+   the same session as a spectator, and silently listen to every whisper. Making spectators
+   invisible is enforceable, but telling an honest spectator from a player's second window is not:
+   it's the same person on the same network. Options:
+   - **(a) Storyteller-approved spectators (recommended):** spectators wait in a queue until the
+     storyteller admits them, and the storyteller sees the spectator list (players still don't).
+     The storyteller usually knows who should be watching.
+   - (b) Spectators can hear only the town square unless the storyteller enables "spectators may
+     enter conversations".
+   - (c) Accept the risk, for trusted groups.
+   (a) and (b) can be combined, and either can be a per-session storyteller setting.
+2. **Accepting invitations.** When someone starts a conversation with you, or the storyteller
+   invites you at night, do you accept first, or are you moved immediately? Proposed: you accept,
+   because moving takes you out of the town square or out of another conversation.
+3. **Who approves a join request?** Proposed: any one current member. The alternative is all
+   members.
+4. **Can players start private conversations at night,** or only the storyteller (by inviting)?
+5. **What players can see about other conversations:** that a conversation exists and who is in
+   it (proposed, so players can request to join), or nothing?
 
 ## Validation plan (spike before committing)
 
@@ -144,8 +185,10 @@ only needed for more than one game-server task.
    connect, including one through TURN/TLS on 443.
 2. Check `UpdateSubscriptions` with `canSubscribe: false`: a modified client cannot subscribe to a
    track the server didn't grant.
-3. Measure how long a conversation move takes to become audible (target under 500 ms).
-4. If (1) fails, repeat on the EC2 launch type with host networking.
+3. Check that a `hidden: true` spectator is absent from other clients' participant lists and room
+   events, including from a modified client inspecting raw signalling.
+4. Measure how long a conversation move takes to become audible (target under 500 ms).
+5. If (1) fails, repeat on the EC2 launch type with host networking.
 
 ## References
 
@@ -153,3 +196,4 @@ only needed for more than one game-server task.
 - [LiveKit self-hosting: ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
 - [LiveKit self-hosting: deployment (TLS termination, TURN)](https://docs.livekit.io/transport/self-hosting/deployment/)
 - [LiveKit: subscribing to tracks](https://docs.livekit.io/transport/media/subscribe/)
+- [LiveKit tokens & grants: `hidden`](https://docs.livekit.io/frontends/reference/tokens-grants/)
