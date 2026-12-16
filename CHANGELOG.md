@@ -4,6 +4,12 @@
 - Added automated tests: Vitest unit, data and WebSocket server tests, plus Playwright multiplayer tests
 - Added a CI workflow that runs lint and all tests on PRs and posts a summary comment
 - The WebSocket URL (`VUE_APP_WS_URL`) and server port (`PORT`) can now be set through environment variables
+- Added `npm run dev:server` and `npm run serve:local` for running live sessions fully locally
+- Fixed the storyteller's player count being one too high after a player claimed a seat
+- Fixed seats still showing as occupied after their player left the session
+- Fixed an error when cancelling the "join session" prompt
+- Fixed the app failing to load when saved browser data was corrupt or outdated
+- Fixed loading custom scripts on older browsers (Safari before 18.4, Firefox before 131)
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON

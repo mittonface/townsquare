@@ -16,7 +16,9 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "fetch-assets": "npm run clone-unofficial && npm run copy-unofficial && npm run clone-official && npm run copy-official"
+    "fetch-assets": "npm run clone-unofficial && npm run copy-unofficial && npm run clone-official && npm run copy-official",
+    "dev:server": "NODE_ENV=development node server/index.js",
+    "serve:local": "VUE_APP_WS_URL=ws://localhost:8001/ vue-cli-service serve"
   },
   "main": "App.vue",
   "dependencies": {
