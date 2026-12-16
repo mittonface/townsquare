@@ -202,6 +202,8 @@ export type Notebook =
       roles: Record<SeatId, RoleId>;
       reminders: Record<SeatId, Reminder[]>;
       notes: string;
+      alignments?: Record<SeatId, Alignment>; // the player's guesses
+      bluffs?: RoleId[]; // their "other characters" slots
     };
 
 export interface PromotionRequest {

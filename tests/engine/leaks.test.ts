@@ -23,7 +23,13 @@ import { MEMBERS, PLAYERS } from "./arbitraries/shared.ts";
 /** The notebook player X saves is tagged NOTE-X. */
 const notebookCommand = (id: string): Command => ({
   type: "saveNotebook",
-  notebook: { roles: {}, reminders: {}, notes: `NOTE-${id}` },
+  notebook: {
+    roles: {},
+    reminders: {},
+    notes: `NOTE-${id}`,
+    alignments: { s1: 2 },
+    bluffs: [`NOTE-${id}`],
+  },
 });
 
 function run(steps: [Actor, Command][]): GameState {

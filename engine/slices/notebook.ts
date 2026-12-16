@@ -1,5 +1,6 @@
 import {
   actorId,
+  alignment,
   command,
   MAX_REMINDERS,
   MAX_SEATS,
@@ -8,12 +9,22 @@ import {
 } from "../core.ts";
 import { memberOf } from "../state.ts";
 import type { Notebook } from "../types.ts";
-import { array, object, record, refine, string, union } from "../validate.ts";
+import {
+  array,
+  object,
+  optional,
+  record,
+  refine,
+  string,
+  union,
+} from "../validate.ts";
 import { reminder } from "./grimoire.ts";
 
 /** A notebook's size limit: ciphertext length, or plain notebook as JSON. */
 export const MAX_NOTEBOOK = 64 * 1024;
 export const MAX_NOTES = 10_000;
+/** A notebook's "other characters" slots, like the grimoire's bluffs. */
+export const MAX_NOTEBOOK_BLUFFS = 3;
 
 const notebook = union(
   object({ encrypted: string({ max: MAX_NOTEBOOK }) }),
@@ -24,6 +35,8 @@ const notebook = union(
         maxKeys: MAX_SEATS,
       }),
       notes: string({ max: MAX_NOTES }),
+      alignments: optional(record(validId, alignment, { maxKeys: MAX_SEATS })),
+      bluffs: optional(array(validId, { max: MAX_NOTEBOOK_BLUFFS })),
     }),
     (plain) =>
       JSON.stringify(plain).length > MAX_NOTEBOOK

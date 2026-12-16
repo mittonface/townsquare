@@ -672,6 +672,26 @@ const cases: Cases = {
           notes: x(10_000),
         },
       },
+      {
+        type: "saveNotebook",
+        notebook: {
+          roles: {},
+          reminders: {},
+          notes: "",
+          alignments: Object.fromEntries(seats20.map((s) => [s, 2])),
+          bluffs: ["imp", "chef", "drunk"],
+        },
+      },
+      {
+        type: "saveNotebook",
+        notebook: {
+          roles: {},
+          reminders: {},
+          notes: "",
+          alignments: {},
+          bluffs: [],
+        },
+      },
     ],
     invalid: [
       { type: "saveNotebook", notebook: { encrypted: x(MAX_NOTEBOOK + 1) } },
@@ -682,6 +702,26 @@ const cases: Cases = {
       },
       { type: "saveNotebook", notebook: { roles: {}, reminders: {} } },
       { type: "saveNotebook", notebook: { encrypted: "x", notes: "" } },
+      { type: "saveNotebook", notebook: { encrypted: "x", bluffs: [] } },
+      ...[
+        { alignments: { s1: 3 } },
+        { alignments: { s1: "evil" } },
+        { alignments: { "s 1": 1 } },
+        { alignments: JSON.parse('{"__proto__":1}') },
+        {
+          alignments: Object.fromEntries(
+            [...seats20, "s20"].map((s) => [s, 1]),
+          ),
+        },
+        { alignments: [] },
+        { bluffs: ["imp", "chef", "drunk", "spy"] },
+        { bluffs: [null] },
+        { bluffs: ["<b>"] },
+        { bluffs: "imp" },
+      ].map((extra) => ({
+        type: "saveNotebook",
+        notebook: { roles: {}, reminders: {}, notes: "", ...extra },
+      })),
       {
         // within each field's limit, but over the notebook's
         type: "saveNotebook",
