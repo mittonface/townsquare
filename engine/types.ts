@@ -67,9 +67,85 @@ export interface Settings {
   twoVotesEnabled: boolean;
 }
 
+// ------------------------------------------------------- characters, scripts
+
+export type Team =
+  | "townsfolk"
+  | "outsider"
+  | "minion"
+  | "demon"
+  | "traveller"
+  | "fabled"
+  | "loric";
+
+/** A jinx between the role that lists it and `id`. */
+export interface Jinx {
+  id: RoleId;
+  reason: string;
+}
+
+/** A character's special UI behaviour (script tool format), kept as-is. */
+export type RoleSpecial = Record<string, unknown>;
+
+/**
+ * A character definition: official (engine/reference/roles.json) or from a
+ * custom script (`isCustom: true`). Night numbers are global night sheet
+ * positions; 0 means the character doesn't act that night.
+ */
+export interface RoleDefinition {
+  id: RoleId; // always in clean() form
+  name: string;
+  team: Team;
+  edition: string; // official edition id, "fabled", "loric", "carousel" or "custom"
+  ability: string;
+  flavor?: string;
+  firstNight: number;
+  otherNight: number;
+  firstNightReminder?: string;
+  otherNightReminder?: string;
+  reminders: string[];
+  remindersGlobal?: string[];
+  setup: boolean;
+  special?: RoleSpecial[];
+  // custom roles only
+  isCustom?: true;
+  image?: string | string[]; // custom artwork URL(s)
+  imageAlt?: string; // generic icon by team, when there's no official art
+  jinxes?: Jinx[];
+}
+
+/** The `_meta` entry of a custom script (script tool format), cleaned. */
+export interface ScriptMeta {
+  name?: string;
+  author?: string;
+  logo?: string;
+  background?: string;
+  almanac?: string;
+  hideTitle?: boolean;
+  firstNight?: string[]; // night order: role ids and night markers, clean()ed
+  otherNight?: string[];
+  bootlegger?: string[]; // homebrew rules; adds the Bootlegger
+}
+
+/** An official edition (engine/reference/editions.json) or a custom script's meta. */
+export interface EditionMeta extends ScriptMeta {
+  id: string; // official edition id, or "custom"
+  description?: string;
+  level?: string;
+  isOfficial?: boolean;
+  roles?: RoleId[]; // official editions only; use Script.roles
+}
+
+/** The script in play. Public: everyone needs it to read the grimoire. */
+export interface Script {
+  edition: EditionMeta;
+  roles: RoleId[]; // characters on the script, without Fabled/Loric, sorted by team
+  customRoles: RoleDefinition[]; // definitions of the non-official ids, including custom Fabled/Loric
+}
+
 /** Everyone can see this. Matches what today's `gs` message sends. */
 export interface PublicState {
-  script: { editionId: string };
+  script: Script;
   seats: SeatId[]; // seating order
   seatsById: Record<SeatId, Seat>;
   npcs: RoleId[]; // Fabled and Loric in play

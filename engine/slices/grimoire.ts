@@ -1,4 +1,5 @@
 import { reject, requireSeat, storyteller, type Slice } from "../core.ts";
+import { isTraveller } from "../scripts.ts";
 import type { Reminder, RoleId, SeatId } from "../types.ts";
 
 /** The storyteller's grimoire: characters and reminders. */
@@ -12,10 +13,15 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat, roleId } }) {
       requireSeat(draft, seat);
-      // TODO(engine step 1, item 3): with reference data in the engine,
-      // Travellers also update the public `travellerRole`.
       if (roleId === null) delete draft.grimoire.roles[seat];
       else draft.grimoire.roles[seat] = { roleId, alignment: 0 };
+      // Travellers are public
+      draft.public.seatsById[seat].travellerRole = isTraveller(
+        draft.public.script,
+        roleId,
+      )
+        ? roleId
+        : null;
     },
   },
 
