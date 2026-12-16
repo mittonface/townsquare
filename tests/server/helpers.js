@@ -38,15 +38,12 @@ export async function startServer(options = {}) {
     httpUrl: `http://127.0.0.1:${port}`,
     close: () => server.close(),
     /**
-     * Connect a client. Resolves once open; rejects if the handshake fails
-     * (e.g. origin rejected). Defaults to an allowed origin.
+     * Connect a client to /v2/<session> (or to `path`, relative to the
+     * server's root, when given). Resolves once open; rejects if the
+     * handshake fails (e.g. origin rejected). Defaults to an allowed origin.
      */
-    async connect(channel, playerId, { origin = ALLOWED_ORIGIN, secret } = {}) {
-      let target =
-        url + encodeURIComponent(channel) + "/" + encodeURIComponent(playerId);
-      if (secret !== undefined) {
-        target += "?secret=" + encodeURIComponent(secret);
-      }
+    async connect(session, { origin = ALLOWED_ORIGIN, path } = {}) {
+      const target = url + (path ?? "v2/" + encodeURIComponent(session));
       const client = createClient(target, origin);
       clients.add(client);
       await client.opened;
@@ -116,8 +113,9 @@ function createClient(target, origin) {
     get isOpen() {
       return ws.readyState === WebSocket.OPEN;
     },
-    send(command, params) {
-      ws.send(JSON.stringify([command, params]));
+    /** Send a protocol message (engine/protocol.ts), e.g. { t: "ping" }. */
+    send(message) {
+      ws.send(JSON.stringify(message));
     },
     sendRaw(data) {
       ws.send(data);
@@ -145,9 +143,9 @@ function createClient(target, origin) {
 }
 
 /**
- * Generate a player id + secret exactly like the client does in
- * src/store/socket.js connect(): SHA-256 over pepper bytes + secret,
- * base64url encoded via btoa.
+ * Generate a member id + secret exactly like the client does in
+ * src/game/identity.ts: SHA-256 over pepper bytes + secret, base64url
+ * encoded via btoa.
  */
 export async function makePlayerIdentity() {
   function toBase64URL(u8Array) {

@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import { view } from "../../../engine/index.ts";
+import type { GameState } from "../../../engine/index.ts";
+import {
+  alignmentFor,
+  availableReminders,
+  canChooseSeatRole,
+  EMPTY_SEAT_NAME,
+  emptyNotebook,
+  grimoireBluffs,
+  myNotebook,
+  nextAlignment,
+  notebookWithReminder,
+  notebookWithRole,
+  notebookWithoutReminder,
+  seatDisplayName,
+  seatReminders,
+  seatToken,
+} from "@/game/townSquare";
+import { as, must, seatedGame } from "../../helpers/game.ts";
+
+/** seatedGame() with s1 imp + a reminder, s2 told washerwoman, a bluff, and p1's notes. */
+function game(): GameState {
+  let s = seatedGame();
+  const st = as("st");
+  s = must(s, st, { type: "assignRole", seat: "s1", roleId: "imp" });
+  s = must(s, st, { type: "assignRole", seat: "s2", roleId: "washerwoman" });
+  s = must(s, st, {
+    type: "addReminder",
+    seat: "s1",
+    reminder: { roleId: "imp", text: "Dead" },
+  });
+  s = must(s, st, { type: "setBluff", index: 0, roleId: "chef" });
+  s = must(s, st, { type: "sendCharacters" });
+  s = must(s, as("p1"), {
+    type: "saveNotebook",
+    notebook: {
+      roles: { s3: "monk", s2: "empath" },
+      reminders: { s3: [{ roleId: "monk", text: "Protected" }] },
+      notes: "",
+    },
+  });
+  return s;
+}
+
+describe("town square helpers", () => {
+  it("names seats with a placeholder for empty unlabelled ones", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "addSeat" });
+    const v = view(s, "st");
+    expect(seatDisplayName(v, "s1")).toBe("Alice");
+    expect(seatDisplayName(v, "s4")).toBe("Dan");
+    expect(seatDisplayName(v, v.public.seats[4])).toBe(EMPTY_SEAT_NAME);
+  });
+
+  it("shows the storyteller the grimoire and a player their told role and notes", () => {
+    const st = view(game(), "st");
+    expect(seatToken(st, "s1").role?.id).toBe("imp");
+    expect(seatToken(st, "s3").role).toBeNull();
+    expect(seatReminders(st, "s1")).toEqual([{ roleId: "imp", text: "Dead" }]);
+    expect(grimoireBluffs(st)?.map((r) => r?.id ?? null)).toEqual([
+      "chef",
+      null,
+      null,
+    ]);
+
+    const p1 = view(game(), "p1");
+    expect(seatToken(p1, "s1")).toEqual({
+      role: expect.objectContaining({ id: "imp" }),
+      alignment: 0,
+      fromNotebook: false,
+    }); // told
+    expect(seatToken(p1, "s3").role?.id).toBe("monk");
+    expect(seatToken(p1, "s3").fromNotebook).toBe(true);
+    expect(seatReminders(p1, "s1")).toEqual([]);
+    expect(seatReminders(p1, "s3")).toEqual([
+      { roleId: "monk", text: "Protected" },
+    ]);
+    expect(grimoireBluffs(p1)).toBeNull();
+    expect(canChooseSeatRole(p1, "s1")).toBe(false);
+    expect(canChooseSeatRole(p1, "s3")).toBe(true);
+    expect(canChooseSeatRole(st, "s1")).toBe(true);
+  });
+
+  it("gives players an empty notebook to start and nobody else one", () => {
+    expect(myNotebook(view(seatedGame(), "p2"))).toEqual(emptyNotebook());
+    expect(myNotebook(view(seatedGame(), "st"))).toBeNull();
+    expect(myNotebook(view(seatedGame(), "spec"))).toBeNull();
+    const s = must(seatedGame(), as("p2"), {
+      type: "saveNotebook",
+      notebook: { encrypted: "xyz" },
+    });
+    expect(myNotebook(view(s, "p2"))).toBeNull();
+  });
+
+  it("edits notebooks without touching the original", () => {
+    const nb = emptyNotebook();
+    const a = notebookWithRole(nb, "s1", "imp");
+    expect(a.roles).toEqual({ s1: "imp" });
+    expect(notebookWithRole(a, "s1", null).roles).toEqual({});
+    const b = notebookWithReminder(a, "s1", { roleId: "imp", text: "x" });
+    const c = notebookWithReminder(b, "s1", { roleId: "custom", text: "y" });
+    expect(notebookWithoutReminder(c, "s1", 0).reminders.s1).toEqual([
+      { roleId: "custom", text: "y" },
+    ]);
+    expect(nb).toEqual(emptyNotebook());
+  });
+
+  it("offers reminders for characters in play, globals, NPCs and generics", () => {
+    let s = game();
+    s = must(s, as("st"), { type: "addNpc", roleId: "angel" });
+    const st = availableReminders(view(s, "st"));
+    const has = (list: typeof st, roleId: string) =>
+      list.some((r) => r.roleId === roleId);
+    expect(has(st, "imp")).toBe(true);
+    expect(has(st, "chef")).toBe(false); // the chef has no reminders
+    expect(has(st, "monk")).toBe(false);
+    expect(has(st, "angel")).toBe(true);
+    expect(st.slice(-3).map((r) => r.roleId)).toEqual([
+      "good",
+      "evil",
+      "custom",
+    ]);
+    // a player's reminders follow what they see, notes included
+    const p1 = availableReminders(view(s, "p1"));
+    expect(has(p1, "monk")).toBe(true);
+    expect(has(p1, "washerwoman")).toBe(false);
+    expect(
+      has(availableReminders(view(s, "p1"), ["poisoner"]), "poisoner"),
+    ).toBe(true);
+  });
+
+  it("works out alignments like the old modal and menu", () => {
+    expect(alignmentFor("Regular", "townsfolk")).toBe(0);
+    expect(alignmentFor("Evil", "townsfolk")).toBe(1);
+    expect(alignmentFor("Evil", "demon")).toBe(0);
+    expect(alignmentFor("Evil", "traveller")).toBe(2);
+    expect(alignmentFor("Good", "minion")).toBe(1);
+    expect(alignmentFor("Good", "townsfolk")).toBe(0);
+    expect(nextAlignment(0, "townsfolk")).toBe(1);
+    expect(nextAlignment(1, "townsfolk")).toBe(0);
+    expect(nextAlignment(1, "traveller")).toBe(2);
+    expect(nextAlignment(2, "traveller")).toBe(0);
+  });
+});

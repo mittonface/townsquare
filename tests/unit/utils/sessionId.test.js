@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { shallowMount } from "@vue/test-utils";
+import { mountWithGame } from "../../helpers/game.ts";
+import { parseSessionId } from "@/game/session.ts";
 import {
   generateSessionId,
   SESSION_ID_ALPHABET,
@@ -7,7 +8,6 @@ import {
 } from "@/utils/sessionId";
 import Menu from "@/components/Menu.vue";
 import { dialog } from "@/utils/dialog";
-import { createTestStore } from "../../helpers/store";
 
 describe("generateSessionId (#5)", () => {
   it("is 10 characters from an alphabet without look-alikes", () => {
@@ -19,11 +19,9 @@ describe("generateSessionId (#5)", () => {
     }
   });
 
-  it("survives the session store's normalisation unchanged", () => {
-    const store = createTestStore();
+  it("survives parseSessionId's normalisation unchanged", () => {
     const id = generateSessionId();
-    store.commit("session/setSessionId", id);
-    expect(store.state.session.sessionId).toBe(id);
+    expect(parseSessionId(id)).toBe(id);
   });
 
   it("uses crypto.getRandomValues, not Math.random", () => {
@@ -57,18 +55,10 @@ describe("generateSessionId (#5)", () => {
     const prompt = vi
       .spyOn(dialog, "prompt")
       .mockImplementation(async (message, defaultValue) => defaultValue);
-    const store = createTestStore();
-    const wrapper = shallowMount(Menu, {
-      global: { plugins: [store], stubs: { "font-awesome-icon": true } },
-    });
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: vi.fn() },
-    });
+    const { wrapper } = mountWithGame(Menu);
+    // the live session (unconfigured in tests) rejects; that only shows a toast
     await wrapper.vm.hostSession();
     const offered = prompt.mock.calls[0][1];
     expect(offered).toMatch(/^[a-z2-9]{10}$/);
-    expect(store.state.session.sessionId).toBe(offered);
-    expect(store.state.session.isSpectator).toBe(false);
   });
 });

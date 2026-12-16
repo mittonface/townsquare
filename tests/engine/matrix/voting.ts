@@ -16,5 +16,8 @@ export const rows: MatrixRows<VotingCommand> = {
   stopVote: [{ type: "stopVote" }, ["storyteller"]],
   setVotingSpeed: [{ type: "setVotingSpeed", ms: 1500 }, ["storyteller"]],
   tickVote: [{ type: "tickVote" }, ["system"]],
-  endNomination: [{ type: "endNomination" }, ["storyteller"]],
+  endNomination: [
+    { type: "endNomination", at: 1, record: true },
+    ["storyteller"],
+  ],
 };

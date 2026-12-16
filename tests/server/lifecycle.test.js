@@ -34,7 +34,7 @@ describe("createServer", () => {
 
   it("close() closes open sockets with 1001 so clients reconnect", async () => {
     const server = await startServer();
-    const a = await server.connect("life1", "alice");
+    const a = await server.connect("life1");
     await server.close();
     const { code } = await a.closed;
     expect(code).toBe(1001);
@@ -84,6 +84,13 @@ describe("loadConfig", () => {
     );
     expect(config.port).toBe(9000);
     expect(config.pingInterval).toBe(5000);
+  });
+
+  it("reads SESSION_TTL, leaving the default when unset", () => {
+    expect(loadConfig({ SESSION_TTL: "60000" }, { readFile }).sessionTtl).toBe(
+      60000,
+    );
+    expect(loadConfig({}, { readFile }).sessionTtl).toBeUndefined();
   });
 
   it("rejects a non-numeric PORT", () => {

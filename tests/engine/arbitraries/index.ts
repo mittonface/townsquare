@@ -1,0 +1,47 @@
+import fc from "fast-check";
+import type { Actor, Command } from "../../../engine/index.ts";
+import { SYSTEM, as } from "../fixtures.ts";
+import { PLAYERS, type Weighted } from "./shared.ts";
+import * as endgame from "./endgame.ts";
+import * as game from "./game.ts";
+import * as grimoire from "./grimoire.ts";
+import * as membership from "./membership.ts";
+import * as notebook from "./notebook.ts";
+import * as phase from "./phase.ts";
+import * as script from "./script.ts";
+import * as seats from "./seats.ts";
+import * as storytellers from "./storytellers.ts";
+import * as telling from "./telling.ts";
+import * as voting from "./voting.ts";
+
+/**
+ * The aggregated command generators, shared by the leak and fuzz tests. A
+ * new slice adds its generators here.
+ */
+
+// Weighted towards the storyteller so multi-step scenarios (nominate, vote,
+// end, reveal) actually happen; everyone else still sends plenty of commands.
+export const actorArb: fc.Arbitrary<Actor> = fc.oneof(
+  { arbitrary: fc.constant(as("st")), weight: 6 },
+  { arbitrary: fc.constantFrom(...PLAYERS).map((id) => as(id)), weight: 5 },
+  { arbitrary: fc.constant(as("spec")), weight: 1 },
+  { arbitrary: fc.constant(as("nobody")), weight: 1 },
+  { arbitrary: fc.constant(SYSTEM), weight: 1 },
+);
+
+const weightedCommands: Weighted<Command>[] = [
+  ...membership.arbitraries,
+  ...seats.arbitraries,
+  ...grimoire.arbitraries,
+  ...telling.arbitraries,
+  ...phase.arbitraries,
+  ...voting.arbitraries,
+  ...script.arbitraries,
+  ...endgame.arbitraries,
+  ...notebook.arbitraries,
+  ...storytellers.arbitraries,
+  ...game.arbitraries,
+];
+
+/** Well-formed commands (allowed or not, sensible or not). */
+export const commandArb: fc.Arbitrary<Command> = fc.oneof(...weightedCommands);

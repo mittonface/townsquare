@@ -3,6 +3,38 @@ import { apply, view } from "../../engine/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
 
 describe("grimoire", () => {
+  it("assigns a role and an alignment in one step", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "chef",
+      alignment: 2,
+    });
+    expect(s.grimoire.roles.s1).toEqual({ roleId: "chef", alignment: 2 });
+    // without one, the alignment is the role's own (0), as before
+    s = must(s, as("st"), { type: "assignRole", seat: "s1", roleId: "imp" });
+    expect(s.grimoire.roles.s1).toEqual({ roleId: "imp", alignment: 0 });
+    const noRole = apply(s, as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: null,
+      alignment: 1,
+    });
+    expect(noRole).toEqual({ ok: false, error: "an alignment needs a role" });
+  });
+
+  it("clearVoteHistory empties the history and nothing else", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(s, as("st"), { type: "endNomination", record: true });
+    s = must(s, as("st"), { type: "assignRole", seat: "s1", roleId: "imp" });
+    expect(s.grimoire.voteHistory).toHaveLength(1);
+    s = must(s, as("st"), { type: "clearVoteHistory" });
+    expect(s.grimoire.voteHistory).toEqual([]);
+    expect(s.grimoire.roles.s1.roleId).toBe("imp");
+  });
+
   it("assignRoles sets and clears the public Traveller role", () => {
     let s = seatedGame();
     s = must(s, as("st"), {

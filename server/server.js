@@ -4,12 +4,10 @@ const https = require("https");
 const { URL } = require("url");
 const WebSocket = require("ws");
 const client = require("prom-client");
-const {
-  createOriginCheck,
-  parseConnectionUrl,
-  parseMessage,
-} = require("./validation");
+const { createOriginCheck, parseV2Url } = require("./validation");
 const { createLogger } = require("./logger");
+const { createMemoryStore } = require("./sessions");
+const { createHub } = require("./v2");
 
 const DEFAULTS = {
   port: 8001,
@@ -17,17 +15,20 @@ const DEFAULTS = {
   maxPayload: 1024 * 1024,
   rateLimit: { burst: 100, perSecond: 10 },
   shutdownTimeout: 10 * 1000,
+  sessionTtl: 24 * 60 * 60 * 1000,
 };
 
 /**
- * Application close codes. The client stops on DUPLICATE_HOST and
- * AUTH_FAILED and shows the reason; it reconnects on anything else except
- * 1000 (a normal close).
+ * Application close codes (engine/protocol.ts CLOSE_CODES). The client stops
+ * on AUTH_FAILED and NOT_STORYTELLER and shows the reason; it reconnects on
+ * anything else except 1000 (a normal close). 4001 was the old relay's
+ * duplicate host and is not reused.
  */
 const CLOSE_CODES = {
-  DUPLICATE_HOST: 4001,
   AUTH_FAILED: 4002,
   RATE_LIMITED: 4003,
+  NO_SESSION: 4004,
+  NOT_STORYTELLER: 4005,
 };
 
 function noop() {}
@@ -77,6 +78,10 @@ function isAuthorized(header, token) {
  *   /metrics to requests with "Authorization: Bearer <token>"; off if unset
  * @param {object} [options.logger] { debug, info, warn, error }, each
  *   (msg, fields); defaults to JSON lines on stdout at level "info"
+ * @param {number} [options.sessionTtl=86400000] ms a session is kept with
+ *   nobody connected
+ * @param {import("./sessions").SessionStore} [options.store] where sessions
+ *   are saved; in memory if unset
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -88,6 +93,7 @@ async function createServer(options = {}) {
     pingInterval,
     rateLimit,
     shutdownTimeout,
+    sessionTtl,
   } = {
     ...DEFAULTS,
     ...Object.fromEntries(
@@ -107,23 +113,18 @@ async function createServer(options = {}) {
     maxPayload,
     verifyClient: (info, done) => {
       if (!isAllowedOrigin(info.origin)) return done(false, 401);
-      // url pattern: /<channel>/<playerId|host>?secret=<secret>
-      const target = parseConnectionUrl(info.req.url);
+      // the engine protocol: /v2/<session>. Anything else, including the
+      // old relay's /<channel>/<playerId>, is refused.
+      const target = parseV2Url(info.req.url);
       if (!target) return done(false, 400);
-      info.req.target = target;
+      info.req.session = target.session;
       done(true);
     },
   });
 
-  // calculate latency on heartbeat
   function heartbeat() {
-    this.latency = Math.round((new Date().getTime() - this.pingStart) / 2);
     this.isAlive = true;
   }
-
-  // channel name -> Set of sockets that passed validation. A socket is
-  // removed when it closes, and a channel as soon as it is empty.
-  const channels = new Map();
 
   // metrics
   const metrics = {
@@ -133,24 +134,6 @@ async function createServer(options = {}) {
       registers: [register],
       collect() {
         this.set(wss.clients.size);
-      },
-    }),
-    channels_concurrent: new client.Gauge({
-      name: "channels_concurrent",
-      help: "Concurrent Channels",
-      registers: [register],
-      collect() {
-        this.set(channels.size);
-      },
-    }),
-    channel_sockets: new client.Gauge({
-      name: "channel_sockets",
-      help: "Sockets joined to a channel",
-      registers: [register],
-      collect() {
-        let count = 0;
-        for (const sockets of channels.values()) count += sockets.size;
-        this.set(count);
       },
     }),
     messages_incoming: new client.Counter({
@@ -163,11 +146,6 @@ async function createServer(options = {}) {
       help: "Outgoing messages",
       registers: [register],
     }),
-    connection_terminated_host: new client.Counter({
-      name: "connection_terminated_host",
-      help: "Terminated connection due to host already present",
-      registers: [register],
-    }),
     connection_terminated_spam: new client.Counter({
       name: "connection_terminated_spam",
       help: "Terminated connection due to message spam",
@@ -178,171 +156,83 @@ async function createServer(options = {}) {
       help: "Terminated connection due to timeout",
       registers: [register],
     }),
-    connection_terminated_player_validate: new client.Counter({
-      name: "connection_terminated_player_validate",
-      help: "Terminated connection due to player validation failure",
+    sessions_concurrent: new client.Gauge({
+      name: "sessions_concurrent",
+      help: "Sessions held in memory",
+      registers: [register],
+      collect() {
+        this.set(hub.size);
+      },
+    }),
+    commands_applied: new client.Counter({
+      name: "commands_applied",
+      help: "Engine commands applied",
+      registers: [register],
+    }),
+    commands_rejected: new client.Counter({
+      name: "commands_rejected",
+      help: "Engine commands rejected",
       registers: [register],
     }),
   };
 
-  // a new client connects
-  wss.on("connection", function connection(ws, req) {
-    const { channel, playerId, secret } = req.target;
-    ws.channel = channel;
-    ws.playerId = playerId;
-    const role = playerId === "host" ? "host" : "player";
-    // protocol errors (e.g. a message over maxPayload) close the socket;
-    // without a listener they would crash the process
-    ws.on("error", (error) => {
-      logger.warn("socket error", { channel, role, error });
-    });
-    // check for another host on this channel
-    if (
-      ws.playerId === "host" &&
-      [...(channels.get(channel) || [])].some(
-        (client) =>
-          client.readyState === WebSocket.OPEN && client.playerId === "host",
-      )
-    ) {
-      logger.info("rejected duplicate host", { channel });
-      ws.close(
-        CLOSE_CODES.DUPLICATE_HOST,
-        `The channel "${ws.channel}" already has a host`,
-      );
-      metrics.connection_terminated_host.inc();
-      return;
-    }
-    // Validate the player ID to confirm it's not an impersonation.
-    if (ws.playerId.startsWith("__s_")) {
-      let correctPlayerId;
-      if (secret) {
-        let playerSecret = new Uint8Array(Buffer.from(secret, "base64url"));
-        const digestInput = new Uint8Array([
-          155,
-          113,
-          7,
-          193,
-          229,
-          225,
-          124,
-          147,
-          153,
-          27,
-          254,
-          60,
-          164,
-          234,
-          108,
-          10,
-          ...playerSecret,
-        ]);
-        correctPlayerId =
-          "__s_" +
-          crypto.createHash("sha256").update(digestInput).digest("base64url");
-      }
-      if (ws.playerId !== correctPlayerId) {
-        logger.info("rejected player secret", { channel });
-        ws.close(CLOSE_CODES.AUTH_FAILED, "Player secret failed to validate.");
-        metrics.connection_terminated_player_validate.inc();
-        return;
-      }
-    }
+  const hub = createHub({
+    store: options.store || createMemoryStore(),
+    sessionTtl,
+    logger,
+    count: {
+      outgoing: () => metrics.messages_outgoing.inc(),
+      applied: () => metrics.commands_applied.inc(),
+      rejected: () => metrics.commands_rejected.inc(),
+    },
+  });
+
+  /**
+   * Start the heartbeat and the per-socket rate limit. `onText` gets each
+   * text message that passes; binary messages and messages that arrive while
+   * the socket is closing are dropped.
+   */
+  function watch(ws, fields, onText) {
     ws.isAlive = true;
-    ws.pingStart = new Date().getTime();
     const bucket = createTokenBucket({ ...DEFAULTS.rateLimit, ...rateLimit });
-    // join the channel
-    if (!channels.has(channel)) channels.set(channel, new Set());
-    channels.get(channel).add(ws);
-    logger.info("connected", { channel, role, clients: wss.clients.size });
-    ws.on("close", (code) => {
-      const sockets = channels.get(channel);
-      sockets.delete(ws);
-      if (!sockets.size) channels.delete(channel);
-      logger.info("disconnected", { channel, role, code });
-    });
-    // start ping pong
     ws.ping(noop);
     ws.on("pong", heartbeat);
-    // handle message
     ws.on("message", function incoming(data, isBinary) {
       // ignore anything that arrives after we started closing the socket
       if (ws.readyState !== WebSocket.OPEN) return;
       metrics.messages_incoming.inc();
       if (!bucket.take()) {
-        logger.info("rate limited", { channel, role });
+        logger.info("rate limited", fields);
         ws.close(CLOSE_CODES.RATE_LIMITED, "Too many messages");
         metrics.connection_terminated_spam.inc();
         return;
       }
-      const text = isBinary ? null : data.toString();
-      const message = text && parseMessage(text);
-      if (!message) {
+      if (isBinary) {
         logger.debug("dropped invalid message", {
-          channel,
-          role,
+          ...fields,
           bytes: data.length,
         });
         return;
       }
-      logger.debug("message", {
-        channel,
-        role,
-        command: message[0].slice(0, 32),
-        bytes: data.length,
-      });
-      relay(ws, message, text);
+      onText(data.toString());
     });
+  }
+
+  // a new client connects to /v2/<session>: the engine protocol (server/v2.js)
+  wss.on("connection", function connection(ws, req) {
+    const { session } = req;
+    const fields = { session };
+    ws.on("error", (error) => {
+      logger.warn("socket error", { ...fields, error });
+    });
+    hub.connection(ws, session);
+    ws.on("close", (code) => {
+      hub.disconnect(ws);
+      logger.info("disconnected", { ...fields, code });
+    });
+    logger.info("connected", { ...fields, clients: wss.clients.size });
+    watch(ws, fields, (text) => hub.message(ws, text));
   });
-
-  /**
-   * Send to every other open socket in ws's channel. `payload(client)`
-   * returns the data for that client, or undefined to skip it.
-   */
-  function sendToChannel(ws, payload) {
-    for (const client of channels.get(ws.channel)) {
-      if (client === ws || client.readyState !== WebSocket.OPEN) continue;
-      const data = payload(client);
-      if (data === undefined) continue;
-      client.send(data);
-      metrics.messages_outgoing.inc();
-    }
-  }
-
-  function relay(ws, [command, params], data) {
-    const isHost = (client) => client.playerId === "host";
-    switch (command) {
-      case "ping":
-        // ping messages will only be sent host -> all or all -> host.
-        // A "latency" param is replaced by the round trip estimate.
-        sendToChannel(ws, (client) =>
-          isHost(ws) || isHost(client)
-            ? JSON.stringify([
-                command,
-                Array.isArray(params)
-                  ? params.map((p) =>
-                      p === "latency"
-                        ? (client.latency || 0) + (ws.latency || 0)
-                        : p,
-                    )
-                  : params,
-              ])
-            : undefined,
-        );
-        break;
-      case "direct":
-        // params maps player ids to the message each of them receives
-        if (!params || typeof params !== "object") return;
-        sendToChannel(ws, (client) =>
-          Object.hasOwn(params, client.playerId) && params[client.playerId]
-            ? JSON.stringify(params[client.playerId])
-            : undefined,
-        );
-        break;
-      default:
-        // everything else goes to everyone else, unchanged
-        sendToChannel(ws, () => data);
-    }
-  }
 
   // start ping interval timer
   const interval = setInterval(function ping() {
@@ -350,11 +240,10 @@ async function createServer(options = {}) {
     wss.clients.forEach(function each(ws) {
       if (ws.isAlive === false) {
         metrics.connection_terminated_timeout.inc();
-        logger.info("heartbeat timeout", { channel: ws.channel });
+        logger.info("heartbeat timeout", { session: ws.session });
         return ws.terminate();
       }
       ws.isAlive = false;
-      ws.pingStart = new Date().getTime();
       ws.ping(noop);
     });
   }, pingInterval);
@@ -411,6 +300,7 @@ async function createServer(options = {}) {
     if (closing) return closing;
     shuttingDown = true;
     clearInterval(interval);
+    hub.close();
     closing = new Promise((resolve) => {
       server.close(() => resolve());
       for (const ws of wss.clients) ws.close(1001, "Server shutting down");

@@ -62,7 +62,9 @@ export function newSeat(id: SeatId): Seat {
 // ------------------------------------------------------------------ queries
 
 export const memberOf = (state: GameState, actor: Actor): Member | undefined =>
-  actor.kind === "member" ? state.members[actor.id] : undefined;
+  actor.kind === "member" && Object.hasOwn(state.members, actor.id)
+    ? state.members[actor.id]
+    : undefined;
 
 export const isStoryteller = (state: GameState, actor: Actor): boolean =>
   memberOf(state, actor)?.kind === "storyteller";
@@ -91,7 +93,7 @@ export const occupies = (
   state.public.seatsById[seat]?.occupant === actor.id;
 
 export const seatExists = (state: GameState, seat: SeatId): boolean =>
-  seat in state.public.seatsById;
+  Object.hasOwn(state.public.seatsById, seat);
 
 /**
  * What to show for a seat: the occupant's member name, else the storyteller's

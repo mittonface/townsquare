@@ -4,7 +4,7 @@
       class="icon"
       v-if="role.id"
       :style="{
-        backgroundImage: cssUrl(getImage(role, alignmentIndex)),
+        backgroundImage: cssUrl(getImage(role, alignmentIndex, ui)),
       }"
     ></span>
     <span
@@ -44,10 +44,14 @@
 
 <script>
 import cssUrl from "../utils/cssUrl";
-import { mapGetters, mapState } from "vuex";
+import { getImage } from "../utils/roleImage";
+import { useUiStore } from "../stores/ui";
 
 export default {
   name: "Token",
+  setup() {
+    return { ui: useUiStore() };
+  },
   props: {
     role: {
       type: Object,
@@ -65,12 +69,11 @@ export default {
         (this.role.remindersGlobal || []).length
       );
     },
-    ...mapGetters(["getImage"]),
-    ...mapState(["grimoire"]),
   },
   emits: ["set-role"],
   methods: {
     cssUrl,
+    getImage,
     nameToFontSize: (name) => (name && name.length > 10 ? "90%" : "110%"),
     setRole() {
       this.$emit("set-role");

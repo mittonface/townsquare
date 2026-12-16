@@ -39,5 +39,15 @@ export const arbitraries: Weighted<VotingCommand>[] = [
     weight: 1,
   },
   { arbitrary: fc.constant({ type: "tickVote" as const }), weight: 12 },
-  { arbitrary: fc.constant({ type: "endNomination" as const }), weight: 3 },
+  {
+    arbitrary: fc.record(
+      {
+        type: fc.constant("endNomination" as const),
+        at: fc.integer({ min: 0, max: 2 ** 41 }),
+        record: fc.boolean(),
+      },
+      { requiredKeys: ["type"] },
+    ),
+    weight: 3,
+  },
 ];

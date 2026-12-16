@@ -4,10 +4,8 @@
 /** Hostname patterns accepted when ALLOWED_ORIGINS is not set. */
 const DEFAULT_ALLOWED_ORIGINS = ["localhost", "*.github.io", "clocktower.live"];
 
-// Same limits the client applies (src/store/modules/session.js setSessionId)
-const CHANNEL = /^[a-z0-9]{1,10}$/;
-// "host", "__s_" + base64url SHA-256 hash, or a short legacy id
-const PLAYER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+// Same limits the client applies (parseSessionId in src/game/session.ts)
+const SESSION = /^[a-z0-9]{1,10}$/;
 
 /**
  * Build an origin check from hostname patterns such as "clocktower.live" or
@@ -53,12 +51,13 @@ function createOriginCheck(patterns = DEFAULT_ALLOWED_ORIGINS) {
 }
 
 /**
- * Parse a connection URL of the form /<channel>/<playerId>?secret=<secret>.
- * Channel names are case-insensitive. Returns null if it is malformed.
+ * Parse a /v2/<session> connection URL (the engine protocol). Session names
+ * are 1 to 10 letters or digits, case-insensitive. Returns null for anything
+ * else, including the old relay's /<channel>/<playerId> URLs.
  * @param {string} reqUrl
- * @returns {{channel: string, playerId: string, secret: string | null} | null}
+ * @returns {{session: string} | null}
  */
-function parseConnectionUrl(reqUrl) {
+function parseV2Url(reqUrl) {
   let url;
   try {
     url = new URL(reqUrl, "ws://localhost/");
@@ -66,45 +65,18 @@ function parseConnectionUrl(reqUrl) {
     return null;
   }
   const parts = url.pathname.split("/");
-  if (parts.length !== 3 || parts[0] !== "") return null;
-  let channel, playerId;
+  if (parts.length !== 3 || parts[0] !== "" || parts[1] !== "v2") return null;
+  let session;
   try {
-    channel = decodeURIComponent(parts[1]).toLowerCase();
-    playerId = decodeURIComponent(parts[2]);
+    session = decodeURIComponent(parts[2]).toLowerCase();
   } catch {
     return null;
   }
-  if (!CHANNEL.test(channel) || !PLAYER_ID.test(playerId)) return null;
-  return { channel, playerId, secret: url.searchParams.get("secret") };
-}
-
-/**
- * Parse an incoming text message. Valid messages are JSON arrays whose first
- * element is the command name: [command, params].
- * @returns {[string, *] | null} null for anything else
- */
-function parseMessage(text) {
-  let message;
-  try {
-    message = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (
-    !Array.isArray(message) ||
-    message.length < 1 ||
-    message.length > 2 ||
-    typeof message[0] !== "string" ||
-    !message[0]
-  ) {
-    return null;
-  }
-  return message;
+  return SESSION.test(session) ? { session } : null;
 }
 
 module.exports = {
   DEFAULT_ALLOWED_ORIGINS,
   createOriginCheck,
-  parseConnectionUrl,
-  parseMessage,
+  parseV2Url,
 };

@@ -5,6 +5,7 @@ import { slices } from "../../engine/slices/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
 import { ACTORS, type ActorName } from "./matrix/shared.ts";
 import * as endgame from "./matrix/endgame.ts";
+import * as game from "./matrix/game.ts";
 import * as grimoire from "./matrix/grimoire.ts";
 import * as membership from "./matrix/membership.ts";
 import * as notebook from "./matrix/notebook.ts";
@@ -33,6 +34,7 @@ const ROWS_BY_SLICE: Record<
   endgame: endgame.rows,
   notebook: notebook.rows,
   storytellers: storytellers.rows,
+  game: game.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));

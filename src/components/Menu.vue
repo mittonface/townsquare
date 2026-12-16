@@ -4,41 +4,46 @@
          so the counters add their trailing space explicitly -->
     <span
       class="nomlog-summary"
-      v-show="
-        !session.isSpectator && session.voteHistory.length && session.sessionId
-      "
-      @click="toggleModal('voteHistory')"
-      :title="`${session.voteHistory.length} recent ${
-        session.voteHistory.length == 1 ? 'nomination' : 'nominations'
+      v-show="isStoryteller && history.length && isLive"
+      @click="ui.toggleModal('voteHistory')"
+      :title="`${history.length} recent ${
+        history.length == 1 ? 'nomination' : 'nominations'
       }`"
     >
       <font-awesome-icon icon="book-dead" />
-      {{ session.voteHistory.length + " " }}
+      {{ history.length + " " }}
     </span>
     <span
       class="session"
       :class="{
-        spectator: session.isSpectator,
-        reconnecting: session.isReconnecting,
+        spectator: !isStoryteller,
+        reconnecting: live.reconnecting,
       }"
-      v-if="session.sessionId"
+      :data-status="
+        live.connected
+          ? 'connected'
+          : live.reconnecting
+            ? 'reconnecting'
+            : 'connecting'
+      "
+      v-if="isLive"
       @click="leaveSession"
-      :title="`${session.playerCount} other players in this session${
-        session.ping ? ' (' + session.ping + 'ms latency)' : ''
+      :title="`${playerCount} other players in this session${
+        live.ping ? ' (' + live.ping + 'ms latency)' : ''
       }`"
     >
       <font-awesome-icon icon="broadcast-tower" />
-      {{ session.playerCount + " " }}
+      {{ playerCount + " " }}
     </span>
-    <div class="menu" :class="{ open: grimoire.isMenuOpen }">
-      <font-awesome-icon icon="cog" @click="toggleMenu" />
+    <div class="menu" :class="{ open: ui.isMenuOpen }">
+      <font-awesome-icon icon="cog" @click="ui.toggleMenu()" />
       <ul>
         <li class="tabs" :class="tab">
           <font-awesome-icon icon="book-open" @click="tab = 'grimoire'" />
           <font-awesome-icon icon="broadcast-tower" @click="tab = 'session'" />
           <font-awesome-icon
             icon="users"
-            v-if="!session.isSpectator"
+            v-if="isStoryteller"
             @click="tab = 'players'"
           />
           <font-awesome-icon icon="theater-masks" @click="tab = 'characters'" />
@@ -48,40 +53,37 @@
         <template v-if="tab === 'grimoire'">
           <!-- Grimoire -->
           <li class="headline">Grimoire</li>
-          <li @click="toggleGrimoire" v-if="players.length">
-            <template v-if="!grimoire.isPublic">Hide</template>
-            <template v-if="grimoire.isPublic">Show</template>
+          <li @click="ui.toggleGrimoire()" v-if="seats.length">
+            <template v-if="!ui.isPublic">Hide</template>
+            <template v-if="ui.isPublic">Show</template>
             <em>[G]</em>
           </li>
-          <li @click="toggleNight" v-if="!session.isSpectator">
-            <template v-if="!grimoire.isNight">Switch to Night</template>
-            <template v-if="grimoire.isNight">Switch to Day</template>
+          <li @click="toggleNight" v-if="isStoryteller">
+            <template v-if="!isNight">Switch to Night</template>
+            <template v-if="isNight">Switch to Day</template>
             <em>[S]</em>
           </li>
           <li
-            @click="toggleNightOrder"
-            v-if="players.length && !session.isSpectator"
+            @click="ui.toggleNightOrder()"
+            v-if="seats.length && isStoryteller"
           >
             Night Order
             <em>
               <font-awesome-icon
-                :icon="[
-                  'fas',
-                  grimoire.isNightOrder ? 'check-square' : 'square',
-                ]"
+                :icon="['fas', ui.isNightOrder ? 'check-square' : 'square']"
               />
             </em>
           </li>
-          <li v-if="players.length">
+          <li v-if="seats.length">
             Zoom
             <em>
               <font-awesome-icon
-                @click="setZoom(grimoire.zoom - 1)"
+                @click="ui.setZoom(ui.zoom - 1)"
                 icon="search-minus"
               />
-              {{ Math.round(100 + grimoire.zoom * 10) }}%
+              {{ Math.round(100 + ui.zoom * 10) }}%
               <font-awesome-icon
-                @click="setZoom(grimoire.zoom + 1)"
+                @click="ui.setZoom(ui.zoom + 1)"
                 icon="search-plus"
               />
             </em>
@@ -90,124 +92,122 @@
             Background Image
             <em><font-awesome-icon icon="image" /></em>
           </li>
-          <li @click="toggleUnofficial">
+          <li @click="ui.toggleUnofficial()">
             <small>Use Unofficial Art</small>
             <em
               ><font-awesome-icon
-                :icon="[
-                  'fas',
-                  grimoire.isArtUnofficial ? 'check-square' : 'square',
-                ]"
+                :icon="['fas', ui.isArtUnofficial ? 'check-square' : 'square']"
             /></em>
           </li>
-          <li v-if="!edition.isOfficial" @click="imageOptIn">
+          <li v-if="isCustomScript" @click="imageOptIn">
             <small>Show Custom Images</small>
             <em
               ><font-awesome-icon
-                :icon="[
-                  'fas',
-                  grimoire.isImageOptIn ? 'check-square' : 'square',
-                ]"
+                :icon="['fas', ui.isImageOptIn ? 'check-square' : 'square']"
             /></em>
           </li>
-          <li @click="toggleStatic">
+          <li @click="ui.toggleStatic()">
             Disable Animations
             <em
               ><font-awesome-icon
-                :icon="['fas', grimoire.isStatic ? 'check-square' : 'square']"
+                :icon="['fas', ui.isStatic ? 'check-square' : 'square']"
             /></em>
           </li>
-          <li @click="toggleMuted">
+          <li @click="ui.toggleMuted()">
             Mute Sounds
             <em
               ><font-awesome-icon
-                :icon="['fas', grimoire.isMuted ? 'volume-mute' : 'volume-up']"
+                :icon="['fas', ui.isMuted ? 'volume-mute' : 'volume-up']"
             /></em>
           </li>
         </template>
 
         <template v-if="tab === 'session'">
           <!-- Session -->
-          <li class="headline" v-if="session.sessionId">
-            {{ session.isSpectator ? "Playing" : "Hosting" }}
+          <li class="headline" v-if="isLive">
+            {{ !isStoryteller ? "Playing" : "Hosting" }}
           </li>
           <li class="headline" v-else>Live Session</li>
-          <template v-if="!session.sessionId">
+          <template v-if="!isLive">
             <li @click="hostSession">Host (Storyteller)<em>[H]</em></li>
             <li @click="joinSession">Join (Player)<em>[J]</em></li>
           </template>
           <template v-else>
-            <li v-if="session.ping">
+            <li v-if="live.ping">
               <small>
-                <template v-if="session.isSpectator"> Delay to Host </template>
+                <template v-if="!isStoryteller"> Delay to Host </template>
                 <template v-else> Delay to Players </template>
               </small>
-              <em>{{ session.ping }}ms</em>
+              <em>{{ live.ping }}ms</em>
             </li>
             <li @click="copySessionUrl">
               Copy Player Link
               <em><font-awesome-icon icon="copy" /></em>
             </li>
             <li
-              v-if="!session.isSpectator && showSendCharacters"
-              @click="distributeRoles"
+              v-if="isStoryteller && showSendCharacters"
+              @click="sendCharacters"
             >
               Send Characters
               <em><font-awesome-icon icon="seedling" /></em>
             </li>
-            <li v-if="!session.isSpectator" @click="toggleModal('voteHistory')">
+            <li v-if="isStoryteller" @click="ui.toggleModal('voteHistory')">
               Vote History<em>[V]</em>
             </li>
-            <li v-if="!session.isSpectator" @click="setVoteWatching">
+            <li v-if="isStoryteller" @click="setSecretVote">
               Secret Vote
               <em
                 ><font-awesome-icon
                   :icon="[
                     'fas',
-                    !session.isVoteWatchingAllowed ? 'check-square' : 'square',
+                    view.public.settings.secretVote ? 'check-square' : 'square',
                   ]"
               /></em>
             </li>
-            <li v-if="!session.isSpectator" @click="setTwoVotes">
+            <li v-if="isStoryteller" @click="setTwoVotes">
               Voting Twice
               <em
                 ><font-awesome-icon
                   :icon="[
                     'fas',
-                    session.isTwoVotesEnabled ? 'check-square' : 'square',
+                    view.public.settings.twoVotesEnabled
+                      ? 'check-square'
+                      : 'square',
                   ]"
               /></em>
             </li>
             <li @click="leaveSession">
               Leave Session
-              <em>{{ session.sessionId }}</em>
+              <em>{{ live.sessionId }}</em>
             </li>
           </template>
         </template>
 
-        <template v-if="tab === 'players' && !session.isSpectator">
+        <template v-if="tab === 'players' && isStoryteller">
           <!-- Users -->
           <li class="headline">Players</li>
-          <li @click="addPlayer" v-if="players.length < 20">Add<em>[A]</em></li>
-          <li v-if="!session.isSpectator" @click="toggleSelfNaming">
+          <li @click="addPlayer" v-if="seats.length < 20">Add<em>[A]</em></li>
+          <li @click="toggleSelfNaming">
             Allow Self-Naming
             <em
               ><font-awesome-icon
                 :icon="[
                   'fas',
-                  session.allowSelfNaming ? 'check-square' : 'square',
+                  view.public.settings.allowSelfNaming
+                    ? 'check-square'
+                    : 'square',
                 ]"
             /></em>
           </li>
-          <li @click="lowerHands" v-if="players.length">
+          <li @click="lowerHands" v-if="seats.length">
             Lower All Hands
             <em><font-awesome-icon icon="sign-language" /></em>
           </li>
-          <li @click="randomizeSeatings" v-if="players.length > 2">
+          <li @click="randomizeSeatings" v-if="seats.length > 2">
             Randomize
             <em><font-awesome-icon icon="dice" /></em>
           </li>
-          <li @click="clearPlayers" v-if="players.length">
+          <li @click="clearPlayers" v-if="seats.length">
             Remove All
             <em><font-awesome-icon icon="trash-alt" /></em>
           </li>
@@ -216,22 +216,22 @@
         <template v-if="tab === 'characters'">
           <!-- Characters -->
           <li class="headline">Characters</li>
-          <li v-if="!session.isSpectator" @click="toggleModal('edition')">
+          <li v-if="isStoryteller" @click="ui.toggleModal('edition')">
             Select Edition
             <em>[E]</em>
           </li>
           <li
-            @click="toggleModal('roles')"
-            v-if="!session.isSpectator && players.length > 4"
+            @click="ui.toggleModal('roles')"
+            v-if="isStoryteller && seats.length > 4"
           >
             Choose & Assign
             <em>[C]</em>
           </li>
-          <li v-if="!session.isSpectator" @click="toggleModal('npc')">
+          <li v-if="isStoryteller" @click="ui.toggleModal('npc')">
             Add NPCs
             <em><font-awesome-icon icon="dragon" /></em>
           </li>
-          <li @click="clearRoles" v-if="players.length">
+          <li @click="clearRoles" v-if="seats.length">
             Clear All
             <em><font-awesome-icon icon="trash-alt" /></em>
           </li>
@@ -240,25 +240,25 @@
         <template v-if="tab === 'help'">
           <!-- Help -->
           <li class="headline">Help</li>
-          <li @click="toggleModal('reference')">
+          <li @click="ui.toggleModal('reference')">
             Reference Sheet
             <em>[R]</em>
           </li>
-          <li @click="toggleModal('nightOrder')">
+          <li @click="ui.toggleModal('nightOrder')">
             Night Order Sheet
             <em>[N]</em>
           </li>
-          <li @click="toggleModal('gameState')">
+          <li @click="ui.toggleModal('gameState')">
             Game State JSON
             <em><font-awesome-icon icon="file-code" /></em>
           </li>
-          <li @click="toggleMockAssignments">
+          <li @click="ui.toggleMockAssignments()">
             Mock Assignments
             <em
               ><font-awesome-icon
                 :icon="[
                   'fas',
-                  grimoire.isMockAssignmentsAllowed ? 'check-square' : 'square',
+                  ui.isMockAssignmentsAllowed ? 'check-square' : 'square',
                 ]"
             /></em>
           </li>
@@ -297,90 +297,151 @@
 </template>
 
 <script>
-import { mapMutations, mapState } from "vuex";
+import {
+  isStoryteller,
+  myNotebook,
+  npcsInPlay,
+  sendOrToast,
+  useGame,
+  useSession,
+} from "../game";
+import { useUiStore } from "../stores/ui";
 import { generateSessionId } from "../utils/sessionId";
 
+const MAX_SEATS = 20;
+
+/** A shuffled copy (Fisher-Yates), leaving the original untouched. */
+const shuffled = (list) => {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
 export default {
-  computed: {
-    showSendCharacters: function () {
-      return (
-        this.npcs.some((npc) => npc.id === "gardener") &&
-        !this.npcs.some((npc) => npc.id === "tor")
-      );
-    },
-    ...mapState(["grimoire", "session", "edition", "npcs"]),
-    ...mapState("players", ["players"]),
+  setup() {
+    const game = useGame();
+    const session = useSession();
+    return {
+      game,
+      view: game.view,
+      ui: useUiStore(),
+      session,
+      live: session.state, // the live session: id, ping, reconnecting
+      send: (command) => sendOrToast(game, command),
+    };
   },
   data() {
     return {
       tab: "grimoire",
     };
   },
+  computed: {
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    isLive() {
+      return !!this.live.sessionId;
+    },
+    seats() {
+      return this.view.public.seats;
+    },
+    isNight() {
+      return this.view.public.phase.time === "night";
+    },
+    isCustomScript() {
+      return this.view.public.script.edition.id === "custom";
+    },
+    history() {
+      return this.view.grimoire?.voteHistory ?? [];
+    },
+    /** Other members connected to the live game. */
+    playerCount() {
+      return this.view.members.filter(
+        (m) => m.connected && m.id !== this.view.me?.id,
+      ).length;
+    },
+    showSendCharacters() {
+      const npcs = npcsInPlay(this.view);
+      return (
+        npcs.some((npc) => npc.id === "gardener") &&
+        !npcs.some((npc) => npc.id === "tor")
+      );
+    },
+  },
   methods: {
+    toastError(error) {
+      this.$dialog.toast(
+        error instanceof Error ? error.message : String(error),
+        {
+          type: "error",
+        },
+      );
+    },
     async setBackground() {
       const background = await this.$dialog.prompt(
         "Enter custom background URL",
       );
-      if (background || background === "") {
-        this.$store.commit("setBackground", background);
-      }
+      if (background || background === "") this.ui.setBackground(background);
     },
     async hostSession() {
-      if (this.session.sessionId) return;
+      if (this.isLive) return;
       const sessionId = await this.$dialog.prompt(
         "Enter a channel number / name for your session",
         generateSessionId(),
       );
       // a session may have started while the prompt was open
-      if (sessionId && !this.session.sessionId) {
-        this.$store.commit("session/clearVoteHistory");
-        this.$store.commit("session/setSpectator", false);
-        this.$store.commit("session/setSessionId", sessionId);
-        this.copySessionUrl();
+      if (!sessionId || this.isLive) return;
+      try {
+        await this.session.host(sessionId);
+      } catch (error) {
+        return this.toastError(error);
       }
+      this.copySessionUrl();
     },
     copySessionUrl() {
-      const url = window.location.href.split("#")[0];
-      const link = url + "#" + this.session.sessionId;
-      navigator.clipboard.writeText(link);
+      const link = this.session.shareUrl();
+      if (link) navigator.clipboard.writeText(link);
     },
-    async distributeRoles() {
-      if (this.session.isSpectator) return;
+    async sendCharacters() {
+      if (!this.isStoryteller) return;
       const popup =
         "Do you want to distribute assigned characters to all SEATED players?";
-      if (await this.$dialog.confirm(popup)) {
-        this.$store.commit("session/distributeRoles", true);
-        setTimeout(
-          (() => {
-            this.$store.commit("session/distributeRoles", false);
-          }).bind(this),
-          2000,
-        );
+      if (!(await this.$dialog.confirm(popup))) return;
+      if (await this.send({ type: "sendCharacters" })) {
+        // the 2-second highlight on the seats that were told
+        this.ui.isRolesDistributed = true;
+        setTimeout(() => {
+          this.ui.isRolesDistributed = false;
+        }, 2000);
       }
     },
     async imageOptIn() {
       const popup =
         "Are you sure you want to allow custom images? A malicious script file author might track your IP address this way.";
-      if (this.grimoire.isImageOptIn || (await this.$dialog.confirm(popup))) {
-        this.toggleImageOptIn();
+      if (this.ui.isImageOptIn || (await this.$dialog.confirm(popup))) {
+        this.ui.toggleImageOptIn();
       }
     },
     async joinSession() {
-      if (this.session.sessionId) return this.leaveSession();
+      if (this.isLive) return this.leaveSession();
       let sessionId = await this.$dialog.prompt(
         "Enter the channel number / name of the session you want to join",
       );
       // a session may have started while the prompt was open
-      if (!sessionId || this.session.sessionId) return;
+      if (!sessionId || this.isLive) return;
       if (sessionId.match(/^https?:\/\//i)) {
         sessionId = sessionId.split("#").pop();
       }
-      if (sessionId) {
-        this.$store.commit("session/clearVoteHistory");
-        this.$store.commit("session/setSpectator", true);
-        this.$store.commit("toggleGrimoire", false);
-        this.$store.commit("session/setSessionId", sessionId);
+      if (!sessionId) return;
+      try {
+        await this.session.join(sessionId);
+      } catch (error) {
+        return this.toastError(error);
       }
+      this.ui.toggleGrimoire(false);
     },
     async leaveSession() {
       if (
@@ -388,117 +449,110 @@ export default {
           "Are you sure you want to leave the active live game?",
         )
       ) {
-        this.$store.commit("session/setSpectator", false);
-        this.$store.commit("session/setSessionId", "");
+        try {
+          await this.session.leave();
+        } catch (error) {
+          this.toastError(error);
+        }
       }
     },
+    /** Add an empty seat, labelled with the name the storyteller types. */
     async addPlayer() {
-      if (this.session.isSpectator) return;
-      if (this.players.length >= 20) return;
-      const name = await this.$dialog.prompt(
+      if (!this.isStoryteller) return;
+      const { seats } = this.view.public;
+      if (seats.length >= MAX_SEATS) return;
+      const label = await this.$dialog.prompt(
         "Player name",
-        "Player " + (this.players.length + 1),
+        "Player " + (seats.length + 1),
       );
-      if (name && this.players.length < 20) {
-        this.$store.commit("players/add", name);
-      }
+      if (!label || this.view.public.seats.length >= MAX_SEATS) return;
+      await this.send({ type: "addSeat", label });
     },
-    lowerHands() {
-      if (this.session.isSpectator) return;
-      this.players.forEach((player) => {
-        this.$store.commit("players/update", {
-          player,
-          property: "handRaised",
-          value: false,
-        });
-      });
+    async lowerHands() {
+      if (!this.isStoryteller) return;
+      await this.send({ type: "lowerHands" });
     },
     async randomizeSeatings() {
-      if (this.session.isSpectator) return;
+      if (!this.isStoryteller) return;
       if (
         await this.$dialog.confirm(
           "Are you sure you want to randomize seatings?",
         )
       ) {
-        this.$store.dispatch("players/randomize");
+        await this.send({
+          type: "randomizeSeats",
+          order: shuffled(this.view.public.seats),
+        });
       }
     },
     async clearPlayers() {
-      if (this.session.isSpectator) return;
+      if (!this.isStoryteller) return;
       if (
         await this.$dialog.confirm(
           "Are you sure you want to remove all players?",
         )
       ) {
-        // abort vote if in progress
-        if (this.session.nomination) {
-          this.$store.commit("session/nomination");
-        }
-        this.$store.commit("players/clear");
-        this.$store.commit("setBluff");
+        // also aborts a vote in progress and resets the bluffs
+        await this.send({ type: "clearSeats" });
       }
     },
     async clearRoles() {
+      if (!this.isStoryteller) {
+        // a player clears the guesses in their own notebook (not their notes)
+        const notebook = myNotebook(this.view);
+        if (!notebook) return;
+        await this.send({
+          type: "saveNotebook",
+          notebook: {
+            ...notebook,
+            roles: {},
+            reminders: {},
+            alignments: {},
+            bluffs: [],
+          },
+        });
+        return;
+      }
       if (
         await this.$dialog.confirm(
           "Are you sure you want to remove all player roles?",
         )
       ) {
-        this.$store.dispatch("players/clearRoles");
+        await this.send({ type: "clearRoles" });
       }
     },
-    toggleNight() {
-      this.$store.commit("toggleNight");
-      if (this.grimoire.isNight) {
-        this.$store.commit("session/setMarkedPlayer", -1);
-      }
+    async toggleNight() {
+      if (!this.isStoryteller) return;
+      const night = !this.isNight;
+      // nightfall also clears the marked seat
+      await this.send({ type: "setPhase", time: night ? "night" : "day" });
     },
     toggleSelfNaming() {
-      if (this.session.isSpectator) return;
-      this.$store.commit(
-        "session/setAllowSelfNaming",
-        !this.session.allowSelfNaming,
-      );
+      if (!this.isStoryteller) return;
+      return this.send({
+        type: "setSetting",
+        key: "allowSelfNaming",
+        value: !this.view.public.settings.allowSelfNaming,
+      });
     },
-    setTwoVotes() {
-      if (this.session.isSpectator) return;
-      this.$store.commit(
-        "session/setTwoVotesEnabled",
-        !this.session.isTwoVotesEnabled,
-      );
-
-      if (!this.session.isTwoVotesEnabled) {
-        // Disable two votes for all players
-        this.players.forEach((player) => {
-          if (player.hasTwoVotes) {
-            this.$store.commit("players/update", {
-              player: player,
-              property: "hasTwoVotes",
-              value: false,
-            });
-          }
-        });
-      }
+    async setTwoVotes() {
+      if (!this.isStoryteller) return;
+      const enabled = !this.view.public.settings.twoVotesEnabled;
+      // turning it off also clears every seat's double vote
+      await this.send({
+        type: "setSetting",
+        key: "twoVotesEnabled",
+        value: enabled,
+      });
     },
-    setVoteWatching() {
-      if (this.session.isSpectator) return;
-      this.$store.commit(
-        "session/setVoteWatchingAllowed",
-        !this.session.isVoteWatchingAllowed,
-      );
+    setSecretVote() {
+      if (!this.isStoryteller) return;
+      return this.send({
+        type: "setSetting",
+        key: "secretVote",
+        value: !this.view.public.settings.secretVote,
+      });
     },
-    ...mapMutations([
-      "toggleGrimoire",
-      "toggleMenu",
-      "toggleUnofficial",
-      "toggleImageOptIn",
-      "toggleMuted",
-      "toggleNightOrder",
-      "toggleStatic",
-      "toggleMockAssignments",
-      "setZoom",
-      "toggleModal",
-    ]),
   },
 };
 </script>

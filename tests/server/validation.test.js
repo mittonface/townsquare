@@ -3,11 +3,7 @@ import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const {
-  createOriginCheck,
-  parseConnectionUrl,
-  parseMessage,
-} = require("../../server/validation.js");
+const { createOriginCheck } = require("../../server/validation.js");
 const { loadConfig } = require("../../server/config.js");
 
 describe("createOriginCheck", () => {
@@ -39,49 +35,6 @@ describe("createOriginCheck", () => {
   it("escapes regex characters in patterns", () => {
     expect(createOriginCheck(["a.b"])("https://axb")).toBe(false);
   });
-});
-
-describe("parseConnectionUrl", () => {
-  it("parses channel, player id and secret", () => {
-    expect(parseConnectionUrl("/MyGame1/__s_abc-_?secret=xyz")).toEqual({
-      channel: "mygame1",
-      playerId: "__s_abc-_",
-      secret: "xyz",
-    });
-  });
-
-  it("decodes percent-encoded parts", () => {
-    expect(parseConnectionUrl("/game/ho%73t")).toMatchObject({
-      playerId: "host",
-    });
-  });
-
-  it.each([
-    "/",
-    "/game",
-    "/game/",
-    "/game/host/extra",
-    "//host",
-    "/game%2Fx/host",
-    "/game/%E0%A4%A",
-    "/abcdefghijk/host",
-  ])("rejects %s", (url) => {
-    expect(parseConnectionUrl(url)).toBe(null);
-  });
-});
-
-describe("parseMessage", () => {
-  it("returns [command, params]", () => {
-    expect(parseMessage('["gs", {"a": 1}]')).toEqual(["gs", { a: 1 }]);
-    expect(parseMessage('["bye"]')).toEqual(["bye"]);
-  });
-
-  it.each(["", "{", "null", "[]", '[""]', "[null, 1]", '{"0":"gs"}'])(
-    "rejects %s",
-    (text) => {
-      expect(parseMessage(text)).toBe(null);
-    },
-  );
 });
 
 describe("loadConfig input settings", () => {

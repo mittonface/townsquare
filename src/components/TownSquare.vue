@@ -3,46 +3,46 @@
     id="townsquare"
     class="square"
     :class="{
-      public: grimoire.isPublic,
-      spectator: session.isSpectator,
-      vote: session.nomination,
+      public: ui.isPublic,
+      spectator: !isStoryteller,
+      vote: view.public.nomination,
     }"
   >
-    <ul class="circle" :class="['size-' + players.length]">
+    <ul class="circle" :class="['size-' + seats.length]">
       <Player
-        v-for="(player, index) in players"
-        :key="index"
-        :player="player"
-        :is-nominating="nominate === players.indexOf(player)"
-        @trigger="handleTrigger(index, $event)"
+        v-for="seat in seats"
+        :key="seat"
+        :seat="seat"
+        :is-nominating="nominate === seat"
+        @trigger="handleTrigger(seat, $event)"
         :class="{
-          from: Math.max(swap, move, nominate) === index,
-          swap: swap > -1,
-          move: move > -1,
-          nominate: nominate > -1,
+          from: (swap || move || nominate) === seat,
+          swap: !!swap,
+          move: !!move,
+          nominate: !!nominate,
         }"
       ></Player>
     </ul>
 
     <div
       class="bluffs"
-      v-if="players.length"
+      v-if="seats.length"
       ref="bluffs"
       :class="{ closed: !isBluffsOpen }"
     >
       <h3>
-        <span v-if="session.isSpectator">Other Characters</span>
+        <span v-if="!isStoryteller">Other Characters</span>
         <span v-else>Demon Bluffs</span>
         <font-awesome-icon icon="times-circle" @click.stop="toggleBluffs" />
         <font-awesome-icon icon="plus-circle" @click.stop="toggleBluffs" />
       </h3>
       <ul>
         <li
-          v-for="index in bluffSize"
+          v-for="(role, index) in bluffs"
           :key="index"
-          @click="openRoleModal(index * -1)"
+          @click="openBluffModal(index)"
         >
-          <Token :role="bluffs[index - 1]"></Token>
+          <Token :role="role"></Token>
         </li>
       </ul>
     </div>
@@ -50,7 +50,7 @@
     <div
       class="npcs"
       :class="{ closed: !isNpcsOpen }"
-      v-if="npcs.length && players.length"
+      v-if="npcs.length && seats.length"
     >
       <h3>
         <span>NPCs</span>
@@ -58,33 +58,21 @@
         <font-awesome-icon icon="plus-circle" @click.stop="toggleNpcs" />
       </h3>
       <ul>
-        <li
-          v-for="(role, index) in npcs"
-          :key="index"
-          @click="removeNpc(index)"
-        >
+        <li v-for="role in npcs" :key="role.id" @click="removeNpc(role.id)">
           <div
             class="night-order first"
-            v-if="
-              nightOrder.get(role).first &&
-              grimoire.isNightOrder &&
-              !session.isSpectator
-            "
+            v-if="nightNumbers[role.id]?.first && ui.isNightOrder"
           >
-            <em>{{ nightOrder.get(role).first }}</em>
+            <em>{{ nightNumbers[role.id].first }}</em>
             <span class="description" v-if="role.firstNightReminder">
               <span v-html="formatNightReminder(role.firstNightReminder)" />
             </span>
           </div>
           <div
             class="night-order other"
-            v-if="
-              nightOrder.get(role).other &&
-              grimoire.isNightOrder &&
-              !session.isSpectator
-            "
+            v-if="nightNumbers[role.id]?.other && ui.isNightOrder"
           >
-            <em>{{ nightOrder.get(role).other }}</em>
+            <em>{{ nightNumbers[role.id].other }}</em>
             <span class="description" v-if="role.otherNightReminder">
               <span v-html="formatNightReminder(role.otherNightReminder)" />
             </span>
@@ -94,18 +82,30 @@
       </ul>
     </div>
 
-    <ReminderModal :player-index="selectedPlayer"></ReminderModal>
-    <RoleModal :player-index="selectedPlayer"></RoleModal>
+    <ReminderModal :seat="selectedSeat"></ReminderModal>
+    <RoleModal :seat="selectedSeat" :bluff="selectedBluff"></RoleModal>
   </div>
 </template>
 
 <script>
 import formatNightReminder from "../utils/formatNightReminder";
-import { mapGetters, mapState } from "vuex";
 import Player from "./Player";
 import Token from "./Token";
 import ReminderModal from "./modals/ReminderModal";
 import RoleModal from "./modals/RoleModal";
+import {
+  canChooseSeatRole,
+  grimoireBluffs,
+  isStoryteller,
+  mySeat,
+  notebookBluffs,
+  npcsInPlay,
+  seatDisplayName,
+  sendOrToast,
+  useGame,
+  viewNightNumbers,
+} from "../game";
+import { useUiStore } from "../stores/ui";
 
 export default {
   components: {
@@ -114,18 +114,43 @@ export default {
     RoleModal,
     ReminderModal,
   },
+  setup() {
+    const game = useGame();
+    return {
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
+  },
   computed: {
-    ...mapGetters({ nightOrder: "players/nightOrder" }),
-    ...mapState(["grimoire", "roles", "session", "bluffs", "npcs"]),
-    ...mapState("players", ["players"]),
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    seats() {
+      return this.view.public.seats;
+    },
+    /** Demon bluffs for the storyteller; a player's own "other characters". */
+    bluffs() {
+      const bluffs = grimoireBluffs(this.view);
+      if (bluffs) return bluffs.map((role) => role || {});
+      return notebookBluffs(this.view).map((role) => role || {});
+    },
+    npcs() {
+      return npcsInPlay(this.view);
+    },
+    /** Night order badges (storytellers only; empty for players). */
+    nightNumbers() {
+      return viewNightNumbers(this.view);
+    },
   },
   data() {
     return {
-      selectedPlayer: 0,
-      bluffSize: 3,
-      swap: -1,
-      move: -1,
-      nominate: -1,
+      selectedSeat: null,
+      selectedBluff: null,
+      // the seat a swap, move or nomination starts from
+      swap: null,
+      move: null,
+      nominate: null,
       isBluffsOpen: true,
       isNpcsOpen: true,
     };
@@ -138,144 +163,91 @@ export default {
     toggleNpcs() {
       this.isNpcsOpen = !this.isNpcsOpen;
     },
-    removeNpc(index) {
-      if (this.session.isSpectator) return;
-      this.$store.commit("setNpcs", { index });
+    async removeNpc(roleId) {
+      if (!this.isStoryteller) return;
+      await this.send({ type: "removeNpc", roleId });
     },
-    handleTrigger(playerIndex, [method, params]) {
+    handleTrigger(seat, [method, params]) {
       if (typeof this[method] === "function") {
-        this[method](playerIndex, params);
+        this[method](seat, params);
       }
     },
-    claimSeat(playerIndex) {
-      if (!this.session.isSpectator) return;
-      const player = this.players[playerIndex];
-      if (this.session.playerId === player.id && player.connected) {
-        this.$store.commit("session/claimSeat", -1);
-      } else {
-        this.$store.commit("session/claimSeat", playerIndex);
+    async claimSeat(seat) {
+      if (this.view.me?.kind !== "player") return;
+      await this.send({
+        type: "claimSeat",
+        seat: mySeat(this.view) === seat ? null : seat,
+      });
+    },
+    openReminderModal(seat) {
+      this.selectedSeat = seat;
+      this.selectedBluff = null;
+      this.ui.toggleModal("reminder");
+    },
+    openRoleModal(seat) {
+      if (!canChooseSeatRole(this.view, seat)) return;
+      this.selectedSeat = seat;
+      this.selectedBluff = null;
+      this.ui.toggleModal("role");
+    },
+    openBluffModal(index) {
+      this.selectedSeat = null;
+      this.selectedBluff = index;
+      this.ui.toggleModal("role");
+    },
+    async removePlayer(seat) {
+      if (!this.isStoryteller) return;
+      const name = seatDisplayName(this.view, seat);
+      if (await this.$dialog.confirm(`Do you really want to remove ${name}?`)) {
+        // the seat may have gone while the dialog was open
+        if (!this.view.public.seatsById[seat]) return;
+        await this.send({ type: "removeSeat", seat });
       }
     },
-    openReminderModal(playerIndex) {
-      this.selectedPlayer = playerIndex;
-      this.$store.commit("toggleModal", "reminder");
-    },
-    openRoleModal(playerIndex) {
-      const player = this.players[playerIndex];
-      if (
-        this.session.isSpectator &&
-        player &&
-        player.role.team === "traveller"
-      )
-        return;
-      this.selectedPlayer = playerIndex;
-      this.$store.commit("toggleModal", "role");
-    },
-    async removePlayer(playerIndex) {
-      if (this.session.isSpectator || this.session.lockedVote) return;
-      const player = this.players[playerIndex];
-      if (
-        await this.$dialog.confirm(
-          `Do you really want to remove ${player.name}?`,
-        )
-      ) {
-        // seats may have changed while the dialog was open
-        playerIndex = this.players.indexOf(player);
-        if (playerIndex < 0) return;
-        const { nomination } = this.session;
-        if (nomination) {
-          if (nomination.includes(playerIndex)) {
-            // abort vote if removed player is either nominator or nominee
-            this.$store.commit("session/nomination");
-          } else if (
-            nomination[0] > playerIndex ||
-            nomination[1] > playerIndex
-          ) {
-            // update nomination array if removed player has lower index
-            this.$store.commit("session/setNomination", [
-              nomination[0] > playerIndex ? nomination[0] - 1 : nomination[0],
-              nomination[1] > playerIndex ? nomination[1] - 1 : nomination[1],
-            ]);
-          }
-        }
-        this.$store.commit("players/remove", playerIndex);
-      }
-    },
-    swapPlayer(from, to) {
-      if (this.session.isSpectator || this.session.lockedVote) return;
+    async swapPlayer(from, to) {
+      if (!this.isStoryteller) return;
       if (to === undefined) {
         this.cancel();
         this.swap = from;
       } else {
-        if (this.session.nomination) {
-          // update nomination if one of the involved players is swapped
-          const swapTo = this.players.indexOf(to);
-          const updatedNomination = this.session.nomination.map((nom) => {
-            if (nom === this.swap) return swapTo;
-            if (nom === swapTo) return this.swap;
-            return nom;
-          });
-          if (
-            this.session.nomination[0] !== updatedNomination[0] ||
-            this.session.nomination[1] !== updatedNomination[1]
-          ) {
-            this.$store.commit("session/setNomination", updatedNomination);
-          }
-        }
-        this.$store.commit("players/swap", [
-          this.swap,
-          this.players.indexOf(to),
-        ]);
+        const a = this.swap;
         this.cancel();
+        await this.send({ type: "swapSeats", a, b: to });
       }
     },
-    movePlayer(from, to) {
-      if (this.session.isSpectator || this.session.lockedVote) return;
+    async movePlayer(from, to) {
+      if (!this.isStoryteller) return;
       if (to === undefined) {
         this.cancel();
         this.move = from;
       } else {
-        if (this.session.nomination) {
-          // update nomination if it is affected by the move
-          const moveTo = this.players.indexOf(to);
-          const updatedNomination = this.session.nomination.map((nom) => {
-            if (nom === this.move) return moveTo;
-            if (nom > this.move && nom <= moveTo) return nom - 1;
-            if (nom < this.move && nom >= moveTo) return nom + 1;
-            return nom;
-          });
-          if (
-            this.session.nomination[0] !== updatedNomination[0] ||
-            this.session.nomination[1] !== updatedNomination[1]
-          ) {
-            this.$store.commit("session/setNomination", updatedNomination);
-          }
-        }
-        this.$store.commit("players/move", [
-          this.move,
-          this.players.indexOf(to),
-        ]);
+        const seat = this.move;
         this.cancel();
+        await this.send({
+          type: "moveSeat",
+          seat,
+          toIndex: this.view.public.seats.indexOf(to),
+        });
       }
     },
-    nominatePlayer(from, to) {
-      if (this.session.isSpectator || this.session.lockedVote) return;
+    async nominatePlayer(from, to) {
+      if (!this.isStoryteller) return;
       if (to === undefined) {
-        const previousNominate = this.nominate;
+        const previous = this.nominate;
         this.cancel();
-        if (from !== previousNominate) {
+        if (from !== previous) {
           this.nominate = from;
         }
       } else {
-        const nomination = [this.nominate, this.players.indexOf(to)];
-        this.$store.commit("session/nomination", { nomination });
+        const nominator = this.nominate;
         this.cancel();
+        await this.send({ type: "nominate", nominator, nominee: to });
       }
     },
     cancel() {
-      this.move = -1;
-      this.swap = -1;
-      this.nominate = -1;
+      this.move = null;
+      this.swap = null;
+      this.nominate = null;
     },
   },
 };

@@ -22,6 +22,7 @@ fixed". Change `it.fails` to `it` and drop the tag.
 
 ## Helpers
 
-- `tests/helpers/store.js`: `createTestStore()` builds a Vuex store without the persistence or socket plugins.
+- `tests/helpers/game.ts`: `mountWithGame()` and `testClient()` for components and the local game client.
+- `tests/helpers/fakeServerSocket.ts`: a fake socket for the remote game client.
 - `tests/server/helpers.js`: starts the real server on a free port and provides ws clients.
 - `tests/e2e/helpers.js`: storyteller and player page helpers.

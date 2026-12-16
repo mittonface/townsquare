@@ -3,7 +3,16 @@ import { players, type MatrixRows } from "./shared.ts";
 
 export const rows: MatrixRows<NotebookCommand> = {
   saveNotebook: [
-    { type: "saveNotebook", notebook: { encrypted: "x" } },
+    {
+      type: "saveNotebook",
+      notebook: {
+        roles: {},
+        reminders: {},
+        notes: "",
+        alignments: { s2: 2 },
+        bluffs: ["imp"],
+      },
+    },
     players,
   ],
 };

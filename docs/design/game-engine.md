@@ -111,7 +111,13 @@ interface ToldInfo { roleId: RoleId | null }
 
 type Notebook =                           // a player's own grimoire
   | { encrypted: string }                 // server: opaque ciphertext
-  | { roles: Record<SeatId, RoleId>; reminders: Record<SeatId, Reminder[]> }; // local
+  | {                                     // local
+      roles: Record<SeatId, RoleId>;
+      reminders: Record<SeatId, Reminder[]>;
+      notes: string;
+      alignments?: Record<SeatId, Alignment>; // guesses on others' tokens
+      bluffs?: RoleId[];                       // "other characters" slots (at most 3)
+    };
 ```
 
 ## Views
@@ -184,7 +190,9 @@ deterministically.
   replacing `persistence.js`'s piecemeal keys and its restore guards. The fork has no users yet,
   so there's **no migration** from the old keys.
 - **The Vuex store shrinks to UI state** (zoom, modals, art preferences, menu) plus the current
-  view. Components dispatch commands instead of committing mutations.
+  view. Components dispatch commands instead of committing mutations. (As built: UI state moved
+  to a Pinia store and Vuex goes entirely; see the
+  [component migration guide](ui-engine-migration.md).)
 - The live session keeps using today's `socket.js` in step 1. The bridge translates engine changes
   into the old messages, so live games keep working until step 2 replaces them.
 

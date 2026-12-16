@@ -1,62 +1,35 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { apply, view } from "../../engine/index.ts";
+import { apply, checkInvariants, view } from "../../engine/index.ts";
 import type {
   Actor,
   Command,
   GameState,
   GameView,
 } from "../../engine/index.ts";
-import { SYSTEM, as, seatedGame } from "./fixtures.ts";
-import { MEMBERS, PLAYERS, type Weighted } from "./arbitraries/shared.ts";
-import * as endgame from "./arbitraries/endgame.ts";
-import * as grimoire from "./arbitraries/grimoire.ts";
-import * as membership from "./arbitraries/membership.ts";
-import * as notebook from "./arbitraries/notebook.ts";
-import * as phase from "./arbitraries/phase.ts";
-import * as script from "./arbitraries/script.ts";
-import * as seats from "./arbitraries/seats.ts";
-import * as storytellers from "./arbitraries/storytellers.ts";
-import * as telling from "./arbitraries/telling.ts";
-import * as voting from "./arbitraries/voting.ts";
+import { as, seatedGame } from "./fixtures.ts";
+import { actorArb, commandArb } from "./arbitraries/index.ts";
+import { MEMBERS, PLAYERS } from "./arbitraries/shared.ts";
 
 /**
  * Property-based leak tests: whatever sequence of commands anyone sends
  * (valid or not), no player or spectator view ever contains something it
  * shouldn't. Each slice provides weighted command generators in
- * tests/engine/arbitraries/; secret values carry the marker strings listed in
- * arbitraries/shared.ts.
+ * tests/engine/arbitraries/ (aggregated in arbitraries/index.ts); secret
+ * values carry the marker strings listed in arbitraries/shared.ts. Every
+ * state along the way must also satisfy engine/invariants.ts.
  */
-
-// Weighted towards the storyteller so multi-step scenarios (nominate, vote,
-// end, reveal) actually happen; everyone else still sends plenty of commands.
-const actorArb: fc.Arbitrary<Actor> = fc.oneof(
-  { arbitrary: fc.constant(as("st")), weight: 6 },
-  { arbitrary: fc.constantFrom(...PLAYERS).map((id) => as(id)), weight: 5 },
-  { arbitrary: fc.constant(as("spec")), weight: 1 },
-  { arbitrary: fc.constant(as("nobody")), weight: 1 },
-  { arbitrary: fc.constant(SYSTEM), weight: 1 },
-);
-
-const weightedCommands: Weighted<Command>[] = [
-  ...membership.arbitraries,
-  ...seats.arbitraries,
-  ...grimoire.arbitraries,
-  ...telling.arbitraries,
-  ...phase.arbitraries,
-  ...voting.arbitraries,
-  ...script.arbitraries,
-  ...endgame.arbitraries,
-  ...notebook.arbitraries,
-  ...storytellers.arbitraries,
-];
-
-const commandArb: fc.Arbitrary<Command> = fc.oneof(...weightedCommands);
 
 /** The notebook player X saves is tagged NOTE-X. */
 const notebookCommand = (id: string): Command => ({
   type: "saveNotebook",
-  notebook: { roles: {}, reminders: {}, notes: `NOTE-${id}` },
+  notebook: {
+    roles: {},
+    reminders: {},
+    notes: `NOTE-${id}`,
+    alignments: { s1: 2 },
+    bluffs: [`NOTE-${id}`],
+  },
 });
 
 function run(steps: [Actor, Command][]): GameState {
@@ -67,7 +40,9 @@ function run(steps: [Actor, Command][]): GameState {
   }
   for (const [actor, command] of steps) {
     const result = apply(state, actor, command);
-    if (result.ok) state = result.state;
+    if (!result.ok) continue;
+    state = result.state;
+    expect(checkInvariants(state), command.type).toEqual([]);
   }
   return state;
 }
@@ -126,7 +101,7 @@ describe("views never leak", () => {
     const state = run([
       [as("st"), { type: "nominate", nominator: "s1", nominee: "s2" }],
       [as("p1"), { type: "vote", seat: "s1", value: 1 }],
-      [as("st"), { type: "endNomination" }],
+      [as("st"), { type: "endNomination", record: true }],
       [as("st"), { type: "revealGrimoire" }],
     ]);
     expect(state.grimoire.voteHistory).toHaveLength(1);
@@ -204,7 +179,9 @@ describe("views never leak", () => {
             const before = structuredClone(state);
             const result = apply(state, actor, command);
             expect(state).toEqual(before);
-            if (result.ok) state = result.state;
+            if (!result.ok) continue;
+            state = result.state;
+            expect(checkInvariants(state), command.type).toEqual([]);
           }
         },
       ),

@@ -4,11 +4,15 @@ import { seatArb, type Weighted } from "./shared.ts";
 
 export const arbitraries: Weighted<GrimoireCommand>[] = [
   {
-    arbitrary: fc.record({
-      type: fc.constant("assignRole" as const),
-      seat: seatArb,
-      roleId: seatArb.map((s) => `GRIM-${s}`),
-    }),
+    arbitrary: fc.record(
+      {
+        type: fc.constant("assignRole" as const),
+        seat: seatArb,
+        roleId: seatArb.map((s) => `GRIM-${s}`),
+        alignment: fc.constantFrom(0 as const, 1 as const, 2 as const),
+      },
+      { requiredKeys: ["type", "seat", "roleId"] },
+    ),
     weight: 3,
   },
   {
@@ -48,6 +52,7 @@ export const arbitraries: Weighted<GrimoireCommand>[] = [
     weight: 1,
   },
   { arbitrary: fc.constant({ type: "clearRoles" as const }), weight: 1 },
+  { arbitrary: fc.constant({ type: "clearVoteHistory" as const }), weight: 1 },
   {
     arbitrary: fc.record({
       type: fc.constant("assignRoles" as const),

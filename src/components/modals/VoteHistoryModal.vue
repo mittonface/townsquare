@@ -1,11 +1,11 @@
 <template>
   <Modal
     class="vote-history"
-    :show="modals.voteHistory && !session.isSpectator"
-    @close="toggleModal('voteHistory')"
+    :show="ui.modals.voteHistory && isStoryteller"
+    @close="ui.toggleModal('voteHistory')"
   >
     <font-awesome-icon
-      @click="clearVoteHistory"
+      @click="clear"
       icon="trash-alt"
       class="clear"
       title="Clear vote history"
@@ -29,30 +29,26 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="(vote, index) in session.voteHistory" :key="index">
+        <tr v-for="(record, index) in history" :key="index">
+          <td>{{ time(record.at) }}</td>
+          <td>{{ record.nominatorName }}</td>
+          <td>{{ record.nomineeName }}</td>
+          <td>{{ record.kind }}{{ record.secret ? " (secret)" : "" }}</td>
           <td>
-            {{ vote.timestamp.getHours().toString().padStart(2, "0") }}:{{
-              vote.timestamp.getMinutes().toString().padStart(2, "0")
-            }}
-          </td>
-          <td>{{ vote.nominator }}</td>
-          <td>{{ vote.nominee }}</td>
-          <td>{{ vote.type }}</td>
-          <td>
-            {{ vote.votes.length }}
+            {{ record.count }}
             <font-awesome-icon icon="hand-paper" />
           </td>
           <td>
-            {{ vote.majority }}
+            {{ record.majority }}
             <font-awesome-icon
               :icon="[
                 'fas',
-                vote.votes.length >= vote.majority ? 'check-square' : 'square',
+                record.count >= record.majority ? 'check-square' : 'square',
               ]"
             />
           </td>
           <td>
-            {{ vote.votes.join(", ") }}
+            {{ record.voters.join(", ") }}
           </td>
         </tr>
       </tbody>
@@ -62,20 +58,36 @@
 
 <script>
 import Modal from "./Modal";
-import { mapMutations, mapState } from "vuex";
+import { isStoryteller, sendOrToast, useGame } from "../../game";
+import { useUiStore } from "../../stores/ui";
 
 export default {
   components: {
     Modal,
   },
+  setup() {
+    const game = useGame();
+    return { game, view: game.view, ui: useUiStore() };
+  },
   computed: {
-    ...mapState(["session", "modals"]),
+    isStoryteller() {
+      return isStoryteller(this.view);
+    },
+    history() {
+      return this.view.grimoire?.voteHistory ?? [];
+    },
   },
   methods: {
-    clearVoteHistory() {
-      this.$store.commit("session/clearVoteHistory");
+    clear() {
+      return sendOrToast(this.game, { type: "clearVoteHistory" });
     },
-    ...mapMutations(["toggleModal"]),
+    /** HH:MM of when a vote ended; empty if the host didn't say. */
+    time(at) {
+      if (at === undefined) return "";
+      const date = new Date(at);
+      const pad = (n) => n.toString().padStart(2, "0");
+      return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    },
   },
 };
 </script>
@@ -90,24 +102,6 @@ export default {
   cursor: pointer;
   &:hover {
     color: red;
-  }
-}
-
-.options {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  justify-content: center;
-  align-content: center;
-}
-
-.option {
-  color: white;
-  text-decoration: none;
-  margin: 0 15px;
-  &:hover {
-    color: red;
-    cursor: pointer;
   }
 }
 

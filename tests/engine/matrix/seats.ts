@@ -2,7 +2,7 @@ import type { SeatCommand } from "../../../engine/slices/seats.ts";
 import { players, type MatrixRows } from "./shared.ts";
 
 export const rows: MatrixRows<SeatCommand> = {
-  addSeat: [{ type: "addSeat" }, ["storyteller"]],
+  addSeat: [{ type: "addSeat", label: "Eve" }, ["storyteller"]],
   addSeats: [{ type: "addSeats", count: 2 }, ["storyteller"]],
   setSeatCount: [{ type: "setSeatCount", count: 6 }, ["storyteller"]],
   removeSeat: [{ type: "removeSeat", seat: "s1" }, ["storyteller"]],
@@ -32,6 +32,8 @@ export const rows: MatrixRows<SeatCommand> = {
     ["storyteller"],
   ],
   markSeat: [{ type: "markSeat", seat: "s1" }, ["storyteller"]],
+  unseat: [{ type: "unseat", seat: "s1" }, ["storyteller"]],
+  lowerHands: [{ type: "lowerHands" }, ["storyteller"]],
   raiseHand: [
     { type: "raiseHand", seat: "s1", raised: true },
     ["storyteller", "ownSeatPlayer"],
