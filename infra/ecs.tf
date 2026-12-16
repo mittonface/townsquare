@@ -10,6 +10,8 @@
 resource "aws_ecr_repository" "server" {
   name                 = "townsquare-server"
   image_tag_mutability = "IMMUTABLE"
+  # images are rebuilt from git; don't block terraform destroy
+  force_delete = true
 
   image_scanning_configuration {
     scan_on_push = true

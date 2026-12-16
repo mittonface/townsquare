@@ -6,6 +6,8 @@
 
 resource "aws_s3_bucket" "app" {
   bucket = "${local.name}-app-${data.aws_caller_identity.current.account_id}"
+  # only build output, redeployed from git; don't block terraform destroy
+  force_destroy = true
 }
 
 resource "aws_s3_bucket_public_access_block" "app" {

@@ -149,10 +149,10 @@ domain. The email is still the unique, normalised login; it is never mailed.
 
 **Hosting.** GitHub Pages can't share a site with the API: `github.io` is on the public suffix
 list, so cookies to our API would be third-party, and blocked by Safari and Firefox by default.
-**Decision: one hostname (`<your-domain>`, to be provided) behind CloudFront**: the default behaviour serves the built app from
+**Decision: one hostname (`play.ottawaplaysbotc.com`) behind CloudFront**: the default behaviour serves the built app from
 **S3**, and `/api/*` and `/v2/*` go to the game server's **ALB** (CloudFront forwards WebSockets).
 Same origin means no CORS, and the `VITE_WS_URL` becomes a relative path. The fallback is
-`app.<your-domain>` (CloudFront/S3) plus `api.<your-domain>` (ALB): same-site, so `SameSite` cookies still
+`app.ottawaplaysbotc.com` (CloudFront/S3) plus `api.ottawaplaysbotc.com` (ALB): same-site, so `SameSite` cookies still
 work, at the cost of CORS with credentials. Serving the app from the Node task was rejected: it
 couples UI deploys to server restarts, which drop every socket.
 
@@ -226,7 +226,7 @@ Each phase is one or a few PRs with its own tests. Phases on the same line can r
 | 5 | **History:** write on `gameEnded` | 1, 3 | Integration: play a scripted game through the hub, end it, assert rows; retry is a no-op |
 | 6 | **Export and deletion** | 2, 5 | Export snapshot test; deletion anonymises history, removes the member from a live game, frees the email |
 | 7 | **Operator tool:** `server/admin.js reset-password <email>` | 2 | Integration: the password changes and that account's sessions are revoked |
-| 8 | **Hosting** (waits for the domain): RDS Postgres (small Graviton instance, encrypted, automated backups), CloudFront + S3 + ALB under `<your-domain>`, secrets in Secrets Manager, CSP | 4 | A staging deploy; the e2e suite run against it |
+| 8 | **Hosting** ([`infra/`](../../infra/README.md)): RDS Postgres (small Graviton instance, encrypted, automated backups), CloudFront + S3 + ALB under `play.ottawaplaysbotc.com`, secrets in Secrets Manager, CSP, deploys from `main` through GitHub OIDC | 4 | A staging deploy; the e2e suite run against it |
 
 **Test strategy.** CI runs a `postgres:17` **service container**; locally `docker compose up db`.
 The runner migrates a template database once; each test file gets a fresh database cloned with
@@ -259,8 +259,9 @@ Answers from the user (2026-12-16):
    `setMemberName` and `allowSelfNaming` are removed; a display-name change reaches live games
    through a system-only command.
 3. **Notebooks:** no encryption; access control by `view()` is enough (§6).
-4. **Domain:** one hostname, `<your-domain>` (to be provided; not `clocktower.live`). Hosting
-   (phase 8) waits for it.
+4. **Domain:** one hostname, `play.ottawaplaysbotc.com` (not `clocktower.live`), on AWS in
+   `ca-central-1`. DNS stays at its current provider, not Route 53, so the records are added by
+   hand (`infra/README.md`).
 5. **Display names** are not unique (max 40 characters); the login is the email.
 
 ## References
