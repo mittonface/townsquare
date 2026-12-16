@@ -92,7 +92,7 @@
 <script>
 import cssUrl from "../../utils/cssUrl";
 import customsJSON from "../../customs";
-import editionJSON from "../../editions";
+import editionJSON from "../../../engine/reference/editions.json";
 import { mapMutations, mapState } from "vuex";
 import { editionUrl } from "../../utils/assets";
 import Modal from "./Modal";
