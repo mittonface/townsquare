@@ -1,0 +1,18 @@
+{
+  "sources": [
+    {
+      "name": "unofficial",
+      "repo": "https://github.com/tomozbot/botc-icons.git",
+      "sha": "7b98a905e23b8d44971782d7dfbbcd7753342212",
+      "from": "WEBP",
+      "to": "src/assets/icons/unofficial"
+    },
+    {
+      "name": "official",
+      "repo": "https://github.com/ThePandemoniumInstitute/botc-release.git",
+      "sha": "f10cd02e3401af227ce406287eaae7bb99a06a42",
+      "from": "resources/characters",
+      "to": "src/assets/icons/official"
+    }
+  ]
+}
