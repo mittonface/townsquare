@@ -1,4 +1,5 @@
 const fs = require("fs");
+const { createLogger } = require("./logger");
 
 const LETSENCRYPT_DIR = "/etc/letsencrypt/live/clocktower.live";
 
@@ -47,6 +48,7 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     maxPayload: number(env.MAX_PAYLOAD, undefined, "MAX_PAYLOAD"),
     pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
+    logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
 }
 

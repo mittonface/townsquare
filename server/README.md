@@ -47,6 +47,7 @@ once a new instance is up.
 | `METRICS_TOKEN` | unset (metrics off)                      | Bearer token for `/metrics`                                   |
 | `ALLOWED_ORIGINS` | `localhost,*.github.io,clocktower.live` | Comma-separated hostnames whose pages may connect (see below) |
 | `MAX_PAYLOAD`   | `1048576` (1 MiB)                        | Largest message in bytes; bigger ones close the socket (1009) |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 
 ### Allowed origins
 
@@ -62,6 +63,14 @@ Clients connect to `/<channel>/<playerId>`. The channel is 1 to 10 letters or
 digits (case-insensitive) and the player id is 1 to 64 characters from
 `A-Z a-z 0-9 _ -`; anything else is refused with HTTP 400. Messages must be
 JSON arrays of the form `[command, params]`; anything else is dropped.
+
+### Logs
+
+The server writes one JSON object per line to stdout. `info` logs connection
+lifecycle events (connected, disconnected, rejected, rate limited, timeouts);
+`debug` adds the command name and size of every message. Message payloads
+(which contain secret role assignments) and client IP addresses are never
+logged.
 
 ### HTTP endpoints
 

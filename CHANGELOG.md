@@ -17,6 +17,7 @@
 - The server no longer answers every HTTP request with its metrics, which listed the names of all live sessions; metrics are now only at `/metrics`, behind a `METRICS_TOKEN` bearer token, without session names
 - Fixed the server accepting connections from look-alike domains such as `clocktower.live.evil.com`; the allowed origins can now be set with `ALLOWED_ORIGINS`
 - The server now rejects malformed session and player ids, drops malformed messages, and closes connections that send messages over 1 MiB instead of relaying them to everyone
+- The server no longer logs message contents (which included every player's secret role) or IP addresses; logs are now JSON lines with levels (`LOG_LEVEL`)
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON

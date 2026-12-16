@@ -5,11 +5,13 @@ const { createServer } = require("./server");
 const { loadConfig } = require("./config");
 
 async function main() {
-  const server = await createServer(loadConfig(process.env));
-  console.log(`server listening on port ${server.port}`);
+  const config = loadConfig(process.env);
+  const { logger } = config;
+  const server = await createServer(config);
+  logger.info("listening", { port: server.port, tls: !!config.tls });
 
   const shutdown = (signal) => {
-    console.log(`${signal} received, shutting down`);
+    logger.info("shutting down", { signal });
     server.close().then(() => process.exit(0));
   };
   process.once("SIGTERM", shutdown);
@@ -17,6 +19,13 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error("server failed to start", error);
+  console.error(
+    JSON.stringify({
+      time: new Date().toISOString(),
+      level: "error",
+      msg: "failed to start",
+      error: { name: error.name, message: error.message },
+    }),
+  );
   process.exit(1);
 });

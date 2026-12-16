@@ -9,17 +9,13 @@ const {
   parseConnectionUrl,
   parseMessage,
 } = require("./validation");
+const { createLogger } = require("./logger");
 
 const DEFAULTS = {
   port: 8001,
   pingInterval: 30 * 1000,
   maxPayload: 1024 * 1024,
   shutdownTimeout: 10 * 1000,
-};
-
-const consoleLogger = {
-  info: (...args) => console.log(...args),
-  error: (...args) => console.error(...args),
 };
 
 function noop() {}
@@ -46,7 +42,8 @@ function isAuthorized(header, token) {
  * @param {number} [options.pingInterval=30000] heartbeat interval in ms
  * @param {{token: string}} [options.metrics] serve Prometheus metrics at
  *   /metrics to requests with "Authorization: Bearer <token>"; off if unset
- * @param {object} [options.logger] { info, error }
+ * @param {object} [options.logger] { debug, info, warn, error }, each
+ *   (msg, fields); defaults to JSON lines on stdout at level "info"
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -63,7 +60,7 @@ async function createServer(options = {}) {
       Object.entries(options).filter(([, v]) => v !== undefined),
     ),
   };
-  const logger = options.logger || consoleLogger;
+  const logger = options.logger || createLogger();
 
   const register = new client.Registry();
   register.setDefaultLabels({ app: "clocktower-online" });
@@ -151,8 +148,9 @@ async function createServer(options = {}) {
     ws.playerId = playerId;
     // protocol errors (e.g. a message over maxPayload) close the socket;
     // without a listener they would crash the process
+    const role = playerId === "host" ? "host" : "player";
     ws.on("error", (error) => {
-      logger.info(ws.channel, ws.playerId, "socket error", error.message);
+      logger.warn("socket error", { channel, role, error });
     });
     // check for another host on this channel
     if (
@@ -165,7 +163,7 @@ async function createServer(options = {}) {
           client.playerId === "host",
       )
     ) {
-      logger.info(ws.channel, "duplicate host");
+      logger.info("rejected duplicate host", { channel });
       ws.close(1000, `The channel "${ws.channel}" already has a host`);
       metrics.connection_terminated_host.inc();
       return;
@@ -199,12 +197,7 @@ async function createServer(options = {}) {
           crypto.createHash("sha256").update(digestInput).digest("base64url");
       }
       if (ws.playerId !== correctPlayerId) {
-        logger.info(
-          ws.channel,
-          ws.playerId,
-          ws._socket.remoteAddress,
-          "possible player impersonation rejected",
-        );
+        logger.info("rejected player secret", { channel });
         ws.close(1000, "Player secret failed to validate.");
         metrics.connection_terminated_player_validate.inc();
         return;
@@ -218,6 +211,10 @@ async function createServer(options = {}) {
       channels[ws.channel] = [];
     }
     channels[ws.channel].push(ws);
+    logger.info("connected", { channel, role, clients: wss.clients.size });
+    ws.on("close", (code) => {
+      logger.info("disconnected", { channel, role, code });
+    });
     // start ping pong
     ws.ping(noop);
     ws.on("pong", heartbeat);
@@ -227,7 +224,7 @@ async function createServer(options = {}) {
       // check rate limit (max 5msg/second)
       ws.counter++;
       if (ws.counter > (5 * pingInterval) / 1000) {
-        logger.info(ws.channel, "disconnecting user due to spam");
+        logger.info("rate limited", { channel, role });
         ws.close(
           1000,
           "Your app seems to be malfunctioning, please clear your browser cache.",
@@ -238,9 +235,19 @@ async function createServer(options = {}) {
       const text = isBinary ? null : data.toString();
       const message = text && parseMessage(text);
       if (!message) {
-        logger.info(ws.channel, ws.playerId, "dropped invalid message");
+        logger.debug("dropped invalid message", {
+          channel,
+          role,
+          bytes: data.length,
+        });
         return;
       }
+      logger.debug("message", {
+        channel,
+        role,
+        command: message[0].slice(0, 32),
+        bytes: data.length,
+      });
       relay(ws, message, text);
     });
   });
@@ -301,6 +308,7 @@ async function createServer(options = {}) {
     wss.clients.forEach(function each(ws) {
       if (ws.isAlive === false) {
         metrics.connection_terminated_timeout.inc();
+        logger.info("heartbeat timeout", { channel: ws.channel });
         return ws.terminate();
       }
       ws.isAlive = false;
@@ -346,7 +354,7 @@ async function createServer(options = {}) {
           res.end(out);
         },
         (error) => {
-          logger.error("collecting metrics failed", error);
+          logger.error("collecting metrics failed", { error });
           res.statusCode = 500;
           res.end();
         },
