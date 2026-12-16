@@ -30,41 +30,51 @@ module.exports = (store) => {
     store.commit("toggleGrimoire", false);
     updatePagetitle(false);
   }
-  if (localStorage.roles !== undefined) {
-    store.commit("setCustomRoles", JSON.parse(localStorage.roles));
+  // Restore one saved JSON value. A corrupt or incompatible value (bad JSON,
+  // or a shape older/newer code can't apply) is dropped instead of stopping
+  // the app from loading.
+  const restore = (key, apply) => {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return;
+    try {
+      apply(JSON.parse(raw));
+    } catch (e) {
+      console.warn(`Ignoring unreadable saved "${key}"`, e);
+      localStorage.removeItem(key);
+    }
+  };
+
+  restore("roles", (roles) => {
+    store.commit("setCustomRoles", roles);
     store.commit("setEdition", { id: "custom" });
-  }
-  if (localStorage.edition !== undefined) {
-    // this will initialize state.roles for official editions
-    store.commit("setEdition", JSON.parse(localStorage.edition));
-  }
-  if (localStorage.bluffs !== undefined) {
-    JSON.parse(localStorage.bluffs).forEach((role, index) => {
+  });
+  // this will initialize state.roles for official editions
+  restore("edition", (edition) => store.commit("setEdition", edition));
+  restore("bluffs", (bluffs) =>
+    bluffs.forEach((role, index) => {
       store.commit("setBluff", {
         index,
         role: store.state.roles.get(role) || {},
       });
-    });
-  }
-  if (localStorage.npcs !== undefined) {
+    }),
+  );
+  restore("npcs", (npcs) =>
     store.commit("setNpcs", {
-      npcs: JSON.parse(localStorage.npcs).map(
-        (npc) => store.state.otherNpcs.get(npc.id) || npc,
-      ),
-    });
-  }
-  if (localStorage.players) {
+      npcs: npcs.map((npc) => store.state.otherNpcs.get(npc.id) || npc),
+    }),
+  );
+  restore("players", (players) =>
     store.commit(
       "players/set",
-      JSON.parse(localStorage.players).map((player) => ({
+      players.map((player) => ({
         ...player,
         role:
           store.state.roles.get(player.role) ||
           store.getters.rolesJSONbyId.get(player.role) ||
           {},
       })),
-    );
-  }
+    ),
+  );
   /**** Session related data *****/
   if (localStorage.getItem("playerId")) {
     store.commit("session/setPlayerId", localStorage.getItem("playerId"));
@@ -75,10 +85,11 @@ module.exports = (store) => {
       localStorage.getItem("playerSecret"),
     );
   }
-  if (localStorage.getItem("session") && !window.location.hash.substr(1)) {
-    const [spectator, sessionId] = JSON.parse(localStorage.getItem("session"));
-    store.commit("session/setSpectator", spectator);
-    store.commit("session/setSessionId", sessionId);
+  if (!window.location.hash.substr(1)) {
+    restore("session", ([spectator, sessionId]) => {
+      store.commit("session/setSpectator", spectator);
+      store.commit("session/setSessionId", sessionId);
+    });
   }
 
   // listen to mutations

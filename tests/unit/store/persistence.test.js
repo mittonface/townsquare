@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createTestStore } from "../../helpers/store";
 import persistence from "@/store/persistence";
 
@@ -72,16 +72,43 @@ describe("persistence hydration", () => {
     expect(store.state.session.sessionId).toBe("");
   });
 
-  // Bug: corrupt JSON in localStorage throws while creating the store (#13)
-  it.fails(
-    "survives corrupt players JSON and removes the bad key [known bug #13]",
-    () => {
-      localStorage.setItem("players", "{bad");
+  // Regression for #13: corrupt localStorage used to white-screen the app
+  it("survives corrupt players JSON and removes the bad key", () => {
+    localStorage.setItem("players", "{bad");
+    const store = storeFromStorage();
+    expect(store.state.players.players).toEqual([]);
+    expect(localStorage.getItem("players")).toBeNull();
+  });
+
+  it.each([
+    ["roles", "{bad"],
+    ["roles", "{}"],
+    ["edition", "nope"],
+    ["bluffs", '"not an array"'],
+    ["npcs", "{bad"],
+    ["players", '{"not":"an array"}'],
+    ["session", "{bad"],
+    ["session", "42"],
+  ])(
+    "drops an unreadable saved %s value (%s) and keeps loading",
+    (key, raw) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      localStorage.setItem(key, raw);
+      localStorage.setItem("playerId", "p1");
       const store = storeFromStorage();
-      expect(store.state.players.players).toEqual([]);
-      expect(localStorage.getItem("players")).toBeNull();
+      expect(localStorage.getItem(key)).toBeNull();
+      // values restored after the bad one still load
+      expect(store.state.session.playerId).toBe("p1");
     },
   );
+
+  it("keeps valid saved values when another key is corrupt", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    localStorage.setItem("players", "{bad");
+    localStorage.setItem("edition", JSON.stringify({ id: "snv" }));
+    const store = storeFromStorage();
+    expect(store.state.edition.id).toBe("snv");
+  });
 });
 
 describe("persistence write-back", () => {
