@@ -1,6 +1,7 @@
 // Helpers for black-box integration tests of the live session server.
 // Each test file starts its own in-process server (server/server.js) on a
 // free port, without TLS, and talks to it through real ws clients.
+import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import WebSocket from "ws";
 
@@ -17,13 +18,53 @@ export const silentLogger = {
   error() {},
 };
 
+/** The cookie the stand-in authenticator reads (see testAccounts). */
+export const TEST_COOKIE = "test-account";
+
+/**
+ * Accounts without a database, for protocol tests: `createServer({
+ * authenticate })` replaces the session-cookie lookup of /v2 upgrades with
+ * this one, which reads a `test-account=<token>` cookie. The real lookup is
+ * tested in tests/server/v2/auth.test.js against Postgres.
+ */
+export function testAccounts() {
+  const byToken = new Map();
+  return {
+    /** A new account; `cookie` is the Cookie header that authenticates as it. */
+    create(displayName = "Someone") {
+      const token = crypto.randomBytes(16).toString("hex");
+      const account = { id: crypto.randomUUID(), displayName };
+      byToken.set(token, account);
+      return { ...account, token, cookie: `${TEST_COOKIE}=${token}` };
+    },
+    /** Rename (as PATCH /api/me would); the server must be told separately. */
+    rename(token, displayName) {
+      byToken.get(token).displayName = displayName;
+    },
+    async authenticate(req) {
+      const match = /(?:^|;\s*)test-account=([0-9a-f]+)/.exec(
+        req.headers.cookie ?? "",
+      );
+      const account = match && byToken.get(match[1]);
+      return account
+        ? { account: { ...account }, sessionKey: `test-${match[1]}` }
+        : null;
+    },
+  };
+}
+
 /**
  * Start a server instance on a free port.
- * Options are passed to createServer(). Returns { port, url, connect, stop }.
+ * Options are passed to createServer(). Without a `databaseUrl`, /v2
+ * upgrades are authenticated by `testAccounts()` (pass `authenticate:
+ * undefined` for the real, database-less behaviour). Returns { port, url,
+ * connect, stop, accounts }.
  */
 export async function startServer(options = {}) {
+  const accounts = testAccounts();
   const server = await createServer({
     logger: silentLogger,
+    ...(options.databaseUrl ? {} : { authenticate: accounts.authenticate }),
     ...options,
     port: 0,
   });
@@ -36,15 +77,18 @@ export async function startServer(options = {}) {
     port,
     url,
     httpUrl: `http://127.0.0.1:${port}`,
+    accounts,
     close: () => server.close(),
     /**
      * Connect a client to /v2/<session> (or to `path`, relative to the
      * server's root, when given). Resolves once open; rejects if the
-     * handshake fails (e.g. origin rejected). Defaults to an allowed origin.
+     * handshake fails (e.g. origin rejected). Defaults to an allowed origin
+     * and a new test account's cookie; `cookie` overrides it (null: none).
      */
-    async connect(session, { origin = ALLOWED_ORIGIN, path } = {}) {
+    async connect(session, { origin = ALLOWED_ORIGIN, path, cookie } = {}) {
       const target = url + (path ?? "v2/" + encodeURIComponent(session));
-      const client = createClient(target, origin);
+      if (cookie === undefined) cookie = accounts.create().cookie;
+      const client = createClient(target, origin, cookie);
       clients.add(client);
       await client.opened;
       return client;
@@ -57,8 +101,11 @@ export async function startServer(options = {}) {
   };
 }
 
-function createClient(target, origin) {
-  const ws = new WebSocket(target, origin === null ? {} : { origin });
+function createClient(target, origin, cookie) {
+  const ws = new WebSocket(target, {
+    ...(origin === null ? {} : { origin }),
+    ...(cookie ? { headers: { Cookie: cookie } } : {}),
+  });
   const queue = [];
   const waiters = [];
   let closeInfo = null;
@@ -140,48 +187,6 @@ function createClient(target, origin) {
       return closed;
     },
   };
-}
-
-/**
- * Generate a member id + secret exactly like the client does in
- * src/game/identity.ts: SHA-256 over pepper bytes + secret, base64url
- * encoded via btoa.
- */
-export async function makePlayerIdentity() {
-  function toBase64URL(u8Array) {
-    return btoa(String.fromCharCode(...u8Array))
-      .replaceAll("+", "-")
-      .replaceAll("/", "_")
-      .replace(/=+$/, "");
-  }
-  const playerSecret = globalThis.crypto.getRandomValues(new Uint8Array(32));
-  const digestInput = new Uint8Array([
-    155,
-    113,
-    7,
-    193,
-    229,
-    225,
-    124,
-    147,
-    153,
-    27,
-    254,
-    60,
-    164,
-    234,
-    108,
-    10,
-    ...playerSecret,
-  ]);
-  const playerId =
-    "__s_" +
-    toBase64URL(
-      new Uint8Array(
-        await globalThis.crypto.subtle.digest("SHA-256", digestInput),
-      ),
-    );
-  return { playerId, playerSecret: toBase64URL(playerSecret) };
 }
 
 /** Resolve after ms milliseconds. */

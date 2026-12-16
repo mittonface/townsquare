@@ -3,10 +3,15 @@
  * and server/README.md). The server runs the engine; this client sends
  * commands as the joined member and shows the views it receives.
  *
+ * Who we are comes from the account's session cookie, which the browser
+ * sends with the WebSocket upgrade (ADR 0002): `join` only says the role.
+ *
  * Connection lifecycle: open the socket, send `join`, wait for `welcome` and
  * the first `view`. A dropped connection is retried with exponential backoff,
- * except after a fatal close (4002 auth_failed, 4005 not_storyteller), which
- * ends the client with `connection.error` set.
+ * except after a fatal close (4002 signed_out, 4005 not_storyteller), which
+ * ends the client with `connection.error` set. An upgrade the server refuses
+ * (no valid cookie: HTTP 401) looks like any failed connection to a browser,
+ * so the client then asks `stillSignedIn()` and ends with "signed_out" if not.
  */
 import { shallowReadonly, shallowRef, type Ref } from "vue";
 import {
@@ -26,7 +31,6 @@ import {
 } from "../../engine/protocol.ts";
 import type { GameClient, SendResult } from "./client.ts";
 import { createAnalytics, type AnalyticsEffect } from "./analytics.ts";
-import type { Identity } from "./identity.ts";
 import { deepFreeze, playNotifySound } from "./localClient.ts";
 
 /** The part of the browser WebSocket the client uses (a fake in tests). */
@@ -60,9 +64,8 @@ export interface ConnectionState {
   ping: number | null;
   /**
    * An error code from engine/protocol.ts ERROR_CODES. Fatal ones
-   * (auth_failed, not_storyteller, and "no_identity" if the browser can't
-   * make a credential) come with status "closed"; "no_session" (nobody is
-   * hosting yet) is retried and cleared once connected.
+   * (signed_out, not_storyteller) come with status "closed"; "no_session"
+   * (nobody is hosting yet) is retried and cleared once connected.
    */
   error: string | null;
   /** Reconnect attempts since the last successful join. */
@@ -91,15 +94,21 @@ export const DEFAULT_BACKOFF: Backoff = {
 export const RATE_LIMIT_WAIT_MS = 3000;
 
 export interface RemoteGameClientOptions {
-  /** Server base URL, e.g. "wss://clocktower.live:8001/". `v2/<session>` is appended. */
+  /**
+   * Server base URL: "/" for the page's own origin (the default, see
+   * `resolveServerUrl`), or e.g. "wss://example.com/". `v2/<session>` is
+   * appended.
+   */
   url: string;
   /** Session id: 1 to 10 letters or digits. */
   session: string;
-  /** The member credential, or a function that loads it (called once). */
-  identity: Identity | (() => Promise<Identity>);
   as: JoinAs;
-  /** Display name, used by the server only when the member is new. */
-  name: string;
+  /**
+   * Asked when a socket fails before it opens (the server refuses an upgrade
+   * without a valid session cookie). Resolving false ends the client with
+   * "signed_out"; true (or no function) retries as usual.
+   */
+  stillSignedIn?: () => Promise<boolean>;
   /** Opens a socket. Defaults to the browser's WebSocket. */
   createSocket?: (url: string) => SocketLike;
   /** A command's `send` resolves with an error if no result arrives in time. */
@@ -117,9 +126,11 @@ export interface RemoteGameClientOptions {
 }
 
 const FATAL_CLOSES: Record<number, string> = {
-  [CLOSE_CODES.AUTH_FAILED]: ERROR_CODES.AUTH_FAILED,
+  [CLOSE_CODES.SIGNED_OUT]: ERROR_CODES.SIGNED_OUT,
   [CLOSE_CODES.NOT_STORYTELLER]: ERROR_CODES.NOT_STORYTELLER,
 };
+
+const FATAL_ERRORS: readonly string[] = Object.values(FATAL_CLOSES);
 
 /** The view shown before the first one arrives: an empty game, as a spectator. */
 const emptyView = (): GameView => deepFreeze(viewOf(createGame(), null));
@@ -127,6 +138,22 @@ const emptyView = (): GameView => deepFreeze(viewOf(createGame(), null));
 /** "ws://host:8001/" + "abc" -> "ws://host:8001/v2/abc" */
 export function sessionUrl(base: string, session: string): string {
   return base.replace(/\/*$/, "/") + "v2/" + encodeURIComponent(session);
+}
+
+/**
+ * The WebSocket base URL for a configured one: an absolute ws(s):// URL is
+ * kept; a path ("/" by default) is resolved against the page, so the socket
+ * goes to the page's own origin and carries its session cookie (wss:// on an
+ * https:// page).
+ */
+export function resolveServerUrl(
+  configured: string | undefined,
+  page: { protocol: string; host: string },
+): string {
+  const url = configured || "/";
+  if (/^wss?:\/\//i.test(url)) return url;
+  const scheme = page.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${page.host}${url.startsWith("/") ? "" : "/"}${url}`;
 }
 
 interface Pending {
@@ -162,8 +189,9 @@ export class RemoteGameClient implements GameClient {
   readonly #random: () => number;
   readonly #pending = new Map<number, Pending>();
   readonly #analytics: (effect: AnalyticsEffect) => void;
-  #identity: Identity | null = null;
   #socket: SocketLike | null = null;
+  /** Whether the current socket ever opened (else the upgrade failed). */
+  #opened = false;
   #welcomed = false;
   #nextCommandId = 1;
   #pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -187,7 +215,7 @@ export class RemoteGameClient implements GameClient {
     this.me = shallowReadonly(this.#me);
     this.connection = shallowReadonly(this.#connection);
     this.ready = new Promise((resolve) => (this.#settle = resolve));
-    void this.#connect();
+    this.#connect();
   }
 
   send(command: Command): Promise<SendResult> {
@@ -238,19 +266,8 @@ export class RemoteGameClient implements GameClient {
 
   // ------------------------------------------------------------ connecting
 
-  async #connect() {
+  #connect() {
     if (this.#disposed) return;
-    if (!this.#identity) {
-      const { identity } = this.#options;
-      try {
-        this.#identity =
-          typeof identity === "function" ? await identity() : identity;
-      } catch (e) {
-        console.error("Couldn't create a live session identity", e);
-        return this.#fatal("no_identity");
-      }
-      if (this.#disposed) return;
-    }
     let socket: SocketLike;
     try {
       socket = this.#createSocket(
@@ -262,8 +279,12 @@ export class RemoteGameClient implements GameClient {
     }
     this.#socket = socket;
     this.#welcomed = false;
+    this.#opened = false;
     this.#lastError = null;
-    socket.onopen = () => this.#join(socket);
+    socket.onopen = () => {
+      this.#opened = true;
+      this.#join(socket);
+    };
     socket.onmessage = (event) => this.#receive(event.data);
     socket.onclose = (event) => {
       if (this.#socket === socket) this.#dropped(event.code);
@@ -272,19 +293,13 @@ export class RemoteGameClient implements GameClient {
   }
 
   #join(socket: SocketLike) {
-    const { id, secret } = this.#identity!;
-    socket.send(
-      JSON.stringify({
-        t: "join",
-        member: { id, secret, name: this.#options.name },
-        as: this.#options.as,
-      }),
-    );
+    socket.send(JSON.stringify({ t: "join", as: this.#options.as }));
   }
 
   /** The socket closed (or is presumed dead) with `code`. */
   #dropped(code: number) {
     const socket = this.#socket;
+    const opened = this.#opened;
     this.#socket = null;
     this.#welcomed = false;
     if (socket) detach(socket);
@@ -294,12 +309,26 @@ export class RemoteGameClient implements GameClient {
 
     const fatal =
       FATAL_CLOSES[code] ??
-      (this.#lastError === ERROR_CODES.AUTH_FAILED ||
-      this.#lastError === ERROR_CODES.NOT_STORYTELLER
+      (this.#lastError && FATAL_ERRORS.includes(this.#lastError)
         ? this.#lastError
         : null);
     if (fatal) return this.#fatal(fatal);
+    const { stillSignedIn } = this.#options;
+    if (!opened && socket && stillSignedIn) {
+      // refused during the upgrade: perhaps the session cookie is gone
+      void stillSignedIn().then(
+        (yes) =>
+          yes ? this.#retry(code) : this.#fatal(ERROR_CODES.SIGNED_OUT),
+        () => this.#retry(code),
+      );
+      return;
+    }
+    this.#retry(code);
+  }
 
+  /** Schedule the next attempt, backing off. */
+  #retry(code: number) {
+    if (this.#disposed) return;
     const attempts = this.#connection.value.attempts;
     let delay = Math.min(
       this.#backoff.maxMs,
@@ -319,12 +348,13 @@ export class RemoteGameClient implements GameClient {
     });
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = null;
-      void this.#connect();
+      this.#connect();
     }, Math.round(delay));
     this.#settle();
   }
 
   #fatal(error: string) {
+    if (this.#disposed) return;
     this.#disposed = true;
     this.#stopTimers();
     this.#update({ status: "closed", error });

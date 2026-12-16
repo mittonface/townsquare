@@ -5,6 +5,12 @@ game engine** (`engine/`, ADR 0001, #60): clients connect to `/v2/<session>`,
 send engine commands and receive only their own view. See
 [The engine protocol](#the-engine-protocol-v2session).
 
+**Live games need accounts** (ADR 0002, #67), and accounts need Postgres:
+without `DATABASE_URL` the server still starts and serves `/healthz`, but
+every `/v2` upgrade is refused with 503 and every `/api` request answers
+`503 accounts_unavailable`, and the app says live games are unavailable.
+The offline grimoire never talks to the server.
+
 The old relay (`/<channel>/<playerId>`, which forwarded messages between the
 storyteller's browser and the players) was removed in #60 step 3. Its URLs
 are refused with HTTP 400.
@@ -33,12 +39,20 @@ From the project root:
 
 ```shell
 npm install
-npm run dev:server     # ws://localhost:8001, no TLS
-npm run serve:local    # the app, pointed at the local server
+docker compose up -d db   # Postgres 17 on localhost:55432
+DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/townsquare npm run dev:server
+npm run dev               # the app on http://localhost:8080
 ```
 
-Sessions are kept in memory unless `DATABASE_URL` is set; see
-[Database](#database) to run with Postgres.
+`npm run dev:server` serves plain `ws://` and `http://` on port 8001
+(`NODE_ENV=development`). The app's dev server (and `vite preview`)
+proxies `/api` and `/v2` to it (`GAME_SERVER_URL`, default
+`http://localhost:8001`), so the app, the accounts API and the WebSocket
+share one origin, as in production, and the session cookie works without
+CORS. Open the app at `http://localhost:8080`: the development cookie
+(below) is only set for `localhost`, so live games from a phone on the LAN
+need HTTPS. `VITE_WS_URL` (e.g. `wss://example.com/`) points the app's
+WebSocket somewhere else; the API stays on the page's origin.
 
 ### Live setup
 
@@ -74,7 +88,7 @@ once a new instance is up.
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
 | `RATE_LIMIT_PER_SECOND` | `10` | Sustained messages per second per socket |
 | `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
-| `DATABASE_URL` | unset (sessions in memory) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps sessions there; see [Database](#database). Needed for [accounts](#accounts-api) |
+| `DATABASE_URL` | unset (no accounts, no live games) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps accounts and sessions there; see [Database](#database). Needed for [accounts](#accounts-api), and so for live games |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
 
 ### Allowed origins
@@ -90,14 +104,35 @@ exactly one DNS label, so `*.github.io` accepts `someone.github.io` but not
 The session name is 1 to 10 letters or digits, case-insensitive; any other
 path is refused with HTTP 400. Every message is one JSON object with a `t`
 field; the types are in [`engine/protocol.ts`](../engine/protocol.ts), shared
-with the app. Anything else (not JSON, a binary frame, an unknown type) is
-answered with `bad_message`, or dropped if binary; the socket stays open.
+with the app (protocol version 2). Anything else (not JSON, a binary frame,
+an unknown type) is answered with `bad_message`, or dropped if binary; the
+socket stays open.
+
+**The upgrade is authenticated** (ADR 0002 section 4). The browser sends the
+[session cookie](#accounts-api) with the WebSocket upgrade, and the server
+checks it before the socket opens:
+
+| Upgrade | Answer |
+| --- | --- |
+| `Origin` not allowed (checked first: cookies are ambient, so this is what stops another site's page from opening a socket as you) | HTTP 401 |
+| Not `/v2/<session>` | HTTP 400 |
+| No accounts (no `DATABASE_URL`) | HTTP 503 |
+| No session cookie, or one that isn't a live auth session (unknown, logged out, revoked by a password change, or expired) | HTTP 401 |
+| A live auth session | The socket opens, carrying that **account** |
+
+The same cookie name rules as the API apply (`__Host-ts_session`, or
+`ts_session` for plain-HTTP `localhost` in development). A browser can't
+read a refused upgrade's status, so the app, when a socket fails before
+opening, asks `GET /api/me` whether it is still signed in, and if not
+leaves the game with "signed out". An upgrade doesn't slide the auth
+session's expiry or send the cookie again; the app's `GET /api/me` on load
+does.
 
 Client to server:
 
 | Message | Meaning |
 | --- | --- |
-| `{ t: "join", member: { id, secret, name }, as }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. |
+| `{ t: "join", as }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
 | `{ t: "command", id, command }` | Apply an engine `Command` as the joined member. `id` is a client-chosen string (up to 64 characters) or number. |
 | `{ t: "ping" }` | Answered with `{ t: "pong" }`. |
 
@@ -113,7 +148,7 @@ Server to client:
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
 (a command before joining), `already_joined`, and three that end the
-connection: `auth_failed` (close 4002), `no_session` (4004) and
+connection: `signed_out` (close 4002), `no_session` (4004) and
 `not_storyteller` (4005).
 
 **What the server does with a command.** It runs `apply(state, actor,
@@ -130,12 +165,13 @@ can't name a different actor (#1). On success it sends each connected socket
 
 A rejected command gets `result` with the engine's error and changes nothing.
 
-#### Identity (until accounts, #67)
+#### Identity: the account
 
-Members use today's credential: a random secret, and the public id
-`"__s_" + base64url(SHA-256(pepper + secret))`, computed in
-`src/game/identity.ts` and checked by `server/identity.js`. The secret travels
-in the `join` message, not the URL, so it doesn't end up in access logs.
+**The member is the socket's account**: the member id is the account id (a
+UUID) and the name is its display name (cut to the engine's 40 UTF-16 units
+if it has many emoji). The interim `__s_` credential (`server/identity.js`,
+`src/game/identity.ts`) is gone; the app removes the old `playerId` and
+`playerSecret` keys from `localStorage` on load.
 
 - **The first `join` as storyteller creates the session** with a new game and
   makes that member its storyteller.
@@ -144,10 +180,36 @@ in the `join` message, not the URL, so it doesn't end up in access logs.
   promotion (#3).
 - **Players and spectators join freely** once the session exists; before
   that they get `no_session`. They are added with `addMember` as `system`.
-- **Reconnecting with the same id resumes the same member**, with their own
-  kind (a promoted player comes back as a storyteller) and name; the `name`
-  in a later `join` is ignored; the host applies account name changes with
-  `setMemberName`.
+- **Joining again as the same account resumes the same member**, with their
+  own kind (a promoted player comes back as a storyteller), from any device:
+  signing in on another device *is* the move. Several sockets (tabs,
+  devices) can be the same member.
+
+#### Account changes in live games
+
+The hub keeps every open socket by account and by auth session, so account
+changes reach live games at once:
+
+- **Display name** (`PATCH /api/me`): the server applies `setMemberName` as
+  `system` in every live session where the account is a member, connected
+  or not, and everyone there gets a new view, even mid-game or mid-vote. A
+  stored session that isn't loaded is corrected when the account next joins
+  it.
+- **Logout** (`POST /api/logout`) closes every socket of that auth session
+  (all its tabs) with `{ t: "error", code: "signed_out" }` and close code
+  **4002**. The account's other devices stay connected.
+- **Password change** (`POST /api/me/password`) revokes the account's other
+  auth sessions and closes their sockets the same way (4002, reason
+  "Password changed"); this device stays.
+- The member stays in the game (disconnected, keeping their seat), as when
+  a tab closes. An upgrade authenticated just before a revocation and
+  opened just after it is closed too (revoked sessions are remembered for a
+  minute).
+
+Not covered yet: an auth session that *expires* while its socket is open
+keeps that socket until it closes; and `server/admin.js reset-password`
+runs in another process, so the sockets of the sessions it deletes stay
+open until they reconnect (and are then refused).
 
 #### Presence and expiry
 
@@ -173,8 +235,8 @@ which):
 
 - **Postgres** when `DATABASE_URL` is set (`server/db/sessions.js`): sessions
   survive restarts and deploys. See [Database](#database).
-- **In memory** otherwise: lost on restart. Tests and local development
-  without a database use it.
+- **In memory** otherwise: lost on restart. Only the protocol tests use it
+  now: without a database there are no accounts, so no live games.
 
 A store implements `get`, `set`, `delete`, `list` and `deleteExpired`;
 another one can be passed as `createServer({ store })`. Every hour the server
@@ -228,7 +290,7 @@ these codes:
 | ---- | ------------------------------- | ---------------------------- |
 | 1001 | Server shutting down            | Reconnects                   |
 | 1009 | Message over `MAX_PAYLOAD`      | Reconnects                   |
-| 4002 | Member secret failed validation | Leaves, shows the reason     |
+| 4002 | Signed out: the socket's auth session ended (logout, or a password change elsewhere) | Leaves, shows "signed out" |
 | 4003 | Rate limited                    | Reconnects after 3 seconds   |
 | 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
@@ -248,17 +310,18 @@ role assignments) and client IP addresses are never logged.
 
 Accounts (ADR 0002, #67) are served under `/api/` on the same port, from
 `server/accounts/`. They need `DATABASE_URL`: without a database every
-`/api` endpoint answers `503 {"error":"accounts_unavailable"}`. The `/v2`
-WebSocket doesn't use accounts yet (phase 4).
+`/api` endpoint answers `503 {"error":"accounts_unavailable"}` (and `/v2`
+is refused with 503). The `/v2` WebSocket authenticates with the same
+cookie; see [the engine protocol](#the-engine-protocol-v2session).
 
 | Endpoint | Body | Answer |
 | --- | --- | --- |
 | `POST /api/register` | `{ email, password, displayName }` | `201 { id, email, displayName }` and the session cookie; `409 email_taken` |
 | `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
-| `POST /api/logout` | `{}` or empty | `204`, the auth session deleted and the cookie cleared |
+| `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
 | `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
-| `PATCH /api/me` | `{ displayName }` | `200 { id, email, displayName }` |
-| `POST /api/me/password` | `{ currentPassword, newPassword }` | `204`; every *other* auth session is revoked. `403` for a wrong current password |
+| `PATCH /api/me` | `{ displayName }` | `200 { id, email, displayName }`; the member is renamed in every live game |
+| `POST /api/me/password` | `{ currentPassword, newPassword }` | `204`; every *other* auth session is revoked, and its sockets closed (4002). `403` for a wrong current password |
 
 Errors are `{ "error": code, "message": text }`. Every response has
 `Cache-Control: no-store`.
@@ -365,5 +428,14 @@ The tests in `tests/server/` use it with `port: 0`: the transport protections
 migration tests at the top level, the protocol in `tests/server/v2/`, the
 accounts API and the operator tool in `tests/server/accounts/` (with
 `createServer({ accounts: { now, hasher, argon2 } })` to step the clock,
-spy on the hasher and use cheap argon2 parameters). The
+spy on the hasher and use cheap argon2 parameters).
+
+Protocol tests run without a database: `createServer({ authenticate })`
+replaces the session-cookie lookup of `/v2` upgrades (with
+`testAccounts()` from `tests/server/helpers.js`, a `test-account=<token>`
+cookie). **It exists for tests only**; `index.js` never sets it.
+`tests/server/v2/auth.test.js` covers the real cookie on Postgres: refused
+handshakes (no cookie, a bad one, an expired or logged-out one, another
+origin), the member being the account, renames reaching other members, and
+logout and password changes closing sockets. The
 Postgres tests need `TEST_DATABASE_URL` (see `tests/README.md`).

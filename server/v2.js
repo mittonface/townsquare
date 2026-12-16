@@ -3,6 +3,11 @@
 // commands, and receive only their own view. The wire format is in
 // engine/protocol.ts and server/README.md.
 //
+// Every socket was authenticated during the upgrade (server.js): it carries
+// the account behind its session cookie (ADR 0002). The member a socket joins
+// as is that account: member id = account id, name = display name. Account
+// changes reach live games through renameAccount() and revokeSessions().
+//
 // Each active session lives in memory (`live`) and is written through to the
 // SessionStore after every change. Node runs everything below on one thread,
 // and state changes are synchronous, so commands in a session are applied in
@@ -15,10 +20,26 @@ const {
   PROTOCOL_VERSION,
   parseClientMessage,
 } = require("../engine/protocol.ts");
-const { verifyMember } = require("./identity");
+const { MAX_NAME } = require("../engine/core.ts");
 
 const SYSTEM = { kind: "system" };
 const MAX_TIMEOUT = 2 ** 31 - 1; // setTimeout's limit (about 24.8 days)
+/** How long a revoked auth session's key is remembered (see revokeSessions). */
+const REVOKED_MEMORY = 60 * 1000;
+
+/**
+ * A display name as an engine member name. Accounts allow 40 code points;
+ * the engine counts UTF-16 units, so a name with emoji is cut (never in the
+ * middle of a character) to fit.
+ */
+function memberName(displayName) {
+  let name = "";
+  for (const char of displayName) {
+    if (name.length + char.length > MAX_NAME) break;
+    name += char;
+  }
+  return name;
+}
 
 /**
  * @param {object} options
@@ -35,7 +56,28 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
    */
   const live = new Map();
   const loading = new Map();
+  /** account id -> its open sockets, joined or not, in any session */
+  const byAccount = new Map();
+  /** auth session key -> its open sockets */
+  const byAuthSession = new Map();
+  /**
+   * auth session key -> when it was revoked. An upgrade authenticated just
+   * before a logout can connect just after it; this closes it anyway.
+   */
+  const revoked = new Map();
   let closed = false;
+
+  function index(map, key, ws) {
+    if (!map.has(key)) map.set(key, new Set());
+    map.get(key).add(ws);
+  }
+
+  function unindex(map, key, ws) {
+    const set = map.get(key);
+    if (!set) return;
+    set.delete(ws);
+    if (!set.size) map.delete(key);
+  }
 
   function send(ws, message) {
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -253,19 +295,12 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
 
   // ------------------------------------------------------------- messages
 
-  async function join(ws, { member: { id, secret, name }, as }) {
+  async function join(ws, { as }) {
     if (ws.memberId || ws.joining) {
       return fail(ws, ERROR_CODES.ALREADY_JOINED, "Already joined");
     }
-    if (!verifyMember(id, secret)) {
-      logger.info("rejected member secret", { session: ws.session });
-      return fail(
-        ws,
-        ERROR_CODES.AUTH_FAILED,
-        "Member secret failed to validate.",
-        CLOSE_CODES.AUTH_FAILED,
-      );
-    }
+    // who joins is the socket's account, never something the client says
+    const id = ws.account.id;
     ws.joining = true;
     let session;
     try {
@@ -306,18 +341,28 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
       );
     }
 
+    // the name as it is now (the upgrade's, or a rename since)
+    const name = memberName(ws.account.displayName);
     let changed = false;
     if (!existing) {
       changed = change(session, SYSTEM, {
         type: "addMember",
         member: { id, kind: as, name },
       }).ok;
-    } else if (!existing.connected) {
-      changed = change(session, SYSTEM, {
-        type: "setConnected",
-        member: id,
-        connected: true,
-      }).ok;
+    } else {
+      if (!existing.connected) {
+        changed = change(session, SYSTEM, {
+          type: "setConnected",
+          member: id,
+          connected: true,
+        }).ok;
+      }
+      // renamed while this session wasn't loaded: correct it now
+      if (existing.name !== name) {
+        changed =
+          change(session, SYSTEM, { type: "setMemberName", member: id, name })
+            .ok || changed;
+      }
     }
     ws.memberId = id;
     session.sockets.add(ws);
@@ -375,9 +420,62 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
       return live.size;
     },
 
-    /** A socket connected to /v2/<sessionId>. */
-    connection(ws, sessionId) {
+    /**
+     * A socket connected to /v2/<sessionId>, authenticated as `auth`
+     * (`{ account: { id, displayName }, sessionKey }`).
+     */
+    connection(ws, sessionId, auth) {
       ws.session = sessionId;
+      ws.account = {
+        id: auth.account.id,
+        displayName: auth.account.displayName,
+      };
+      ws.sessionKey = auth.sessionKey;
+      index(byAccount, ws.account.id, ws);
+      index(byAuthSession, ws.sessionKey, ws);
+      if (revoked.has(ws.sessionKey)) {
+        fail(ws, ERROR_CODES.SIGNED_OUT, "Signed out", CLOSE_CODES.SIGNED_OUT);
+      }
+    },
+
+    /**
+     * An account's display name changed (PATCH /api/me): rename its member
+     * in every live session it is in, so everyone sees it at once. Sessions
+     * that aren't loaded are corrected when the account next joins.
+     */
+    renameAccount({ id, displayName }) {
+      for (const ws of byAccount.get(id) ?? [])
+        ws.account.displayName = displayName;
+      const name = memberName(displayName);
+      for (const session of live.values()) {
+        const member = session.state.members[id];
+        if (!member || member.name === name) continue;
+        const result = change(session, SYSTEM, {
+          type: "setMemberName",
+          member: id,
+          name,
+        });
+        if (result.ok) broadcastViews(session);
+      }
+    },
+
+    /**
+     * These auth sessions ended (logout, or a password change elsewhere):
+     * close their sockets with 4002. Their members stay in the games,
+     * disconnected, as when a tab closes.
+     */
+    revokeSessions(keys, reason = "Signed out") {
+      const t = now();
+      for (const [key, at] of revoked) {
+        if (t - at > REVOKED_MEMORY) revoked.delete(key);
+      }
+      for (const key of keys) {
+        revoked.set(key, t);
+        for (const ws of byAuthSession.get(key) ?? []) {
+          logger.info("closed a signed-out socket", { session: ws.session });
+          fail(ws, ERROR_CODES.SIGNED_OUT, reason, CLOSE_CODES.SIGNED_OUT);
+        }
+      }
     },
 
     /** One text message from a socket (already rate-limited by the caller). */
@@ -405,6 +503,8 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
 
     /** A socket closed: mark its member disconnected, keep them in the game. */
     disconnect(ws) {
+      if (ws.account) unindex(byAccount, ws.account.id, ws);
+      if (ws.sessionKey) unindex(byAuthSession, ws.sessionKey, ws);
       const session = live.get(ws.session);
       if (!ws.memberId || !session || !session.sockets.delete(ws)) return;
       const stillHere = [...session.sockets].some(

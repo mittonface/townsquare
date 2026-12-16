@@ -20,8 +20,8 @@ import {
 import { fakeSockets } from "../../helpers/fakeServerSocket.ts";
 import { memoryStorage } from "../../helpers/game.ts";
 
-const ME = "__s_" + "b".repeat(43);
-const identity = { id: ME, secret: "c2VjcmV0" };
+// an account id
+const ME = "5d0e8a9c-2b1f-4f5e-8a7d-1c2b3a4d5e6f";
 
 function remoteView(kind: Member["kind"], players = 0): GameView {
   let state = createGame();
@@ -54,7 +54,6 @@ function setup(overrides: Partial<SessionOptions> = {}) {
     local,
     url: "ws://server/",
     storage,
-    identity: async () => identity,
     location: {
       get href() {
         return "https://town.example/app/" + (hash ? "#" + hash : "");
@@ -69,7 +68,7 @@ function setup(overrides: Partial<SessionOptions> = {}) {
   });
 }
 
-/** Let the client load its identity and open the socket. */
+/** Let the client open the socket. */
 const opened = () => vi.waitFor(() => expect(net.sockets.length).toBe(1));
 
 function welcome(kind: Member["kind"], players = 0) {
@@ -153,10 +152,10 @@ describe("session: hosting", () => {
       playerCount: 2,
     });
     expect(session.state.value.ping).not.toBeNull();
-    expect(net.latest.sentOf("join")[0]).toMatchObject({
-      as: "storyteller",
-      member: { id: ME, name: "Storyteller" },
-    });
+    // who we are comes from the session cookie, not the message
+    expect(net.latest.sentOf("join")).toEqual([
+      { t: "join", as: "storyteller" },
+    ]);
     expect(game.me.value).toBe(ME);
     expect(hash).toBe("abc");
     expect(JSON.parse(storage.data.get(SESSION_KEY)!)).toEqual({
@@ -272,16 +271,13 @@ describe("session: hosting", () => {
 });
 
 describe("session: joining", () => {
-  it("joins as a player with an empty name and shows the player's view", async () => {
+  it("joins as a player and shows the player's view", async () => {
     const session = setup();
     const joining = session.join("abc");
     await opened();
     welcome("player");
     await joining;
-    expect(net.latest.sentOf("join")[0]).toMatchObject({
-      as: "player",
-      member: { name: "" },
-    });
+    expect(net.latest.sentOf("join")).toEqual([{ t: "join", as: "player" }]);
     expect(session.state.value).toMatchObject({
       role: "player",
       connected: true,
@@ -291,14 +287,11 @@ describe("session: joining", () => {
 
   it("joins as a spectator", async () => {
     const session = setup();
-    void session.join("abc", "spectator", { name: "Sue" });
+    void session.join("abc", "spectator");
     await opened();
     expect(net.latest.sentOf("join")).toEqual([]);
     net.latest.open();
-    expect(net.latest.sentOf("join")[0]).toMatchObject({
-      as: "spectator",
-      member: { name: "Sue" },
-    });
+    expect(net.latest.sentOf("join")).toEqual([{ t: "join", as: "spectator" }]);
   });
 
   it("reports the member's real kind after a resume", async () => {
@@ -381,6 +374,84 @@ describe("session: resuming from the URL", () => {
     net.latest.open();
     expect(net.latest.sentOf("join")[0]).toMatchObject({ as: "player" });
   });
+
+  it("says what it would join, without connecting (to sign in first)", () => {
+    expect(setup().pendingFromUrl()).toBeNull();
+    hash = "ABC";
+    expect(setup().pendingFromUrl()).toEqual({
+      sessionId: "abc",
+      role: "player",
+    });
+    storage.data.set(
+      SESSION_KEY,
+      JSON.stringify({ id: "abc", role: "storyteller" }),
+    );
+    expect(setup().pendingFromUrl()).toEqual({
+      sessionId: "abc",
+      role: "storyteller",
+    });
+    hash = "not valid!";
+    expect(setup().pendingFromUrl()).toBeNull();
+    expect(net.sockets).toHaveLength(0);
+  });
+});
+
+describe("session: accounts", () => {
+  it("removes the interim identity's keys on load (ADR 0002)", () => {
+    storage.data.set("playerId", "__s_x");
+    storage.data.set("playerSecret", "secret");
+    storage.data.set("other", "kept");
+    setup();
+    expect(storage.data.has("playerId")).toBe(false);
+    expect(storage.data.has("playerSecret")).toBe(false);
+    expect(storage.data.get("other")).toBe("kept");
+  });
+
+  it("goes back to local with signed_out when the server signs the socket out (4002)", async () => {
+    const session = setup();
+    const joining = session.join("abc");
+    await opened();
+    welcome("player");
+    await joining;
+    net.latest.receive({ t: "error", code: "signed_out", message: "x" });
+    net.latest.drop(4002);
+    expect(session.state.value).toMatchObject({
+      mode: "local",
+      sessionId: null,
+      error: "signed_out",
+    });
+    expect(game.mode).toBe("local");
+    expect(hash).toBe("");
+    expect(storage.data.has(SESSION_KEY)).toBe(false);
+  });
+
+  it("goes back to local with signed_out when a refused upgrade finds us signed out", async () => {
+    const session = setup({
+      remote: {
+        createSocket: net.createSocket,
+        random: () => 0.5,
+        stillSignedIn: async () => false,
+      },
+    });
+    void session.join("abc");
+    await opened();
+    net.latest.drop(1006); // the server refused the upgrade: 401
+    await vi.waitFor(() => expect(session.state.value.mode).toBe("local"));
+    expect(session.state.value.error).toBe("signed_out");
+  });
+
+  it("leave(error) keeps the reason, even when already local", async () => {
+    const session = setup();
+    void session.join("abc");
+    await opened();
+    await session.leave("signed_out");
+    expect(session.state.value).toMatchObject({
+      mode: "local",
+      error: "signed_out",
+    });
+    await session.leave();
+    expect(session.state.value.error).toBe("signed_out");
+  });
 });
 
 describe("useSession", () => {
@@ -397,7 +468,6 @@ describe("useSession", () => {
       local,
       url: "ws://server/",
       storage,
-      identity: async () => identity,
       setHash: (h) => (hash = h),
       remote: { createSocket: net.createSocket },
     });

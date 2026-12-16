@@ -1,6 +1,6 @@
-// The browser's live-session stack (useSession + RemoteGameClient, with real
-// identities) against the real /v2 server. Sockets come from `ws`, so the
-// handshake carries an allowed Origin like a browser's.
+// The browser's live-session stack (useSession + RemoteGameClient) against
+// the real /v2 server. Sockets come from `ws`, so the handshake carries an
+// allowed Origin and the browser's account cookie, like a browser's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { ALLOWED_ORIGIN } from "../helpers";
@@ -22,10 +22,12 @@ afterEach(async () => {
 });
 
 /**
- * One browser tab: its own storage (so its own identity), local grimoire,
- * provided client and session. `sockets` lists every socket it opened.
+ * One browser tab, signed in to its own account (named `name`): its own
+ * storage, local grimoire, provided client and session. `sockets` lists
+ * every socket it opened.
  */
-function browser() {
+function browser(name = "Someone") {
+  const account = srv.accounts.create(name);
   const sockets = [];
   const local = new LocalGameClient({ storage: null });
   const game = new SwitchableGameClient(local);
@@ -39,7 +41,10 @@ function browser() {
     setHash: () => {},
     remote: {
       createSocket: (url) => {
-        const ws = new WebSocket(url, { origin: ALLOWED_ORIGIN });
+        const ws = new WebSocket(url, {
+          origin: ALLOWED_ORIGIN,
+          headers: { Cookie: account.cookie },
+        });
         sockets.push(ws);
         return ws;
       },
@@ -47,7 +52,7 @@ function browser() {
       backoff: { initialMs: 50, maxMs: 200, jitter: 0 },
     },
   });
-  const b = { game, local, session, sockets, playSound };
+  const b = { game, local, session, sockets, playSound, account };
   browsers.push(b);
   return b;
 }
@@ -72,10 +77,10 @@ async function must(b, command) {
 async function seated() {
   const st = browser();
   await st.session.host("game1");
-  const alice = browser();
+  const alice = browser("Alice");
   await alice.session.join(st.session.shareUrl());
-  const bob = browser();
-  await bob.session.join("game1", "player", { name: "Bob" });
+  const bob = browser("Bob");
+  await bob.session.join("game1", "player");
   const view = await must(st, { type: "addSeats", count: 2 });
   const [seatA, seatB] = view.public.seats;
   await viewWhere(alice, (v) => v.public.seats.length === 2);
@@ -119,8 +124,8 @@ describe("browser client against the /v2 server", () => {
     expect(live.grimoire.bluffs[1]).toBe("chef");
 
     // a player sees the seats, but nothing of the grimoire
-    const p = browser();
-    await p.session.join("game1", "player", { name: "Pat" });
+    const p = browser("Pat");
+    await p.session.join("game1", "player");
     await viewWhere(p, (v) => v.public.seats.length === 3);
     expect(p.game.view.value.grimoire).toBeNull();
 
@@ -147,8 +152,8 @@ describe("browser client against the /v2 server", () => {
   it("a player joins from the share link and the storyteller sees them", async () => {
     const st = browser();
     await st.session.host("game1");
-    const p = browser();
-    await p.session.join(st.session.shareUrl(), "player", { name: "Pat" });
+    const p = browser("Pat");
+    await p.session.join(st.session.shareUrl(), "player");
     expect(p.session.state.value).toMatchObject({
       role: "player",
       connected: true,
@@ -157,8 +162,9 @@ describe("browser client against the /v2 server", () => {
     await viewWhere(st, (v) => v.members.length === 2);
     expect(st.session.state.value.playerCount).toBe(1);
     expect(st.game.view.value.members.find((m) => m.kind === "player")).toEqual(
-      { id: p.game.me.value, kind: "player", name: "Pat", connected: true },
+      { id: p.account.id, kind: "player", name: "Pat", connected: true },
     );
+    expect(p.game.me.value).toBe(p.account.id);
   });
 
   it("a second storyteller is refused and stays local", async () => {

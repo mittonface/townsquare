@@ -1,7 +1,13 @@
 // Multiplayer tests: one Storyteller and two players, each in their own
-// browser context, playing a live game through the local server (/v2).
+// browser context and signed in to their own account, playing a live game
+// through the local server (/v2).
 const { test, expect } = require("@playwright/test");
 const {
+  accountForm,
+  expectConnected,
+  openAccountSettings,
+  openMenu,
+  registerInForm,
   uniqueSessionId,
   openPerson,
   shortcut,
@@ -24,15 +30,17 @@ const NAMES = ["Alice", "Bob", "Carol", "Dave", "Eve"];
 
 /**
  * ST hosts a fresh session from the menu and adds five seats; Alice and Bob
- * open the share link in their own browser contexts and claim their seats.
+ * open the share link in their own browser contexts, signed in to accounts
+ * named Alice and Bob, and claim their seats (which then show the account's
+ * display name).
  */
 async function setupGame(browser) {
   const st = await openPerson(browser);
   const link = await hostSession(st, uniqueSessionId());
   await addPlayers(st, NAMES);
 
-  const alice = await joinByLink(browser, link);
-  const bob = await joinByLink(browser, link);
+  const alice = await joinByLink(browser, link, "Alice");
+  const bob = await joinByLink(browser, link, "Bob");
   await claimSeat(alice, "Alice");
   await claimSeat(bob, "Bob");
 
@@ -261,6 +269,8 @@ test("a player's view never contains grimoire data", async ({ browser }) => {
   const views = receivedViews(alice);
   expect(views.length).toBeGreaterThan(5);
   const me = views.at(-1).me.id;
+  // the member is Alice's account
+  expect(me).toBe(alice.account.id);
   for (const view of views) {
     expect(view.me.id).toBe(me);
     expect(view.grimoire).toBeNull();
@@ -271,4 +281,74 @@ test("a player's view never contains grimoire data", async ({ browser }) => {
   for (const frame of alice.wsFrames) {
     expect(frame).not.toMatch(/"secret"/);
   }
+});
+
+test("a player signs up from the share link, then renames mid-game and the storyteller sees it", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, NAMES);
+
+  // the link asks a signed-out player to sign in first, then joins
+  const alice = await openPerson(browser, link, { name: null });
+  await expect(accountForm(alice)).toContainText("Sign in to join");
+  await expect(sessionIndicator(alice)).toHaveCount(0);
+  await registerInForm(alice, "Alice");
+  await expectConnected(alice, { storyteller: false });
+  await claimSeat(alice, "Alice");
+  await expectSeated(st, "Alice");
+
+  // mid-game: Alice nominates Carol
+  await seatMenu(st, "Alice", "Nomination");
+  await seat(st, "Carol").locator(".overlay svg.nominate").click();
+  await expect(st.locator("#vote")).toContainText(/Alice\s+nominated\s+Carol/);
+
+  // Alice changes her display name in her account settings
+  const form = await openAccountSettings(alice);
+  await form.locator('[data-test="display-name"]').fill("Alicia");
+  await form.locator('[data-test="save-name"]').click();
+  await expect(
+    alice.locator('[data-test="toast"]', { hasText: "Display name saved" }),
+  ).toBeVisible();
+
+  // the storyteller's view updates at once: the seat and the nomination
+  await expect(seat(st, "Alicia")).toHaveCount(1);
+  await expect(seat(st, "Alice")).toHaveCount(0);
+  await expectSeated(st, "Alicia");
+  await expect(st.locator("#vote")).toContainText(/Alicia\s+nominated\s+Carol/);
+  // and so does Alice's own, still in her seat
+  await expect(seat(alice, "Alicia").locator(".player")).toHaveClass(/\byou\b/);
+});
+
+test("signing out disconnects from the live game", async ({ browser }) => {
+  const { link, st, alice, bob } = await setupGame(browser);
+  await expect(sessionIndicator(st)).toHaveText("2");
+
+  // Bob signs out from the menu
+  const menu = await openMenu(bob, "broadcast-tower");
+  await menu.locator('[data-test="sign-out-menu"]').click();
+
+  // he is back in the offline grimoire, told why
+  await expect(sessionIndicator(bob)).toHaveCount(0);
+  await expect(
+    bob.locator('[data-test="toast"]', { hasText: "You were signed out" }),
+  ).toBeVisible();
+  await expect(bob).not.toHaveURL(/#/);
+  await expect(menu.locator('[data-test="sign-in-menu"]')).toBeVisible();
+
+  // the storyteller sees him disconnected; his seat is kept
+  await expect(sessionIndicator(st)).toHaveText("1");
+  await expect(seat(st, "Bob").locator("svg.seat")).toHaveClass(/disconnected/);
+  await expectSeated(st, "Alice");
+  await expect(sessionIndicator(alice)).toHaveAttribute(
+    "data-status",
+    "connected",
+  );
+
+  // his cookie is gone: reloading the share link asks him to sign in again
+  await bob.goto(link);
+  await bob.reload(); // only the hash changed: load the page again
+  await expect(accountForm(bob)).toContainText("Sign in to join");
+  await expect(sessionIndicator(bob)).toHaveCount(0);
 });

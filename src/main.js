@@ -5,8 +5,10 @@ import {
   configureSession,
   createGamePlugin,
   LocalGameClient,
+  resolveServerUrl,
   SwitchableGameClient,
 } from "./game";
+import { resumeFromShareLink, useAccountStore } from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
 import DialogPlugin from "./utils/dialog";
 import { library } from "@fortawesome/fontawesome-svg-core";
@@ -75,6 +77,9 @@ library.add(
 
 const pinia = createPinia();
 const ui = useUiStore(pinia);
+// the signed-in account (GET /api/me); live games need one, the offline
+// grimoire doesn't
+const account = useAccountStore(pinia);
 // the offline grimoire, and the client components use: it follows the live
 // session (a RemoteGameClient) while one is hosted or joined
 const local = new LocalGameClient({ isMuted: () => ui.isMuted });
@@ -82,12 +87,17 @@ const game = new SwitchableGameClient(local);
 const session = configureSession({
   game,
   local,
-  // set VITE_WS_URL=ws://localhost:8001/ to use a local server (NODE_ENV=development)
-  url: import.meta.env.VITE_WS_URL || "wss://clocktower.live:8001/",
-  remote: { isMuted: () => ui.isMuted },
+  // the page's own origin (Vite proxies /v2 to the game server in
+  // development); VITE_WS_URL overrides it
+  url: resolveServerUrl(import.meta.env.VITE_WS_URL, window.location),
+  remote: {
+    isMuted: () => ui.isMuted,
+    // a refused socket: signed out (here or elsewhere)?
+    stillSignedIn: () => account.stillSignedIn(),
+  },
 });
-// a share link (#<session>) joins that game
-session.resumeFromUrl();
+// a share link (#<session>) joins that game, once signed in
+account.load().then(() => resumeFromShareLink(account, session));
 
 createApp(App)
   .component("font-awesome-icon", FontAwesomeIcon)

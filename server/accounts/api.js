@@ -11,7 +11,7 @@
 //   and verifies against a dummy hash for unknown emails so timing matches.
 // - Throttling is in throttle.js.
 const net = require("net");
-const { createAccountStore } = require("./store");
+const { createAccountStore, sessionKey } = require("./store");
 const { createThrottle } = require("./throttle");
 const { HasherBusyError, createPasswordHasher } = require("./passwords");
 const {
@@ -22,6 +22,14 @@ const {
   shapeProblem,
 } = require("./inputs");
 const { SESSION_LIFETIME } = require("./store");
+
+/** Live-game hooks (server/v2.js) for account changes; no-ops by default. */
+const NO_EVENTS = {
+  /** The account's display name changed: rename it in its live games. */
+  displayNameChanged() {},
+  /** These auth sessions (sessionKey values) ended: close their sockets. */
+  sessionsRevoked() {},
+};
 
 /** Largest request body, in bytes. Every valid body is far smaller. */
 const MAX_BODY_BYTES = 4096;
@@ -201,10 +209,15 @@ function closeIfUnread(req) {
 }
 
 /**
- * The /api handler when there is no database: every endpoint is 503.
+ * The /api handler when there is no database: every endpoint is 503, and so
+ * is every /v2 upgrade (live games need accounts).
  */
 function createUnavailableApi() {
   return {
+    available: false,
+    async authenticateUpgrade() {
+      return null;
+    },
     async handle(req, res) {
       send(
         res,
@@ -231,6 +244,8 @@ function createUnavailableApi() {
  * @param {number} [options.trustProxy=0] proxies in front of the server
  *   whose X-Forwarded-For entries are trusted
  * @param {number} [options.maxBodyBytes=4096]
+ * @param {Partial<typeof NO_EVENTS>} [options.events] live-game hooks for
+ *   display name changes and revoked auth sessions
  */
 function createAccountsApi({
   pool,
@@ -243,7 +258,9 @@ function createAccountsApi({
   insecureCookies = false,
   trustProxy = 0,
   maxBodyBytes = MAX_BODY_BYTES,
+  events,
 }) {
+  events = { ...NO_EVENTS, ...events };
   trustProxy = Math.max(0, Math.floor(trustProxy));
   hasher ??= createPasswordHasher(argon2 ? { params: argon2 } : undefined);
   const store = createAccountStore(pool, now);
@@ -419,7 +436,11 @@ function createAccountsApi({
       async POST(req, res, body) {
         check(body, []);
         const token = tokenOf(req);
-        if (token) await store.deleteSession(token);
+        if (token) {
+          await store.deleteSession(token);
+          // that auth session's sockets leave their live games (4002)
+          events.sessionsRevoked([sessionKey(token)], "Signed out");
+        }
         send(res, 204, undefined, { "Set-Cookie": clearCookie(req) });
       },
     },
@@ -440,6 +461,8 @@ function createAccountsApi({
           );
         }
         const updated = await store.setDisplayName(account.id, displayName);
+        // everyone in the account's live games sees the new name at once
+        if (updated) events.displayNameChanged(updated);
         send(res, 200, updated);
       },
     },
@@ -475,7 +498,9 @@ function createAccountsApi({
         const revoked = await store.setPassword(account.id, passwordHash, {
           keepToken: token,
         });
-        logger.info("password changed", { revoked });
+        // the other devices are signed out, and leave their live games
+        events.sessionsRevoked(revoked, "Password changed");
+        logger.info("password changed", { revoked: revoked.length });
         send(res, 204);
       },
     },
@@ -531,8 +556,21 @@ function createAccountsApi({
     }
   }
 
+  /**
+   * The account behind a /v2 upgrade request's session cookie, or null if
+   * there is no cookie or it isn't a live auth session.
+   * @returns {Promise<{account: {id, email, displayName}, sessionKey: string} | null>}
+   */
+  async function authenticateUpgrade(req) {
+    const token = tokenOf(req);
+    const auth = token ? await store.authenticate(token) : null;
+    return auth && { account: auth.account, sessionKey: sessionKey(token) };
+  }
+
   return {
+    available: true,
     handle,
+    authenticateUpgrade,
     hasher,
     store,
     throttle,

@@ -1,7 +1,8 @@
 // Presence, reconnecting, session expiry and the SessionStore seam.
 import { afterEach, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { delay, makeMember, seatedGame, startV2Server } from "./helpers";
+import { testAccounts } from "../helpers.js";
+import { delay, seatedGame, startV2Server } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { createMemoryStore } = require("../../../server/sessions.js");
@@ -34,10 +35,7 @@ describe("disconnecting and reconnecting", () => {
     await a.close();
     await st.viewWhere((view) => !connected(view, a.member.id));
 
-    const again = await srv.join("game", "player", {
-      member: a.member,
-      name: "ignored",
-    });
+    const again = await srv.join("game", "player", { account: a.member });
     expect(again.me).toEqual({
       id: a.member.id,
       kind: "player",
@@ -52,7 +50,7 @@ describe("disconnecting and reconnecting", () => {
   it("keeps a member connected while another of their sockets is open", async () => {
     const srv = await start();
     const { st, a } = await seatedGame(srv, "game");
-    const second = await srv.join("game", "player", { member: a.member });
+    const second = await srv.join("game", "player", { account: a.member });
     const version = st.view.version;
     await a.close();
     await second.must({
@@ -74,11 +72,7 @@ describe("session expiry", () => {
     await delay(250);
 
     const late = await srv.connect("game");
-    late.send({
-      t: "join",
-      member: { ...(await makeMember()), name: "p" },
-      as: "player",
-    });
+    late.send({ t: "join", as: "player" });
     expect(await late.next()).toMatchObject({ code: "no_session" });
 
     // a new storyteller can start the name again, with a new game
@@ -92,7 +86,7 @@ describe("session expiry", () => {
     await st.must({ type: "setPhase", time: "night" });
     await st.close();
     await delay(50);
-    const back = await srv.join("game", "storyteller", { member: st.member });
+    const back = await srv.join("game", "storyteller", { account: st.member });
     await delay(300);
     expect(back.ws.readyState).toBe(back.ws.OPEN);
     expect(back.view.public.phase.time).toBe("night");
@@ -104,7 +98,9 @@ describe("session expiry", () => {
 describe("the session store", () => {
   it("writes every change through and reloads after a restart", async () => {
     const store = createMemoryStore();
-    const first = await start({ store });
+    // one set of accounts for both servers
+    const accounts = testAccounts();
+    const first = await start({ store, accounts });
     const st = await srv1Setup(first);
     await first.stop();
     servers.splice(servers.indexOf(first), 1);
@@ -112,9 +108,9 @@ describe("the session store", () => {
     const record = await store.get("game");
     expect(record.state.public.phase.time).toBe("night");
 
-    const second = await start({ store });
+    const second = await start({ store, accounts });
     const back = await second.join("game", "storyteller", {
-      member: st.member,
+      account: st.member,
     });
     expect(back.view.public.phase.time).toBe("night");
     expect(back.view.version).toBeGreaterThanOrEqual(record.state.version);

@@ -6,12 +6,12 @@
 export type { GameClient, SendResult } from "./client.ts";
 export {
   RemoteGameClient,
+  resolveServerUrl,
   type ConnectionState,
   type ConnectionStatus,
   type RemoteGameClientOptions,
 } from "./remoteClient.ts";
 export { SwitchableGameClient } from "./switchableClient.ts";
-export { loadIdentity, type Identity } from "./identity.ts";
 export {
   LocalGameClient,
   LOCAL_STORYTELLER,
@@ -27,7 +27,6 @@ export {
   configureSession,
   parseSessionId,
   useSession,
-  type JoinOptions,
   type Session,
   type SessionRole,
   type SessionState,

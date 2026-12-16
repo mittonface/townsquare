@@ -2,13 +2,20 @@
 // (createServer({ databaseUrl }), ADR 0002 phase 1).
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { createTestDatabase, describeDb } from "../db/helpers.js";
+import { testAccounts } from "../helpers.js";
 import { seatedGame, startV2Server } from "./helpers";
 
 describeDb("restarting on Postgres", () => {
   let db;
   const servers = [];
+  // the same accounts on both servers, as with one accounts database
+  const accounts = testAccounts();
   async function start(options) {
-    const srv = await startV2Server({ databaseUrl: db.url, ...options });
+    const srv = await startV2Server({
+      databaseUrl: db.url,
+      accounts,
+      ...options,
+    });
     servers.push(srv);
     return srv;
   }
@@ -41,14 +48,16 @@ describeDb("restarting on Postgres", () => {
     ).toBe(true);
 
     const second = await start();
-    const st2 = await second.join("game", "storyteller", { member: st.member });
+    const st2 = await second.join("game", "storyteller", {
+      account: st.member,
+    });
     expect(st2.me.id).toBe(st.member.id);
     expect(st2.view.public.phase.time).toBe("night");
     expect(st2.view.version).toBeGreaterThan(before.version);
     expect(st2.view.public.seatsById[seats[0]].occupant).toBe(a.member.id);
     expect(st2.view.public.seatsById[seats[1]].occupant).toBe(b.member.id);
 
-    const a2 = await second.join("game", "player", { member: a.member });
+    const a2 = await second.join("game", "player", { account: a.member });
     expect(a2.me).toMatchObject({ id: a.member.id, name: "Alice" });
     expect(a2.view.told).toEqual({ [a.member.id]: { roleId: "imp" } });
 

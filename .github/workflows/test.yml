@@ -35,7 +35,8 @@ jobs:
     # database; they skip without TEST_DATABASE_URL, so it must be set here
     services:
       postgres:
-        image: postgres:17
+        # Docker Hub pulls fail on GitHub runners (auth required); use the ECR Public mirror
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_USER: townsquare
           POSTGRES_PASSWORD: townsquare
@@ -86,6 +87,24 @@ jobs:
   e2e:
     name: End-to-end (Playwright)
     runs-on: ubuntu-latest
+    # live games need accounts, and so a database
+    services:
+      postgres:
+        # Docker Hub pulls fail on GitHub runners (auth required); use the ECR Public mirror
+        image: public.ecr.aws/docker/library/postgres:17
+        env:
+          POSTGRES_USER: townsquare
+          POSTGRES_PASSWORD: townsquare
+          POSTGRES_DB: townsquare
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U townsquare"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      E2E_DATABASE_URL: postgres://townsquare:townsquare@localhost:5432/townsquare
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

@@ -25,12 +25,12 @@ const DEFAULTS = {
 
 /**
  * Application close codes (engine/protocol.ts CLOSE_CODES). The client stops
- * on AUTH_FAILED and NOT_STORYTELLER and shows the reason; it reconnects on
+ * on SIGNED_OUT and NOT_STORYTELLER and shows the reason; it reconnects on
  * anything else except 1000 (a normal close). 4001 was the old relay's
  * duplicate host and is not reused.
  */
 const CLOSE_CODES = {
-  AUTH_FAILED: 4002,
+  SIGNED_OUT: 4002,
   RATE_LIMITED: 4003,
   NO_SESSION: 4004,
   NOT_STORYTELLER: 4005,
@@ -95,6 +95,10 @@ function isAuthorized(header, token) {
  *   (server/accounts/api.js): `now`, `hasher`, `argon2`, `limits`,
  *   `insecureCookies`, `trustProxy`, `maxBodyBytes`. The API needs
  *   `databaseUrl`; without it every /api endpoint answers 503
+ * @param {(req) => Promise<{account: {id: string, displayName: string},
+ *   sessionKey: string} | null>} [options.authenticate] **tests only**:
+ *   replaces the session-cookie lookup of /v2 upgrades, so protocol tests
+ *   can run without a database. Production never sets it
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -147,20 +151,47 @@ async function createServer(options = {}) {
         pool,
         isAllowedOrigin,
         logger,
+        // account changes reach live games (the hub is created below)
+        events: {
+          displayNameChanged: (account) => hub.renameAccount(account),
+          sessionsRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+        },
       })
     : createUnavailableApi();
   logger.info("accounts", { enabled: !!pool });
+  // who a /v2 upgrade is: the account behind its session cookie
+  const authenticate =
+    options.authenticate ??
+    (accounts.available ? (req) => accounts.authenticateUpgrade(req) : null);
   const wss = new WebSocket.Server({
     server,
     maxPayload,
     verifyClient: (info, done) => {
+      // cookies are ambient: the Origin check is what stops another site's
+      // page from opening a socket as the signed-in user
       if (!isAllowedOrigin(info.origin)) return done(false, 401);
       // the engine protocol: /v2/<session>. Anything else, including the
       // old relay's /<channel>/<playerId>, is refused.
       const target = parseV2Url(info.req.url);
       if (!target) return done(false, 400);
-      info.req.session = target.session;
-      done(true);
+      // live games need accounts, and so a database
+      if (!authenticate) return done(false, 503);
+      authenticate(info.req).then(
+        (auth) => {
+          if (!auth) {
+            logger.info("rejected upgrade", { reason: "not signed in" });
+            return done(false, 401);
+          }
+          if (shuttingDown) return done(false, 503);
+          info.req.session = target.session;
+          info.req.auth = auth;
+          done(true);
+        },
+        (error) => {
+          logger.error("authenticating an upgrade failed", { error });
+          done(false, 500);
+        },
+      );
     },
   });
 
@@ -267,7 +298,7 @@ async function createServer(options = {}) {
     ws.on("error", (error) => {
       logger.warn("socket error", { ...fields, error });
     });
-    hub.connection(ws, session);
+    hub.connection(ws, session, req.auth);
     ws.on("close", (code) => {
       hub.disconnect(ws);
       logger.info("disconnected", { ...fields, code });

@@ -8,6 +8,7 @@ import {
 } from "../../../engine/index.ts";
 import {
   RemoteGameClient,
+  resolveServerUrl,
   sessionUrl,
   type RemoteGameClientOptions,
 } from "@/game/remoteClient";
@@ -16,8 +17,8 @@ import {
   type FakeSocket,
 } from "../../helpers/fakeServerSocket.ts";
 
-const ME = "__s_" + "a".repeat(43);
-const identity = { id: ME, secret: "c2VjcmV0" };
+// an account id
+const ME = "0b5c3f0e-6f0a-4c69-9d39-3f0e2a4b9c11";
 const member: Member = {
   id: ME,
   kind: "player",
@@ -57,9 +58,7 @@ function client(options: Partial<RemoteGameClientOptions> = {}) {
   const c = new RemoteGameClient({
     url: "ws://server:8001/",
     session: "abc",
-    identity,
     as: "player",
-    name: "Pat",
     createSocket: net.createSocket,
     random: () => 0.5, // no jitter
     ...options,
@@ -92,27 +91,36 @@ describe("sessionUrl", () => {
   });
 });
 
+describe("resolveServerUrl", () => {
+  const https = { protocol: "https:", host: "example.com" };
+  const http = { protocol: "http:", host: "localhost:8080" };
+
+  it("defaults to the page's own origin, so the session cookie goes along", () => {
+    expect(resolveServerUrl(undefined, https)).toBe("wss://example.com/");
+    expect(resolveServerUrl("", http)).toBe("ws://localhost:8080/");
+    expect(resolveServerUrl("/", http)).toBe("ws://localhost:8080/");
+  });
+
+  it("keeps an absolute ws(s):// override (VITE_WS_URL)", () => {
+    expect(resolveServerUrl("ws://localhost:8001/", https)).toBe(
+      "ws://localhost:8001/",
+    );
+    expect(resolveServerUrl("WSS://a.b/", http)).toBe("WSS://a.b/");
+  });
+
+  it("resolves a path against the page", () => {
+    expect(resolveServerUrl("/game/", https)).toBe("wss://example.com/game/");
+    expect(resolveServerUrl("game/", https)).toBe("wss://example.com/game/");
+  });
+});
+
 describe("RemoteGameClient: joining", () => {
-  it("opens /v2/<session> and sends join with the credential", () => {
+  it("opens /v2/<session> and joins with only the role: no credential", () => {
     const c = client();
     expect(c.mode).toBe("remote");
     expect(net.latest.url).toBe("ws://server:8001/v2/abc");
     net.latest.open();
-    expect(net.latest.sent).toEqual([
-      {
-        t: "join",
-        member: { id: ME, secret: identity.secret, name: "Pat" },
-        as: "player",
-      },
-    ]);
-  });
-
-  it("loads an identity function before connecting", async () => {
-    const load = vi.fn(async () => identity);
-    client({ identity: load });
-    expect(net.sockets).toHaveLength(0);
-    await vi.waitFor(() => expect(net.sockets).toHaveLength(1));
-    expect(load).toHaveBeenCalledOnce();
+    expect(net.latest.sent).toEqual([{ t: "join", as: "player" }]);
   });
 
   it("shows an empty view until the server's first view, then connects", async () => {
@@ -390,7 +398,7 @@ describe("RemoteGameClient: reconnecting", () => {
   });
 
   it.each([
-    [4002, "auth_failed"],
+    [4002, "signed_out"],
     [4005, "not_storyteller"],
   ])("doesn't reconnect after %i, and reports %s", async (code, error) => {
     vi.useFakeTimers();
@@ -409,12 +417,41 @@ describe("RemoteGameClient: reconnecting", () => {
     vi.useFakeTimers();
     const c = client();
     net.latest.open();
-    net.latest.receive({ t: "error", code: "auth_failed", message: "no" });
+    net.latest.receive({ t: "error", code: "signed_out", message: "no" });
     net.latest.drop(1006);
     expect(c.connection.value).toMatchObject({
       status: "closed",
-      error: "auth_failed",
+      error: "signed_out",
     });
+  });
+
+  it("asks whether we're still signed in when an upgrade is refused", async () => {
+    vi.useFakeTimers();
+    const stillSignedIn = vi.fn(async () => false);
+    const c = client({ stillSignedIn });
+    // never opened: the server refused the upgrade (401)
+    net.latest.drop(1006);
+    await vi.waitFor(() => expect(c.connection.value.status).toBe("closed"));
+    expect(c.connection.value.error).toBe("signed_out");
+    expect(stillSignedIn).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(60_000);
+    expect(net.sockets).toHaveLength(1);
+  });
+
+  it("retries a refused upgrade while still signed in (e.g. the server restarting)", async () => {
+    vi.useFakeTimers();
+    const stillSignedIn = vi.fn(async () => true);
+    const c = client({ stillSignedIn });
+    net.latest.drop(1006);
+    await vi.waitFor(() =>
+      expect(c.connection.value.status).toBe("reconnecting"),
+    );
+    vi.advanceTimersByTime(1000);
+    expect(net.sockets).toHaveLength(2);
+    // a socket that opened and then dropped doesn't ask
+    welcome();
+    net.latest.drop(1006);
+    expect(stillSignedIn).toHaveBeenCalledOnce();
   });
 });
 

@@ -1,0 +1,115 @@
+/**
+ * A fake accounts API (src/account/api.ts) for store and component tests:
+ * an in-memory server with one password per email, and the same error
+ * codes as server/accounts/api.js.
+ */
+import { vi } from "vitest";
+import {
+  ApiError,
+  type Account,
+  type AccountApi,
+} from "../../src/account/api.ts";
+import { setAccountApi, useAccountStore } from "../../src/stores/account.ts";
+
+export const ALICE: Account = {
+  id: "8c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+  email: "alice@example.com",
+  displayName: "Alice",
+};
+
+export interface FakeApi extends AccountApi {
+  /** The signed-in account (what the cookie would say), or null. */
+  current: Account | null;
+  /** Make the next call of `method` fail with this error. */
+  failNext(method: keyof AccountApi, error: ApiError): void;
+}
+
+/** A fake API, installed for stores created from now on. */
+export function fakeAccountApi(
+  options: { signedIn?: Account | null; unavailable?: boolean } = {},
+): FakeApi {
+  const passwords = new Map<string, string>([[ALICE.email, "a long password"]]);
+  const accounts = new Map<string, Account>([[ALICE.email, ALICE]]);
+  const failures = new Map<string, ApiError>();
+  const unavailable = () =>
+    new ApiError(503, "accounts_unavailable", "Accounts unavailable");
+
+  const step = (method: string) => {
+    if (options.unavailable) throw unavailable();
+    const error = failures.get(method);
+    if (error) {
+      failures.delete(method);
+      throw error;
+    }
+  };
+
+  const api: FakeApi = {
+    current: options.signedIn ?? null,
+    failNext(method, error) {
+      failures.set(method, error);
+    },
+    me: vi.fn(async () => {
+      step("me");
+      return api.current;
+    }),
+    register: vi.fn(async ({ email, password, displayName }) => {
+      step("register");
+      if (accounts.has(email)) {
+        throw new ApiError(
+          409,
+          "email_taken",
+          "An account with this email already exists",
+        );
+      }
+      const account = { id: crypto.randomUUID(), email, displayName };
+      accounts.set(email, account);
+      passwords.set(email, password);
+      api.current = account;
+      return account;
+    }),
+    login: vi.fn(async ({ email, password }) => {
+      step("login");
+      if (passwords.get(email) !== password) {
+        throw new ApiError(
+          401,
+          "invalid_credentials",
+          "Incorrect email or password",
+        );
+      }
+      api.current = accounts.get(email)!;
+      return api.current;
+    }),
+    logout: vi.fn(async () => {
+      step("logout");
+      api.current = null;
+    }),
+    setDisplayName: vi.fn(async (displayName) => {
+      step("setDisplayName");
+      api.current = { ...api.current!, displayName };
+      accounts.set(api.current.email, api.current);
+      return api.current;
+    }),
+    changePassword: vi.fn(async ({ currentPassword, newPassword }) => {
+      step("changePassword");
+      const email = api.current!.email;
+      if (passwords.get(email) !== currentPassword) {
+        throw new ApiError(
+          403,
+          "invalid_credentials",
+          "Current password is incorrect",
+        );
+      }
+      passwords.set(email, newPassword);
+    }),
+  };
+  setAccountApi(api);
+  return api;
+}
+
+/** Sign the active Pinia's account store in as `account`, without the API. */
+export function signIn(account: Account = ALICE) {
+  const store = useAccountStore();
+  store.account = account;
+  store.loaded = true;
+  return store;
+}

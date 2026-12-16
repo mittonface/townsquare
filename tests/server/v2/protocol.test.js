@@ -1,39 +1,28 @@
-// Pure parts of the /v2 protocol: message and URL parsing, and credentials.
+// Pure parts of the /v2 protocol: message and URL parsing.
 import { describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { makeMember } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { parseClientMessage } = require("../../../engine/protocol.ts");
 const { parseV2Url } = require("../../../server/validation.js");
-const { verifyMember } = require("../../../server/identity.js");
 
 const parse = (msg) => parseClientMessage(JSON.stringify(msg));
 
 describe("parseClientMessage", () => {
-  it("accepts a join and cleans the name", async () => {
-    const m = await makeMember();
-    expect(
-      parse({
-        t: "join",
-        member: { ...m, name: `  ${"x".repeat(50)} ` },
-        as: "player",
-      }),
-    ).toEqual({
-      t: "join",
-      member: { ...m, name: "x".repeat(40) },
-      as: "player",
-    });
+  it("accepts a join with only a role", () => {
+    for (const as of ["storyteller", "player", "spectator"]) {
+      expect(parse({ t: "join", as })).toEqual({ t: "join", as });
+    }
   });
 
-  it("rejects bad joins", async () => {
-    const m = await makeMember();
+  it("rejects bad joins, and any that name a member (ADR 0002)", () => {
     for (const bad of [
-      { t: "join", member: m, as: "host" },
-      { t: "join", member: { ...m, id: "host" }, as: "player" },
-      { t: "join", member: { ...m, secret: "" }, as: "player" },
-      { t: "join", member: { ...m, name: 5 }, as: "player" },
-      { t: "join", as: "player" },
+      { t: "join", as: "host" },
+      { t: "join" },
+      { t: "join", as: "player", member: { id: "someone-else" } },
+      { t: "join", as: "player", id: "someone-else" },
+      { t: "join", as: "player", name: "Mallory" },
+      { t: "join", as: "player", member: { id: "x", secret: "y", name: "z" } },
     ]) {
       expect(parse(bad)).toBeNull();
     }
@@ -90,16 +79,5 @@ describe("parseV2Url", () => {
 
   it("decodes percent-encoded names and ignores the query", () => {
     expect(parseV2Url("/v2/ga%6De?x=1")).toEqual({ session: "game" });
-  });
-});
-
-describe("verifyMember", () => {
-  it("accepts the client's id scheme and rejects others", async () => {
-    const m = await makeMember();
-    const other = await makeMember();
-    expect(verifyMember(m.id, m.secret)).toBe(true);
-    expect(verifyMember(m.id, other.secret)).toBe(false);
-    expect(verifyMember(m.id, "")).toBe(false);
-    expect(verifyMember("short", m.secret)).toBe(false);
   });
 });

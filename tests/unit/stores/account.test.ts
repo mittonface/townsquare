@@ -1,0 +1,337 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { ref } from "vue";
+import {
+  ApiError,
+  createAccountApi,
+  describeError,
+  waitText,
+  type Fetch,
+} from "@/account/api";
+import { resumeFromShareLink, useAccountStore } from "@/stores/account";
+import { ALICE, fakeAccountApi, type FakeApi } from "../../helpers/account.ts";
+
+// the app's live session, as the store sees it
+const live = vi.hoisted(() => ({
+  mode: "local" as "local" | "remote",
+  leave: null as unknown as ReturnType<typeof vi.fn>,
+}));
+vi.mock("@/game/session.ts", () => ({
+  useSession: () => ({
+    state: ref({ mode: live.mode }),
+    leave: live.leave,
+  }),
+}));
+
+let api: FakeApi;
+const fresh = (options?: Parameters<typeof fakeAccountApi>[0]) => {
+  api = fakeAccountApi(options);
+  setActivePinia(createPinia());
+  return useAccountStore();
+};
+
+beforeEach(() => {
+  live.mode = "local";
+  live.leave = vi.fn(async () => {});
+});
+
+describe("useAccountStore: loading", () => {
+  it("loads the signed-in account from GET /api/me", async () => {
+    const store = fresh({ signedIn: ALICE });
+    expect(store.loaded).toBe(false);
+    await store.load();
+    expect(store).toMatchObject({
+      loaded: true,
+      signedIn: true,
+      available: true,
+      account: ALICE,
+    });
+  });
+
+  it("is signed out when /api/me says 401", async () => {
+    const store = fresh();
+    await store.load();
+    expect(store).toMatchObject({ loaded: true, signedIn: false });
+  });
+
+  it("notes a server without accounts (503): live games are unavailable", async () => {
+    const store = fresh({ unavailable: true });
+    await store.load();
+    expect(store).toMatchObject({ signedIn: false, available: false });
+    expect(await store.ensureSignedIn("host")).toBe(false);
+    expect(store.signInReason).toBeNull();
+  });
+
+  it("never throws, e.g. when the server can't be reached", async () => {
+    const store = fresh();
+    api.failNext("me", new ApiError(0, "network", "offline"));
+    await expect(store.load()).resolves.toBeNull();
+    expect(store).toMatchObject({ loaded: true, available: true });
+  });
+});
+
+describe("useAccountStore: signing in", () => {
+  it("ensureSignedIn resolves at once when signed in", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    expect(await store.ensureSignedIn("join")).toBe(true);
+    expect(store.signInReason).toBeNull();
+  });
+
+  it("opens the form with the reason, and resolves once signed in", async () => {
+    const store = fresh();
+    await store.load();
+    const pending = store.ensureSignedIn("join");
+    expect(store.signInReason).toBe("join");
+    await expect(
+      store.login({ email: ALICE.email, password: "wrong" }),
+    ).rejects.toMatchObject({ code: "invalid_credentials" });
+    expect(store.signInReason).toBe("join"); // still open after a mistake
+    await store.login({ email: ALICE.email, password: "a long password" });
+    expect(await pending).toBe(true);
+    expect(store.signInReason).toBeNull();
+    expect(store.account).toEqual(ALICE);
+  });
+
+  it("resolves false when the form is closed", async () => {
+    const store = fresh();
+    const pending = store.ensureSignedIn("host");
+    store.cancelSignIn();
+    expect(await pending).toBe(false);
+    expect(store.signInReason).toBeNull();
+  });
+
+  it("registers, which signs in", async () => {
+    const store = fresh();
+    const pending = store.ensureSignedIn("host");
+    await store.register({
+      email: "new@example.com",
+      password: "another long password",
+      displayName: "Newt",
+    });
+    expect(await pending).toBe(true);
+    expect(store.account).toMatchObject({ displayName: "Newt" });
+    await expect(
+      store.register({
+        email: "new@example.com",
+        password: "x".repeat(10),
+        displayName: "Again",
+      }),
+    ).rejects.toMatchObject({ code: "email_taken" });
+  });
+});
+
+describe("useAccountStore: account changes", () => {
+  it("changes the display name", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    await store.setDisplayName("Alicia");
+    expect(store.account?.displayName).toBe("Alicia");
+    expect(api.setDisplayName).toHaveBeenCalledWith("Alicia");
+  });
+
+  it("changes the password", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    await expect(
+      store.changePassword({ currentPassword: "nope", newPassword: "x" }),
+    ).rejects.toMatchObject({ status: 403 });
+    await store.changePassword({
+      currentPassword: "a long password",
+      newPassword: "a new long password",
+    });
+  });
+
+  it("signing out leaves a live game with signed_out", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    live.mode = "remote";
+    await store.logout();
+    expect(api.logout).toHaveBeenCalled();
+    expect(store.signedIn).toBe(false);
+    expect(live.leave).toHaveBeenCalledWith("signed_out");
+  });
+
+  it("signing out in the offline grimoire leaves nothing", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    await store.logout();
+    expect(live.leave).not.toHaveBeenCalled();
+  });
+
+  it("stillSignedIn checks the cookie again", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    expect(await store.stillSignedIn()).toBe(true);
+    api.current = null; // signed out elsewhere (a password change)
+    expect(await store.stillSignedIn()).toBe(false);
+    // unreachable: keep trying
+    api.failNext("me", new ApiError(0, "network", "offline"));
+    expect(await store.stillSignedIn()).toBe(true);
+  });
+});
+
+describe("resumeFromShareLink", () => {
+  const session = (pending: { sessionId: string; role: string } | null) => ({
+    pendingFromUrl: vi.fn(() => pending),
+    resumeFromUrl: vi.fn(async () => {}),
+    leave: vi.fn(async () => {}),
+  });
+  type FakeSession = ReturnType<typeof session>;
+  const resume = (store: ReturnType<typeof fresh>, s: FakeSession) =>
+    resumeFromShareLink(store, s as never);
+
+  it("does nothing without a #session", async () => {
+    const store = fresh();
+    const s = session(null);
+    await resume(store, s);
+    expect(s.resumeFromUrl).not.toHaveBeenCalled();
+    expect(store.signInReason).toBeNull();
+  });
+
+  it("joins at once when signed in", async () => {
+    const store = fresh({ signedIn: ALICE });
+    const s = session({ sessionId: "abc", role: "player" });
+    await resume(store, s);
+    expect(s.resumeFromUrl).toHaveBeenCalled();
+  });
+
+  it("asks a signed-out player to sign in, then joins", async () => {
+    const store = fresh();
+    const s = session({ sessionId: "abc", role: "player" });
+    const done = resume(store, s);
+    await vi.waitFor(() => expect(store.signInReason).toBe("join"));
+    expect(s.resumeFromUrl).not.toHaveBeenCalled();
+    await store.login({ email: ALICE.email, password: "a long password" });
+    await done;
+    expect(s.resumeFromUrl).toHaveBeenCalledOnce();
+  });
+
+  it("asks a returning host to sign in to host", async () => {
+    const store = fresh();
+    const s = session({ sessionId: "abc", role: "storyteller" });
+    void resume(store, s);
+    await vi.waitFor(() => expect(store.signInReason).toBe("host"));
+  });
+
+  it("stays in the offline grimoire if the form is closed", async () => {
+    const store = fresh();
+    const s = session({ sessionId: "abc", role: "player" });
+    const done = resume(store, s);
+    await vi.waitFor(() => expect(store.signInReason).toBe("join"));
+    store.cancelSignIn();
+    await done;
+    expect(s.resumeFromUrl).not.toHaveBeenCalled();
+  });
+
+  it("says live games are unavailable on a server without accounts", async () => {
+    const store = fresh({ unavailable: true });
+    const s = session({ sessionId: "abc", role: "player" });
+    await resume(store, s);
+    expect(s.resumeFromUrl).not.toHaveBeenCalled();
+    expect(s.leave).toHaveBeenCalledWith("accounts_unavailable");
+  });
+});
+
+describe("createAccountApi", () => {
+  function fetchReturning(
+    status: number,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) {
+    return vi.fn<Fetch>(async () => ({
+      status,
+      ok: status >= 200 && status < 300,
+      headers: { get: (name: string) => headers[name] ?? null },
+      text: async () => (body === undefined ? "" : JSON.stringify(body)),
+    }));
+  }
+
+  it("sends JSON to the same origin with the cookie", async () => {
+    const fetch = fetchReturning(200, ALICE);
+    const api = createAccountApi({ fetch });
+    expect(await api.login({ email: ALICE.email, password: "pw" })).toEqual(
+      ALICE,
+    );
+    expect(fetch).toHaveBeenCalledWith("/api/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: ALICE.email, password: "pw" }),
+    });
+  });
+
+  it("me() is null on 401, and throws other errors", async () => {
+    expect(
+      await createAccountApi({
+        fetch: fetchReturning(401, { error: "not_logged_in" }),
+      }).me(),
+    ).toBeNull();
+    await expect(
+      createAccountApi({
+        fetch: fetchReturning(503, { error: "accounts_unavailable" }),
+      }).me(),
+    ).rejects.toMatchObject({ code: "accounts_unavailable", status: 503 });
+  });
+
+  it("reads Retry-After and turns a failed fetch into a network error", async () => {
+    const api = createAccountApi({
+      fetch: fetchReturning(
+        429,
+        { error: "too_many_attempts", message: "Too many" },
+        { "Retry-After": "90" },
+      ),
+    });
+    await expect(
+      api.login({ email: "a@b.c", password: "x" }),
+    ).rejects.toMatchObject({ code: "too_many_attempts", retryAfter: 90 });
+    const offline = createAccountApi({
+      fetch: async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    await expect(offline.logout()).rejects.toMatchObject({
+      code: "network",
+      status: 0,
+    });
+  });
+});
+
+describe("describeError", () => {
+  const error = (
+    code: string,
+    message = "",
+    retryAfter: number | null = null,
+  ) => new ApiError(400, code, message, retryAfter);
+
+  it("explains each API error in plain language", () => {
+    expect(describeError(error("invalid_credentials"), "login")).toBe(
+      "That email and password don't match an account.",
+    );
+    expect(describeError(error("invalid_credentials"), "password")).toBe(
+      "Your current password is incorrect.",
+    );
+    expect(describeError(error("too_many_attempts", "", 90))).toBe(
+      "Too many attempts. Try again in 2 minutes.",
+    );
+    expect(describeError(error("too_many_attempts", "", 30))).toBe(
+      "Too many attempts. Try again in 30 seconds.",
+    );
+    expect(describeError(error("email_taken"))).toMatch(/already exists/);
+    expect(describeError(error("accounts_unavailable"))).toMatch(
+      /live games are off/,
+    );
+    expect(describeError(error("network"))).toMatch(/Couldn't reach/);
+    expect(
+      describeError(error("invalid_password", "This password is too common")),
+    ).toBe("This password is too common.");
+    expect(describeError(new Error("boom"))).toMatch(/Something went wrong/);
+  });
+
+  it("rounds waits up", () => {
+    expect(waitText(1)).toBe("1 second");
+    expect(waitText(0.2)).toBe("1 second");
+    expect(waitText(60)).toBe("1 minute");
+    expect(waitText(61)).toBe("2 minutes");
+  });
+});

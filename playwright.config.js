@@ -4,11 +4,16 @@ const { defineConfig, devices } = require("@playwright/test");
 // Ports are overridable so the suite can run next to a normal dev setup.
 const WS_PORT = Number(process.env.E2E_WS_PORT) || 18001;
 const APP_PORT = Number(process.env.E2E_APP_PORT) || 18080;
+// the accounts and live sessions; docker-compose.yml's database by default
+const DATABASE_URL =
+  process.env.E2E_DATABASE_URL ||
+  "postgres://townsquare:townsquare@localhost:55432/townsquare";
 
 /**
  * End-to-end multiplayer tests.
  *
- * Requires the character icons in src/assets/icons (npm run fetch-assets).
+ * Requires the character icons in src/assets/icons (npm run fetch-assets)
+ * and Postgres for accounts: `docker compose up -d db`, or E2E_DATABASE_URL.
  * The app server below builds and previews directly, so a test run never
  * re-clones them.
  */
@@ -37,6 +42,11 @@ module.exports = defineConfig({
         PORT: String(WS_PORT),
         // keep heartbeats from interfering
         PING_INTERVAL: "30000",
+        // live games need accounts, and so Postgres (docker compose up -d db)
+        DATABASE_URL: DATABASE_URL,
+        // tests register from a random X-Forwarded-For each, so they don't
+        // share the per-IP registration limit (tests/e2e/helpers.js)
+        TRUST_PROXY: "1",
       },
       port: WS_PORT,
       reuseExistingServer: !process.env.CI,
@@ -48,8 +58,10 @@ module.exports = defineConfig({
       // a production build served by vite preview: no live reload or error
       // overlay to interfere with tests, and closest to what users run
       command: `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${APP_PORT} --strictPort`,
+      // the app talks to its own origin, as in production: vite preview
+      // proxies /api and /v2 to the game server (vite.config.mjs)
       env: {
-        VITE_WS_URL: `ws://localhost:${WS_PORT}/`,
+        GAME_SERVER_URL: `http://localhost:${WS_PORT}`,
       },
       url: `http://localhost:${APP_PORT}/`,
       reuseExistingServer: !process.env.CI,

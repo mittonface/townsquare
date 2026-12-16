@@ -32,6 +32,7 @@
     <NightOrderModal />
     <VoteHistoryModal />
     <GameStateModal />
+    <AccountModal />
     <Gradients />
     <AppDialog />
     <span id="version">v{{ version }}</span>
@@ -41,7 +42,15 @@
 <script>
 import cssUrl from "./utils/cssUrl";
 import { MAX_SEATS } from "../engine/index.ts";
-import { isStoryteller, mySeat, sendOrToast, useGame } from "./game";
+import { watch } from "vue";
+import {
+  isStoryteller,
+  mySeat,
+  sendOrToast,
+  useGame,
+  useSession,
+} from "./game";
+import { dialog } from "./utils/dialog";
 import { useUiStore } from "./stores/ui";
 import { version } from "../package.json";
 import TownSquare from "./components/TownSquare";
@@ -58,9 +67,21 @@ import NpcModal from "@/components/modals/NpcModal";
 import VoteHistoryModal from "@/components/modals/VoteHistoryModal";
 import GameStateModal from "@/components/modals/GameStateModal";
 import AppDialog from "@/components/AppDialog";
+import AccountModal from "@/components/modals/AccountModal";
+
+/** What to tell the person when a live game ends with an error. */
+export const SESSION_ERRORS = {
+  signed_out: "You were signed out, so you left the live game.",
+  not_storyteller:
+    "This session already has a storyteller. Join it as a player instead.",
+  invalid_session: "That isn't a session name: use 1 to 10 letters or digits.",
+  accounts_unavailable:
+    "Live games are unavailable: this server has no accounts.",
+};
 
 export default {
   components: {
+    AccountModal,
     AppDialog,
     GameStateModal,
     VoteHistoryModal,
@@ -78,6 +99,16 @@ export default {
   },
   setup() {
     const game = useGame();
+    const session = useSession();
+    // a live game that ends with an error says why
+    watch(
+      () => session.state.value.error,
+      (error) => {
+        if (error && SESSION_ERRORS[error]) {
+          dialog.toast(SESSION_ERRORS[error], { type: "error" });
+        }
+      },
+    );
     return {
       ui: useUiStore(),
       view: game.view,

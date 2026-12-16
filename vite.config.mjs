@@ -2,6 +2,15 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { fileURLToPath } from "node:url";
 
+// The game server, which the dev server and `vite preview` proxy /api and /v2
+// to: the app talks to its own origin, as in production (ADR 0002), so the
+// session cookie works without CORS.
+const GAME_SERVER = process.env.GAME_SERVER_URL || "http://localhost:8001";
+const proxy = {
+  "/api": { target: GAME_SERVER },
+  "/v2": { target: GAME_SERVER, ws: true },
+};
+
 export default defineConfig({
   plugins: [
     vue({
@@ -24,8 +33,9 @@ export default defineConfig({
     // existing imports omit the .vue extension
     extensions: [".mjs", ".js", ".ts", ".json", ".vue"],
   },
-  // listen on all interfaces so phones on the LAN can join as players
-  server: { port: 8080, host: true },
+  // listen on all interfaces so phones on the LAN can open the app
+  server: { port: 8080, host: true, proxy },
+  preview: { proxy },
   build: { outDir: "dist" },
   test: {
     environment: "jsdom",

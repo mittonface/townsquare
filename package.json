@@ -15,7 +15,7 @@
     "fetch-assets": "node scripts/fetch-assets.mjs",
     "dev:server": "cross-env NODE_ENV=development node server/index.js",
     "migrate": "node server/db/migrate.js",
-    "serve:local": "cross-env VITE_WS_URL=ws://localhost:8001/ vite",
+    "serve:local": "vite",
     "dev": "vite",
     "preview": "vite preview",
     "update-assets": "node scripts/fetch-assets.mjs --update && node scripts/fetch-assets.mjs",

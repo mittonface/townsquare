@@ -3,8 +3,42 @@
 // keyboard shortcuts, dialogs, share links). The only test hook is the live
 // session indicator's `data-status`, which shows useSession()'s connection
 // state.
+//
+// Live games need an account (ADR 0002): each person gets their own, created
+// through the real accounts API (`createAccount`) in their own browser
+// context, so the context holds its session cookie like a signed-in browser.
 const crypto = require("crypto");
 const { expect } = require("@playwright/test");
+
+const APP_ORIGIN = `http://localhost:${Number(process.env.E2E_APP_PORT) || 18080}`;
+/** Every e2e account's password. */
+const PASSWORD = "e2e correct horse battery";
+
+/**
+ * A random client address for X-Forwarded-For. The e2e server trusts one
+ * proxy (TRUST_PROXY=1), so each registration counts against its own
+ * per-IP limit (5 an hour) instead of everyone's.
+ */
+function randomIp() {
+  const b = crypto.randomBytes(3);
+  return `10.${b[0]}.${b[1]}.${b[2]}`;
+}
+
+/**
+ * Register an account through the app's origin (/api, proxied to the game
+ * server) in `context`, which then holds its session cookie: the browser is
+ * signed in. Resolves to { email, password, displayName, id }.
+ */
+async function createAccount(context, displayName) {
+  const email = `e2e-${crypto.randomBytes(6).toString("hex")}@example.com`;
+  const res = await context.request.post(`${APP_ORIGIN}/api/register`, {
+    data: { email, password: PASSWORD, displayName },
+    headers: { Origin: APP_ORIGIN, "X-Forwarded-For": randomIp() },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  const { id } = await res.json();
+  return { email, password: PASSWORD, displayName, id };
+}
 
 /**
  * A session name that won't collide with other tests or runs. Session names
@@ -19,7 +53,8 @@ function uniqueSessionId() {
 
 /**
  * Open the app in a fresh, isolated browser context (one per person), at
- * `url` (a share link, or "/" by default).
+ * `url` (a share link, or "/" by default), signed in to a new account named
+ * `name` (`name: null` stays signed out). The account is `page.account`.
  *
  * The app uses in-app dialogs (see `answerDialog`). A native browser dialog
  * would be a regression: it is dismissed and recorded in
@@ -27,14 +62,16 @@ function uniqueSessionId() {
  * Uncaught page errors are recorded in `page.pageErrors`, and every text
  * frame the page receives on a WebSocket in `page.wsFrames`.
  */
-async function openPerson(browser, url = "/") {
+async function openPerson(browser, url = "/", { name = "Storyteller" } = {}) {
   // hosting copies the player link to the clipboard
   const context = await browser.newContext({
     permissions: ["clipboard-read", "clipboard-write"],
   });
+  const account = name === null ? null : await createAccount(context, name);
   // keep tests hermetic: only talk to localhost (no analytics, web fonts, ...)
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
   const page = await context.newPage();
+  page.account = account;
   page.nativeDialogs = [];
   page.pageErrors = [];
   page.wsFrames = [];
@@ -144,11 +181,53 @@ async function hostSession(page, sessionId) {
   return link;
 }
 
-/** Player: open the share link in a new browser context and wait to be in. */
-async function joinByLink(browser, link) {
-  const page = await openPerson(browser, link);
+/**
+ * Player: open the share link in a new browser context, signed in as a new
+ * account named `name`, and wait to be in.
+ */
+async function joinByLink(browser, link, name) {
+  const page = await openPerson(browser, link, { name });
   await expectConnected(page, { storyteller: false });
   return page;
+}
+
+/** The sign-in / account form. */
+function accountForm(page) {
+  return page.locator('[data-test="account"]');
+}
+
+/**
+ * Register through the sign-in form, which must be open (e.g. after opening
+ * a share link signed out). The request gets its own X-Forwarded-For, as
+ * createAccount's do, so runs don't share the per-IP registration limit.
+ */
+async function registerInForm(page, displayName) {
+  await page.route("**/api/register", (route) =>
+    route.continue({
+      headers: {
+        ...route.request().headers(),
+        "x-forwarded-for": randomIp(),
+      },
+    }),
+  );
+  const form = accountForm(page);
+  await expect(form).toBeVisible();
+  await form.locator('[data-test="to-register"]').click();
+  const email = `e2e-${crypto.randomBytes(6).toString("hex")}@example.com`;
+  await form.locator('[data-test="email"]').fill(email);
+  await form.locator('[data-test="password"]').fill(PASSWORD);
+  await form.locator('[data-test="display-name"]').fill(displayName);
+  await form.locator('[data-test="account-submit"]').click();
+  await expect(form).toBeHidden();
+  page.account = { email, password: PASSWORD, displayName };
+}
+
+/** Open the account settings from the menu's Live Session tab. */
+async function openAccountSettings(page) {
+  const menu = await openMenu(page, "broadcast-tower");
+  await menu.locator('[data-test="account-menu"]').click();
+  await expect(accountForm(page)).toBeVisible();
+  return accountForm(page);
 }
 
 /** Reload the page and wait for the live session to resume. */
@@ -224,6 +303,11 @@ function receivedViews(page) {
 }
 
 module.exports = {
+  PASSWORD,
+  createAccount,
+  accountForm,
+  registerInForm,
+  openAccountSettings,
   uniqueSessionId,
   openPerson,
   appDialog,

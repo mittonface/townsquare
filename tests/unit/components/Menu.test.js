@@ -3,6 +3,8 @@ import { nextTick, ref } from "vue";
 import Menu from "@/components/Menu.vue";
 import { dialog, state as dialogs } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
+import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
+import { useAccountStore } from "@/stores/account";
 
 // The live session is another agent's work: Menu codes against the contract.
 const live = vi.hoisted(() => ({
@@ -40,8 +42,13 @@ beforeEach(() => {
   live.shareUrl = vi.fn(() => null);
 });
 
-const mountMenu = (options = {}) =>
-  mountWithGame(Menu, { state: seatedGame(), ...options });
+/** The menu, signed in to an account unless `signedIn: false`. */
+const mountMenu = ({ signedIn = true, ...options } = {}) => {
+  fakeAccountApi({ signedIn: signedIn ? ALICE : null });
+  const mounted = mountWithGame(Menu, { state: seatedGame(), ...options });
+  if (signedIn) signIn();
+  return { ...mounted, account: useAccountStore() };
+};
 
 const item = (wrapper, text) =>
   wrapper.findAll("li").find((li) => li.text().includes(text));
@@ -249,6 +256,90 @@ describe("Menu: characters tab", () => {
       bluffs: [],
       notes: "suspicious",
     });
+  });
+});
+
+describe("Menu: accounts gate live games", () => {
+  it("asks a signed-out storyteller to sign in before hosting, then hosts", async () => {
+    const prompt = vi.spyOn(dialog, "prompt").mockResolvedValue("mygame");
+    live.shareUrl.mockReturnValue("https://x.test/#mygame");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
+    const { wrapper, account } = mountMenu({ signedIn: false });
+    const hosting = wrapper.vm.hostSession();
+    await nextTick();
+    expect(account.signInReason).toBe("host");
+    expect(prompt).not.toHaveBeenCalled();
+    await account.login({ email: ALICE.email, password: "a long password" });
+    await hosting;
+    expect(live.host).toHaveBeenCalledWith("mygame");
+  });
+
+  it("doesn't host or join when the sign-in form is closed", async () => {
+    const prompt = vi.spyOn(dialog, "prompt").mockResolvedValue("mygame");
+    const { wrapper, account } = mountMenu({ signedIn: false });
+    const hosting = wrapper.vm.hostSession();
+    await nextTick();
+    account.cancelSignIn();
+    await hosting;
+    const joining = wrapper.vm.joinSession();
+    await nextTick();
+    expect(account.signInReason).toBe("join");
+    account.cancelSignIn();
+    await joining;
+    expect(prompt).not.toHaveBeenCalled();
+    expect(live.host).not.toHaveBeenCalled();
+    expect(live.join).not.toHaveBeenCalled();
+  });
+
+  it("asks a signed-out player to sign in before joining, then joins", async () => {
+    vi.spyOn(dialog, "prompt").mockResolvedValue("abc");
+    const { wrapper, account } = mountMenu({ signedIn: false });
+    const joining = wrapper.vm.joinSession();
+    await nextTick();
+    expect(account.signInReason).toBe("join");
+    await account.register({
+      email: "pat@example.com",
+      password: "a long password",
+      displayName: "Pat",
+    });
+    await joining;
+    expect(live.join).toHaveBeenCalledWith("abc");
+  });
+
+  it("says live games are unavailable on a server without accounts", async () => {
+    const prompt = vi.spyOn(dialog, "prompt");
+    const { wrapper, account } = mountMenu({ signedIn: false });
+    account.available = false;
+    wrapper.vm.tab = "session";
+    await nextTick();
+    expect(wrapper.text()).toContain("Live games are unavailable");
+    expect(item(wrapper, "Host (Storyteller)")).toBeUndefined();
+    await wrapper.vm.hostSession();
+    expect(prompt).not.toHaveBeenCalled();
+    expect(dialogs.toasts.map((t) => t.message)).toContain(
+      "Live games are unavailable: this server has no accounts.",
+    );
+  });
+
+  it("shows who is signed in, and signs out", async () => {
+    const { wrapper, account } = mountMenu();
+    wrapper.vm.tab = "session";
+    await nextTick();
+    expect(item(wrapper, "Signed in as").text()).toContain("Alice");
+    await clickItem(wrapper, "session", "Sign Out");
+    expect(account.signedIn).toBe(false);
+    expect(dialogs.toasts.map((t) => t.message)).toContain("Signed out");
+    expect(item(wrapper, "Sign In / Register")).toBeTruthy();
+  });
+
+  it("signing out of a live game leaves it with signed_out", async () => {
+    live.state = ref({ ...localSession(), mode: "remote", sessionId: "abc" });
+    const { wrapper } = mountMenu();
+    await clickItem(wrapper, "session", "Sign Out");
+    expect(live.leave).toHaveBeenCalledWith("signed_out");
   });
 });
 
