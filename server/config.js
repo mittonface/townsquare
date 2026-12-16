@@ -36,6 +36,7 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     port: number(env.PORT, 8001, "PORT"),
     tls,
     pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
+    metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
   };
 }
 

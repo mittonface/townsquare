@@ -18,6 +18,15 @@ const consoleLogger = {
 
 function noop() {}
 
+/** Constant-time check of an "Authorization: Bearer <token>" header. */
+function isAuthorized(header, token) {
+  const digest = (value) => crypto.createHash("sha256").update(value).digest();
+  return crypto.timingSafeEqual(
+    digest(String(header || "")),
+    digest(`Bearer ${token}`),
+  );
+}
+
 /**
  * Create and start the live session server.
  *
@@ -25,6 +34,8 @@ function noop() {}
  * @param {number} [options.port=8001] port to listen on; 0 picks a free one
  * @param {{cert, key}} [options.tls] serve wss:// with these; plain ws:// if unset
  * @param {number} [options.pingInterval=30000] heartbeat interval in ms
+ * @param {{token: string}} [options.metrics] serve Prometheus metrics at
+ *   /metrics to requests with "Authorization: Bearer <token>"; off if unset
  * @param {object} [options.logger] { info, error }
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
@@ -77,25 +88,6 @@ async function createServer(options = {}) {
       registers: [register],
       collect() {
         this.set(Object.keys(channels).length);
-      },
-    }),
-    channels_list: new client.Gauge({
-      name: "channel_players",
-      help: "Players in each channel",
-      labelNames: ["name"],
-      registers: [register],
-      collect() {
-        for (let channel in channels) {
-          this.set(
-            { name: channel },
-            channels[channel].filter(
-              (ws) =>
-                ws &&
-                (ws.readyState === WebSocket.OPEN ||
-                  ws.readyState === WebSocket.CONNECTING),
-            ).length,
-          );
-        }
       },
     }),
     messages_incoming: new client.Counter({
@@ -315,13 +307,13 @@ async function createServer(options = {}) {
               ws.readyState === WebSocket.CONNECTING),
         )
       ) {
-        metrics.channels_list.remove({ name: channel });
         delete channels[channel];
       }
     }
   }, pingInterval);
 
-  // HTTP endpoints
+  // HTTP endpoints: /healthz, and /metrics when a token is configured
+  const metricsToken = options.metrics && options.metrics.token;
   server.on("request", (req, res) => {
     const { pathname } = new URL(req.url, "http://localhost/");
     if (pathname === "/healthz") {
@@ -330,10 +322,28 @@ async function createServer(options = {}) {
       res.end(
         JSON.stringify({ status: shuttingDown ? "shutting down" : "ok" }),
       );
-      return;
+    } else if (pathname === "/metrics" && metricsToken) {
+      if (!isAuthorized(req.headers.authorization, metricsToken)) {
+        res.statusCode = 401;
+        res.setHeader("WWW-Authenticate", "Bearer");
+        res.end();
+        return;
+      }
+      register.metrics().then(
+        (out) => {
+          res.setHeader("Content-Type", register.contentType);
+          res.end(out);
+        },
+        (error) => {
+          logger.error("collecting metrics failed", error);
+          res.statusCode = 500;
+          res.end();
+        },
+      );
+    } else {
+      res.statusCode = 404;
+      res.end();
     }
-    res.setHeader("Content-Type", register.contentType);
-    register.metrics().then((out) => res.end(out));
   });
 
   await new Promise((resolve, reject) => {

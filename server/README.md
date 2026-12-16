@@ -44,10 +44,14 @@ once a new instance is up.
 | `TLS_KEY`       | Let's Encrypt path (none in development) | Private key file                                              |
 | `NODE_ENV`      |                                          | `development` serves plain `ws://` when no certificate is set |
 | `PING_INTERVAL` | `30000`                                  | Heartbeat interval in ms; sockets that miss one are dropped   |
+| `METRICS_TOKEN` | unset (metrics off)                      | Bearer token for `/metrics`                                   |
 
 ### HTTP endpoints
 
 - `GET /healthz`: `200 {"status":"ok"}`, or `503` while shutting down.
+- `GET /metrics`: Prometheus metrics, only when `METRICS_TOKEN` is set, and
+  only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise).
+- Everything else: 404.
 
 ### Using it from code
 
