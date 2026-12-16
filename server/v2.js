@@ -29,7 +29,10 @@ const MAX_TIMEOUT = 2 ** 31 - 1; // setTimeout's limit (about 24.8 days)
  * @param {() => number} [options.now]
  */
 function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
-  /** session id -> { id, state, sockets, voteTimer, expiryTimer, expiresAt, saving } */
+  /**
+   * session id -> { id, state, version, sockets, voteTimer, expiryTimer,
+   * expiresAt, saving }. `version` is the store version of the last write.
+   */
   const live = new Map();
   const loading = new Map();
   let closed = false;
@@ -48,10 +51,11 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
 
   // ------------------------------------------------------------- sessions
 
-  function newSession(id, state) {
+  function newSession(id, state, version = 0) {
     const session = {
       id,
       state,
+      version,
       sockets: new Set(),
       voteTimer: null,
       expiryTimer: null,
@@ -70,7 +74,7 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
         (record) => {
           loading.delete(id);
           if (live.has(id) || !record) return live.get(id);
-          const session = newSession(id, record.state);
+          const session = newSession(id, record.state, record.version);
           // nobody is connected to a session that was just loaded
           for (const member of Object.values(session.state.members)) {
             if (member.connected) {
@@ -100,11 +104,28 @@ function createHub({ store, sessionTtl, logger, count, now = Date.now }) {
   }
 
   function persist(session) {
-    const record = { state: session.state, expiresAt: session.expiresAt };
+    session.version += 1;
+    const record = {
+      state: session.state,
+      expiresAt: session.expiresAt,
+      version: session.version,
+    };
     session.saving = session.saving
       .then(() => store.set(session.id, record))
       .catch((error) => {
-        logger.error("saving session failed", { session: session.id, error });
+        if (error.code === "version_conflict") {
+          // someone else (another server process) wrote a newer state; theirs
+          // is kept
+          logger.warn("stale session write rejected", {
+            session: session.id,
+            version: record.version,
+          });
+        } else {
+          logger.error("saving session failed", {
+            session: session.id,
+            error,
+          });
+        }
       });
   }
 
