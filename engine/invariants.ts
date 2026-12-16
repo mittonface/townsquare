@@ -149,6 +149,17 @@ export function checkInvariants(state: GameState): string[] {
       check(typeof done === "boolean", `night progress ${seat}/${role}`);
     }
   }
+  for (const [i, r] of grimoire.voteHistory.entries()) {
+    const what = `vote record ${i}`;
+    check(
+      r.voterMembers.length === r.voters.length,
+      `${what} has a member for every vote`,
+    );
+    for (const m of [r.nominatorMember, r.nomineeMember, ...r.voterMembers]) {
+      check(m === null || isId(m), `${what} has member id ${m}`);
+    }
+    check(Number.isInteger(r.day) && r.day >= 0, `${what} day`);
+  }
   check(grimoire.bluffs.length === 3, "there are exactly three bluffs");
   for (const bluff of grimoire.bluffs) {
     check(bluff === null || isId(bluff), `bluff ${bluff}`);

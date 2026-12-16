@@ -168,8 +168,13 @@ export interface VoteRecord {
   nominee: SeatId;
   nominatorName: string; // names as they were when the nomination ended
   nomineeName: string;
+  /** Who sat in the seats when the nomination ended (null: nobody), so history survives reseating. */
+  nominatorMember: MemberId | null;
+  nomineeMember: MemberId | null;
+  day: number; // the phase number the nomination was made in
   votes: Record<SeatId, 0 | 1 | 2>; // counted seats only
   voters: string[]; // names of those who voted, once per vote
+  voterMembers: (MemberId | null)[]; // the members behind `voters`, same order
   count: number;
   majority: number;
   kind: "execution" | "exile";

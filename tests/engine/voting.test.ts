@@ -282,14 +282,58 @@ describe("ending a nomination", () => {
         nominee: "s2",
         nominatorName: "Alicia",
         nomineeName: "Bob",
+        nominatorMember: "p1",
+        nomineeMember: "p2",
+        day: 0,
         votes: { s1: 1, s2: 0, s3: 1 },
         voters: ["Cara", "Alicia"], // voting order: s3, s4, s1, s2
+        voterMembers: ["p3", "p1"],
         count: 2,
         majority: 2, // four living seats
         kind: "execution",
         secret: false,
       },
     ]);
+  });
+
+  it("records who sat where, so history survives reseating, and the phase number", () => {
+    let s = must(nominated(), as("p1"), { type: "vote", seat: "s1", value: 1 });
+    s = must(finish(s), st, { type: "endNomination", at: 5 });
+    s = must(s, st, { type: "setPhase", time: "night" });
+    s = must(s, st, { type: "setPhase", time: "day" });
+    s = must(s, st, { type: "nominate", nominator: "s2", nominee: "s3" });
+    s = must(s, as("p2"), { type: "vote", seat: "s2", value: 1 });
+    s = must(finish(s), st, { type: "endNomination" });
+    // p1 leaves their seat after both votes
+    s = must(s, as("p1"), { type: "claimSeat", seat: null });
+    const [first, second] = s.grimoire.voteHistory;
+    expect(first).toMatchObject({
+      nominatorMember: "p1",
+      nomineeMember: "p2",
+      voterMembers: ["p1"],
+      day: 0,
+    });
+    expect(second).toMatchObject({
+      nominatorMember: "p2",
+      nomineeMember: "p3",
+      voterMembers: ["p2"],
+      day: 1,
+    });
+  });
+
+  it("records null for a seat nobody sat in", () => {
+    let s = must(seatedGame(), st, {
+      type: "nominate",
+      nominator: "s4",
+      nominee: "s2",
+    });
+    s = must(s, st, { type: "vote", seat: "s4", value: 1 });
+    s = must(finish(s), st, { type: "endNomination" });
+    expect(s.grimoire.voteHistory[0]).toMatchObject({
+      nominatorMember: null,
+      nomineeMember: "p2",
+      voterMembers: [null],
+    });
   });
 
   it("halves only the living for an execution, everyone for an exile", () => {
