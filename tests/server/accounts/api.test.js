@@ -178,7 +178,7 @@ describeDb("accounts API", () => {
       expect(anonymous.status).toBe(401);
     });
 
-    it("changes the password and revokes every other session", async () => {
+    it("changes the password, rotates this session and revokes every other one", async () => {
       const { email, token, account } = await register(server);
       const other = tokenOf(
         await api("POST", "/api/login", {
@@ -191,7 +191,13 @@ describeDb("accounts API", () => {
         cookie: token,
       });
       expect(res.status).toBe(204);
-      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(200);
+      // this device has a new token; the old one is gone like the others
+      const rotated = tokenOf(res);
+      expect(rotated).not.toBe(token);
+      expect((await api("GET", "/api/me", { cookie: rotated })).status).toBe(
+        200,
+      );
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
       expect((await api("GET", "/api/me", { cookie: other })).status).toBe(401);
       expect(await sessionsOf(account.id)).toHaveLength(1);
 

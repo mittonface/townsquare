@@ -98,8 +98,9 @@ function createAccountStore(pool, now = Date.now) {
     },
 
     /**
-     * Store a new password hash. With `keepToken`, every auth session of the
-     * account except that one is deleted; without, all of them. Resolves to
+     * Store a new password hash. With `keepToken` (the new token a password
+     * change gives the device), every auth session of the account except
+     * that one is deleted; without, all of them. Resolves to
      * the revoked sessions' keys (`sessionKey`), so their sockets can be
      * closed.
      */

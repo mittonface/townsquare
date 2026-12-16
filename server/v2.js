@@ -530,6 +530,15 @@ function createHub({
       }
     },
 
+    /** Move the sockets of auth session `from` to its replacement `to`. */
+    moveSession(from, to) {
+      for (const ws of byAuthSession.get(from) ?? []) {
+        unindex(byAuthSession, from, ws);
+        ws.sessionKey = to;
+        index(byAuthSession, to, ws);
+      }
+    },
+
     /** The auth sessions (sessionKey values) with an open socket. */
     authSessionKeys() {
       return [...byAuthSession.keys()];

@@ -356,6 +356,38 @@ describeDb("the periodic auth session check", () => {
     await keptSocket.close();
   });
 
+  it("a password change gives this device a new token: the old one is 401, its socket stays", async () => {
+    const { token } = await register(server);
+    const socket = await server.connect("chk3", { cookie: cookie(token) });
+    const res = await server.api("POST", "/api/me/password", {
+      cookie: token,
+      body: {
+        currentPassword: PASSWORD,
+        newPassword: "a different long passphrase",
+      },
+      ip: randomIp(),
+    });
+    expect(res.status).toBe(204);
+    const fresh = tokenOf(res);
+    expect(fresh).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(fresh).not.toBe(token);
+    expect((await server.api("GET", "/api/me", { cookie: token })).status).toBe(
+      401,
+    );
+    expect((await server.api("GET", "/api/me", { cookie: fresh })).status).toBe(
+      200,
+    );
+    await expect(
+      server.connect("chk3", { cookie: cookie(token) }),
+    ).rejects.toThrow(/401/);
+    // this tab's socket moved to the new auth session: the periodic check
+    // keeps it, and a logout with the new token closes it
+    await delay(200);
+    expect(await pong(socket)).toEqual({ t: "pong" });
+    await server.api("POST", "/api/logout", { cookie: fresh });
+    expect((await socket.closed).code).toBe(4002);
+  });
+
   it("closes the socket of an auth session that expired while open", async () => {
     const { token } = await register(server);
     const socket = await server.connect("chk2", { cookie: cookie(token) });

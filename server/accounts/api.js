@@ -32,6 +32,11 @@ const NO_EVENTS = {
   /** These auth sessions (sessionKey values) ended: close their sockets. */
   sessionsRevoked() {},
   /**
+   * An auth session was replaced by a new one on the same device (password
+   * change): its sockets now belong to the new one (`from`, `to` keys).
+   */
+  sessionRotated() {},
+  /**
    * The account was deleted (`{ id, sessionKeys }`): close its sockets and
    * remove its member from its live games. May return a promise, which the
    * response waits for.
@@ -636,11 +641,27 @@ function createAccountsApi({
         }
 
         const passwordHash = await hasher.hash(fresh);
+        // this device gets a new token, so whoever may have copied the old
+        // one loses it too. Its sockets move to the new auth session first,
+        // while both exist, so the periodic check never sees them orphaned.
+        const rotated = await store.createSession(
+          account.id,
+          req.headers["user-agent"],
+        );
+        events.sessionRotated(sessionKey(token), sessionKey(rotated));
         const revoked = await store.setPassword(account.id, passwordHash, {
-          keepToken: token,
+          keepToken: rotated,
         });
+        res.setHeader(
+          "Set-Cookie",
+          sessionCookie(req, rotated, SESSION_LIFETIME),
+        );
         // the other devices are signed out, and leave their live games
-        events.sessionsRevoked(revoked, "Password changed");
+        const old = sessionKey(token);
+        events.sessionsRevoked(
+          revoked.filter((key) => key !== old),
+          "Password changed",
+        );
         logger.info("password changed", { revoked: revoked.length });
         send(res, 204);
       },

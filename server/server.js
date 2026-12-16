@@ -161,6 +161,7 @@ async function createServer(options = {}) {
         events: {
           displayNameChanged: (account) => hub.renameAccount(account),
           sessionsRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+          sessionRotated: (from, to) => hub.moveSession(from, to),
           accountDeleted: (deleted) => removeDeletedAccount(deleted),
         },
       })
