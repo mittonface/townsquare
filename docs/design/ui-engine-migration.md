@@ -316,24 +316,24 @@ see [Gaps](#gaps).
 
 Old behaviour with no engine command, or a command that doesn't quite match. Each needs an engine
 change (four files, see [engine/README.md](../../engine/README.md#adding-a-command)) before the
-component that uses it can drop Vuex. Until then, use the workaround or keep the old path marked
-`// GAP: <command>`.
+component that uses it can drop Vuex. All gaps below are **done**: the engine commands exist and
+the components use them (no `// GAP:` markers are left).
 
-| # | Old behaviour | Where | Suggested engine change | Workaround until then |
+| # | Old behaviour | Where | Engine change | Workaround (removed) |
 | --- | --- | --- | --- | --- |
-| 1 | Clear vote history | Menu (new session), VoteHistoryModal | `clearVoteHistory` (storyteller) | keep the button on Vuex |
-| 2 | Vote history time column (`timestamp`) | VoteHistoryModal | `endNomination { at?: number }`: the host passes `Date.now()` (the engine can't read the clock), stored on `VoteRecord` | drop the column |
-| 3 | History recorded only votes that ran to the end; closing early recorded nothing | Vote `finish` | `endNomination { record: boolean }` (or a separate `cancelNomination`) | every close is recorded |
-| 4 | Ghost vote rule: a dead seat that used its ghost vote can't vote unless it's an exile (`canVote` in Vote.vue) | Vote | `vote` rejects it for non-storytellers | Vote hides the buttons (UI only) |
-| 5 | Storyteller frees a claimed seat (`updatePlayer('id', '')`) | Player | `unseat { seat }` (storyteller; the member stays) | none: keep the menu item on Vuex |
-| 6 | Add a named seat in one step | Menu, App [A] | `addSeat { label?: string }` | `addSeat` then `setSeatLabel` on the last seat (App does this) |
-| 7 | Set a role and alignment in one step | RoleModal | `assignRole { alignment?: Alignment }` | `assignRole` then `setAlignment` |
-| 8 | Lower every hand | Menu `lowerHands` | `lowerHands` (storyteller) | `raiseHand { raised: false }` per raised seat |
-| 9 | Nightfall takes the nominee off the block | Menu `toggleNight` | `setPhase` to night sets `markedSeat = null` | `setPhase` then `markSeat { seat: null }` (App does this) |
-| 10 | Turning two votes off clears every seat's `hasTwoVotes` | Menu `setTwoVotes` | `setSetting twoVotesEnabled false` clears them | `setTwoVotes false` per seat |
-| 11 | Clearing players also reset the bluffs | Menu `clearPlayers` | `clearSeats` resets `grimoire.bluffs` (it already clears roles) | `setBluff null` × 3 |
-| 12 | Game state export/import (GameStateModal; #14) | GameStateModal | `importGame { script, seats, grimoire }` (storyteller), validated like `loadScript`. Export can be built from the view | local only: add a `LocalGameClient.replaceState(state)` host method (not on `GameClient`), validated with `isGameState` |
-| 13 | Players' own grimoire notes: alignment on others' tokens and their "other characters" (bluff) slots | Player, RoleModal, TownSquare | add `alignments: Record<SeatId, Alignment>` and `bluffs: RoleId[]` to the plaintext `Notebook` | none: notes stay unconverted |
+| 1 | Clear vote history | Menu (new session), VoteHistoryModal | `clearVoteHistory` (storyteller) | done: `clearVoteHistory`. Works locally and live. Menu no longer clears it on hosting |
+| 2 | Vote history time column (`timestamp`) | VoteHistoryModal | `endNomination { at?: number }`: the host passes `Date.now()` (the engine can't read the clock), stored on `VoteRecord` | done: `endNomination { at }`; Vote passes `Date.now()`, the modal shows the time from `VoteRecord.at` |
+| 3 | History recorded only votes that ran to the end; closing early recorded nothing | Vote `finish` | `endNomination { record: boolean }` (or a separate `cancelNomination`) | done: `endNomination { record }`: closing records only finished votes by default |
+| 4 | Ghost vote rule: a dead seat that used its ghost vote can't vote unless it's an exile (`canVote` in Vote.vue) | Vote | `vote` rejects it for non-storytellers | done: the engine rejects it in `vote`; `canIVote` only decides what to show |
+| 5 | Storyteller frees a claimed seat (`updatePlayer('id', '')`) | Player | `unseat { seat }` (storyteller; the member stays) | done: `unseat`, "Empty Seat" in the Player menu |
+| 6 | Add a named seat in one step | Menu, App [A] | `addSeat { label?: string }` | done: `addSeat { label }`, one command |
+| 7 | Set a role and alignment in one step | RoleModal | `assignRole { alignment?: Alignment }` | done: `assignRole { alignment }`, one command |
+| 8 | Lower every hand | Menu `lowerHands` | `lowerHands` (storyteller) | done: `lowerHands` |
+| 9 | Nightfall takes the nominee off the block | Menu `toggleNight` | `setPhase` to night sets `markedSeat = null` | done: nightfall clears `markedSeat`; Menu sends only `setPhase` |
+| 10 | Turning two votes off clears every seat's `hasTwoVotes` | Menu `setTwoVotes` | `setSetting twoVotesEnabled false` clears them | done: the engine clears every `hasTwoVotes`; Menu sends only `setSetting` |
+| 11 | Clearing players also reset the bluffs | Menu `clearPlayers` | `clearSeats` resets `grimoire.bluffs` (it already clears roles) | done: `clearSeats` resets the bluffs |
+| 12 | Game state export/import (GameStateModal; #14) | GameStateModal | `importGame { script, seats, grimoire }` (storyteller), validated like `loadScript`. Export can be built from the view | done: `importGame` / `exportGame` (`gameToJson`, `importGameJson`); `replaceState` is gone. Hosting seeds the live game with `importGame(exportGame(local))` |
+| 13 | Players' own grimoire notes: alignment on others' tokens and their "other characters" (bluff) slots | Player, RoleModal, TownSquare | add `alignments: Record<SeatId, Alignment>` and `bluffs: RoleId[]` to the plaintext `Notebook` | done: `alignments` and `bluffs` in the plaintext notebook: TownSquare, Player, RoleModal and ReminderModal use them |
 | 14 | Day and night length analytics (`analyticsPlugin`: `day_end`, `night_end`) | analytics.js | `setPhase` emits an `analytics` effect `{ event: "phase_change", params: { time, nightNumber, playerCount, edition } }`; the host adds the duration from its own clock | none: the events stop |
 | 15 | Robust input: `setPronouns`, `setSeatLabel`, `setMyName`, `setMemberName` call `.trim()` on the payload and crash on a non-string (the local client turns it into an error; the server must not crash) | engine slices | validate `typeof === "string"` and `reject` | n/a (affects the server) |
 | 16 | Reminder token data (`{ role, team, edition, image, imageAlt, name }` stored on the player) | Player, ReminderModal | none: the engine stores `{ roleId, text }`; Good/Evil/custom notes use `roleId: "good" \| "evil" \| "custom"` | `reminderToken(view, reminder)` builds the UI object |

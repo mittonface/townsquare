@@ -24,7 +24,7 @@
 
 <script>
 import Modal from "./Modal";
-import { exportGame, importGame, isStoryteller, useGame } from "../../game";
+import { gameToJson, importGameJson, isStoryteller, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
 
 export default {
@@ -37,7 +37,7 @@ export default {
   },
   computed: {
     gamestate() {
-      return exportGame(this.view);
+      return gameToJson(this.view);
     },
     isStoryteller() {
       return isStoryteller(this.view);
@@ -52,10 +52,12 @@ export default {
     copy() {
       navigator.clipboard.writeText(this.input || this.gamestate);
     },
-    load() {
+    async load() {
       if (!this.isStoryteller) return;
-      // GAP: importGame (local only: replays commands, then replaceState)
-      const result = importGame(this.game, this.input || this.gamestate);
+      const result = await importGameJson(
+        this.game,
+        this.input || this.gamestate,
+      );
       if (!result.ok) {
         this.$dialog.alert("Unable to load the game state: " + result.error);
         return;

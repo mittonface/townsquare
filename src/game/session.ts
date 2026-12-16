@@ -9,7 +9,7 @@
  * `useSession()`.
  */
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
-import type { GameView } from "../../engine/index.ts";
+import { exportGame, type GameView } from "../../engine/index.ts";
 import type { GameClient } from "./client.ts";
 import { loadIdentity, type Identity } from "./identity.ts";
 import type { StorageLike } from "./localClient.ts";
@@ -225,9 +225,9 @@ export function createSession(options: SessionOptions): Session {
       return;
     }
     close(null);
-    // GAP: importGame. The server starts every session with an empty game,
-    // so the local grimoire isn't uploaded yet. It stays saved in the
-    // LocalGameClient and comes back on leave().
+    // the offline grimoire, to seed a new live game with (it stays saved in
+    // the LocalGameClient either way and comes back on leave())
+    const local = game.view.value;
     const client = new RemoteGameClient({
       ...options.remote,
       url: options.url,
@@ -247,7 +247,27 @@ export function createSession(options: SessionOptions): Session {
       { flush: "sync" },
     );
     await client.ready;
-    if (client.connection.value.status === "closed") ended(client);
+    if (client.connection.value.status === "closed") return ended(client);
+    // not awaited: host() resolves once connected; the import is sent first
+    if (as === "storyteller") void seed(client, local);
+  }
+
+  /**
+   * The server starts every session with an empty game. A host who arrives at
+   * one (no seats yet) brings their local grimoire along: its script, seats
+   * and grimoire (not the vote history). A game already under way is left
+   * alone, e.g. when the host reloads the page.
+   */
+  async function seed(client: RemoteGameClient, local: GameView) {
+    const live = client.view.value;
+    if (!local.grimoire || !live.grimoire || live.public.seats.length) return;
+    const result = await client.send({
+      type: "importGame",
+      ...exportGame(local),
+    });
+    if (!result.ok) {
+      console.warn("Couldn't seed the live game from the grimoire", result);
+    }
   }
 
   return {

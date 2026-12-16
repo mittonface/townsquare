@@ -103,6 +103,47 @@ describe("browser client against the /v2 server", () => {
     expect(st.session.shareUrl()).toBe("http://localhost:8080/#game1");
   });
 
+  it("hosting seeds the live game from the local grimoire, once", async () => {
+    const st = browser();
+    await st.local.send({ type: "setEdition", editionId: "bmr" });
+    await st.local.send({ type: "addSeats", count: 3 });
+    const [first] = st.local.view.value.public.seats;
+    await st.local.send({ type: "assignRole", seat: first, roleId: "imp" });
+    await st.local.send({ type: "setBluff", index: 1, roleId: "chef" });
+    await st.session.host("game1");
+
+    const live = await viewWhere(st, (v) => v.public.seats.length === 3);
+    expect(live.public.script.edition.id).toBe("bmr");
+    expect(live.public.seats).toEqual(st.local.view.value.public.seats);
+    expect(live.grimoire.roles[first].roleId).toBe("imp");
+    expect(live.grimoire.bluffs[1]).toBe("chef");
+
+    // a player sees the seats, but nothing of the grimoire
+    const p = browser();
+    await p.session.join("game1", "player", { name: "Pat" });
+    await viewWhere(p, (v) => v.public.seats.length === 3);
+    expect(p.game.view.value.grimoire).toBeNull();
+
+    // coming back to a game already under way doesn't overwrite it
+    await must(st, { type: "addSeats", count: 1 });
+    await st.local.send({ type: "clearSeats" });
+    await st.session.leave();
+    await st.session.host("game1");
+    await delay(100);
+    expect(st.game.view.value.public.seats).toHaveLength(4);
+  });
+
+  it("clears the vote history in a live game", async () => {
+    const { st, seatA, seatB } = await seated();
+    await must(st, { type: "nominate", nominator: seatA, nominee: seatB });
+    await must(st, { type: "startVote", countdown: false });
+    await must(st, { type: "stopVote" });
+    await must(st, { type: "endNomination", record: true, at: Date.now() });
+    expect(st.game.view.value.grimoire.voteHistory).toHaveLength(1);
+    await must(st, { type: "clearVoteHistory" });
+    expect(st.game.view.value.grimoire.voteHistory).toEqual([]);
+  });
+
   it("a player joins from the share link and the storyteller sees them", async () => {
     const st = browser();
     await st.session.host("game1");
@@ -198,7 +239,7 @@ describe("browser client against the /v2 server", () => {
     const st = browser();
     await st.local.send({ type: "addSeats", count: 4 });
     await st.session.host("game1");
-    expect(st.game.view.value.public.seats).toHaveLength(0); // GAP: importGame
+    await viewWhere(st, (v) => v.public.seats.length === 4);
     await st.session.leave();
     expect(st.game.active).toBe(st.local);
     expect(st.game.view.value.public.seats).toHaveLength(4);

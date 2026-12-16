@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
 import GameStateModal from "@/components/modals/GameStateModal.vue";
 import VoteHistoryModal from "@/components/modals/VoteHistoryModal.vue";
 import { state as dialogs } from "@/utils/dialog";
-import { exportGame, importGame } from "@/game";
+import { gameToJson, importGameJson } from "@/game";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 
 const st = (state, command) => must(state, as("st"), command);
@@ -18,7 +19,10 @@ const withHistory = () => {
   for (let i = 0; i < 5; i++) {
     state = must(state, { kind: "system" }, { type: "tickVote" });
   }
-  return st(state, { type: "endNomination" });
+  return st(state, {
+    type: "endNomination",
+    at: new Date(2024, 0, 1, 9, 5).getTime(),
+  });
 };
 
 describe("VoteHistoryModal", () => {
@@ -37,12 +41,13 @@ describe("VoteHistoryModal", () => {
     ui.toggleModal("voteHistory");
     await nextTick();
     const cells = wrapper.findAll("tbody tr td").map((td) => td.text());
-    expect(cells[0]).toBe("Alice");
-    expect(cells[1]).toBe("Bob");
-    expect(cells[2]).toBe("execution");
-    expect(cells[3]).toBe("2");
+    expect(cells[0]).toBe("09:05");
+    expect(cells[1]).toBe("Alice");
+    expect(cells[2]).toBe("Bob");
+    expect(cells[3]).toBe("execution");
     expect(cells[4]).toBe("2");
-    expect(cells[5]).toBe("Cara, Alice");
+    expect(cells[5]).toBe("2");
+    expect(cells[6]).toBe("Cara, Alice");
   });
 
   it("marks a secret vote and an exile", async () => {
@@ -90,43 +95,44 @@ describe("GameStateModal", () => {
     return mounted;
   };
 
-  it("exports the game from the view", async () => {
+  it("exports the game from the view with the engine's exportGame", async () => {
     let state = st(seatedGame(), {
       type: "assignRole",
       seat: "s1",
       roleId: "imp",
+      alignment: 2,
     });
     state = st(state, { type: "setDead", seat: "s2", isDead: true });
     const { wrapper } = await open({ state });
     const json = JSON.parse(wrapper.find("textarea").element.value);
-    expect(json.edition).toEqual({ id: state.public.script.edition.id });
-    expect(json.roles).toBe("");
-    expect(json.players).toHaveLength(4);
-    expect(json.players[0]).toMatchObject({ name: "Alice", role: "imp" });
-    expect(json.players[1]).toMatchObject({ name: "Bob", isDead: true });
+    expect(json.script).toEqual({ editionId: state.public.script.edition.id });
+    expect(json.seats).toHaveLength(4);
+    expect(json.seats[1]).toMatchObject({ isDead: true });
+    expect(json.grimoire.roles.s1).toEqual({ roleId: "imp", alignment: 2 });
   });
 
-  it("loads an edited state", async () => {
+  it("loads an edited state through importGame", async () => {
     const { wrapper, client, ui } = await open({ state: seatedGame() });
     const json = JSON.parse(wrapper.find("textarea").element.value);
-    json.players[2].role = "imp";
-    json.players[2].isDead = true;
-    json.players[3].name = "Zed";
-    json.bluffs = ["washerwoman", "", "imp"];
+    json.seats[2].isDead = true;
+    json.seats[3].label = "Zed";
+    json.grimoire.roles.s3 = { roleId: "imp", alignment: 0 };
+    json.grimoire.bluffs = ["washerwoman", null, "imp"];
     await wrapper.find("textarea").setValue(JSON.stringify(json));
     await wrapper.find(".button.demon").trigger("click");
+    await flushPromises();
 
     const view = client.view.value;
     const { seats, seatsById } = view.public;
     expect(seats).toHaveLength(4);
-    expect(view.grimoire.roles[seats[2]].roleId).toBe("imp");
+    expect(view.grimoire.roles.s3.roleId).toBe("imp");
     expect(seatsById[seats[2]].isDead).toBe(true);
     expect(seatsById[seats[3]].label).toBe("Zed");
     expect(view.grimoire.bluffs).toEqual(["washerwoman", null, "imp"]);
     expect(ui.modals.gameState).toBe(false);
   });
 
-  it("round-trips a game through export and import", () => {
+  it("round-trips a game through export and import", async () => {
     let state = seatedGame();
     state = st(state, { type: "setEdition", editionId: "bmr" });
     state = st(state, { type: "assignRole", seat: "s1", roleId: "imp" });
@@ -139,10 +145,10 @@ describe("GameStateModal", () => {
     state = st(state, { type: "setBluff", index: 0, roleId: "chef" });
     state = st(state, { type: "setTwoVotes", seat: "s2", hasTwoVotes: true });
     const { client: source } = mountWithGame(GameStateModal, { state });
-    const json = exportGame(source.view.value);
+    const json = gameToJson(source.view.value);
 
     const { client } = mountWithGame(GameStateModal);
-    expect(importGame(client, json)).toEqual({ ok: true });
+    expect(await importGameJson(client, json)).toEqual({ ok: true });
     const view = client.view.value;
     expect(view.public.script.edition.id).toBe("bmr");
     expect(view.public.seats).toHaveLength(4);
@@ -157,10 +163,10 @@ describe("GameStateModal", () => {
     expect(client.state.public.seats).toEqual(view.public.seats);
   });
 
-  it("keeps the vote history when importing", () => {
+  it("keeps the vote history when importing", async () => {
     const { client } = mountWithGame(GameStateModal, { state: withHistory() });
-    const json = exportGame(client.view.value);
-    expect(importGame(client, json).ok).toBe(true);
+    const json = gameToJson(client.view.value);
+    expect((await importGameJson(client, json)).ok).toBe(true);
     expect(client.view.value.grimoire.voteHistory).toHaveLength(1);
   });
 
@@ -173,18 +179,25 @@ describe("GameStateModal", () => {
     expect(client.view.value.public.seats).toHaveLength(4);
   });
 
-  it("refuses data the engine rejects, leaving the game untouched", () => {
+  it("refuses data the engine rejects, leaving the game untouched", async () => {
     const { client } = mountWithGame(GameStateModal, { state: seatedGame() });
     const before = client.state;
+    const exported = JSON.parse(gameToJson(client.view.value));
     const tooMany = JSON.stringify({
-      edition: { id: "tb" },
-      players: Array.from({ length: 21 }, (_, i) => ({ name: `P${i}` })),
+      ...exported,
+      seats: Array.from({ length: 21 }, (_, i) => ({
+        ...exported.seats[0],
+        id: `s${i + 1}`,
+      })),
     });
-    const result = importGame(client, tooMany);
-    expect(result.ok).toBe(false);
+    expect((await importGameJson(client, tooMany)).ok).toBe(false);
     expect(client.state).toEqual(before);
-    expect(importGame(client, "[]").ok).toBe(false);
-    expect(importGame(client, '{"edition":{"id":"nope"}}').ok).toBe(false);
+    expect((await importGameJson(client, "[]")).ok).toBe(false);
+    expect((await importGameJson(client, "{")).ok).toBe(false);
+    expect(
+      (await importGameJson(client, '{"script":{"editionId":"nope"}}')).ok,
+    ).toBe(false);
+    expect(client.state).toEqual(before);
   });
 
   it("hides Load State from players", async () => {
