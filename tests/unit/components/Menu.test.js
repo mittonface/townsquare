@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
+import App from "@/App.vue";
 import Menu from "@/components/Menu.vue";
 import { dialog, state as dialogs } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
@@ -603,10 +604,71 @@ describe("Menu: ending a game", () => {
     expect(item(wrapper, "End Game: Good Wins")).toBeTruthy();
   });
 
-  it("is not offered outside a live game", async () => {
+  it("is offered in the session tab only while live", async () => {
+    liveGame();
     const { wrapper } = mountMenu();
+    wrapper.vm.tab = "grimoire";
+    await nextTick();
+    expect(item(wrapper, "End Game")).toBeUndefined();
+  });
+});
+
+describe("Menu: ending a game in the offline grimoire", () => {
+  it("is offered in the grimoire tab, not the live session tab", async () => {
+    const { wrapper } = mountMenu();
+    wrapper.vm.tab = "grimoire";
+    await nextTick();
+    expect(item(wrapper, "End Game: Good Wins")).toBeTruthy();
+    expect(item(wrapper, "End Game: Evil Wins")).toBeTruthy();
+    expect(item(wrapper, "New Game")).toBeUndefined();
     wrapper.vm.tab = "session";
     await nextTick();
     expect(item(wrapper, "End Game")).toBeUndefined();
+  });
+
+  it("ends the game for the side picked, after a confirmation", async () => {
+    const { wrapper, client } = mountMenu();
+    const confirm = vi.spyOn(dialog, "confirm").mockResolvedValue(true);
+    await clickItem(wrapper, "grimoire", "End Game: Evil Wins");
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Evil"));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.not.stringContaining("recorded"),
+    );
+    expect(pub(client).result).toEqual({ winner: "evil" });
+    expect(item(wrapper, "End Game: Good Wins")).toBeUndefined();
+    expect(item(wrapper, "New Game")).toBeTruthy();
+  });
+
+  it("does nothing when the confirmation is declined", async () => {
+    const { wrapper, client } = mountMenu();
+    vi.spyOn(dialog, "confirm").mockResolvedValue(false);
+    await clickItem(wrapper, "grimoire", "End Game: Good Wins");
+    expect(pub(client).result).toBeNull();
+  });
+
+  it("starts a new game after the result, clearing it", async () => {
+    const { wrapper, client } = mountMenu();
+    vi.spyOn(dialog, "confirm").mockResolvedValue(true);
+    await clickItem(wrapper, "grimoire", "End Game: Good Wins");
+    await clickItem(wrapper, "grimoire", "New Game");
+    expect(pub(client).result).toBeNull();
+    expect(item(wrapper, "End Game: Good Wins")).toBeTruthy();
+  });
+
+  it("shows the result in the town info, and clears it for a new game", async () => {
+    vi.spyOn(dialog, "confirm").mockResolvedValue(true);
+    const { wrapper } = mountWithGame(App, {
+      state: seatedGame(),
+      mount: {
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
+    const menu = wrapper.findComponent(Menu);
+    await clickItem(menu, "grimoire", "End Game: Evil Wins");
+    const result = wrapper.find('[data-test="game-result"]');
+    expect(result.text()).toContain("Evil wins");
+    await clickItem(menu, "grimoire", "New Game");
+    expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
   });
 });

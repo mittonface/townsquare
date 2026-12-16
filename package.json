@@ -19,7 +19,8 @@
     "dev": "vite",
     "preview": "vite preview",
     "update-assets": "node scripts/fetch-assets.mjs --update && node scripts/fetch-assets.mjs",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test:smoke": "playwright test -c playwright.smoke.config.js"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^1.2.32",

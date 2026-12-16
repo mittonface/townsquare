@@ -117,6 +117,7 @@ describeDb("the migration runner", () => {
       "game_participants",
       "game_votes",
       "games",
+      "known_devices",
       "live_sessions",
       "login_throttle",
       "schema_migrations",

@@ -28,11 +28,20 @@ function definedOnly(object) {
 
 /**
  * Build createServer() options from environment variables.
- * Everything has a production default, so an unconfigured server behaves
+ * Everything except ALLOWED_ORIGINS (required with NODE_ENV=production) has
+ * a default, so an otherwise unconfigured server behaves
  * like the original clocktower.live deployment.
  */
 function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
   const development = env.NODE_ENV === "development";
+  const allowedOrigins = list(env.ALLOWED_ORIGINS);
+  // fail closed: the default (validation.js) accepts any *.github.io page and
+  // localhost, which must never authenticate a production cookie
+  if (env.NODE_ENV === "production" && !allowedOrigins?.length) {
+    throw new Error(
+      "ALLOWED_ORIGINS must be set in production (e.g. https://play.example.com)",
+    );
+  }
 
   let tls;
   if (env.TLS_CERT || env.TLS_KEY) {
@@ -50,7 +59,7 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
   return {
     port: number(env.PORT, 8001, "PORT"),
     tls,
-    allowedOrigins: list(env.ALLOWED_ORIGINS),
+    allowedOrigins,
     maxPayload: number(env.MAX_PAYLOAD, undefined, "MAX_PAYLOAD"),
     pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
     rateLimit: definedOnly({

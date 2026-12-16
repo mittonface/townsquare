@@ -156,7 +156,9 @@ describeDb("DELETE /api/me", () => {
       const throttle = (
         await db.pool.query("SELECT key FROM login_throttle")
       ).rows.map((r) => r.key);
-      expect(throttle).not.toContain(`email:${alice.email}`);
+      expect(throttle.some((k) => k.startsWith(`email:${alice.email}`))).toBe(
+        false,
+      );
       expect(throttle).toContain(`email:${bob.email}`);
 
       // history: Alice's rows anonymised, everything else exactly as it was
@@ -270,11 +272,11 @@ describeDb("DELETE /api/me", () => {
       expect((await deleteMe("A".repeat(43))).status).toBe(401);
     });
 
-    it("throttles password guesses like logins", async () => {
+    it("throttles password guesses per account", async () => {
       const alice = await register(server);
       const ip = randomIp();
       let last;
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 11; i++) {
         last = await deleteMe(
           alice.token,
           { password: `wrong guess ${i}` },

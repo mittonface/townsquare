@@ -68,6 +68,24 @@
             <template v-if="isNight">Switch to Day</template>
             <em>[S]</em>
           </li>
+          <!-- your own grimoire: the same engine commands as in a live game
+               (below, in the session tab), but no history is recorded -->
+          <template v-if="isStoryteller && !isLive">
+            <template v-if="!view.public.result">
+              <li data-test="end-game-good" @click="endGame('good')">
+                End Game: Good Wins
+                <em><font-awesome-icon icon="flag-checkered" /></em>
+              </li>
+              <li data-test="end-game-evil" @click="endGame('evil')">
+                End Game: Evil Wins
+                <em><font-awesome-icon icon="flag-checkered" /></em>
+              </li>
+            </template>
+            <li v-else data-test="new-game" @click="newGame">
+              New Game
+              <em><font-awesome-icon icon="redo" /></em>
+            </li>
+          </template>
           <li
             @click="ui.toggleNightOrder()"
             v-if="seats.length && isStoryteller"
@@ -496,7 +514,9 @@ export default {
     async endGame(winner) {
       if (!this.isStoryteller || this.view.public.result) return;
       const side = winner === "good" ? "Good" : "Evil";
-      const popup = `End the game with ${side} winning? Everyone will see the result and the game is recorded.`;
+      const popup = this.isLive
+        ? `End the game with ${side} winning? Everyone will see the result and the game is recorded.`
+        : `End the game with ${side} winning?`;
       if (!(await this.$dialog.confirm(popup))) return;
       await this.send({ type: "endGame", winner });
     },

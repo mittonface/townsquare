@@ -3,16 +3,32 @@
 //
 // Two kinds of row, both in login_throttle:
 //
-// - **Buckets**, keyed `ip:<addr>` (logins) and `ip:register:<addr>`
-//   (registrations): a leaky bucket counting attempts, whatever their outcome.
+// - **Buckets**: a leaky bucket counting attempts, whatever their outcome.
 //   `failures` is the bucket's level; one unit drains every `interval` ms
 //   (`updated_at` advances by whole intervals so nothing is lost to rounding).
-//   An attempt that would overflow `burst` is refused.
-// - **Email locks**, keyed `email:<normalized>`, whether or not an account
-//   exists: `failures` counts failed logins. From the 5th on, each one locks
-//   the email for 1 min, doubling up to 15 min. Never permanent, so nobody can
-//   lock a victim out for good. A success deletes the row; failures older than
-//   a day are forgotten.
+//   An attempt that would overflow `burst` is refused. Keys:
+//   - `ip:<addr>`: logins (and signed-in password checks) per client (an
+//     IPv4 address or IPv6 /64), and per IPv6 /48 (`ip:<prefix>::/48`), so a
+//     routed /48 isn't 65,536 clients;
+//   - `ip:register:<addr>`: registrations per client and per IPv6 /48;
+//   - `global:register` and `global:email-taken`: high ceilings on
+//     registrations and on "email taken" (409) answers across all clients,
+//     against probing from very many addresses;
+//   - `email:<normalized>`: logins to one email from *every* client, whether
+//     or not an account exists. It bounds the guesses at an account however
+//     many addresses an attacker has. A **known device** of the account (its
+//     device cookie, see store.js) skips it, so an attacker who keeps it full
+//     can't keep the owner out on a browser they have logged in on before;
+//   - `account:<id>`: wrong-password guesses on signed-in requests (password
+//     change, deletion), which never touch the email's keys.
+// - **Email locks**, keyed `email:<normalized> net:<network>` (a network is
+//   an IPv4 address or an IPv6 prefix): `failures` counts failed logins to
+//   that email from that network. From the 5th on, each one locks the pair
+//   for 1 min, doubling up to 15 min. Never permanent. A success deletes the
+//   row; failures older than a day are forgotten. Keyed by network, not the
+//   email alone, so an attacker's wrong guesses lock only the attacker: a
+//   lock on the email alone, which anyone could refresh from anywhere, would
+//   keep the owner out for as long as the attacker liked.
 //
 // An attempt is counted *before* the password is checked, in one transaction
 // holding the rows' locks, and an attempt that would reach the threshold sets
@@ -28,9 +44,24 @@ const HOUR = 60 * MINUTE;
 const DEFAULT_LIMITS = Object.freeze({
   // per IP: 10 logins a minute, burst 20
   loginIp: { burst: 20, interval: MINUTE / 10 },
-  // per IP: 5 registrations an hour
-  registerIp: { burst: 5, interval: HOUR / 5 },
-  // per email: 5 failures, then 1 min doubling to at most 15 min
+  // per IPv6 /48: 60 logins, then 30 a minute
+  loginNet: { burst: 60, interval: MINUTE / 30 },
+  // per IP: 10 registrations an hour (a deploy smoke test registers 2 a run)
+  registerIp: { burst: 10, interval: HOUR / 10 },
+  // per IPv6 /48: 20 registrations an hour
+  registerNet: { burst: 20, interval: HOUR / 20 },
+  // every client: 300 registrations an hour, a safety ceiling far above a
+  // real sign-up burst (a game group of 20)
+  registerGlobal: { burst: 300, interval: HOUR / 300 },
+  // every client: 100 "email taken" answers an hour; past it a taken email
+  // gets 429 instead of 409
+  emailTaken: { burst: 100, interval: HOUR / 100 },
+  // per email, from every client: 30 logins, then 30 an hour (known
+  // devices skip it)
+  emailGlobal: { burst: 30, interval: HOUR / 30 },
+  // per account, signed-in password checks: 10, then 10 an hour
+  account: { burst: 10, interval: HOUR / 10 },
+  // per email and network: 5 failures, then 1 min doubling to at most 15 min
   email: {
     failures: 5,
     lock: MINUTE,
@@ -76,6 +107,38 @@ function stepEmail(row, t, limits) {
 }
 
 /**
+ * The per-client bucket `ip:<ip>`, and `ip:<net>` too when the client's
+ * network is coarser (an IPv6 /48).
+ */
+function ipBuckets(ip, net, clientLimits, netLimits) {
+  return {
+    [`ip:${ip}`]: (row, t) => stepBucket(row, t, clientLimits),
+    ...(net === ip
+      ? {}
+      : { [`ip:${net}`]: (row, t) => stepBucket(row, t, netLimits) }),
+  };
+}
+
+/** The key of the escalating lock for an email and a client network. */
+function lockKey(email, net) {
+  // normalised emails have no whitespace, so the space can't be forged
+  return `email:${email} net:${net}`;
+}
+
+/**
+ * Delete every throttle row of an email and its account: the email's
+ * limit, its locks on every network, and the account's signed-in limit.
+ * (Operator reset and account deletion.)
+ */
+async function clearAccount(db, { email, accountId }) {
+  await db.query(
+    `DELETE FROM login_throttle
+     WHERE key = $1 OR starts_with(key, $1 || ' ') OR key = $2`,
+    [`email:${email}`, `account:${accountId}`],
+  );
+}
+
+/**
  * @param {object} options
  * @param {import("pg").Pool} options.pool
  * @param {() => number} [options.now] the clock, in ms
@@ -85,6 +148,15 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
   const L = {
     loginIp: { ...DEFAULT_LIMITS.loginIp, ...limits.loginIp },
     registerIp: { ...DEFAULT_LIMITS.registerIp, ...limits.registerIp },
+    loginNet: { ...DEFAULT_LIMITS.loginNet, ...limits.loginNet },
+    registerNet: { ...DEFAULT_LIMITS.registerNet, ...limits.registerNet },
+    registerGlobal: {
+      ...DEFAULT_LIMITS.registerGlobal,
+      ...limits.registerGlobal,
+    },
+    emailTaken: { ...DEFAULT_LIMITS.emailTaken, ...limits.emailTaken },
+    emailGlobal: { ...DEFAULT_LIMITS.emailGlobal, ...limits.emailGlobal },
+    account: { ...DEFAULT_LIMITS.account, ...limits.account },
     email: { ...DEFAULT_LIMITS.email, ...limits.email },
   };
 
@@ -157,33 +229,62 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
   return {
     limits: L,
     /**
-     * Count a login (or password check) for this IP and normalised email.
-     * Call before verifying the password; call succeeded() if it matched.
+     * Count a login from client `ip` on network `net` to a normalised email.
+     * `knownDevice`: the request comes from a known device of that email's
+     * account, which skips the email's limit across all clients. Call before
+     * verifying the password; call succeeded() if it matched.
      */
-    login({ ip, email }) {
+    login({ ip, net = ip, email, knownDevice = false }) {
       return attempt({
-        [`ip:${ip}`]: (row, t) => stepBucket(row, t, L.loginIp),
-        [`email:${email}`]: (row, t) => stepEmail(row, t, L.email),
+        ...ipBuckets(ip, net, L.loginIp, L.loginNet),
+        [lockKey(email, net)]: (row, t) => stepEmail(row, t, L.email),
+        ...(knownDevice
+          ? {}
+          : {
+              [`email:${email}`]: (row, t) => stepBucket(row, t, L.emailGlobal),
+            }),
       });
     },
-    /** The password was right: forget this email's failures and lock. */
-    async succeeded({ email }) {
+    /** The password was right: forget this network's failures and lock. */
+    async succeeded({ email, net }) {
       await pool.query("DELETE FROM login_throttle WHERE key = $1", [
-        `email:${email}`,
+        lockKey(email, net),
       ]);
     },
-    /** Count a registration from this IP. */
-    register({ ip }) {
+    /**
+     * Count a password check by a signed-in account (password change,
+     * deletion) from client `ip`. Never uses the email's keys, so nobody
+     * else's guesses can block it.
+     */
+    reauthenticate({ ip, net = ip, accountId }) {
       return attempt({
-        [`ip:register:${ip}`]: (row, t) => stepBucket(row, t, L.registerIp),
+        ...ipBuckets(ip, net, L.loginIp, L.loginNet),
+        [`account:${accountId}`]: (row, t) => stepBucket(row, t, L.account),
       });
     },
-    /** Forget one email's failures (the operator reset). */
-    async clearEmail(email, db = pool) {
-      await db.query("DELETE FROM login_throttle WHERE key = $1", [
-        `email:${email}`,
-      ]);
+    /** Count a registration from client `ip` on network `net`. */
+    register({ ip, net = ip }) {
+      return attempt({
+        ...ipBuckets(
+          `register:${ip}`,
+          `register:${net}`,
+          L.registerIp,
+          L.registerNet,
+        ),
+        "global:register": (row, t) => stepBucket(row, t, L.registerGlobal),
+      });
     },
+    /**
+     * Count an "email taken" answer across all clients; not ok past the
+     * cap, when the answer should be a 429 instead.
+     */
+    emailTaken() {
+      return attempt({
+        "global:email-taken": (row, t) => stepBucket(row, t, L.emailTaken),
+      });
+    },
+    /** Forget one account's failures and locks (the operator reset). */
+    clearAccount: (which, db = pool) => clearAccount(db, which),
     /** Delete rows nobody has touched for a day and that aren't locked. */
     async sweep() {
       const t = now();
@@ -197,4 +298,11 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
   };
 }
 
-module.exports = { DEFAULT_LIMITS, createThrottle, stepBucket, stepEmail };
+module.exports = {
+  DEFAULT_LIMITS,
+  clearAccount,
+  createThrottle,
+  lockKey,
+  stepBucket,
+  stepEmail,
+};

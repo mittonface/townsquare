@@ -142,6 +142,10 @@ jobs:
           npm ci
           npm run build
 
+      - name: Check the CSP allows the built page's inline scripts
+        # infra/cdn.tf hashes them; a deploy must not ship one the CSP blocks
+        run: npx vitest run tests/unit/csp.test.js
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
