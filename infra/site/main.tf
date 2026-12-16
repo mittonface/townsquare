@@ -25,6 +25,7 @@ variable "environment" { type = string }
 variable "domain_name" { type = string }
 variable "origin_domain_name" { type = string }
 variable "github_repository" { type = string }
+variable "github_oidc_subject_prefix" { type = string }
 variable "github_deploy_branch" { type = string }
 variable "vpc_cidr" { type = string }
 variable "server_cpu" { type = number }
