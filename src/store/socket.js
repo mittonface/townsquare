@@ -14,7 +14,8 @@ class LiveSession {
     this._notify = new Audio(require("../assets/sounds/roles-notify.mp3"));
     // reconnect to previous session
     if (this._store.state.session.sessionId) {
-      this.connect(this._store.state.session.sessionId);
+      // resuming a session after a page reload: keep seat claims
+      this.connect(this._store.state.session.sessionId, { resume: true });
     }
   }
 
@@ -45,7 +46,7 @@ class LiveSession {
         // connection interrupted, reconnect after 3 seconds
         this._store.commit("session/setReconnecting", true);
         this._reconnectTimer = setTimeout(
-          () => this.connect(channel),
+          () => this.connect(channel, { resume: true }),
           3 * 1000,
         );
       } else {
@@ -235,8 +236,9 @@ class LiveSession {
    * Connect to a new live session, either as host or spectator.
    * Set a unique playerId if there isn't one yet (or the previous one is obsolete).
    * @param channel
+   * @param resume true when reconnecting or reloading mid-session: keep seat claims
    */
-  async connect(channel) {
+  async connect(channel, { resume = false } = {}) {
     function toBase64URL(u8Array) {
       return btoa(String.fromCharCode(...u8Array))
         .replaceAll("+", "-")
@@ -277,8 +279,9 @@ class LiveSession {
     this._store.commit("session/setPlayerCount", 0);
     this._store.commit("session/setPing", 0);
     this._isSpectator = this._store.state.session.isSpectator;
-    if (!this._isSpectator) {
+    if (!this._isSpectator && !resume) {
       // clear all claimed and reserved seats when hosting a new session
+      // (not when reconnecting or reloading the page mid-session)
       this._store.state.players.players.forEach((player) => {
         this._store.commit("players/update", {
           player: player,
