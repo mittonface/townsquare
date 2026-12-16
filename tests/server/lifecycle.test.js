@@ -86,6 +86,13 @@ describe("loadConfig", () => {
     expect(config.pingInterval).toBe(5000);
   });
 
+  it("reads SESSION_TTL, leaving the default when unset", () => {
+    expect(loadConfig({ SESSION_TTL: "60000" }, { readFile }).sessionTtl).toBe(
+      60000,
+    );
+    expect(loadConfig({}, { readFile }).sessionTtl).toBeUndefined();
+  });
+
   it("rejects a non-numeric PORT", () => {
     expect(() => loadConfig({ PORT: "abc" }, { readFile })).toThrow(/PORT/);
   });
