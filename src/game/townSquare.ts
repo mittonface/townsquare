@@ -31,7 +31,7 @@ export const seatDisplayName = (view: GameView, seat: SeatId): string =>
   seatName(view, seat) || EMPTY_SEAT_NAME;
 
 /** The plaintext notebook: a player's own grimoire of guesses. */
-export type PlainNotebook = Exclude<Notebook, { encrypted: string }>;
+export type PlainNotebook = Notebook;
 
 export const emptyNotebook = (): PlainNotebook => ({
   roles: {},
@@ -41,13 +41,13 @@ export const emptyNotebook = (): PlainNotebook => ({
 
 /**
  * The viewer's own notebook, or an empty one if they have none yet. Null
- * when it can't be read here (encrypted) or the viewer isn't a player.
+ * if the viewer isn't a player.
  */
 export function myNotebook(view: GameView): PlainNotebook | null {
   if (view.me?.kind !== "player") return null;
   const notebook = view.notebook;
   if (!notebook) return emptyNotebook();
-  return "encrypted" in notebook ? null : notebook;
+  return notebook;
 }
 
 /**

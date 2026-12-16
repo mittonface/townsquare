@@ -86,11 +86,9 @@ describe("town square helpers", () => {
     expect(myNotebook(view(seatedGame(), "p2"))).toEqual(emptyNotebook());
     expect(myNotebook(view(seatedGame(), "st"))).toBeNull();
     expect(myNotebook(view(seatedGame(), "spec"))).toBeNull();
-    const s = must(seatedGame(), as("p2"), {
-      type: "saveNotebook",
-      notebook: { encrypted: "xyz" },
-    });
-    expect(myNotebook(view(s, "p2"))).toBeNull();
+    const notebook = { roles: {}, reminders: {}, notes: "xyz" };
+    const s = must(seatedGame(), as("p2"), { type: "saveNotebook", notebook });
+    expect(myNotebook(view(s, "p2"))).toEqual(notebook);
   });
 
   it("edits notebooks without touching the original", () => {

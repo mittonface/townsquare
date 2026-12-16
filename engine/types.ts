@@ -66,7 +66,6 @@ export interface Nomination {
 }
 
 export interface Settings {
-  allowSelfNaming: boolean;
   secretVote: boolean; // today: !isVoteWatchingAllowed (Organ Grinder)
   twoVotesEnabled: boolean;
 }
@@ -195,17 +194,15 @@ export interface ToldInfo {
 
 /**
  * A player's own grimoire. Only that player ever sees it, not even
- * storytellers. On the server it is opaque ciphertext; locally it is plain.
+ * storytellers: `view` is what keeps it private.
  */
-export type Notebook =
-  | { encrypted: string }
-  | {
-      roles: Record<SeatId, RoleId>;
-      reminders: Record<SeatId, Reminder[]>;
-      notes: string;
-      alignments?: Record<SeatId, Alignment>; // the player's guesses
-      bluffs?: RoleId[]; // their "other characters" slots
-    };
+export interface Notebook {
+  roles: Record<SeatId, RoleId>;
+  reminders: Record<SeatId, Reminder[]>;
+  notes: string;
+  alignments?: Record<SeatId, Alignment>; // the player's guesses
+  bluffs?: RoleId[]; // their "other characters" slots
+}
 
 export interface PromotionRequest {
   id: RequestId;

@@ -141,7 +141,8 @@ in the `join` message, not the URL, so it doesn't end up in access logs.
   that they get `no_session`. They are added with `addMember` as `system`.
 - **Reconnecting with the same id resumes the same member**, with their own
   kind (a promoted player comes back as a storyteller) and name; the `name`
-  in a later `join` is ignored, use `setMyName`.
+  in a later `join` is ignored; the host applies account name changes with
+  `setMemberName`.
 
 #### Presence and expiry
 

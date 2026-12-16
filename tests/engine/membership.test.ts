@@ -1,42 +1,38 @@
 import { describe, it, expect } from "vitest";
 import { apply } from "../../engine/index.ts";
-import { as, must, seatedGame } from "./fixtures.ts";
+import { as, must, seatedGame, SYSTEM } from "./fixtures.ts";
 
 describe("member names", () => {
-  it("lets members set their own name while self-naming is on", () => {
+  it("lets the host apply an account's new name, even mid-game", () => {
     let s = seatedGame();
-    s = must(s, as("p1"), { type: "setMyName", name: "  Ally " });
-    expect(s.members.p1.name).toBe("Ally");
+    s = must(s, as("st"), { type: "setPhase", time: "night" });
+    s = must(s, SYSTEM, { type: "setMemberName", member: "p1", name: "  Al " });
+    expect(s.members.p1.name).toBe("Al");
     expect(s.public.seatsById.s1.label).toBe("");
   });
 
-  it("refuses empty names", () => {
+  it("refuses empty names and unknown members", () => {
     const s = seatedGame();
-    expect(apply(s, as("p1"), { type: "setMyName", name: "   " }).ok).toBe(
-      false,
-    );
+    const rename = (member: string, name: string) =>
+      apply(s, SYSTEM, { type: "setMemberName", member, name }).ok;
+    expect(rename("p1", "   ")).toBe(false);
+    expect(rename("zz", "x")).toBe(false);
   });
 
-  it("stops self-naming when the setting is off, but not the storyteller", () => {
-    let s = must(seatedGame(), as("st"), {
-      type: "setSetting",
-      key: "allowSelfNaming",
-      value: false,
-    });
-    expect(apply(s, as("p1"), { type: "setMyName", name: "x" }).ok).toBe(false);
-    s = must(s, as("st"), { type: "setMyName", name: "Narrator" });
-    expect(s.members.st.name).toBe("Narrator");
-  });
-
-  it("lets only a storyteller rename another member", () => {
-    let s = seatedGame();
+  it("lets nobody in the game rename anyone, themselves included", () => {
+    const s = seatedGame();
+    for (const who of ["st", "p1", "p2", "spec"]) {
+      for (const member of ["p1", who]) {
+        const r = apply(s, as(who), {
+          type: "setMemberName",
+          member,
+          name: "x",
+        });
+        expect(r.ok, `${who} renames ${member}`).toBe(false);
+      }
+    }
     expect(
-      apply(s, as("p2"), { type: "setMemberName", member: "p1", name: "x" }).ok,
-    ).toBe(false);
-    s = must(s, as("st"), { type: "setMemberName", member: "p1", name: "Al" });
-    expect(s.members.p1.name).toBe("Al");
-    expect(
-      apply(s, as("st"), { type: "setMemberName", member: "zz", name: "x" }).ok,
+      apply(s, as("p1"), { type: "setMyName", name: "x" } as never).ok,
     ).toBe(false);
   });
 });

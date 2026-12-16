@@ -183,7 +183,7 @@ export function checkInvariants(state: GameState): string[] {
   for (const [key, value] of Object.entries(pub.settings)) {
     check(typeof value === "boolean", `setting ${key}`);
   }
-  check(Object.keys(pub.settings).length === 3, "unknown settings");
+  check(Object.keys(pub.settings).length === 2, "unknown settings");
 
   return problems;
 }
