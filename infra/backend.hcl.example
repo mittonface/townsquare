@@ -1,5 +1,11 @@
-# Copy to backend.hcl with the bucket from `terraform -chdir=bootstrap output`.
-bucket       = "townsquare-tfstate-123456789012"
+# The S3 backend settings. The workflows pass the same values with
+# -backend-config flags (the bucket from the TF_STATE_BUCKET repository
+# variable), so CI needs no backend.hcl. This file is only for reading the
+# state by hand in an emergency (infra/README.md, "Break glass"):
+#
+#   cp backend.hcl.example backend.hcl   # set the bucket
+#   terraform init -backend-config=backend.hcl
+bucket       = "townsquare-tfstate-009960124252"
 key          = "townsquare/production.tfstate"
 region       = "ca-central-1"
 encrypt      = true

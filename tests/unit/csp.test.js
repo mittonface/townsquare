@@ -1,4 +1,4 @@
-// The CSP in infra/cdn.tf allows index.html's inline scripts by hash.
+// The CSP in infra/site/cdn.tf allows index.html's inline scripts by hash.
 // cdn.tf has no hash written down: Terraform computes them from the repo's
 // index.html with the regexall() it declares there. These tests run that same
 // extraction on index.html and on the built dist/index.html (what is actually
@@ -12,14 +12,14 @@ import fs from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(__dirname, "../..");
-const cdn = fs.readFileSync(path.join(root, "infra/cdn.tf"), "utf8");
+const cdn = fs.readFileSync(path.join(root, "infra/site/cdn.tf"), "utf8");
 
 /** Terraform's base64sha256(): base64 of the SHA-256 of the UTF-8 text. */
 function hash(text) {
   return `'sha256-${crypto.createHash("sha256").update(text).digest("base64")}'`;
 }
 
-// for script in regexall("(?s)<script>(.*?)</script>", file("${path.module}/../index.html"))
+// for script in regexall("(?s)<script>(.*?)</script>", file("${path.module}/../../index.html"))
 const declaration = cdn.match(
   /for script in regexall\("(\(\?s\))?([^"]+)", file\("\$\{path\.module\}\/([^"]+)"\)\)/,
 );
@@ -38,13 +38,13 @@ function inlineScripts(html) {
     .map(([, attributes, body]) => ({ attributes: attributes.trim(), body }));
 }
 
-describe("the CSP in infra/cdn.tf", () => {
+describe("the CSP in infra/site/cdn.tf", () => {
   it("hashes the inline scripts of index.html, and allows them in script-src", () => {
     expect(
       declaration,
       "cdn.tf's inline_script_hashes declaration",
     ).toBeTruthy();
-    expect(declaration[3]).toBe("../index.html");
+    expect(declaration[3]).toBe("../../index.html");
     expect(cdn).toMatch(
       /script-src 'self' \$\{join\(" ", local\.inline_script_hashes\)\}/,
     );

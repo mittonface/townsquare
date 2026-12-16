@@ -11,10 +11,16 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.6"
     }
+    # Optional DNS automation (dns.tf). Configured, but unused, when
+    # cloudflare_zone_id is empty.
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.30"
+    }
   }
 
-  # Partial configuration: the bucket comes from backend.hcl (made by
-  # infra/bootstrap). terraform init -backend-config=backend.hcl
+  # Partial configuration: the workflows pass the bucket (the bootstrap
+  # stack's StateBucket output) with -backend-config. See backend.hcl.example.
   backend "s3" {}
 }
 
@@ -42,6 +48,12 @@ provider "aws" {
       ManagedBy   = "terraform"
     }
   }
+}
+
+# null, not "", when unset: the provider then makes no API call at all, and
+# plans without Cloudflare work with no token.
+provider "cloudflare" {
+  api_token = var.cloudflare_api_token != "" ? var.cloudflare_api_token : null
 }
 
 data "aws_caller_identity" "current" {}

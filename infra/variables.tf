@@ -33,15 +33,40 @@ variable "github_repository" {
 }
 
 variable "github_deploy_branch" {
-  description = "The only branch whose workflows may assume the deploy role."
+  description = "The only branch whose workflows may assume the app/server deploy role."
   type        = string
   default     = "main"
 }
 
-variable "create_github_oidc_provider" {
-  description = "false if the account already has the token.actions.githubusercontent.com OIDC provider (there can be only one)."
+variable "site_enabled" {
+  description = <<-EOT
+    false: create only the two ACM certificates and output their DNS
+    validation records (phase 1). true: wait for both certificates to be
+    issued, then create the site (phase 2). Set in terraform.tfvars, through a
+    pull request (infra/README.md). Ignored when Cloudflare DNS automation is
+    on: the records are created in the same apply, so the site is too.
+  EOT
   type        = bool
-  default     = true
+  default     = false
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare zone ID of the domain. Set (from the CLOUDFLARE_ZONE_ID repository variable) to create every DNS record with Terraform; empty: add them by hand."
+  type        = string
+  default     = ""
+}
+
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token (Zone > DNS > Edit on that zone only; read-only for plans). From the workflows' secrets, never committed."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "permissions_boundary_name" {
+  description = "Managed policy the bootstrap stack makes; every IAM role this stack creates must carry it."
+  type        = string
+  default     = "townsquare-workload-boundary"
 }
 
 variable "vpc_cidr" {

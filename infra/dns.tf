@@ -1,0 +1,64 @@
+# Optional: every DNS record in Cloudflare, made by Terraform. On when
+# cloudflare_zone_id is set (the CLOUDFLARE_ZONE_ID repository variable), with
+# a token in cloudflare_api_token (infra/README.md, "Cloudflare DNS").
+#
+# Every record is DNS only (proxied = false, the grey cloud):
+#   - ACM validation records must resolve to ACM's own targets: proxied
+#     records are answered with Cloudflare's addresses, and validation (and
+#     every renewal) fails.
+#   - play: CloudFront is already the CDN and terminates TLS with the ACM
+#     certificate. Proxying would put a second CDN in front of it, with its
+#     own TLS, cache and WebSocket limits, and CloudFront's security headers
+#     and Origin checks would see Cloudflare instead of the browser.
+#   - play-origin: CloudFront must reach the ALB directly; the ALB admits only
+#     CloudFront's address ranges.
+#
+# ttl = 1 is Cloudflare's "Auto".
+
+locals {
+  dns_automated = var.cloudflare_zone_id != ""
+
+  # Cloudflare takes names and targets without the trailing dot ACM gives
+  cloudflare_validation_records = local.dns_automated ? {
+    for domain, r in local.acm_validation_records : domain => {
+      name  = trimsuffix(r.name, ".")
+      value = trimsuffix(r.value, ".")
+    }
+  } : {}
+}
+
+resource "cloudflare_dns_record" "acm_validation" {
+  for_each = local.cloudflare_validation_records
+
+  zone_id = var.cloudflare_zone_id
+  name    = each.value.name
+  type    = "CNAME"
+  content = each.value.value
+  ttl     = 1
+  proxied = false
+  comment = "ACM validation for ${each.key} (Terraform, townsquare infra/). Keep: renewals use it."
+}
+
+resource "cloudflare_dns_record" "app" {
+  count = local.dns_automated && local.site_enabled ? 1 : 0
+
+  zone_id = var.cloudflare_zone_id
+  name    = var.domain_name
+  type    = "CNAME"
+  content = module.site[0].cloudfront_domain_name
+  ttl     = 1
+  proxied = false
+  comment = "The site: CloudFront (Terraform, townsquare infra/)"
+}
+
+resource "cloudflare_dns_record" "origin" {
+  count = local.dns_automated && local.site_enabled ? 1 : 0
+
+  zone_id = var.cloudflare_zone_id
+  name    = var.origin_domain_name
+  type    = "CNAME"
+  content = module.site[0].alb_dns_name
+  ttl     = 1
+  proxied = false
+  comment = "CloudFront's origin: the ALB (Terraform, townsquare infra/)"
+}

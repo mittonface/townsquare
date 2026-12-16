@@ -76,8 +76,9 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 
 # Used by ECS to start the task: pull the image, write logs, read secrets.
 resource "aws_iam_role" "execution" {
-  name               = "${local.name}-server-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-server-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 
 resource "aws_iam_role_policy_attachment" "execution" {
@@ -103,8 +104,9 @@ resource "aws_iam_role_policy" "execution_secrets" {
 
 # The server's own role: only ECS Exec (node admin.js), nothing else.
 resource "aws_iam_role" "task" {
-  name               = "${local.name}-server-task"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-server-task"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 
 data "aws_iam_policy_document" "task_exec" {

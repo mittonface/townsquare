@@ -45,7 +45,7 @@ test.describe("the deployment", () => {
     const type = res.headers()["content-type"] || "";
     if (/text\/html/.test(type)) {
       // CloudFront sends only /api/* and /v2/* to the server; anything else
-      // is the app's SPA fallback (infra/spa-rewrite.js). The ALB's own
+      // is the app's SPA fallback (infra/site/spa-rewrite.js). The ALB's own
       // health check is the only caller of the server's /healthz.
       testInfo.annotations.push({
         type: "note",
@@ -73,7 +73,7 @@ test.describe("the deployment", () => {
   test("security headers", async ({ request }) => {
     test.skip(
       LOCAL,
-      "HSTS, CSP and the rest are added by CloudFront (infra/cdn.tf), not by a local stack",
+      "HSTS, CSP and the rest are added by CloudFront (infra/site/cdn.tf), not by a local stack",
     );
     // the app and the API get the same response headers policy
     for (const path of ["/", "/api/me"]) {
@@ -106,7 +106,7 @@ test.describe("the deployment", () => {
   test("the CSP allows exactly the page's inline scripts", async ({
     request,
   }) => {
-    test.skip(LOCAL, "the CSP is added by CloudFront (infra/cdn.tf)");
+    test.skip(LOCAL, "the CSP is added by CloudFront (infra/site/cdn.tf)");
     const res = await get(request, "/");
     const csp = res.headers()["content-security-policy"];
     const scriptSrc = csp
