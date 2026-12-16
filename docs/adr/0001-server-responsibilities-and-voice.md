@@ -108,20 +108,27 @@ Decided on 2026-12-16. The control plane enforces all of these; clients only dis
 | Rule | Decision |
 | --- | --- |
 | Town square | Always open, day **and night**. Everyone who isn't in a private conversation is here. |
-| Starting a private conversation | **Anyone** (player or storyteller) can start one with anyone else. |
-| Joining an existing conversation (2+ players) | A player must **send a request** to join. |
+| Starting a private conversation (day) | **Anyone** (player or storyteller) can start one with anyone else. The invitee must **accept** before being moved. |
+| Joining an existing conversation (2+ players) | A player sends a **join request**. **Any one current member** can approve it. |
 | Storyteller | Can **enter any private conversation at any time without a request**, and is visible to its members when they do. |
-| Night | Nothing is locked down. The storyteller **invites** players into private conversations (e.g. for night actions). |
+| Night | The town square stays open. The **only** private conversations allowed are ones the **storyteller** starts with one or more players. Players accept the invite. Players can't start private conversations or send join requests at night. |
+| Nightfall | Player-only conversations end when night starts, and their members return to the town square. Conversations that include the storyteller continue. *(Follows from the night rule; confirm in review.)* |
 | Dead players | Exactly the same conversation abilities as living players. |
-| Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are listen-only, and **players are never told** a spectator is present. |
+| Visibility | Players can see every private conversation and who is in it, so they can request to join. |
+| Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are **listen-only and can never be heard by players**: their token has no publish permission. **Players are never told** a spectator is present. |
+| Spectator oversight | The **storyteller sees every spectator and which conversation they are in**. There is no admission gate: Blood on the Clocktower is a trust-based game, and the storyteller can remove a spectator they don't recognise. |
 
 Implications for the control plane:
 - Conversations have an id, a member list, and pending join requests. The server keeps them in
   memory with the session.
 - Players receive the conversations they are in, plus only as much about others as the UI needs
   (proposed: that a conversation exists and its visible members, so players can request to join).
-- The storyteller and spectators receive the full directory of conversations, so they can enter
-  any of them. Spectators are filtered out of every message sent to players.
+- Players receive the full list of private conversations and their members, **excluding
+  spectators**. Spectators are filtered out of every message sent to players.
+- The storyteller additionally receives the spectator list and each spectator's location, and can
+  remove a spectator.
+- The control plane rejects disallowed actions server-side, e.g. a player starting a conversation
+  at night or a spectator publishing audio. A modified client can't bypass the rules.
 
 ### 4. Deployment on ECS
 
@@ -158,26 +165,10 @@ Implications for the control plane:
 
 ## Open questions
 
-1. **⚠ Spectators as an eavesdropping loophole.** Invisible spectators who can enter any
-   conversation are, technically, a perfect cheating tool. A player can open a private window, join
-   the same session as a spectator, and silently listen to every whisper. Making spectators
-   invisible is enforceable, but telling an honest spectator from a player's second window is not:
-   it's the same person on the same network. Options:
-   - **(a) Storyteller-approved spectators (recommended):** spectators wait in a queue until the
-     storyteller admits them, and the storyteller sees the spectator list (players still don't).
-     The storyteller usually knows who should be watching.
-   - (b) Spectators can hear only the town square unless the storyteller enables "spectators may
-     enter conversations".
-   - (c) Accept the risk, for trusted groups.
-   (a) and (b) can be combined, and either can be a per-session storyteller setting.
-2. **Accepting invitations.** When someone starts a conversation with you, or the storyteller
-   invites you at night, do you accept first, or are you moved immediately? Proposed: you accept,
-   because moving takes you out of the town square or out of another conversation.
-3. **Who approves a join request?** Proposed: any one current member. The alternative is all
-   members.
-4. **Can players start private conversations at night,** or only the storyteller (by inviting)?
-5. **What players can see about other conversations:** that a conversation exists and who is in
-   it (proposed, so players can request to join), or nothing?
+All product questions were resolved on 2026-12-16 (see [Conversation rules](#conversation-rules)).
+Still to do:
+- Confirm the **nightfall** behaviour above.
+- Run the validation spike below before committing to Fargate.
 
 ## Validation plan (spike before committing)
 
@@ -186,7 +177,8 @@ Implications for the control plane:
 2. Check `UpdateSubscriptions` with `canSubscribe: false`: a modified client cannot subscribe to a
    track the server didn't grant.
 3. Check that a `hidden: true` spectator is absent from other clients' participant lists and room
-   events, including from a modified client inspecting raw signalling.
+   events, including from a modified client inspecting raw signalling, and that a spectator token
+   cannot publish audio.
 4. Measure how long a conversation move takes to become audible (target under 500 ms).
 5. If (1) fails, repeat on the EC2 launch type with host networking.
 
