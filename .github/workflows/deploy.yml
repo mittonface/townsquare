@@ -1,15 +1,130 @@
-name: Deploy to GitHub Pages
+# Deploy to AWS (ADR 0002 phase 8; infra/README.md).
+#
+# On every push to main: build the server image and roll the ECS service,
+# then build the app, sync it to S3 and invalidate CloudFront. Run it by hand
+# (Actions > Deploy > Run workflow, on main) to apply task settings changed in
+# Terraform without a code change.
+#
+# AWS access is through OIDC: the role trusts only this repository's main
+# branch, so no AWS keys are stored here. The repository variables it reads
+# come from `terraform output github_variables`.
+name: Deploy
+
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
+
+# one deploy at a time, and never cancel one halfway
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for the AWS role
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
 jobs:
-  build-and-deploy:
-    concurrency: ci-${{ github.ref }}
-    runs-on: ubuntu-latest
+  server:
+    name: Server image and ECS service
+    # native ARM64, the architecture the Fargate task runs on
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+      ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+      ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY }}
+      ECS_CONTAINER: ${{ vars.ECS_CONTAINER }}
     steps:
-      - name: Checkout 🛎️
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check whether this commit's image exists
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          echo "uri=$REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          # tags are immutable: a re-run reuses the image instead of pushing again
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.image.outputs.exists == 'false'
+
+      - name: Build and push
+        if: steps.image.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.image.outputs.uri }}
+
+      - name: Register a task definition with the new image
+        id: taskdef
+        env:
+          IMAGE: ${{ steps.image.outputs.uri }}
+        run: |
+          # the newest revision carries Terraform's settings (infra/ecs.tf)
+          aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" \
+            --query taskDefinition --output json > current.json
+          jq --arg image "$IMAGE" --arg container "$ECS_CONTAINER" '
+            .containerDefinitions |= map(if .name == $container then .image = $image else . end)
+            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                  .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
+          ' current.json > next.json
+          arn=$(aws ecs register-task-definition --cli-input-json file://next.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "arn=$arn" >> "$GITHUB_OUTPUT"
+          echo "Registered $arn"
+
+      - name: Roll the service
+        env:
+          TASK_DEFINITION: ${{ steps.taskdef.outputs.arn }}
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
+            --task-definition "$TASK_DEFINITION" >/dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+          # stable also after the circuit breaker rolled back: check what runs
+          read -r running state < <(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" \
+            --output text)
+          echo "Running $running ($state)"
+          if [ "$running" != "$TASK_DEFINITION" ] || [ "$state" != "COMPLETED" ]; then
+            echo "::error::The deployment did not complete (rolled back?). See the ECS service events and the server logs."
+            exit 1
+          fi
+
+  app:
+    name: App to S3 and CloudFront
+    # after the server, so the new app never talks to an old API
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_BUCKET: ${{ vars.APP_BUCKET }}
+      CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
@@ -22,13 +137,33 @@ jobs:
           path: src/assets/icons
           key: icons-${{ hashFiles('assets.lock.json') }}
 
-      - name: Install and Build 🔧
+      - name: Build
         run: |
           npm ci
           npm run build
 
-      - name: Deploy 🚀
-        uses: JamesIves/github-pages-deploy-action@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
-          branch: gh-pages
-          folder: dist
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Upload to S3
+        run: |
+          # hashed bundles: cached forever, and never deleted, since a browser
+          # still running the previous index.html may load them
+          aws s3 sync dist/assets "s3://$APP_BUCKET/assets" \
+            --cache-control "public, max-age=31536000, immutable"
+          # icons, manifest and the like
+          aws s3 sync dist "s3://$APP_BUCKET" --delete \
+            --exclude "assets/*" --exclude "index.html" \
+            --cache-control "public, max-age=3600"
+          # last, so it only points at bundles that are already there
+          aws s3 cp dist/index.html "s3://$APP_BUCKET/index.html" \
+            --cache-control "no-cache" --content-type "text/html; charset=utf-8"
+
+      - name: Invalidate CloudFront
+        run: |
+          id=$(aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths "/*" --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
