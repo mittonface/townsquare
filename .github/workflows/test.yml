@@ -35,7 +35,8 @@ jobs:
     # database; they skip without TEST_DATABASE_URL, so it must be set here
     services:
       postgres:
-        image: postgres:17
+        # Docker Hub pulls fail on GitHub runners (auth required); use the ECR Public mirror
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_USER: townsquare
           POSTGRES_PASSWORD: townsquare
@@ -89,7 +90,8 @@ jobs:
     # live games need accounts, and so a database
     services:
       postgres:
-        image: postgres:17
+        # Docker Hub pulls fail on GitHub runners (auth required); use the ECR Public mirror
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_USER: townsquare
           POSTGRES_PASSWORD: townsquare

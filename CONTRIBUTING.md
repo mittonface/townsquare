@@ -70,6 +70,9 @@ $ npm run dev               # the app on http://localhost:8080
 $ docker compose down       # when you're done; the data stays
 ```
 
+If Docker Hub pulls fail for you (as they do on GitHub's CI runners), the official image is also
+mirrored at `public.ecr.aws/docker/library/postgres:17`.
+
 The app's dev server proxies `/api` and `/v2` to the game server on port 8001, so everything is
 on one origin as in production and the sign-in cookie just works. Open
 `http://localhost:8080` (the development cookie is only set for `localhost`), sign up from the
