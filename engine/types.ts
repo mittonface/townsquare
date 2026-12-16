@@ -174,6 +174,7 @@ export interface VoteRecord {
   majority: number;
   kind: "execution" | "exile";
   secret: boolean;
+  at?: number; // when it ended (ms since the epoch), if the host said
 }
 
 /** Storytellers only, until revealed at the end of the game. */

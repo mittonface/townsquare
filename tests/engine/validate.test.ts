@@ -561,8 +561,20 @@ const cases: Cases = {
     invalid: [{ type: "tickVote", x: 1 }],
   },
   endNomination: {
-    valid: [{ type: "endNomination" }],
-    invalid: [{ type: "endNomination", x: 1 }],
+    valid: [
+      { type: "endNomination" },
+      { type: "endNomination", at: 0, record: false },
+      { type: "endNomination", at: 8.64e15, record: true },
+    ],
+    invalid: [
+      { type: "endNomination", x: 1 },
+      { type: "endNomination", at: -1 },
+      { type: "endNomination", at: 8.64e15 + 1 },
+      { type: "endNomination", at: 1.5 },
+      { type: "endNomination", at: "2024-01-01" },
+      { type: "endNomination", record: "yes" },
+      { type: "endNomination", record: null },
+    ],
   },
   // script
   setEdition: {
