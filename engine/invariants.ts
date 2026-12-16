@@ -204,7 +204,85 @@ export function checkInvariants(state: GameState): string[] {
   }
   check(Object.keys(pub.settings).length === 2, "unknown settings");
 
+  checkConversations(state, check);
+
   return problems;
+}
+
+/**
+ * Everyone is in exactly one place (the town square or one conversation);
+ * conversations list only storytellers and players and follow the rules;
+ * invites and join requests point at live conversations and never involve a
+ * spectator; at night every conversation has a storyteller.
+ */
+function checkConversations(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const { members, spectatorLocations } = state;
+  const { byId, invites, joinRequests } = state.conversations;
+  const night = state.public.phase.time === "night";
+  const kind = (id: string) => (has(members, id) ? members[id].kind : null);
+  const speaker = (id: string) =>
+    kind(id) === "storyteller" || kind(id) === "player";
+
+  const placed = new Map<string, string>(); // member -> conversation
+  const ids = new Set<string>();
+  for (const [id, c] of Object.entries(byId)) {
+    check(isId(id), `conversation id ${id} is not a valid id`);
+    check(c.id === id, `conversation ${id} is stored under another id`);
+    check(
+      c.createdBy === null || speaker(c.createdBy),
+      `conversation ${id} was created by ${c.createdBy}, not a storyteller or player`,
+    );
+    for (const m of c.members) {
+      check(
+        speaker(m),
+        `${m} in conversation ${id} isn't a storyteller or player`,
+      );
+      check(!placed.has(m), `${m} is in two conversations`);
+      placed.set(m, id);
+    }
+    const pending = invites.some((i) => i.conversation === id);
+    check(
+      c.members.length >= 2 || (c.members.length === 1 && pending),
+      `conversation ${id} has ${c.members.length} people`,
+    );
+    if (night) {
+      check(
+        c.members.some((m) => kind(m) === "storyteller"),
+        `conversation ${id} has no storyteller at night`,
+      );
+    }
+  }
+  for (const [m, at] of Object.entries(spectatorLocations)) {
+    check(kind(m) === "spectator", `${m} has a spectator location`);
+    check(has(byId, at), `spectator ${m} is in missing conversation ${at}`);
+    check(!placed.has(m), `${m} is in two conversations`);
+  }
+
+  for (const i of invites) {
+    check(!ids.has(i.id), `duplicate request id ${i.id}`);
+    ids.add(i.id);
+    check(
+      has(byId, i.conversation),
+      `invite ${i.id} to a missing conversation`,
+    );
+    check(speaker(i.from), `invite ${i.id} from ${i.from}`);
+    check(speaker(i.to), `invite ${i.id} to ${i.to}`);
+    check(placed.get(i.to) !== i.conversation, `invite ${i.id}: already there`);
+    if (night) {
+      check(kind(i.from) === "storyteller", `invite ${i.id} at night`);
+    }
+  }
+  for (const r of joinRequests) {
+    check(!ids.has(r.id), `duplicate request id ${r.id}`);
+    ids.add(r.id);
+    check(!night, `join request ${r.id} at night`);
+    check(has(byId, r.conversation), `join request ${r.id}: no conversation`);
+    check(kind(r.from) === "player", `join request ${r.id} from ${r.from}`);
+    check(placed.get(r.from) !== r.conversation, `join ${r.id}: already there`);
+  }
 }
 
 /** Plain objects, arrays, strings, finite numbers, booleans and null only. */

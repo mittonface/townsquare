@@ -1,0 +1,289 @@
+import {
+  actorId,
+  command,
+  reject,
+  validId,
+  type Rule,
+  type Slice,
+} from "../core.ts";
+import { locationOf, memberOf } from "../state.ts";
+import { array, boolean } from "../validate.ts";
+import type {
+  Actor,
+  Conversation,
+  ConversationId,
+  GameState,
+  MemberId,
+  MemberKind,
+  RequestId,
+} from "../types.ts";
+
+/**
+ * Who is talking with whom (ADR 0001, "Conversation rules"). Everyone is in
+ * exactly one place: the town square, or one private conversation.
+ */
+export type ConversationCommand =
+  | { type: "startConversation"; with: MemberId[] }
+  | { type: "respondToInvite"; invite: RequestId; accept: boolean }
+  | { type: "requestToJoin"; conversation: ConversationId }
+  | { type: "respondToJoinRequest"; request: RequestId; accept: boolean }
+  | { type: "enterConversation"; conversation: ConversationId }
+  | { type: "leaveConversation" };
+
+/** People one `startConversation` can invite. */
+export const MAX_INVITEES = 20;
+
+const isNight = (state: GameState) => state.public.phase.time === "night";
+
+const kindOf = (state: GameState, id: MemberId): MemberKind | undefined =>
+  Object.hasOwn(state.members, id) ? state.members[id].kind : undefined;
+
+/** Storytellers and players: the people conversations list and can hear. */
+const isSpeaker = (state: GameState, id: MemberId) => {
+  const kind = kindOf(state, id);
+  return kind === "storyteller" || kind === "player";
+};
+
+const actorKind = (state: GameState, actor: Actor) =>
+  memberOf(state, actor)?.kind;
+
+const requireConversation = (
+  state: GameState,
+  id: ConversationId,
+): Conversation =>
+  Object.hasOwn(state.conversations.byId, id)
+    ? state.conversations.byId[id]
+    : reject(`unknown conversation ${id}`);
+
+/**
+ * Move a member to a conversation (null: the town square), leaving wherever
+ * they were. Call `settleConversations` afterwards.
+ */
+export function moveTo(
+  state: GameState,
+  member: MemberId,
+  to: ConversationId | null,
+): void {
+  for (const c of Object.values(state.conversations.byId)) {
+    c.members = c.members.filter((m) => m !== member);
+  }
+  delete state.spectatorLocations[member];
+  if (to === null) return;
+  if (kindOf(state, member) === "spectator") {
+    state.spectatorLocations[member] = to;
+  } else {
+    state.conversations.byId[to].members.push(member);
+  }
+}
+
+/** A conversation may go on: two people, or one waiting for an invitee. */
+function canContinue(state: GameState, c: Conversation): boolean {
+  const waiting =
+    c.members.length === 1 &&
+    state.conversations.invites.some((i) => i.conversation === c.id);
+  if (c.members.length < 2 && !waiting) return false;
+  // at night, only conversations with a storyteller
+  return (
+    !isNight(state) || c.members.some((m) => kindOf(state, m) === "storyteller")
+  );
+}
+
+/**
+ * Bring conversations back in line with the rules after anything that could
+ * break them: someone moving, leaving the game or changing kind, or nightfall.
+ * - members who left the game go; storytellers or players who became
+ *   spectators return to the town square; spectators who became storytellers
+ *   join the conversation they were listening to, now visibly
+ * - invites and join requests that no longer apply are dropped, including,
+ *   at night, every join request and every invite not from a storyteller
+ * - conversations that can't continue end, and everyone in them (spectators
+ *   included) returns to the town square
+ */
+export function settleConversations(state: GameState): void {
+  const talk = state.conversations;
+  for (const c of Object.values(talk.byId)) {
+    c.members = c.members.filter((m) => isSpeaker(state, m));
+    if (c.createdBy !== null && !isSpeaker(state, c.createdBy)) {
+      c.createdBy = null;
+    }
+  }
+  for (const [member, at] of Object.entries(state.spectatorLocations)) {
+    const kind = kindOf(state, member);
+    if (kind === "spectator" && Object.hasOwn(talk.byId, at)) continue;
+    delete state.spectatorLocations[member];
+    if (kind && kind !== "spectator" && Object.hasOwn(talk.byId, at)) {
+      moveTo(state, member, at);
+    }
+  }
+
+  const live = (id: ConversationId) => Object.hasOwn(talk.byId, id);
+  const isIn = (id: ConversationId, member: MemberId) =>
+    talk.byId[id].members.includes(member);
+  const night = isNight(state);
+  talk.invites = talk.invites.filter(
+    (i) =>
+      live(i.conversation) &&
+      isSpeaker(state, i.from) &&
+      isSpeaker(state, i.to) &&
+      !isIn(i.conversation, i.to) &&
+      (!night || kindOf(state, i.from) === "storyteller"),
+  );
+  talk.joinRequests = talk.joinRequests.filter(
+    (r) =>
+      !night &&
+      live(r.conversation) &&
+      kindOf(state, r.from) === "player" &&
+      !isIn(r.conversation, r.from),
+  );
+
+  for (const c of Object.values(talk.byId)) {
+    if (!canContinue(state, c)) endConversation(state, c.id);
+  }
+}
+
+function endConversation(state: GameState, id: ConversationId): void {
+  const talk = state.conversations;
+  delete talk.byId[id];
+  talk.invites = talk.invites.filter((i) => i.conversation !== id);
+  talk.joinRequests = talk.joinRequests.filter((r) => r.conversation !== id);
+  for (const [member, at] of Object.entries(state.spectatorLocations)) {
+    if (at === id) delete state.spectatorLocations[member];
+  }
+}
+
+/** Storytellers any time; players by day only. */
+const canStart: Rule<unknown> = (state, actor) => {
+  const kind = actorKind(state, actor);
+  return kind === "storyteller" || (kind === "player" && !isNight(state));
+};
+
+export const conversationSlice: Slice<ConversationCommand> = {
+  // The starter moves into the new conversation at once and waits there;
+  // each person invited moves only when they accept. Spectators can't be
+  // invited (they're listen-only and invisible to players).
+  startConversation: {
+    validate: command("startConversation", {
+      with: array(validId, { max: MAX_INVITEES }),
+    }),
+    allowed: canStart,
+    apply({ draft, actor, command }) {
+      const me = actorId(actor);
+      const invitees = [...new Set(command.with)];
+      if (invitees.length === 0) reject("invite someone");
+      for (const id of invitees) {
+        if (id === me) reject("you can't invite yourself");
+        if (!isSpeaker(draft, id)) reject(`can't invite ${id}`);
+      }
+      const id = `c${draft.nextId++}`;
+      draft.conversations.byId[id] = { id, members: [], createdBy: me };
+      moveTo(draft, me, id);
+      for (const to of invitees) {
+        draft.conversations.invites.push({
+          id: `i${draft.nextId++}`,
+          conversation: id,
+          from: me,
+          to,
+        });
+      }
+      settleConversations(draft);
+    },
+  },
+
+  respondToInvite: {
+    validate: command("respondToInvite", { invite: validId, accept: boolean }),
+    allowed: (state, actor, { invite }) =>
+      actor.kind === "member" &&
+      state.conversations.invites.some(
+        (i) => i.id === invite && i.to === actor.id,
+      ),
+    apply({ draft, command: { invite, accept } }) {
+      const talk = draft.conversations;
+      const found = talk.invites.find((i) => i.id === invite);
+      if (!found) return reject("no such invite");
+      talk.invites = talk.invites.filter((i) => i.id !== invite);
+      if (accept) moveTo(draft, found.to, found.conversation);
+      settleConversations(draft);
+    },
+  },
+
+  // Players only, by day: storytellers and spectators enter without asking.
+  requestToJoin: {
+    validate: command("requestToJoin", { conversation: validId }),
+    allowed: (state, actor) =>
+      actorKind(state, actor) === "player" && !isNight(state),
+    apply({ draft, actor, command: { conversation } }) {
+      const me = actorId(actor);
+      const c = requireConversation(draft, conversation);
+      const talk = draft.conversations;
+      if (c.members.includes(me)) reject("already there");
+      if (talk.invites.some((i) => i.conversation === c.id && i.to === me)) {
+        reject("you're invited: accept the invite");
+      }
+      if (
+        talk.joinRequests.some((r) => r.conversation === c.id && r.from === me)
+      ) {
+        reject("already asked");
+      }
+      talk.joinRequests.push({
+        id: `j${draft.nextId++}`,
+        conversation: c.id,
+        from: me,
+      });
+    },
+  },
+
+  // Any one current member decides.
+  respondToJoinRequest: {
+    validate: command("respondToJoinRequest", {
+      request: validId,
+      accept: boolean,
+    }),
+    allowed: (state, actor, { request }) => {
+      if (actor.kind !== "member") return false;
+      const found = state.conversations.joinRequests.find(
+        (r) => r.id === request,
+      );
+      return (
+        !!found &&
+        Object.hasOwn(state.conversations.byId, found.conversation) &&
+        state.conversations.byId[found.conversation].members.includes(actor.id)
+      );
+    },
+    apply({ draft, command: { request, accept } }) {
+      const talk = draft.conversations;
+      const found = talk.joinRequests.find((r) => r.id === request);
+      if (!found) return reject("no such request");
+      talk.joinRequests = talk.joinRequests.filter((r) => r.id !== request);
+      if (accept) moveTo(draft, found.from, found.conversation);
+      settleConversations(draft);
+    },
+  },
+
+  // Storytellers (visibly) and spectators (invisibly), any time, no request.
+  enterConversation: {
+    validate: command("enterConversation", { conversation: validId }),
+    allowed: (state, actor) => {
+      const kind = actorKind(state, actor);
+      return kind === "storyteller" || kind === "spectator";
+    },
+    apply({ draft, actor, command: { conversation } }) {
+      const me = actorId(actor);
+      requireConversation(draft, conversation);
+      if (locationOf(draft, me) === conversation) reject("already there");
+      moveTo(draft, me, conversation);
+      settleConversations(draft);
+    },
+  },
+
+  // Back to the town square.
+  leaveConversation: {
+    validate: command("leaveConversation", {}),
+    allowed: (state, actor) => memberOf(state, actor) !== undefined,
+    apply({ draft, actor }) {
+      const me = actorId(actor);
+      if (locationOf(draft, me) === null) reject("already in the town square");
+      moveTo(draft, me, null);
+      settleConversations(draft);
+    },
+  },
+};

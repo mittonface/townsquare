@@ -6,6 +6,7 @@
  * can be persisted, sent over the network and deep-compared in tests.
  */
 
+import type { ConversationCommand } from "./slices/conversations.ts";
 import type { EndgameCommand } from "./slices/endgame.ts";
 import type { GameCommand } from "./slices/game.ts";
 import type { GrimoireCommand } from "./slices/grimoire.ts";
@@ -22,6 +23,7 @@ export type SeatId = string;
 export type MemberId = string;
 export type RoleId = string;
 export type RequestId = string;
+export type ConversationId = string;
 
 export type MemberKind = "storyteller" | "player" | "spectator";
 
@@ -226,6 +228,45 @@ export interface PromotionRequest {
 
 export type Request = PromotionRequest;
 
+// ------------------------------------------------------------ conversations
+
+/**
+ * A private conversation. Everyone not in one is in the town square. Only
+ * storytellers and players are listed, never spectators: their locations are
+ * in `GameState.spectatorLocations`.
+ */
+export interface Conversation {
+  id: ConversationId;
+  members: MemberId[]; // storytellers and players, in arrival order
+  createdBy: MemberId | null; // null once they left the game or became a spectator
+}
+
+/** `from` asks `to` into a conversation; `to` moves only if they accept. */
+export interface ConversationInvite {
+  id: RequestId;
+  conversation: ConversationId;
+  from: MemberId;
+  to: MemberId;
+}
+
+/** A player asks to join a conversation; any one of its members can approve. */
+export interface JoinRequest {
+  id: RequestId;
+  conversation: ConversationId;
+  from: MemberId;
+}
+
+/**
+ * Who is talking with whom. Everyone sees every conversation and its members;
+ * invites and join requests only if they concern them (see view.ts). Never
+ * holds a spectator.
+ */
+export interface Conversations {
+  byId: Record<ConversationId, Conversation>;
+  invites: ConversationInvite[];
+  joinRequests: JoinRequest[];
+}
+
 export interface GameState {
   version: number; // +1 per applied command
   nextId: number; // deterministic ids for seats and requests
@@ -237,6 +278,9 @@ export interface GameState {
   told: Record<MemberId, ToldInfo>;
   notebooks: Record<MemberId, Notebook>;
   requests: Request[];
+  conversations: Conversations;
+  /** Spectators in a private conversation (absent: the town square). Storytellers only. */
+  spectatorLocations: Record<MemberId, ConversationId>;
 }
 
 /** What one viewer is allowed to see. Built from whole partitions. */
@@ -250,6 +294,8 @@ export interface GameView {
   told: Record<MemberId, ToldInfo>;
   notebook: Notebook | null;
   requests: Request[];
+  conversations: Conversations;
+  spectatorLocations: Record<MemberId, ConversationId>;
 }
 
 /**
@@ -280,7 +326,8 @@ export type Command =
   | EndgameCommand
   | NotebookCommand
   | StorytellerCommand
-  | GameCommand;
+  | GameCommand
+  | ConversationCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
@@ -295,7 +342,14 @@ export type Effect =
   | { type: "analytics"; event: string; params: Record<string, unknown> }
   // endGame's record for the server to store: what history needs, and secret
   // (characters), so hosts never forward it to clients
-  | ({ type: "gameEnded" } & GameRecord);
+  | ({ type: "gameEnded" } & GameRecord)
+  // someone moved (or joined or left the game): where everyone now is, null
+  // meaning the town square, for the voice layer to recompute who hears whom.
+  // It holds spectators' locations, so hosts never forward it to clients
+  | {
+      type: "conversationsChanged";
+      locations: Record<MemberId, ConversationId | null>;
+    };
 
 /** One member's part in a finished game. */
 export interface GameParticipant {

@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { isAllowed, permissions } from "../../engine/index.ts";
-import type { Command } from "../../engine/index.ts";
+import type { Actor, Command } from "../../engine/index.ts";
 import { slices } from "../../engine/slices/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
 import { ACTORS, type ActorName } from "./matrix/shared.ts";
+import * as conversations from "./matrix/conversations.ts";
 import * as endgame from "./matrix/endgame.ts";
 import * as game from "./matrix/game.ts";
 import * as grimoire from "./matrix/grimoire.ts";
@@ -35,14 +36,19 @@ const ROWS_BY_SLICE: Record<
   notebook: notebook.rows,
   storytellers: storytellers.rows,
   game: game.rows,
+  conversations: conversations.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));
 
-const state = must(seatedGame(), as("st"), {
-  type: "requestPromotion",
-  member: "p2",
-});
+const state = (
+  [
+    [as("st"), { type: "requestPromotion", member: "p2" }],
+    [as("st"), { type: "startConversation", with: ["p1", "p2"] }],
+    [as("p2"), { type: "respondToInvite", invite: "i8", accept: true }],
+    [as("p3"), { type: "requestToJoin", conversation: "c6" }],
+  ] satisfies [Actor, Command][]
+).reduce((s, [actor, command]) => must(s, actor, command), seatedGame());
 
 describe("permission matrix", () => {
   it("covers every command exactly once, in its own slice", () => {
@@ -56,6 +62,11 @@ describe("permission matrix", () => {
 
   it("uses the request id the fixture created", () => {
     expect(state.requests.map((r) => r.id)).toEqual(["r5"]);
+    expect(state.conversations.byId.c6.members).toEqual(["st", "p2"]);
+    expect(state.conversations.invites.map((i) => [i.id, i.to])).toEqual([
+      ["i7", "p1"],
+    ]);
+    expect(state.conversations.joinRequests.map((r) => r.id)).toEqual(["j9"]);
   });
 
   for (const [type, [command, allowed]] of rows) {

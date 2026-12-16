@@ -792,6 +792,56 @@ const cases: Cases = {
     valid: [{ type: "stepDown" }],
     invalid: [{ type: "stepDown", member: "st" }],
   },
+  // conversations
+  startConversation: {
+    valid: [
+      { type: "startConversation", with: ["p1"] },
+      { type: "startConversation", with: [] }, // well-formed; the handler refuses it
+      { type: "startConversation", with: Array(20).fill(MEMBER) },
+    ],
+    invalid: [
+      { type: "startConversation", with: Array(21).fill("p1") },
+      { type: "startConversation", with: "p1" },
+      { type: "startConversation", with: [""] },
+      { type: "startConversation", with: ["__proto__"] },
+      { type: "startConversation", with: [x(65)] },
+      { type: "startConversation" },
+    ],
+  },
+  respondToInvite: {
+    valid: [{ type: "respondToInvite", invite: "i7", accept: false }],
+    invalid: [
+      { type: "respondToInvite", invite: "i7", accept: "yes" },
+      { type: "respondToInvite", invite: 7, accept: true },
+      { type: "respondToInvite", request: "i7", accept: true },
+    ],
+  },
+  requestToJoin: {
+    valid: [{ type: "requestToJoin", conversation: "c6" }],
+    invalid: [
+      { type: "requestToJoin", conversation: "" },
+      { type: "requestToJoin", conversation: x(65) },
+      { type: "requestToJoin" },
+    ],
+  },
+  respondToJoinRequest: {
+    valid: [{ type: "respondToJoinRequest", request: "j9", accept: true }],
+    invalid: [
+      { type: "respondToJoinRequest", request: "j9" },
+      { type: "respondToJoinRequest", request: "j 9", accept: true },
+    ],
+  },
+  enterConversation: {
+    valid: [{ type: "enterConversation", conversation: "c6" }],
+    invalid: [
+      { type: "enterConversation", conversation: null },
+      { type: "enterConversation", conversation: "__proto__" },
+    ],
+  },
+  leaveConversation: {
+    valid: [{ type: "leaveConversation" }],
+    invalid: [{ type: "leaveConversation", conversation: "c6" }],
+  },
   // game
   importGame: {
     valid: [

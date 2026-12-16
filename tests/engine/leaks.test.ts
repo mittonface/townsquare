@@ -1,14 +1,14 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
 import { apply, checkInvariants, view } from "../../engine/index.ts";
-import type {
-  Actor,
-  Command,
-  GameState,
-  GameView,
-} from "../../engine/index.ts";
+import type { Command, GameState, GameView } from "../../engine/index.ts";
 import { as, seatedGame } from "./fixtures.ts";
-import { actorArb, commandArb } from "./arbitraries/index.ts";
+import {
+  actorArb,
+  commandArb,
+  stepArb,
+  type Step,
+} from "./arbitraries/index.ts";
 import { MEMBERS, PLAYERS } from "./arbitraries/shared.ts";
 
 /**
@@ -32,19 +32,35 @@ const notebookCommand = (id: string): Command => ({
   },
 });
 
-function run(steps: [Actor, Command][]): GameState {
+function run(steps: Step[]): GameState {
   let state = seatedGame();
   for (const id of PLAYERS) {
     const r = apply(state, as(id), notebookCommand(id));
     if (r.ok) state = r.state;
   }
-  for (const [actor, command] of steps) {
+  for (const step of steps) {
+    const resolved = typeof step === "function" ? step(state) : step;
+    if (!resolved) continue;
+    const [actor, command] = resolved;
     const result = apply(state, actor, command);
     if (!result.ok) continue;
     state = result.state;
     expect(checkInvariants(state), command.type).toEqual([]);
   }
   return state;
+}
+
+/** Every object key and string value in a JSON value. */
+function stringsIn(value: unknown, out = new Set<string>()): Set<string> {
+  if (typeof value === "string") out.add(value);
+  else if (Array.isArray(value)) value.forEach((item) => stringsIn(item, out));
+  else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      out.add(key);
+      stringsIn(item, out);
+    }
+  }
+  return out;
 }
 
 /** Everything in a view except the parts this viewer may legitimately hold. */
@@ -82,6 +98,32 @@ function checkView(state: GameState, viewer: string) {
   expect(
     v.members.filter((m) => m.kind === "spectator" && m.id !== viewer),
   ).toEqual([]);
+  // ...anywhere in the view, in any form: no other spectator's id appears as
+  // a key or a value (members, conversations, invites, requests, locations)
+  const spectators = Object.values(state.members)
+    .filter((m) => m.kind === "spectator" && m.id !== viewer)
+    .map((m) => m.id);
+  const seen = [...stringsIn(v)];
+  for (const id of spectators)
+    expect(seen, `spectator ${id}`).not.toContain(id);
+
+  // conversations: invites and join requests only if they concern you,
+  // spectator locations only your own
+  const mine = (c: string) =>
+    v.conversations.byId[c]?.members.includes(viewer) ?? false;
+  expect(
+    v.conversations.invites.every(
+      (i) => i.to === viewer || mine(i.conversation),
+    ),
+  ).toBe(true);
+  expect(
+    v.conversations.joinRequests.every(
+      (r) => r.from === viewer || mine(r.conversation),
+    ),
+  ).toBe(true);
+  expect(Object.keys(v.spectatorLocations).every((k) => k === viewer)).toBe(
+    true,
+  );
 
   // requests only if addressed to you
   expect(v.requests.every((r) => r.to === viewer)).toBe(true);
@@ -120,16 +162,30 @@ describe("views never leak", () => {
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
+  it("never shows players a spectator in a conversation, or a storyteller who stepped down", () => {
+    const state = run([
+      [as("st"), { type: "startConversation", with: ["p1", "p2"] }],
+      [as("p1"), { type: "respondToInvite", invite: "i6", accept: true }],
+      [as("p2"), { type: "respondToInvite", invite: "i7", accept: true }],
+      [as("spec"), { type: "enterConversation", conversation: "c5" }],
+      [as("p3"), { type: "requestToJoin", conversation: "c5" }],
+      [as("st"), { type: "requestPromotion", member: "p3" }],
+      [as("st"), { type: "stepDown" }],
+    ]);
+    expect(state.conversations.byId.c5.members).toEqual(["p1", "p2"]);
+    expect(state.spectatorLocations).toEqual({ spec: "c5" });
+    expect(state.conversations.joinRequests).toHaveLength(1);
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
   it("for any command sequence, every non-storyteller view respects its partitions", () => {
     fc.assert(
       fc.property(
         // size "max": lengths spread over 0..40 instead of fast-check's
         // default bias towards short arrays, so multi-step leaks (nominate,
-        // end, reveal) are found every run rather than most runs
-        fc.array(fc.tuple(actorArb, commandArb), {
-          maxLength: 40,
-          size: "max",
-        }),
+        // end, reveal) are found every run rather than most runs. Guided
+        // steps take it deep into conversations (see arbitraries/conversations.ts)
+        fc.array(stepArb, { maxLength: 40, size: "max" }),
         (steps) => {
           const state = run(steps);
           for (const viewer of MEMBERS) checkView(state, viewer);
@@ -137,6 +193,23 @@ describe("views never leak", () => {
       ),
       { numRuns: 500 },
     );
+  });
+
+  it("the random search reaches conversations, with spectators and at night", () => {
+    const seen = { conversation: 0, spectator: 0, night: 0, invite: 0 };
+    const samples = fc.sample(
+      fc.array(stepArb, { maxLength: 40, size: "max" }),
+      { numRuns: 300, seed: 1 },
+    );
+    for (const steps of samples) {
+      const state = run(steps);
+      const talk = Object.values(state.conversations.byId);
+      if (talk.some((c) => c.members.length >= 2)) seen.conversation++;
+      if (Object.keys(state.spectatorLocations).length) seen.spectator++;
+      if (talk.length && state.public.phase.time === "night") seen.night++;
+      if (state.conversations.invites.length) seen.invite++;
+    }
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
   });
 
   it("storytellers never see players' notebooks", () => {

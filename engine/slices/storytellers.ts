@@ -9,7 +9,18 @@ import {
   type Slice,
 } from "../core.ts";
 import { boolean } from "../validate.ts";
-import type { MemberId, RequestId } from "../types.ts";
+import type { GameState, MemberId, RequestId } from "../types.ts";
+import { settleConversations } from "./conversations.ts";
+
+/**
+ * A storyteller who becomes a spectator: their promotion requests lapse (a
+ * spectator is never shown to players) and they return to the town square.
+ */
+function demote(state: GameState, member: MemberId): void {
+  state.members[member].kind = "spectator";
+  state.requests = state.requests.filter((r) => r.from !== member);
+  settleConversations(state);
+}
 
 /** Co-storytellers: promotion by request, removal and stepping down. */
 export type StorytellerCommand =
@@ -57,6 +68,7 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
       const member = found!.to;
       vacate(draft, member); // a promoted player leaves their seat
       draft.members[member].kind = "storyteller";
+      settleConversations(draft); // a spectator listening in is now seen there
     },
   },
 
@@ -71,7 +83,7 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
       if (actor.kind === "member" && member === actor.id) {
         reject("use stepDown to stop being a storyteller");
       }
-      draft.members[member].kind = "spectator";
+      demote(draft, member);
     },
   },
 
@@ -79,7 +91,7 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
     validate: command("stepDown", {}),
     allowed: storyteller,
     apply({ draft, actor }) {
-      draft.members[actorId(actor)].kind = "spectator";
+      demote(draft, actorId(actor));
     },
   },
 };

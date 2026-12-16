@@ -82,7 +82,12 @@ export function isGameState(value: unknown): value is GameState {
     Array.isArray(grimoire.voteHistory) &&
     isObject(told) &&
     isObject(notebooks) &&
-    Array.isArray(value.requests)
+    Array.isArray(value.requests) &&
+    isObject(value.conversations) &&
+    isObject(value.conversations.byId) &&
+    Array.isArray(value.conversations.invites) &&
+    Array.isArray(value.conversations.joinRequests) &&
+    isObject(value.spectatorLocations)
   );
 }
 

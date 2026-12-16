@@ -1,6 +1,7 @@
 import { Rejected, type Handler } from "./core.ts";
 import { isAllowed } from "./permissions.ts";
 import { registry } from "./slices/index.ts";
+import { locations } from "./state.ts";
 import type {
   Actor,
   ApplyResult,
@@ -70,5 +71,10 @@ export function apply(
     throw e;
   }
   draft.version += 1;
+  // whatever the command, the voice layer hears when anyone moves
+  const where = locations(draft);
+  if (JSON.stringify(where) !== JSON.stringify(locations(state))) {
+    effects.push({ type: "conversationsChanged", locations: where });
+  }
   return { ok: true, state: draft, effects };
 }

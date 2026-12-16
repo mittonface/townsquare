@@ -10,6 +10,7 @@ import {
 } from "../core.ts";
 import type { Member, MemberId } from "../types.ts";
 import { boolean, literal, object } from "../validate.ts";
+import { settleConversations } from "./conversations.ts";
 
 /** Issued by the host when people connect. */
 export type MembershipCommand =
@@ -56,7 +57,8 @@ export const membershipSlice: Slice<MembershipCommand> = {
   },
 
   // Their seat stays, empty. Their told info, notebook and requests (sent or
-  // received) go. Vote history keeps their id: it records who voted.
+  // received) go, and they leave any conversation (which may end it). Vote
+  // history keeps their id: it records who voted.
   removeMember: {
     validate: command("removeMember", { member: validId }),
     allowed: system,
@@ -69,6 +71,7 @@ export const membershipSlice: Slice<MembershipCommand> = {
       draft.requests = draft.requests.filter(
         (r) => r.from !== member && r.to !== member,
       );
+      settleConversations(draft);
     },
   },
 
