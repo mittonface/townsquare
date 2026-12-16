@@ -1,15 +1,28 @@
 import { describe, it, expect } from "vitest";
-import { apply } from "../../engine/index.ts";
-import { as, must, seatedGame } from "./fixtures.ts";
+import { apply, view } from "../../engine/index.ts";
+import type { Command, Effect, GameState } from "../../engine/index.ts";
+import { SYSTEM, as, must, seatedGame } from "./fixtures.ts";
+
+const st = as("st");
+
+const nominated = () =>
+  must(seatedGame(), st, { type: "nominate", nominator: "s1", nominee: "s2" });
+
+/** Apply and return both state and effects, failing the test on rejection. */
+function run(state: GameState, actor: Parameters<typeof apply>[1], c: Command) {
+  const r = apply(state, actor, c);
+  if (!r.ok) throw new Error(`${c.type}: ${r.error}`);
+  return r;
+}
+
+const schedule = (afterMs: number): Effect => ({
+  type: "voteClock",
+  action: "schedule",
+  afterMs,
+});
+const cancel: Effect = { type: "voteClock", action: "cancel" };
 
 describe("voting", () => {
-  const nominated = () =>
-    must(seatedGame(), as("st"), {
-      type: "nominate",
-      nominator: "s1",
-      nominee: "s2",
-    });
-
   it("lets players vote only for their own seat", () => {
     const s = nominated();
     expect(apply(s, as("p1"), { type: "vote", seat: "s1", value: 1 }).ok).toBe(
@@ -30,9 +43,7 @@ describe("voting", () => {
     expect(apply(s, as("p1"), { type: "vote", seat: "s1", value: 1 }).ok).toBe(
       true,
     );
-    expect(apply(s, as("st"), { type: "vote", seat: "s3", value: 1 }).ok).toBe(
-      true,
-    );
+    expect(apply(s, st, { type: "vote", seat: "s3", value: 1 }).ok).toBe(true);
   });
 
   it("allows two votes only for seats that have them", () => {
@@ -41,14 +52,248 @@ describe("voting", () => {
       false,
     );
   });
+});
 
-  it("records the vote in the storyteller's history when it ends", () => {
+describe("the vote clock", () => {
+  it("runs start, ticks, finish with no countdown", () => {
+    let s = nominated(); // four seats
+    let r = run(s, st, { type: "startVote", countdown: false });
+    expect(r.effects).toEqual([schedule(1000)]);
+    s = r.state;
+    expect(s.public.nomination).toMatchObject({
+      inProgress: true,
+      lockedUpTo: 1,
+    });
+    // ticks 2, 3, 4 keep going
+    for (const locked of [2, 3, 4]) {
+      r = run(s, SYSTEM, { type: "tickVote" });
+      expect(r.effects).toEqual([schedule(1000)]);
+      s = r.state;
+      expect(s.public.nomination!.lockedUpTo).toBe(locked);
+    }
+    // the fifth lock (n + 1) finishes it and schedules nothing
+    r = run(s, SYSTEM, { type: "tickVote" });
+    expect(r.effects).toEqual([]);
+    expect(r.state.public.nomination).toMatchObject({
+      inProgress: false,
+      lockedUpTo: 5,
+    });
+  });
+
+  it("starts with a pre-start pause when counting down", () => {
+    let r = run(nominated(), st, { type: "startVote", countdown: true });
+    expect(r.effects).toEqual([schedule(4000)]);
+    expect(r.state.public.nomination).toMatchObject({
+      inProgress: true,
+      countingDown: true,
+      lockedUpTo: 0,
+    });
+    r = run(r.state, SYSTEM, { type: "tickVote" });
+    expect(r.effects).toEqual([schedule(1000)]);
+    expect(r.state.public.nomination).toMatchObject({
+      countingDown: false,
+      lockedUpTo: 1,
+    });
+  });
+
+  it("refuses to start twice or without a nomination", () => {
+    const s = must(nominated(), st, { type: "startVote", countdown: false });
+    expect(apply(s, st, { type: "startVote", countdown: false }).ok).toBe(
+      false,
+    );
+    expect(
+      apply(seatedGame(), st, { type: "startVote", countdown: false }).ok,
+    ).toBe(false);
+  });
+
+  it("pauses and resumes, ignoring ticks while paused", () => {
+    let s = must(nominated(), st, { type: "startVote", countdown: false });
+    let r = run(s, st, { type: "pauseVote" });
+    expect(r.effects).toEqual([cancel]);
+    s = r.state;
+    expect(s.public.nomination!.paused).toBe(true);
+    r = run(s, SYSTEM, { type: "tickVote" }); // a late timer firing
+    expect(r.state.public.nomination!.lockedUpTo).toBe(1);
+    expect(r.effects).toEqual([]);
+    expect(apply(s, st, { type: "pauseVote" }).ok).toBe(false);
+    r = run(s, st, { type: "resumeVote" });
+    expect(r.effects).toEqual([schedule(1000)]);
+    expect(r.state.public.nomination!.paused).toBe(false);
+    expect(apply(r.state, st, { type: "resumeVote" }).ok).toBe(false);
+  });
+
+  it("restarts a paused countdown from the full pause", () => {
+    let s = must(nominated(), st, { type: "startVote", countdown: true });
+    s = must(s, st, { type: "pauseVote" });
+    expect(run(s, st, { type: "resumeVote" }).effects).toEqual([
+      schedule(4000),
+    ]);
+  });
+
+  it("refuses to pause a vote that isn't running", () => {
+    expect(apply(nominated(), st, { type: "pauseVote" }).ok).toBe(false);
+  });
+
+  it("stops: resets locks and the clock, keeps ballots", () => {
+    let s = must(nominated(), as("p1"), { type: "vote", seat: "s1", value: 1 });
+    s = must(s, st, { type: "startVote", countdown: false });
+    s = must(s, SYSTEM, { type: "tickVote" });
+    const r = run(s, st, { type: "stopVote" });
+    expect(r.effects).toEqual([cancel]);
+    expect(r.state.public.nomination).toMatchObject({
+      inProgress: false,
+      paused: false,
+      countingDown: false,
+      lockedUpTo: 0,
+    });
+    expect(r.state.ballots.votes).toEqual({ s1: 1 });
+    // ticks after a stop do nothing
+    const after = run(r.state, SYSTEM, { type: "tickVote" });
+    expect(after.state.public.nomination!.lockedUpTo).toBe(0);
+    expect(after.effects).toEqual([]);
+  });
+
+  it("ignores ticks with no nomination", () => {
+    const r = run(seatedGame(), SYSTEM, { type: "tickVote" });
+    expect(r.effects).toEqual([]);
+  });
+
+  it("applies a new speed to the next schedule, within 500 to 4000", () => {
+    let s = must(nominated(), st, { type: "setVotingSpeed", ms: 500 });
+    s = must(s, st, { type: "setVotingSpeed", ms: 4000 });
+    s = must(s, st, { type: "setVotingSpeed", ms: 2000 });
+    expect(run(s, st, { type: "startVote", countdown: false }).effects).toEqual(
+      [schedule(2000)],
+    );
+    for (const ms of [499, 4001, 1000.5, Number.NaN]) {
+      expect(apply(s, st, { type: "setVotingSpeed", ms }).ok).toBe(false);
+    }
+    expect(
+      apply(seatedGame(), st, { type: "setVotingSpeed", ms: 900 }).ok,
+    ).toBe(false);
+  });
+
+  it("changes speed mid-vote from the next tick", () => {
+    let s = must(nominated(), st, { type: "startVote", countdown: false });
+    s = must(s, st, { type: "setVotingSpeed", ms: 700 });
+    expect(run(s, SYSTEM, { type: "tickVote" }).effects).toEqual([
+      schedule(700),
+    ]);
+  });
+});
+
+describe("locking while the clock runs", () => {
+  it("locks players out in voting order as ticks arrive", () => {
+    let s = nominated(); // order: s3, s4, s1, s2
+    s = must(s, st, { type: "startVote", countdown: false });
+    s = must(s, SYSTEM, { type: "tickVote" }); // lockedUpTo 2: s3 locked
+    expect(apply(s, as("p3"), { type: "vote", seat: "s3", value: 1 }).ok).toBe(
+      false,
+    );
+    expect(apply(s, as("p1"), { type: "vote", seat: "s1", value: 1 }).ok).toBe(
+      true,
+    );
+  });
+});
+
+describe("ending a nomination", () => {
+  const finish = (s: GameState) => {
+    let g = must(s, st, { type: "startVote", countdown: false });
+    for (let i = 0; i < 4; i++) g = must(g, SYSTEM, { type: "tickVote" });
+    return g;
+  };
+
+  it("records names, counted votes, majority and kind", () => {
     let s = nominated();
     s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
-    s = must(s, as("st"), { type: "endNomination" });
+    s = must(s, as("p3"), { type: "vote", seat: "s3", value: 1 });
+    s = must(s, as("p2"), { type: "vote", seat: "s2", value: 0 });
+    s = must(s, st, { type: "renameSeat", seat: "s1", name: "Alicia" });
+    s = must(finish(s), st, { type: "endNomination" });
     expect(s.public.nomination).toBeNull();
+    expect(s.ballots).toEqual({ votes: {} });
     expect(s.grimoire.voteHistory).toEqual([
-      { nominator: "s1", nominee: "s2", votes: { s1: 1 }, secret: false },
+      {
+        nominator: "s1",
+        nominee: "s2",
+        nominatorName: "Alicia",
+        nomineeName: "Bob",
+        votes: { s1: 1, s2: 0, s3: 1 },
+        voters: ["Cara", "Alicia"], // voting order: s3, s4, s1, s2
+        count: 2,
+        majority: 2, // four living seats
+        kind: "execution",
+        secret: false,
+      },
     ]);
+  });
+
+  it("halves only the living for an execution, everyone for an exile", () => {
+    const base = structuredClone(nominated());
+    base.public.seatsById.s3.isDead = true;
+    base.public.seatsById.s4.isDead = true;
+    base.public.seatsById.s4.isDead = true;
+    const execution = must(base, st, { type: "endNomination" });
+    expect(execution.grimoire.voteHistory[0]).toMatchObject({
+      kind: "execution",
+      majority: 1,
+    });
+    base.public.seatsById.s2.travellerRole = "bureaucrat";
+    const exile = must(base, st, { type: "endNomination" });
+    expect(exile.grimoire.voteHistory[0]).toMatchObject({
+      kind: "exile",
+      majority: 2,
+    });
+  });
+
+  it("counts two-vote seats twice and lists the voter twice", () => {
+    const base = structuredClone(nominated());
+    base.public.seatsById.s1.hasTwoVotes = true;
+    let s = must(base, as("p1"), { type: "vote", seat: "s1", value: 2 });
+    s = must(s, as("p3"), { type: "vote", seat: "s3", value: 1 });
+    s = must(finish(s), st, { type: "endNomination" });
+    expect(s.grimoire.voteHistory[0]).toMatchObject({
+      count: 3,
+      voters: ["Cara", "Alice", "Alice"],
+    });
+  });
+
+  it("counts only locked seats if the storyteller ends it early", () => {
+    let s = nominated(); // order: s3, s4, s1, s2
+    s = must(s, as("p3"), { type: "vote", seat: "s3", value: 1 });
+    s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
+    s = must(s, st, { type: "startVote", countdown: false });
+    s = must(s, SYSTEM, { type: "tickVote" }); // lockedUpTo 2: only s3 counts
+    const r = run(s, st, { type: "endNomination" });
+    expect(r.effects).toEqual([cancel]);
+    expect(r.state.grimoire.voteHistory[0]).toMatchObject({
+      count: 1,
+      votes: { s3: 1 },
+    });
+  });
+
+  it("marks the record secret and keeps ballots private from other players", () => {
+    let s = must(nominated(), st, {
+      type: "setSetting",
+      key: "secretVote",
+      value: true,
+    });
+    s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
+    s = must(s, as("p3"), { type: "vote", seat: "s3", value: 1 });
+    s = must(s, st, { type: "startVote", countdown: false });
+    s = must(s, SYSTEM, { type: "tickVote" });
+    expect(view(s, "p1").ballots.votes).toEqual({ s1: 1 });
+    expect(view(s, "spec").ballots.votes).toEqual({});
+    expect(view(s, "st").ballots.votes).toEqual({ s1: 1, s3: 1 });
+    s = must(s, st, { type: "endNomination" });
+    expect(s.grimoire.voteHistory[0].secret).toBe(true);
+    expect(view(s, "p1").grimoire).toBeNull();
+  });
+
+  it("can end a nomination left open at nightfall", () => {
+    let s = must(nominated(), st, { type: "startVote", countdown: false });
+    s = must(s, st, { type: "setPhase", time: "night" });
+    s = must(s, st, { type: "endNomination" });
+    expect(s.public.nomination).toBeNull();
   });
 });

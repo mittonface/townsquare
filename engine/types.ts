@@ -56,7 +56,9 @@ export interface Seat {
 export interface Nomination {
   nominator: SeatId;
   nominee: SeatId;
-  inProgress: boolean;
+  inProgress: boolean; // the vote clock is running, paused or counting down
+  countingDown: boolean; // the pre-start pause before locking begins
+  paused: boolean;
   lockedUpTo: number; // today: lockedVote; 0 = nothing locked yet
   speedMs: number;
 }
@@ -163,7 +165,13 @@ export interface Ballots {
 export interface VoteRecord {
   nominator: SeatId;
   nominee: SeatId;
-  votes: Record<SeatId, 0 | 1 | 2>;
+  nominatorName: string; // names as they were when the nomination ended
+  nomineeName: string;
+  votes: Record<SeatId, 0 | 1 | 2>; // counted seats only
+  voters: string[]; // names of those who voted, once per vote
+  count: number;
+  majority: number;
+  kind: "execution" | "exile";
   secret: boolean;
 }
 
@@ -254,6 +262,8 @@ export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
 /** Side effects for the host (browser or server) to perform. */
 export type Effect =
   | { type: "notify"; to: MemberId; reason: "characterSent" | "promotion" }
+  | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
+  | { type: "voteClock"; action: "cancel" }
   | { type: "analytics"; event: string; params: Record<string, unknown> };
 
 export type ApplyResult =
