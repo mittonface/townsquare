@@ -203,7 +203,7 @@ export default {
       });
       this.$store.commit("toggleModal", "roles");
     },
-    assignAndSendRoles() {
+    async assignAndSendRoles() {
       if (
         this.selectedRoles !== this.nonTravellers ||
         !this.selectedRoles ||
@@ -214,7 +214,7 @@ export default {
       const popup = this.players.some((player) => !player.connected)
         ? "WARNING: Some players have not yet taken their seats. Are you sure you want to assign and distribute characters?"
         : "Do you want to assign and distribute characters to all players?";
-      if (!confirm(popup)) return;
+      if (!(await this.$dialog.confirm(popup))) return;
       this.assignRoles();
       this.$store.commit("session/distributeRoles", true);
       setTimeout(

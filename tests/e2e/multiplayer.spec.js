@@ -4,7 +4,7 @@ const { test, expect } = require("@playwright/test");
 const {
   uniqueSessionId,
   openPerson,
-  answerNext,
+  answerDialog,
   shortcut,
   seats,
   seat,
@@ -38,7 +38,12 @@ async function setupGame(browser) {
 }
 
 test.afterEach(async ({ browser }) => {
+  const nativeDialogs = browser
+    .contexts()
+    .flatMap((context) => context.pages())
+    .flatMap((page) => page.nativeDialogs || []);
   for (const context of browser.contexts()) await context.close();
+  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
 });
 
 test("players claim seats and only see their own distributed character", async ({
@@ -78,8 +83,9 @@ test("players claim seats and only see their own distributed character", async (
     await modal.getByText("Shuffle characters").click();
   }
   await expect(modal.locator(".illegal.warning")).toBeHidden();
-  answerNext(st, true); // "some players have not yet taken their seats" confirm
   await modal.getByText(/Pass out 5 characters randomly/).click();
+  // "some players have not yet taken their seats" confirm
+  await answerDialog(st, true);
   await expect(modal).toBeHidden();
 
   // the ST grimoire now has a character on every seat

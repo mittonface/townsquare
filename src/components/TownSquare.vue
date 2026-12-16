@@ -174,13 +174,17 @@ export default {
       this.selectedPlayer = playerIndex;
       this.$store.commit("toggleModal", "role");
     },
-    removePlayer(playerIndex) {
+    async removePlayer(playerIndex) {
       if (this.session.isSpectator || this.session.lockedVote) return;
+      const player = this.players[playerIndex];
       if (
-        confirm(
-          `Do you really want to remove ${this.players[playerIndex].name}?`,
+        await this.$dialog.confirm(
+          `Do you really want to remove ${player.name}?`,
         )
       ) {
+        // seats may have changed while the dialog was open
+        playerIndex = this.players.indexOf(player);
+        if (playerIndex < 0) return;
         const { nomination } = this.session;
         if (nomination) {
           if (nomination.includes(playerIndex)) {

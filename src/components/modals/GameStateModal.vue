@@ -130,7 +130,7 @@ export default {
         }
         this.toggleModal("gameState");
       } catch (e) {
-        alert("Unable to parse JSON: " + e);
+        this.$dialog.alert("Unable to parse JSON: " + e);
       }
     },
     ...mapMutations(["toggleModal"]),

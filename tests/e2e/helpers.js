@@ -1,6 +1,6 @@
 // Shared helpers for the multiplayer e2e tests.
 // These drive the app only through what a user can see and do (menus,
-// keyboard shortcuts, native dialogs), so they should survive a rewrite of
+// keyboard shortcuts, dialogs), so they should survive a rewrite of
 // the socket layer.
 const crypto = require("crypto");
 const { expect } = require("@playwright/test");
@@ -19,8 +19,9 @@ function uniqueSessionId() {
 
 /**
  * Open the app in a fresh, isolated browser context (one per person).
- * Native dialogs are answered from a per-page queue (see `answerNext`);
- * anything not queued is accepted with its default value.
+ * The app uses in-app dialogs (see `answerDialog`). A native browser dialog
+ * would be a regression: it is dismissed and recorded in
+ * `page.nativeDialogs`, which `test.afterEach` in the specs checks is empty.
  */
 async function openPerson(browser, hash = "") {
   // hosting copies the player link to the clipboard
@@ -30,27 +31,38 @@ async function openPerson(browser, hash = "") {
   // keep tests hermetic: only talk to localhost (no analytics, web fonts, ...)
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
   const page = await context.newPage();
-  page.dialogAnswers = [];
+  page.nativeDialogs = [];
   page.on("dialog", async (dialog) => {
-    const answer = page.dialogAnswers.shift();
-    if (answer === false) {
-      await dialog.dismiss();
-    } else if (dialog.type() === "prompt") {
-      await dialog.accept(
-        answer === undefined ? dialog.defaultValue() : answer,
-      );
-    } else {
-      await dialog.accept();
-    }
+    page.nativeDialogs.push(`${dialog.type()}: ${dialog.message()}`);
+    await dialog.dismiss();
   });
   await page.goto(hash ? `/#${hash}` : "/");
   await expect(page.locator("#app")).toBeVisible();
   return page;
 }
 
-/** Queue answers for the next native prompt/confirm dialogs on `page`. */
-function answerNext(page, ...answers) {
-  page.dialogAnswers.push(...answers);
+/** The in-app alert / confirm / prompt dialog. */
+function appDialog(page) {
+  return page.locator('[data-test="dialog"]');
+}
+
+/**
+ * Answer the in-app dialog that is open (or about to open) on `page`:
+ * `true` or `undefined` presses OK (keeping a prompt's default value),
+ * `false` presses Cancel, and a string is typed into a prompt before OK.
+ */
+async function answerDialog(page, answer) {
+  const dialog = appDialog(page);
+  await expect(dialog).toBeVisible();
+  if (answer === false) {
+    await dialog.locator('[data-test="dialog-cancel"]').click();
+  } else {
+    if (typeof answer === "string") {
+      await dialog.locator('[data-test="dialog-input"]').fill(answer);
+    }
+    await dialog.locator('[data-test="dialog-ok"]').click();
+  }
+  await expect(dialog).toHaveCount(0);
 }
 
 /** Press an app keyboard shortcut (handled on #app). */
@@ -79,8 +91,8 @@ function sessionIndicator(page) {
 
 /** Storyteller: host a live session on `sessionId` via the [H] shortcut. */
 async function hostSession(page, sessionId) {
-  answerNext(page, sessionId);
   await shortcut(page, "h");
+  await answerDialog(page, sessionId);
   await expect(sessionIndicator(page)).toBeVisible();
   await expect(sessionIndicator(page)).not.toHaveClass(/spectator/);
 }
@@ -88,8 +100,8 @@ async function hostSession(page, sessionId) {
 /** Storyteller: add players by name via the [A] shortcut. */
 async function addPlayers(page, names) {
   for (const name of names) {
-    answerNext(page, name);
     await shortcut(page, "a");
+    await answerDialog(page, name);
     await expect(seat(page, name)).toHaveCount(1);
   }
 }
@@ -120,7 +132,8 @@ async function roleName(seatLocator) {
 module.exports = {
   uniqueSessionId,
   openPerson,
-  answerNext,
+  appDialog,
+  answerDialog,
   shortcut,
   seats,
   seat,

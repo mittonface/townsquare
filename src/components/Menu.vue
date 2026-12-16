@@ -314,19 +314,22 @@ export default {
     };
   },
   methods: {
-    setBackground() {
-      const background = prompt("Enter custom background URL");
+    async setBackground() {
+      const background = await this.$dialog.prompt(
+        "Enter custom background URL",
+      );
       if (background || background === "") {
         this.$store.commit("setBackground", background);
       }
     },
-    hostSession() {
+    async hostSession() {
       if (this.session.sessionId) return;
-      const sessionId = prompt(
+      const sessionId = await this.$dialog.prompt(
         "Enter a channel number / name for your session",
         Math.round(Math.random() * 10000),
       );
-      if (sessionId) {
+      // a session may have started while the prompt was open
+      if (sessionId && !this.session.sessionId) {
         this.$store.commit("session/clearVoteHistory");
         this.$store.commit("session/setSpectator", false);
         this.$store.commit("session/setSessionId", sessionId);
@@ -338,11 +341,11 @@ export default {
       const link = url + "#" + this.session.sessionId;
       navigator.clipboard.writeText(link);
     },
-    distributeRoles() {
+    async distributeRoles() {
       if (this.session.isSpectator) return;
       const popup =
         "Do you want to distribute assigned characters to all SEATED players?";
-      if (confirm(popup)) {
+      if (await this.$dialog.confirm(popup)) {
         this.$store.commit("session/distributeRoles", true);
         setTimeout(
           (() => {
@@ -352,19 +355,20 @@ export default {
         );
       }
     },
-    imageOptIn() {
+    async imageOptIn() {
       const popup =
         "Are you sure you want to allow custom images? A malicious script file author might track your IP address this way.";
-      if (this.grimoire.isImageOptIn || confirm(popup)) {
+      if (this.grimoire.isImageOptIn || (await this.$dialog.confirm(popup))) {
         this.toggleImageOptIn();
       }
     },
-    joinSession() {
+    async joinSession() {
       if (this.session.sessionId) return this.leaveSession();
-      let sessionId = prompt(
+      let sessionId = await this.$dialog.prompt(
         "Enter the channel number / name of the session you want to join",
       );
-      if (!sessionId) return;
+      // a session may have started while the prompt was open
+      if (!sessionId || this.session.sessionId) return;
       if (sessionId.match(/^https?:\/\//i)) {
         sessionId = sessionId.split("#").pop();
       }
@@ -375,17 +379,24 @@ export default {
         this.$store.commit("session/setSessionId", sessionId);
       }
     },
-    leaveSession() {
-      if (confirm("Are you sure you want to leave the active live game?")) {
+    async leaveSession() {
+      if (
+        await this.$dialog.confirm(
+          "Are you sure you want to leave the active live game?",
+        )
+      ) {
         this.$store.commit("session/setSpectator", false);
         this.$store.commit("session/setSessionId", "");
       }
     },
-    addPlayer() {
+    async addPlayer() {
       if (this.session.isSpectator) return;
       if (this.players.length >= 20) return;
-      const name = prompt("Player name", "Player " + (this.players.length + 1));
-      if (name) {
+      const name = await this.$dialog.prompt(
+        "Player name",
+        "Player " + (this.players.length + 1),
+      );
+      if (name && this.players.length < 20) {
         this.$store.commit("players/add", name);
       }
     },
@@ -399,15 +410,23 @@ export default {
         });
       });
     },
-    randomizeSeatings() {
+    async randomizeSeatings() {
       if (this.session.isSpectator) return;
-      if (confirm("Are you sure you want to randomize seatings?")) {
+      if (
+        await this.$dialog.confirm(
+          "Are you sure you want to randomize seatings?",
+        )
+      ) {
         this.$store.dispatch("players/randomize");
       }
     },
-    clearPlayers() {
+    async clearPlayers() {
       if (this.session.isSpectator) return;
-      if (confirm("Are you sure you want to remove all players?")) {
+      if (
+        await this.$dialog.confirm(
+          "Are you sure you want to remove all players?",
+        )
+      ) {
         // abort vote if in progress
         if (this.session.nomination) {
           this.$store.commit("session/nomination");
@@ -416,8 +435,12 @@ export default {
         this.$store.commit("setBluff");
       }
     },
-    clearRoles() {
-      if (confirm("Are you sure you want to remove all player roles?")) {
+    async clearRoles() {
+      if (
+        await this.$dialog.confirm(
+          "Are you sure you want to remove all player roles?",
+        )
+      ) {
         this.$store.dispatch("players/clearRoles");
       }
     },

@@ -123,15 +123,17 @@ export default {
             this.parseRoles(roles);
           } catch (e) {
             console.log(e);
-            alert("Error reading custom script: " + e.message);
+            this.$dialog.alert("Error reading custom script: " + e.message);
           }
           this.$refs.upload.value = "";
         });
         reader.readAsText(file);
       }
     },
-    promptURL() {
-      const url = prompt("Enter URL to a custom-script.json file");
+    async promptURL() {
+      const url = await this.$dialog.prompt(
+        "Enter URL to a custom-script.json file",
+      );
       if (url) {
         this.handleURL(url);
       }
@@ -144,7 +146,7 @@ export default {
           this.parseRoles(script);
         } catch (e) {
           console.log(e);
-          alert("Error loading custom script: " + e.message);
+          this.$dialog.alert("Error loading custom script: " + e.message);
         }
       }
     },
@@ -155,7 +157,7 @@ export default {
         this.parseRoles(roles);
       } catch (e) {
         console.log(e);
-        alert("Error reading custom script: " + e.message);
+        this.$dialog.alert("Error reading custom script: " + e.message);
       }
     },
     loadOfficial(edition) {

@@ -1,4 +1,5 @@
 import rolesNotifySound from "../assets/sounds/roles-notify.mp3";
+import { dialog } from "../utils/dialog";
 
 class LiveSession {
   constructor(store) {
@@ -53,7 +54,7 @@ class LiveSession {
         );
       } else {
         this._store.commit("session/setSessionId", "");
-        if (err.reason) alert(err.reason);
+        if (err.reason) dialog.alert(err.reason);
       }
     };
   }
@@ -506,7 +507,7 @@ class LiveSession {
         }
       });
       if (missing.length) {
-        alert(
+        dialog.alert(
           `This session contains custom characters that can't be found. ` +
             `Please load them before joining! ` +
             `Missing roles: ${missing.join(", ")}`,
