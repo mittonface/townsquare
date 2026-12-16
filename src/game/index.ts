@@ -22,6 +22,7 @@ export {
 export { createGamePlugin, sendOrToast, useGame } from "./plugin.ts";
 export * from "./helpers.ts";
 export * from "./viewQueries.ts";
+export * from "./script.ts";
 export {
   configureSession,
   parseSessionId,
