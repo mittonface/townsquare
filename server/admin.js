@@ -6,7 +6,8 @@
 //   printf '%s' "$NEW_PASSWORD" | node server/admin.js reset-password <email> --password-stdin
 //
 // It sets the new password (same rules as the API), revokes every auth
-// session of the account and clears the email's login lock.
+// session of the account (a running server hears of it, NOTIFY, and closes
+// their sockets) and clears the email's login lock.
 //
 //   DATABASE_URL=postgres://... node server/admin.js delete-account <email> [--yes]
 //
@@ -17,6 +18,7 @@
 const readline = require("readline");
 const { Client } = require("pg");
 const { deleteAccount } = require("./accounts/deletion");
+const { notifySessionsRevoked } = require("./accounts/notify");
 const { createPasswordHasher } = require("./accounts/passwords");
 const {
   normalizeEmail,
@@ -130,15 +132,21 @@ async function resetPassword(client, normalizedEmail, passwordHash) {
       "UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1",
       [id, passwordHash],
     );
-    const { rowCount } = await client.query(
-      "DELETE FROM auth_sessions WHERE account_id = $1",
+    const { rows: revoked } = await client.query(
+      "DELETE FROM auth_sessions WHERE account_id = $1 RETURNING token_hash",
       [id],
+    );
+    // a running server closes those sessions' sockets (4002) on commit
+    await notifySessionsRevoked(
+      client,
+      revoked.map((r) => r.token_hash.toString("hex")),
+      "Password reset",
     );
     await client.query("DELETE FROM login_throttle WHERE key = $1", [
       `email:${normalizedEmail}`,
     ]);
     await client.query("COMMIT");
-    return rowCount;
+    return revoked.length;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;

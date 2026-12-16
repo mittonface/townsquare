@@ -172,6 +172,24 @@ function createAccountStore(pool, now = Date.now) {
       return { account: toAccount(row), renewed };
     },
 
+    /**
+     * Which of these auth sessions (`sessionKey` values) are still live:
+     * not deleted and not expired. One query, for the server's periodic
+     * check of its open sockets. Resolves to a Set of keys.
+     */
+    async liveSessionKeys(keys) {
+      const hashes = keys
+        .filter((k) => /^[0-9a-f]{64}$/.test(k))
+        .map((k) => Buffer.from(k, "hex"));
+      if (hashes.length === 0) return new Set();
+      const { rows } = await pool.query(
+        `SELECT token_hash FROM auth_sessions
+         WHERE token_hash = ANY($1) AND expires_at > $2`,
+        [hashes, new Date(now())],
+      );
+      return new Set(rows.map((r) => r.token_hash.toString("hex")));
+    },
+
     /** Delete one auth session (logout). */
     async deleteSession(token) {
       if (!isWellFormedToken(token)) return;

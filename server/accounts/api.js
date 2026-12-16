@@ -648,6 +648,8 @@ function createAccountsApi({
     hasher,
     store,
     throttle,
+    /** The subset of these session keys that are still live (a Set). */
+    liveSessionKeys: (keys) => store.liveSessionKeys(keys),
     /** Delete expired auth sessions and stale throttle rows. */
     async sweep() {
       const sessions = await store.deleteExpiredSessions();

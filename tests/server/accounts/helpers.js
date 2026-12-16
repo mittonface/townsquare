@@ -38,11 +38,16 @@ export function createClock(start = Date.UTC(2026, 0, 1, 12)) {
 /**
  * Start a server on `db` with the accounts API. The clock is injected and
  * X-Forwarded-For is trusted (one proxy), so tests can pick client IPs.
+ * `server` holds other createServer() options (e.g. `pingInterval`).
  * Returns the server plus `api(method, path, options)` bound to it.
  */
-export async function startAccountsServer(db, { clock, ...accounts } = {}) {
+export async function startAccountsServer(
+  db,
+  { clock, server: serverOptions, ...accounts } = {},
+) {
   clock ??= createClock();
   const server = await startServer({
+    ...serverOptions,
     databaseUrl: db.url,
     accounts: {
       now: clock.now,

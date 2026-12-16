@@ -13,7 +13,8 @@ const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
-const { listenForDeletions, storedSessionsOf } = require("./accounts/deletion");
+const { storedSessionsOf } = require("./accounts/deletion");
+const { listenForAccountEvents } = require("./accounts/notify");
 
 const DEFAULTS = {
   port: 8001,
@@ -293,13 +294,17 @@ async function createServer(options = {}) {
     hub.revokeSessions(sessionKeys, "Account deleted");
     await removed;
   }
-  const deletions = pool
-    ? await listenForDeletions(
+  // deletions and revoked sessions from other processes (the operator tool)
+  const accountEvents = pool
+    ? await listenForAccountEvents(
         pool,
-        (deleted) =>
-          removeDeletedAccount(deleted).catch((error) =>
-            logger.error("removing a deleted account failed", { error }),
-          ),
+        {
+          onDeleted: (deleted) =>
+            removeDeletedAccount(deleted).catch((error) =>
+              logger.error("removing a deleted account failed", { error }),
+            ),
+          onRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+        },
         logger,
       )
     : null;
@@ -351,8 +356,36 @@ async function createServer(options = {}) {
     watch(ws, fields, (text) => hub.message(ws, text));
   });
 
+  /**
+   * Close the sockets whose auth session has ended without the server being
+   * told: expired while open, or deleted by another process whose NOTIFY
+   * was lost. One query for every open auth session, on the heartbeat.
+   * Only for the real cookie authentication (tests' stand-in keys aren't in
+   * the database).
+   */
+  let checkingSessions = false;
+  async function checkAuthSessions() {
+    const keys = hub.authSessionKeys();
+    if (keys.length === 0) return;
+    const live = await accounts.liveSessionKeys(keys);
+    const ended = keys.filter((key) => !live.has(key));
+    if (ended.length) hub.revokeSessions(ended, "Signed out");
+  }
+  function checkSessions() {
+    if (!accounts.available || options.authenticate || checkingSessions) {
+      return;
+    }
+    checkingSessions = true;
+    checkAuthSessions()
+      .catch((error) =>
+        logger.error("checking auth sessions failed", { error }),
+      )
+      .finally(() => (checkingSessions = false));
+  }
+
   // start ping interval timer
   const interval = setInterval(function ping() {
+    checkSessions();
     // ping each client
     wss.clients.forEach(function each(ws) {
       if (ws.isAlive === false) {
@@ -447,7 +480,7 @@ async function createServer(options = {}) {
     clearInterval(interval);
     clearInterval(sweep);
     hub.close();
-    deletions?.close();
+    accountEvents?.close();
     // every socket's "close" handler (hub.disconnect) has run once these
     // resolve: they are added after it
     const socketsClosed = [...wss.clients].map(

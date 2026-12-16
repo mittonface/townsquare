@@ -95,6 +95,27 @@ describeDb("admin.js reset-password", () => {
     expect((await login(email, NEW_PASSWORD)).status).toBe(200);
   });
 
+  it("closes the account's live /v2 sockets at once (NOTIFY), like a logout", async () => {
+    // a hijacker's socket must not keep acting as the member after a reset
+    const { email, token } = await register(server);
+    const socket = await server.connect("reset1", {
+      cookie: `__Host-ts_session=${token}`,
+    });
+    socket.send({ t: "ping" });
+    expect(await socket.next((m) => m.t === "pong")).toEqual({ t: "pong" });
+
+    const result = await admin(["reset-password", email, "--password-stdin"], {
+      stdin: NEW_PASSWORD,
+      env: { DATABASE_URL: db.url },
+    });
+    expect(result.code).toBe(0);
+    // closed by the running server, which heard the reset
+    expect(await socket.closed).toEqual({
+      code: 4002,
+      reason: "Password reset",
+    });
+  });
+
   it("fails for an unknown email and changes nothing", async () => {
     const result = await admin(
       ["reset-password", "nobody@example.com", "--password-stdin"],
