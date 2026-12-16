@@ -6,9 +6,16 @@ const crypto = require("crypto");
 const DAY = 24 * 60 * 60 * 1000;
 /** Sliding expiry of an auth session. */
 const SESSION_LIFETIME = 30 * DAY;
+/**
+ * Absolute limit: an auth session ends this long after it started, however
+ * often it is used (the sliding expiry never passes it).
+ */
+const SESSION_MAX_AGE = 90 * DAY;
 /** last_seen_at (and the expiry) are written at most this often. */
 const SESSION_TOUCH_INTERVAL = 60 * 60 * 1000;
 const USER_AGENT_MAX = 256;
+/** A known device is forgotten after this long without a login. */
+const DEVICE_LIFETIME = 365 * DAY;
 
 /** A new cookie token: 32 random bytes, base64url (43 characters). */
 function newToken() {
@@ -96,8 +103,9 @@ function createAccountStore(pool, now = Date.now) {
     },
 
     /**
-     * Store a new password hash. With `keepToken`, every auth session of the
-     * account except that one is deleted; without, all of them. Resolves to
+     * Store a new password hash. With `keepToken` (the new token a password
+     * change gives the device), every auth session of the account except
+     * that one is deleted; without, all of them. Resolves to
      * the revoked sessions' keys (`sessionKey`), so their sockets can be
      * closed.
      */
@@ -146,30 +154,54 @@ function createAccountStore(pool, now = Date.now) {
 
     /**
      * The account an unexpired token belongs to, or null. Once an hour it
-     * also moves last_seen_at and the expiry (sliding), and says `renewed`
-     * so the cookie can be sent again.
+     * also moves last_seen_at and the expiry (sliding, but never past
+     * SESSION_MAX_AGE after the session started), and says `renewed` and
+     * the new `expiresAt` so the cookie can be sent again.
      */
     async authenticate(token) {
       if (!isWellFormedToken(token)) return null;
       const t = now();
       const { rows } = await pool.query(
-        `SELECT a.id, a.email, a.display_name, s.last_seen_at
+        `SELECT a.id, a.email, a.display_name, s.last_seen_at, s.created_at
          FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
-         WHERE s.token_hash = $1 AND s.expires_at > $2`,
-        [hashToken(token), new Date(t)],
+         WHERE s.token_hash = $1 AND s.expires_at > $2 AND s.created_at > $3`,
+        [hashToken(token), new Date(t), new Date(t - SESSION_MAX_AGE)],
       );
       const row = rows[0];
       if (!row) return null;
       let renewed = false;
+      let expiresAt;
       if (t - row.last_seen_at.getTime() >= SESSION_TOUCH_INTERVAL) {
+        expiresAt = Math.min(
+          t + SESSION_LIFETIME,
+          row.created_at.getTime() + SESSION_MAX_AGE,
+        );
         await pool.query(
           `UPDATE auth_sessions SET last_seen_at = $2, expires_at = $3
            WHERE token_hash = $1`,
-          [hashToken(token), new Date(t), new Date(t + SESSION_LIFETIME)],
+          [hashToken(token), new Date(t), new Date(expiresAt)],
         );
         renewed = true;
       }
-      return { account: toAccount(row), renewed };
+      return { account: toAccount(row), renewed, expiresAt };
+    },
+
+    /**
+     * Which of these auth sessions (`sessionKey` values) are still live:
+     * not deleted and not expired. One query, for the server's periodic
+     * check of its open sockets. Resolves to a Set of keys.
+     */
+    async liveSessionKeys(keys) {
+      const hashes = keys
+        .filter((k) => /^[0-9a-f]{64}$/.test(k))
+        .map((k) => Buffer.from(k, "hex"));
+      if (hashes.length === 0) return new Set();
+      const { rows } = await pool.query(
+        `SELECT token_hash FROM auth_sessions
+         WHERE token_hash = ANY($1) AND expires_at > $2 AND created_at > $3`,
+        [hashes, new Date(now()), new Date(now() - SESSION_MAX_AGE)],
+      );
+      return new Set(rows.map((r) => r.token_hash.toString("hex")));
     },
 
     /** Delete one auth session (logout). */
@@ -180,11 +212,58 @@ function createAccountStore(pool, now = Date.now) {
       ]);
     },
 
-    /** Delete expired auth sessions; resolves to how many. */
+    /**
+     * Remember a browser that logged in to the account (a known device);
+     * resolves to its cookie token. Only the token's SHA-256 is stored.
+     */
+    async createDevice(accountId) {
+      const token = newToken();
+      const t = new Date(now());
+      await pool.query(
+        `INSERT INTO known_devices (token_hash, account_id, created_at, last_used_at)
+         VALUES ($1, $2, $3, $3)`,
+        [hashToken(token), accountId, t],
+      );
+      return token;
+    },
+
+    /**
+     * Whether `token` is a known device of the account with this normalised
+     * email (false for an unknown email, or another account's device).
+     */
+    async isKnownDevice(token, normalizedEmail) {
+      if (!isWellFormedToken(token)) return false;
+      const { rows } = await pool.query(
+        `SELECT 1 FROM known_devices d JOIN accounts a ON a.id = d.account_id
+         WHERE d.token_hash = $1 AND a.email_normalized = $2
+           AND d.last_used_at > $3`,
+        [hashToken(token), normalizedEmail, new Date(now() - DEVICE_LIFETIME)],
+      );
+      return rows.length > 0;
+    },
+
+    /** A known device logged in again: its year starts over. */
+    async touchDevice(token) {
+      await pool.query(
+        "UPDATE known_devices SET last_used_at = $2 WHERE token_hash = $1",
+        [hashToken(token), new Date(now())],
+      );
+    },
+
+    /** Forget devices unused for a year; resolves to how many. */
+    async deleteStaleDevices() {
+      const { rowCount } = await pool.query(
+        "DELETE FROM known_devices WHERE last_used_at <= $1",
+        [new Date(now() - DEVICE_LIFETIME)],
+      );
+      return rowCount;
+    },
+
+    /** Delete expired auth sessions (either limit); resolves to how many. */
     async deleteExpiredSessions() {
       const { rowCount } = await pool.query(
-        "DELETE FROM auth_sessions WHERE expires_at <= $1",
-        [new Date(now())],
+        "DELETE FROM auth_sessions WHERE expires_at <= $1 OR created_at <= $2",
+        [new Date(now()), new Date(now() - SESSION_MAX_AGE)],
       );
       return rowCount;
     },
@@ -192,7 +271,9 @@ function createAccountStore(pool, now = Date.now) {
 }
 
 module.exports = {
+  DEVICE_LIFETIME,
   SESSION_LIFETIME,
+  SESSION_MAX_AGE,
   SESSION_TOUCH_INTERVAL,
   createAccountStore,
   hashToken,

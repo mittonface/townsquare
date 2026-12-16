@@ -132,6 +132,21 @@ describe("LocalGameClient: persistence", () => {
     expect(second.view.value.public.script.edition.id).toBe("bmr");
   });
 
+  it("loads a game saved before conversations existed", async () => {
+    const storage = memoryStorage();
+    const first = new LocalGameClient({ storage });
+    await first.send({ type: "addSeats", count: 2 });
+    first.dispose();
+    const old = saved(storage);
+    delete old.state.conversations;
+    delete old.state.spectatorLocations;
+    storage.setItem(STORAGE_KEY, JSON.stringify(old));
+
+    const second = new LocalGameClient({ storage });
+    expect(second.state).toEqual(first.state);
+    expect(second.view.value.conversations.byId).toEqual({});
+  });
+
   it.each([
     ["unparseable JSON", "{not json"],
     ["another storage version", JSON.stringify({ version: 2, state: {} })],

@@ -209,6 +209,14 @@
               <font-awesome-icon icon="chair" />
               Empty Seat
             </li>
+            <li
+              @click="inviteStoryteller"
+              v-if="seatState.occupant"
+              class="invite-storyteller"
+            >
+              <font-awesome-icon icon="user-friends" />
+              Invite as co-storyteller
+            </li>
             <template v-if="!view.public.nomination">
               <li @click="nominatePlayer()" class="start-nomination">
                 <font-awesome-icon icon="hand-point-right" />
@@ -495,6 +503,17 @@ export default {
     emptySeat() {
       this.isMenuOpen = false;
       return this.send({ type: "unseat", seat: this.seat });
+    },
+    /** Ask the occupant to become a co-storyteller (they accept or decline). */
+    async inviteStoryteller() {
+      this.isMenuOpen = false;
+      const member = this.seatState.occupant;
+      if (!member) return;
+      if (await this.send({ type: "requestPromotion", member })) {
+        this.$dialog.toast(
+          `Invited ${this.displayName} to be a co-storyteller`,
+        );
+      }
     },
     removePlayer() {
       this.isMenuOpen = false;

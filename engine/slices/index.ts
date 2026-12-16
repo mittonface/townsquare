@@ -5,6 +5,7 @@
  */
 import type { CommandSpec } from "../core.ts";
 import type { CommandOf, CommandType } from "../types.ts";
+import { conversationSlice } from "./conversations.ts";
 import { endgameSlice } from "./endgame.ts";
 import { gameSlice } from "./game.ts";
 import { grimoireSlice } from "./grimoire.ts";
@@ -30,6 +31,7 @@ export const slices = {
   notebook: notebookSlice,
   storytellers: storytellerSlice,
   game: gameSlice,
+  conversations: conversationSlice,
 };
 
 /** A rule and a handler for every command. The compiler checks it's complete. */
@@ -45,4 +47,5 @@ export const registry: { [T in CommandType]: CommandSpec<CommandOf<T>> } = {
   ...notebookSlice,
   ...storytellerSlice,
   ...gameSlice,
+  ...conversationSlice,
 };

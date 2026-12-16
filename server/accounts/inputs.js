@@ -10,9 +10,20 @@ const DISPLAY_NAME_MAX = 40;
 
 // x@y.z: no whitespace, exactly one "@", a dot in the domain
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/u;
-// control characters, line/paragraph separators and bidi overrides/isolates,
-// which could make a name render as something else
-const UNSAFE_NAME_CHARS = /[\p{Cc}\p{Zl}\p{Zp}‪-‮⁦-⁩]/u;
+// Characters that could make a name render as something else or as nothing:
+// control characters, line/paragraph separators, every format character
+// (\p{Cf}: bidi overrides, isolates and marks, zero-width spaces and joiners,
+// soft hyphens, tags...) and the blank "letters" that render as nothing
+// (Hangul fillers, the braille blank).
+const UNSAFE_NAME_CHARS =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]/u;
+// A zero-width joiner inside an emoji sequence (👩‍💻, 🏳️‍🌈) is how those
+// emoji are written, so it alone is allowed, between two pictographs
+// (the first may carry a variation selector or skin tone).
+const EMOJI_JOINER =
+  /(?<=\p{Extended_Pictographic}(?:\u{FE0F}|\p{Emoji_Modifier})?)\u200D(?=\p{Extended_Pictographic})/gu;
+// Something that shows: not a space, separator, mark or format character.
+const VISIBLE = /[^\p{White_Space}\p{Z}\p{M}\p{C}]/u;
 
 /**
  * The 10k most common passwords (SecLists, MIT licence,
@@ -93,15 +104,17 @@ function passwordProblem(password, normalizedEmail) {
 }
 
 /**
- * Trim and NFC-normalise a display name: 1 to 40 characters, no control
- * characters or bidi overrides. Display names are not unique.
+ * Trim and NFC-normalise a display name: 1 to 40 characters, at least one
+ * of them visible; no control or format characters (bidi overrides,
+ * zero-width characters) or blank fillers. Display names are not unique.
  * @returns {string | null}
  */
 function normalizeDisplayName(input) {
   if (typeof input !== "string") return null;
   const name = input.normalize("NFC").trim();
   if (name.length === 0 || length(name) > DISPLAY_NAME_MAX) return null;
-  if (UNSAFE_NAME_CHARS.test(name)) return null;
+  if (UNSAFE_NAME_CHARS.test(name.replace(EMOJI_JOINER, ""))) return null;
+  if (!VISIBLE.test(name)) return null;
   return name;
 }
 

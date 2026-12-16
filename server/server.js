@@ -13,7 +13,8 @@ const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
-const { listenForDeletions, storedSessionsOf } = require("./accounts/deletion");
+const { storedSessionsOf } = require("./accounts/deletion");
+const { listenForAccountEvents } = require("./accounts/notify");
 
 const DEFAULTS = {
   port: 8001,
@@ -22,6 +23,7 @@ const DEFAULTS = {
   rateLimit: { burst: 100, perSecond: 10 },
   shutdownTimeout: 10 * 1000,
   sessionTtl: 24 * 60 * 60 * 1000,
+  storytellerGrace: 5 * 60 * 1000,
   sweepInterval: 60 * 60 * 1000,
 };
 
@@ -88,6 +90,10 @@ function isAuthorized(header, token) {
  *   (msg, fields); defaults to JSON lines on stdout at level "info"
  * @param {number} [options.sessionTtl=86400000] ms a session is kept with
  *   nobody connected
+ * @param {number} [options.storytellerGrace=300000] ms with no storyteller
+ *   connected before anyone in the session may claim the role
+ * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
+ *   **tests only**: the storyteller grace timer's clock
  * @param {string} [options.databaseUrl] Postgres connection string: migrate
  *   the database on start and keep sessions in it
  * @param {{write: Function}} [options.history] **tests only**: replaces the
@@ -116,6 +122,7 @@ async function createServer(options = {}) {
     rateLimit,
     shutdownTimeout,
     sessionTtl,
+    storytellerGrace,
     sweepInterval,
   } = {
     ...DEFAULTS,
@@ -160,6 +167,7 @@ async function createServer(options = {}) {
         events: {
           displayNameChanged: (account) => hub.renameAccount(account),
           sessionsRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+          sessionRotated: (from, to) => hub.moveSession(from, to),
           accountDeleted: (deleted) => removeDeletedAccount(deleted),
         },
       })
@@ -268,6 +276,8 @@ async function createServer(options = {}) {
   const hub = createHub({
     store,
     sessionTtl,
+    storytellerGrace,
+    timers: options.timers,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),
@@ -293,13 +303,17 @@ async function createServer(options = {}) {
     hub.revokeSessions(sessionKeys, "Account deleted");
     await removed;
   }
-  const deletions = pool
-    ? await listenForDeletions(
+  // deletions and revoked sessions from other processes (the operator tool)
+  const accountEvents = pool
+    ? await listenForAccountEvents(
         pool,
-        (deleted) =>
-          removeDeletedAccount(deleted).catch((error) =>
-            logger.error("removing a deleted account failed", { error }),
-          ),
+        {
+          onDeleted: (deleted) =>
+            removeDeletedAccount(deleted).catch((error) =>
+              logger.error("removing a deleted account failed", { error }),
+            ),
+          onRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+        },
         logger,
       )
     : null;
@@ -351,8 +365,36 @@ async function createServer(options = {}) {
     watch(ws, fields, (text) => hub.message(ws, text));
   });
 
+  /**
+   * Close the sockets whose auth session has ended without the server being
+   * told: expired while open, or deleted by another process whose NOTIFY
+   * was lost. One query for every open auth session, on the heartbeat.
+   * Only for the real cookie authentication (tests' stand-in keys aren't in
+   * the database).
+   */
+  let checkingSessions = false;
+  async function checkAuthSessions() {
+    const keys = hub.authSessionKeys();
+    if (keys.length === 0) return;
+    const live = await accounts.liveSessionKeys(keys);
+    const ended = keys.filter((key) => !live.has(key));
+    if (ended.length) hub.revokeSessions(ended, "Signed out");
+  }
+  function checkSessions() {
+    if (!accounts.available || options.authenticate || checkingSessions) {
+      return;
+    }
+    checkingSessions = true;
+    checkAuthSessions()
+      .catch((error) =>
+        logger.error("checking auth sessions failed", { error }),
+      )
+      .finally(() => (checkingSessions = false));
+  }
+
   // start ping interval timer
   const interval = setInterval(function ping() {
+    checkSessions();
     // ping each client
     wss.clients.forEach(function each(ws) {
       if (ws.isAlive === false) {
@@ -447,7 +489,7 @@ async function createServer(options = {}) {
     clearInterval(interval);
     clearInterval(sweep);
     hub.close();
-    deletions?.close();
+    accountEvents?.close();
     // every socket's "close" handler (hub.disconnect) has run once these
     // resolve: they are added after it
     const socketsClosed = [...wss.clients].map(

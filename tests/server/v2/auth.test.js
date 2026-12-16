@@ -4,7 +4,7 @@
 // account changes (display name, logout, password change) reach live games.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, describeDb } from "../db/helpers.js";
-import { startServer } from "../helpers.js";
+import { delay, startServer } from "../helpers.js";
 import {
   PASSWORD,
   randomIp,
@@ -311,5 +311,89 @@ describeDb("authenticated /v2", () => {
         server.connect("s2", { cookie: cookie(tokenOf(login)) }),
       ).rejects.toThrow(/401/);
     });
+  });
+});
+
+describeDb("the periodic auth session check", () => {
+  // on the heartbeat, the server checks that its sockets' auth sessions
+  // still exist and haven't expired: a session deleted without a NOTIFY
+  // (another task, a lost notification) or one that simply expired must not
+  // keep its socket
+  let db;
+  let server;
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    server = await startAccountsServer(db, { server: { pingInterval: 50 } });
+  });
+  afterAll(async () => {
+    await server?.stop();
+    await db?.drop();
+  });
+
+  async function pong(client) {
+    client.send({ t: "ping" });
+    return client.next((m) => m.t === "pong");
+  }
+
+  it("closes the socket of a deleted auth session with 4002", async () => {
+    const gone = await register(server);
+    const kept = await register(server);
+    const goneSocket = await server.connect("chk1", {
+      cookie: cookie(gone.token),
+    });
+    const keptSocket = await server.connect("chk1", {
+      cookie: cookie(kept.token),
+    });
+    // deleted behind the server's back: no NOTIFY, no event
+    await db.pool.query("DELETE FROM auth_sessions WHERE account_id = $1", [
+      gone.account.id,
+    ]);
+    expect(await goneSocket.closed).toEqual({
+      code: 4002,
+      reason: "Signed out",
+    });
+    expect(await pong(keptSocket)).toEqual({ t: "pong" });
+    await keptSocket.close();
+  });
+
+  it("a password change gives this device a new token: the old one is 401, its socket stays", async () => {
+    const { token } = await register(server);
+    const socket = await server.connect("chk3", { cookie: cookie(token) });
+    const res = await server.api("POST", "/api/me/password", {
+      cookie: token,
+      body: {
+        currentPassword: PASSWORD,
+        newPassword: "a different long passphrase",
+      },
+      ip: randomIp(),
+    });
+    expect(res.status).toBe(204);
+    const fresh = tokenOf(res);
+    expect(fresh).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(fresh).not.toBe(token);
+    expect((await server.api("GET", "/api/me", { cookie: token })).status).toBe(
+      401,
+    );
+    expect((await server.api("GET", "/api/me", { cookie: fresh })).status).toBe(
+      200,
+    );
+    await expect(
+      server.connect("chk3", { cookie: cookie(token) }),
+    ).rejects.toThrow(/401/);
+    // this tab's socket moved to the new auth session: the periodic check
+    // keeps it, and a logout with the new token closes it
+    await delay(200);
+    expect(await pong(socket)).toEqual({ t: "pong" });
+    await server.api("POST", "/api/logout", { cookie: fresh });
+    expect((await socket.closed).code).toBe(4002);
+  });
+
+  it("closes the socket of an auth session that expired while open", async () => {
+    const { token } = await register(server);
+    const socket = await server.connect("chk2", { cookie: cookie(token) });
+    await delay(200);
+    expect(await pong(socket)).toEqual({ t: "pong" });
+    server.clock.advance(31 * DAY);
+    expect(await socket.closed).toEqual({ code: 4002, reason: "Signed out" });
   });
 });

@@ -59,6 +59,9 @@ const FIELDS = [
   "npcs",
   "seats",
   "grimoire",
+  "with",
+  "invite",
+  "conversation",
 ];
 const HUGE = "x".repeat(200_000);
 
@@ -183,7 +186,24 @@ function startingStates(): GameState[] {
   vote = must(vote, st, { type: "setTwoVotes", seat: "s3", hasTwoVotes: true });
   vote = must(vote, st, { type: "nominate", nominator: "s1", nominee: "s2" });
   vote = must(vote, as("p1"), { type: "vote", seat: "s1", value: 1 });
-  return [seated, mid, vote];
+  // by day: p1 and p2 talking with p3 invited and the spectator listening,
+  // the storyteller waiting for p3 in another; then night falls on them
+  let talk = must(seated, as("p1"), {
+    type: "startConversation",
+    with: ["p2", "p3"],
+  });
+  talk = must(talk, as("p2"), {
+    type: "respondToInvite",
+    invite: "i6",
+    accept: true,
+  });
+  talk = must(talk, as("spec"), {
+    type: "enterConversation",
+    conversation: "c5",
+  });
+  talk = must(talk, st, { type: "startConversation", with: ["p3"] });
+  const night = must(talk, st, { type: "setPhase", time: "night" });
+  return [seated, mid, vote, talk, night];
 }
 
 const STATES = startingStates();

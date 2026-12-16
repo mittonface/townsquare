@@ -7,7 +7,8 @@
 //      `name` becomes "Deleted player". Characters, results and votes stay,
 //      so the other players' histories still add up;
 //   3. delete its auth sessions (returning their keys, so the server can close
-//      their sockets) and its email's login-throttle row;
+//      their sockets) and its email's and account's login-throttle rows (its
+//      known devices go with the account);
 //   4. delete the account, which frees the email at once;
 //   5. NOTIFY account_deleted, so a server (also one the operator tool isn't
 //      part of) removes the member from its live games. Postgres delivers it
@@ -19,15 +20,8 @@
 /** The name history keeps for a deleted account's participant rows. */
 const DELETED_NAME = "Deleted player";
 
-/** The LISTEN/NOTIFY channel for deleted accounts. */
-const DELETED_CHANNEL = "account_deleted";
-
-/**
- * NOTIFY payloads are limited to 8000 bytes: at most this many session keys
- * (64 hex characters each) go in one. The account's sockets are closed by
- * account id anyway; the keys only close an upgrade racing the deletion.
- */
-const MAX_NOTIFIED_KEYS = 100;
+const { DELETED_CHANNEL, MAX_NOTIFIED_KEYS } = require("./notify");
+const { clearAccount } = require("./throttle");
 
 /**
  * Delete an account by id or normalised email, in one transaction on
@@ -61,9 +55,10 @@ async function deleteAccount(client, { id, emailNormalized }) {
       "DELETE FROM auth_sessions WHERE account_id = $1 RETURNING token_hash",
       [account.id],
     );
-    await client.query("DELETE FROM login_throttle WHERE key = $1", [
-      `email:${account.email_normalized}`,
-    ]);
+    await clearAccount(client, {
+      email: account.email_normalized,
+      accountId: account.id,
+    });
     await client.query("DELETE FROM accounts WHERE id = $1", [account.id]);
     const sessionKeys = sessions.rows.map((r) => r.token_hash.toString("hex"));
     await client.query("SELECT pg_notify($1, $2)", [
@@ -98,89 +93,9 @@ async function storedSessionsOf(db, accountId) {
   return rows.map((r) => r.name);
 }
 
-/**
- * Hear about deletions from any process (the operator tool, another server)
- * on a dedicated connection. `onDeleted({ id, sessionKeys })` runs for each.
- * Reconnects after a lost connection. Resolves to `{ close() }`.
- *
- * @param {import("pg").Pool} pool
- * @param {(deleted: {id: string, sessionKeys: string[]}) => void} onDeleted
- * @param {object} logger
- * @param {number} [retryMs=5000]
- */
-async function listenForDeletions(pool, onDeleted, logger, retryMs = 5000) {
-  let client = null;
-  let closed = false;
-  let timer = null;
-
-  function onNotification(message) {
-    if (message.channel !== DELETED_CHANNEL) return;
-    let deleted;
-    try {
-      deleted = JSON.parse(message.payload);
-    } catch {
-      return;
-    }
-    if (typeof deleted?.id !== "string") return;
-    const sessionKeys = Array.isArray(deleted.sessionKeys)
-      ? deleted.sessionKeys.filter((k) => typeof k === "string")
-      : [];
-    onDeleted({ id: deleted.id, sessionKeys });
-  }
-
-  function drop(error) {
-    if (!client) return;
-    const lost = client;
-    client = null;
-    lost.off("notification", onNotification);
-    lost.release(error ?? true);
-    if (closed) return;
-    logger.warn("deletion listener lost its connection", { error });
-    timer = setTimeout(() => connect().catch(() => {}), retryMs);
-    timer.unref();
-  }
-
-  async function connect() {
-    if (closed) return;
-    let next;
-    try {
-      next = await pool.connect();
-      next.on("notification", onNotification);
-      next.on("error", (error) => client === next && drop(error));
-      await next.query(`LISTEN ${DELETED_CHANNEL}`);
-    } catch (error) {
-      if (next) next.release(true);
-      if (closed) return;
-      logger.error("deletion listener could not connect", { error });
-      timer = setTimeout(() => connect().catch(() => {}), retryMs);
-      timer.unref();
-      return;
-    }
-    if (closed) {
-      next.release(true);
-      return;
-    }
-    client = next;
-  }
-
-  await connect();
-  return {
-    close() {
-      closed = true;
-      clearTimeout(timer);
-      if (client) {
-        client.off("notification", onNotification);
-        client.release(true);
-        client = null;
-      }
-    },
-  };
-}
-
 module.exports = {
   DELETED_CHANNEL,
   DELETED_NAME,
   deleteAccount,
-  listenForDeletions,
   storedSessionsOf,
 };

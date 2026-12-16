@@ -46,6 +46,11 @@
             v-if="isStoryteller"
             @click="tab = 'players'"
           />
+          <font-awesome-icon
+            icon="user-friends"
+            v-if="isStoryteller && isLive"
+            @click="tab = 'storytellers'"
+          />
           <font-awesome-icon icon="theater-masks" @click="tab = 'characters'" />
           <font-awesome-icon icon="question" @click="tab = 'help'" />
         </li>
@@ -63,6 +68,24 @@
             <template v-if="isNight">Switch to Day</template>
             <em>[S]</em>
           </li>
+          <!-- your own grimoire: the same engine commands as in a live game
+               (below, in the session tab), but no history is recorded -->
+          <template v-if="isStoryteller && !isLive">
+            <template v-if="!view.public.result">
+              <li data-test="end-game-good" @click="endGame('good')">
+                End Game: Good Wins
+                <em><font-awesome-icon icon="flag-checkered" /></em>
+              </li>
+              <li data-test="end-game-evil" @click="endGame('evil')">
+                End Game: Evil Wins
+                <em><font-awesome-icon icon="flag-checkered" /></em>
+              </li>
+            </template>
+            <li v-else data-test="new-game" @click="newGame">
+              New Game
+              <em><font-awesome-icon icon="redo" /></em>
+            </li>
+          </template>
           <li
             @click="ui.toggleNightOrder()"
             v-if="seats.length && isStoryteller"
@@ -248,6 +271,9 @@
           </li>
         </template>
 
+        <!-- Co-storytellers (live games): StorytellerList.vue -->
+        <StorytellerList v-if="tab === 'storytellers' && isLive" />
+
         <template v-if="tab === 'characters'">
           <!-- Characters -->
           <li class="headline">Characters</li>
@@ -344,6 +370,7 @@ import { useAccountStore } from "../stores/account.ts";
 import { useUiStore } from "../stores/ui";
 import { generateSessionId } from "../utils/sessionId";
 import { describeError } from "../account/api.ts";
+import StorytellerList from "./StorytellerList.vue";
 
 const MAX_SEATS = 20;
 
@@ -358,6 +385,7 @@ const shuffled = (list) => {
 };
 
 export default {
+  components: { StorytellerList },
   setup() {
     const game = useGame();
     const session = useSession();
@@ -486,7 +514,9 @@ export default {
     async endGame(winner) {
       if (!this.isStoryteller || this.view.public.result) return;
       const side = winner === "good" ? "Good" : "Evil";
-      const popup = `End the game with ${side} winning? Everyone will see the result and the game is recorded.`;
+      const popup = this.isLive
+        ? `End the game with ${side} winning? Everyone will see the result and the game is recorded.`
+        : `End the game with ${side} winning?`;
       if (!(await this.$dialog.confirm(popup))) return;
       await this.send({ type: "endGame", winner });
     },

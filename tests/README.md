@@ -5,6 +5,7 @@
 | `npm test`              | Vitest: unit (`tests/unit`), data integrity (`tests/data`) and WebSocket server integration (`tests/server`) |
 | `npm run test:coverage` | The same, with coverage                                                                                      |
 | `npm run test:e2e`      | Playwright multiplayer tests (`tests/e2e`); starts the ws server and the app itself. Needs Postgres (below)  |
+| `npm run test:smoke`    | Post-deploy smoke tests against `SMOKE_BASE_URL` (`tests/smoke`, see its README); starts no servers |
 | `npm run fetch-assets`  | Downloads the character icons. Needed for e2e and the icon tests, which skip without them                    |
 
 ## Postgres tests

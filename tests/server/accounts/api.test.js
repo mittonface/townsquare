@@ -178,7 +178,7 @@ describeDb("accounts API", () => {
       expect(anonymous.status).toBe(401);
     });
 
-    it("changes the password and revokes every other session", async () => {
+    it("changes the password, rotates this session and revokes every other one", async () => {
       const { email, token, account } = await register(server);
       const other = tokenOf(
         await api("POST", "/api/login", {
@@ -191,7 +191,13 @@ describeDb("accounts API", () => {
         cookie: token,
       });
       expect(res.status).toBe(204);
-      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(200);
+      // this device has a new token; the old one is gone like the others
+      const rotated = tokenOf(res);
+      expect(rotated).not.toBe(token);
+      expect((await api("GET", "/api/me", { cookie: rotated })).status).toBe(
+        200,
+      );
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
       expect((await api("GET", "/api/me", { cookie: other })).status).toBe(401);
       expect(await sessionsOf(account.id)).toHaveLength(1);
 
@@ -281,9 +287,12 @@ describeDb("accounts API", () => {
       const res = await api("POST", "/api/register", {
         body: { email: uniqueEmail(), password: PASSWORD, displayName: "C" },
       });
-      expect(res.cookies).toHaveLength(1);
-      const [cookie] = res.cookies;
-      expect(cookie.name).toBe("__Host-ts_session");
+      // the session, and the known-device cookie (lockout.test.js)
+      expect(res.cookies.map((c) => c.name)).toEqual([
+        "__Host-ts_session",
+        "__Host-ts_device",
+      ]);
+      const [cookie, device] = res.cookies;
       expect(cookie.attributes).toEqual({
         path: "/",
         "max-age": String(30 * 24 * 3600),
@@ -292,6 +301,13 @@ describeDb("accounts API", () => {
         samesite: "Strict",
       });
       expect(cookie.attributes.domain).toBeUndefined();
+      expect(device.attributes).toEqual({
+        path: "/",
+        "max-age": String(365 * 24 * 3600),
+        httponly: true,
+        secure: true,
+        samesite: "Strict",
+      });
       expect(res.headers["cache-control"]).toBe("no-store");
     });
 
@@ -331,6 +347,39 @@ describeDb("accounts API", () => {
       clock.advance(30 * DAY - 1);
       expect((await api("GET", "/api/me", { cookie: token })).status).toBe(200);
       clock.advance(30 * DAY);
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
+    });
+
+    it("ends a session 90 days after it started, however often it is used", async () => {
+      const { token, account } = await register(server);
+      const start = clock.now();
+      // used every 20 days: the expiry slides, but never past 90 days
+      for (let i = 0; i < 4; i++) {
+        clock.advance(20 * DAY);
+        const res = await api("GET", "/api/me", { cookie: token });
+        expect(res.status).toBe(200);
+        const [row] = await sessionsOf(account.id);
+        const expected = Math.min(clock.now() + 30 * DAY, start + 90 * DAY);
+        expect(row.expires_at.getTime()).toBe(expected);
+        // the cookie's Max-Age matches
+        expect(res.cookies[0].attributes["max-age"]).toBe(
+          String(Math.floor((expected - clock.now()) / 1000)),
+        );
+      }
+      clock.advance(10 * DAY - 1); // 90 days less 1 ms
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(200);
+      clock.advance(1);
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
+    });
+
+    it("ends a session 90 days after it started even if its expiry says otherwise", async () => {
+      // e.g. a row whose expiry slid before the 90-day rule existed
+      const { token, account } = await register(server);
+      await db.pool.query(
+        "UPDATE auth_sessions SET expires_at = created_at + interval '200 days' WHERE account_id = $1",
+        [account.id],
+      );
+      clock.advance(90 * DAY);
       expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
     });
   });
@@ -575,12 +624,26 @@ describeDb("accounts API", () => {
       ["blank", "   "],
       ["41 characters", "x".repeat(41)],
       ["a newline", "a\nb"],
+      ["invisible (the Hangul filler)", "ㅤ"],
+      ["a zero-width space", "Ann​"],
     ])("refuses a display name that is %s", async (_, displayName) => {
       const res = await api("POST", "/api/register", {
         body: { email: uniqueEmail(), password: PASSWORD, displayName },
       });
       expect(res.status).toBe(400);
       expect(res.json.error).toBe("invalid_display_name");
+    });
+
+    it("refuses an invisible or bidi display name on a rename too", async () => {
+      const { token } = await register(server);
+      for (const displayName of ["⠀", "‮Ann", "A‍nn"]) {
+        const res = await api("PATCH", "/api/me", {
+          body: { displayName },
+          cookie: token,
+        });
+        expect(res.status).toBe(400);
+        expect(res.json.error).toBe("invalid_display_name");
+      }
     });
 
     it("answers 404 for unknown endpoints and 405 for wrong methods", async () => {

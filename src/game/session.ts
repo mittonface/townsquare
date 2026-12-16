@@ -250,11 +250,23 @@ export function createSession(options: SessionOptions): Session {
     game.switchTo(client);
     save({ id, role: as });
     setHash(id);
-    stopWatching = watch(
+    const stopStatus = watch(
       () => client.connection.value.status,
       (status) => status === "closed" && ended(client),
       { flush: "sync" },
     );
+    // promoted, stepped down or claimed the storyteller role: resume as that
+    // after a reload (joining as a storyteller one isn't is refused)
+    const stopRole = watch(
+      () => client.view.value.me?.kind,
+      (kind) => {
+        if (kind && remote.value === client) save({ id, role: kind });
+      },
+    );
+    stopWatching = () => {
+      stopStatus();
+      stopRole();
+    };
     await client.ready;
     if (client.connection.value.status === "closed") return ended(client);
     // not awaited: host() resolves once connected; the import is sent first

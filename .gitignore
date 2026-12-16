@@ -10,3 +10,4 @@ test-results
 playwright-report
 dist-e2e
 .claude/worktrees/
+test-results-smoke

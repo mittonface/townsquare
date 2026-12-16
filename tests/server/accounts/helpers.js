@@ -38,11 +38,16 @@ export function createClock(start = Date.UTC(2026, 0, 1, 12)) {
 /**
  * Start a server on `db` with the accounts API. The clock is injected and
  * X-Forwarded-For is trusted (one proxy), so tests can pick client IPs.
+ * `server` holds other createServer() options (e.g. `pingInterval`).
  * Returns the server plus `api(method, path, options)` bound to it.
  */
-export async function startAccountsServer(db, { clock, ...accounts } = {}) {
+export async function startAccountsServer(
+  db,
+  { clock, server: serverOptions, ...accounts } = {},
+) {
   clock ??= createClock();
   const server = await startServer({
+    ...serverOptions,
     databaseUrl: db.url,
     accounts: {
       now: clock.now,
@@ -149,6 +154,12 @@ export function tokenOf(res) {
     ?.value;
 }
 
+/** The known-device token a response set, or undefined. */
+export function deviceOf(res) {
+  return res.cookies.find((c) => c.name === "__Host-ts_device" && c.value)
+    ?.value;
+}
+
 let counter = 0;
 /** A fresh, unique email address. */
 export function uniqueEmail(prefix = "user") {
@@ -164,7 +175,7 @@ export function randomIp() {
 
 /**
  * Register an account (from a random IP unless `ip` is given); resolves to
- * { email, password, token, account }.
+ * { email, password, token, account, response }.
  */
 export async function register(server, overrides = {}) {
   const email = overrides.email ?? uniqueEmail();
@@ -176,7 +187,13 @@ export async function register(server, overrides = {}) {
   if (res.status !== 201) {
     throw new Error(`register failed: ${res.status} ${res.text}`);
   }
-  return { email, password, token: tokenOf(res), account: res.json };
+  return {
+    email,
+    password,
+    token: tokenOf(res),
+    account: res.json,
+    response: res,
+  };
 }
 
 /** SHA-256 of a cookie token, as stored in auth_sessions.token_hash. */
