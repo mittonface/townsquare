@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { apply } from "../../engine/index.ts";
+import { apply, checkInvariants } from "../../engine/index.ts";
 import { as, must, seatedGame, SYSTEM } from "./fixtures.ts";
 
 describe("member names", () => {
@@ -34,5 +34,71 @@ describe("member names", () => {
     expect(
       apply(s, as("p1"), { type: "setMyName", name: "x" } as never).ok,
     ).toBe(false);
+  });
+});
+
+describe("removeMember", () => {
+  const st = as("st");
+
+  it("vacates the seat and removes their told info, notebook and requests", () => {
+    let s = seatedGame();
+    s = must(s, st, { type: "assignRole", seat: "s1", roleId: "imp" });
+    s = must(s, st, { type: "sendCharacters" });
+    s = must(s, as("p1"), {
+      type: "saveNotebook",
+      notebook: { roles: {}, reminders: {}, notes: "NOTE-p1" },
+    });
+    s = must(s, as("p2"), {
+      type: "saveNotebook",
+      notebook: { roles: {}, reminders: {}, notes: "NOTE-p2" },
+    });
+    s = must(s, st, { type: "requestPromotion", member: "p1" });
+    s = must(s, st, { type: "requestPromotion", member: "p2" });
+    expect(s.requests).toHaveLength(2);
+
+    s = must(s, SYSTEM, { type: "removeMember", member: "p1" });
+    expect(s.members.p1).toBeUndefined();
+    expect(s.public.seatsById.s1.occupant).toBeNull();
+    expect(s.public.seats).toContain("s1"); // the seat stays, empty
+    expect(s.grimoire.roles.s1.roleId).toBe("imp"); // so does its character
+    expect(s.told.p1).toBeUndefined();
+    expect(s.notebooks.p1).toBeUndefined();
+    expect(s.requests.map((r) => r.to)).toEqual(["p2"]);
+    expect(s.notebooks.p2).toBeDefined();
+    expect(checkInvariants(s)).toEqual([]);
+    // they can't act any more, and can be added again
+    expect(apply(s, as("p1"), { type: "claimSeat", seat: "s1" }).ok).toBe(
+      false,
+    );
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p1", kind: "player", name: "Alice" },
+    });
+    expect(s.told.p1).toBeUndefined();
+  });
+
+  it("removes a storyteller's requests and keeps vote history ids", () => {
+    let s = seatedGame();
+    s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(s, as("p1"), { type: "vote", seat: "s1", value: 1 });
+    s = must(s, st, { type: "endNomination", record: true });
+    s = must(s, st, { type: "requestPromotion", member: "p3" });
+    s = must(s, SYSTEM, { type: "removeMember", member: "st" });
+    expect(s.requests).toEqual([]);
+    expect(s.grimoire.voteHistory[0].voterMembers).toEqual(["p1"]);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("refuses unknown members and anyone but the host", () => {
+    const s = seatedGame();
+    expect(apply(s, SYSTEM, { type: "removeMember", member: "zz" }).ok).toBe(
+      false,
+    );
+    for (const who of ["st", "p1", "spec"]) {
+      expect(
+        apply(s, as(who), { type: "removeMember", member: "p2" }).ok,
+        who,
+      ).toBe(false);
+    }
   });
 });

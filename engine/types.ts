@@ -156,6 +156,14 @@ export interface PublicState {
   nomination: Nomination | null;
   markedSeat: SeatId | null; // on the block
   settings: Settings;
+  result: GameResult | null; // set by endGame; everyone learns who won
+}
+
+export type Side = "good" | "evil";
+
+/** How the game ended. */
+export interface GameResult {
+  winner: Side;
 }
 
 /** Votes for the current nomination; visibility depends on secretVote. */
@@ -221,6 +229,7 @@ export type Request = PromotionRequest;
 export interface GameState {
   version: number; // +1 per applied command
   nextId: number; // deterministic ids for seats and requests
+  gameNumber: number; // 1 for the first game; resetGame starts the next
   members: Record<MemberId, Member>;
   public: PublicState;
   ballots: Ballots;
@@ -283,7 +292,33 @@ export type Effect =
   | { type: "notify"; to: MemberId; reason: "characterSent" | "promotion" }
   | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
   | { type: "voteClock"; action: "cancel" }
-  | { type: "analytics"; event: string; params: Record<string, unknown> };
+  | { type: "analytics"; event: string; params: Record<string, unknown> }
+  // endGame's record for the server to store: what history needs, and secret
+  // (characters), so hosts never forward it to clients
+  | ({ type: "gameEnded" } & GameRecord);
+
+/** One member's part in a finished game. */
+export interface GameParticipant {
+  member: MemberId;
+  name: string; // their display name at the end
+  kind: MemberKind;
+  seat: SeatId | null; // players only, while they hold a seat
+  seatIndex: number | null; // position in the seating order
+  character: RoleId | null; // what the grimoire says they were
+  toldCharacter: RoleId | null; // what they were told they were
+  alignment: Side | null; // resolved (see engine/result.ts); null if unknown
+  isDead: boolean;
+  result: "win" | "loss" | null; // null for storytellers, spectators, unknown
+}
+
+/** Everything the server needs to write a finished game to history. */
+export interface GameRecord {
+  gameNumber: number;
+  winner: Side;
+  script: Script;
+  participants: GameParticipant[];
+  votes: VoteRecord[];
+}
 
 export type ApplyResult =
   | { ok: true; state: GameState; effects: Effect[] }

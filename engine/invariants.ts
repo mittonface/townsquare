@@ -40,6 +40,14 @@ export function checkInvariants(state: GameState): string[] {
 
   check(Number.isInteger(state.version) && state.version >= 0, "version");
   check(Number.isInteger(state.nextId) && state.nextId >= 1, "nextId");
+  check(
+    Number.isInteger(state.gameNumber) && state.gameNumber >= 1,
+    "gameNumber",
+  );
+  check(
+    pub.result === null || ["good", "evil"].includes(pub.result.winner),
+    "result",
+  );
 
   // members
   for (const [id, member] of Object.entries(members)) {

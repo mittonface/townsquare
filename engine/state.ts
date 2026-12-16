@@ -15,6 +15,7 @@ export function createGame(editionId = "tb"): GameState {
   return {
     version: 0,
     nextId: 1,
+    gameNumber: 1,
     members: {},
     public: {
       script,
@@ -24,6 +25,7 @@ export function createGame(editionId = "tb"): GameState {
       phase: { time: "day", number: 0 },
       nomination: null,
       markedSeat: null,
+      result: null,
       settings: {
         secretVote: false,
         twoVotesEnabled: false,

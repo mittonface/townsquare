@@ -13,4 +13,11 @@ export const arbitraries: Weighted<MembershipCommand>[] = [
     }),
     weight: 1,
   },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("removeMember" as const),
+      member: memberArb,
+    }),
+    weight: 1,
+  },
 ];

@@ -18,6 +18,7 @@ import { MEMBERS, SEATS } from "./arbitraries/shared.ts";
 const COMMAND_TYPES = Object.keys(registry);
 const PROTO_KEYS = ["__proto__", "constructor", "prototype", "toString"];
 const FIELDS = [
+  "winner",
   "member",
   "seat",
   "name",

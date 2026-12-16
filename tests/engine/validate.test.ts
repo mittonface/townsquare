@@ -285,6 +285,15 @@ const cases: Cases = {
       { type: "setConnected", member: "", connected: true },
     ],
   },
+  removeMember: {
+    valid: [{ type: "removeMember", member: "p1" }],
+    invalid: [
+      { type: "removeMember" },
+      { type: "removeMember", member: "" },
+      { type: "removeMember", member: "p 1" },
+      { type: "removeMember", member: "x".repeat(65) },
+    ],
+  },
   setMemberName: {
     valid: [{ type: "setMemberName", member: "p1", name: "Al" }],
     invalid: [
@@ -676,6 +685,18 @@ const cases: Cases = {
   revealGrimoire: {
     valid: [{ type: "revealGrimoire" }],
     invalid: [{ type: "revealGrimoire", to: "p1" }],
+  },
+  endGame: {
+    valid: [
+      { type: "endGame", winner: "good" },
+      { type: "endGame", winner: "evil" },
+    ],
+    invalid: [
+      { type: "endGame" },
+      { type: "endGame", winner: "neutral" },
+      { type: "endGame", winner: 1 },
+      { type: "endGame", winner: "good", x: 1 },
+    ],
   },
   resetGame: {
     valid: [{ type: "resetGame" }],

@@ -10,6 +10,7 @@ export const rows: MatrixRows<MembershipCommand> = {
     { type: "setMemberName", member: "p1", name: "New name" },
     ["system"],
   ],
+  removeMember: [{ type: "removeMember", member: "p1" }, ["system"]],
   setConnected: [
     { type: "setConnected", member: "p1", connected: false },
     ["system"],

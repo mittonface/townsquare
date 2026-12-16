@@ -3,6 +3,7 @@ import {
   reject,
   requireMember,
   system,
+  vacate,
   validId,
   validName,
   type Slice,
@@ -16,7 +17,10 @@ export type MembershipCommand =
   | { type: "setConnected"; member: MemberId; connected: boolean }
   // names come from accounts: the host applies a changed display name, even
   // mid-game. Nobody in the game can rename anyone
-  | { type: "setMemberName"; member: MemberId; name: string };
+  | { type: "setMemberName"; member: MemberId; name: string }
+  // the host removes someone from the game: account deletion, or a member
+  // taken out of a live game
+  | { type: "removeMember"; member: MemberId };
 
 const cleanName = (name: string) => {
   const n = name.trim();
@@ -48,6 +52,23 @@ export const membershipSlice: Slice<MembershipCommand> = {
     apply({ draft, command: { member, connected } }) {
       requireMember(draft, member);
       draft.members[member].connected = connected;
+    },
+  },
+
+  // Their seat stays, empty. Their told info, notebook and requests (sent or
+  // received) go. Vote history keeps their id: it records who voted.
+  removeMember: {
+    validate: command("removeMember", { member: validId }),
+    allowed: system,
+    apply({ draft, command: { member } }) {
+      requireMember(draft, member);
+      vacate(draft, member);
+      delete draft.members[member];
+      delete draft.told[member];
+      delete draft.notebooks[member];
+      draft.requests = draft.requests.filter(
+        (r) => r.from !== member && r.to !== member,
+      );
     },
   },
 
