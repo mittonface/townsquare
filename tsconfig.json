@@ -1,0 +1,19 @@
+{
+  // Type-checks the engine (and its tests). The engine uses only erasable
+  // TypeScript, so Vite, Vitest and Node (type stripping) run it directly.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "noUncheckedIndexedAccess": false,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["engine/**/*.ts", "tests/engine/**/*.ts"]
+}

@@ -18,15 +18,14 @@ mutations, with no network change. Step 2 moves the same code onto the server fo
 ## Module layout
 
 ```
-engine/                  pure TypeScript, no Vue, no DOM, no I/O
-  state.ts               GameState and partition types
-  commands.ts            command union and payload types
+engine/                  pure TypeScript, no Vue, no DOM, no I/O (see engine/README.md)
+  types.ts               state, partitions, views, Command union, effects
+  state.ts               createGame() and read-only queries
   permissions.ts         who may issue each command (a table)
   apply.ts               apply(state, actor, command) -> { state, effects } | rejection
   view.ts                view(state, viewer) -> GameView
-  reference/             roles, editions, jinxes, night sheet (moved from src/*.json)
-  scripts.ts             custom script parsing (from EditionModal + setCustomRoles)
-  votes.ts               vote maths (from src/utils/vote.js)
+  votes.ts               vote order maths
+  reference/, scripts.ts step 1 item 3: roles, editions, jinxes, night sheet, script parsing
 src/                     Vue app: renders a GameView, sends commands
 server/                  step 2: hosts the engine for live sessions
 ```
