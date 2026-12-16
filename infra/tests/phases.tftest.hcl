@@ -42,11 +42,20 @@ mock_provider "aws" {
 mock_provider "random" {}
 mock_provider "cloudflare" {}
 
+# Hermetic: file-level values beat TF_VAR_* from the environment (CI sets the
+# Cloudflare ones), so no run depends on where it executes. Runs override them.
+variables {
+  site_enabled         = false
+  cloudflare_zone_id   = ""
+  cloudflare_api_token = ""
+}
+
 run "phase_1_only_certificates" {
   command = plan
 
   variables {
-    site_enabled = false
+    site_enabled       = false
+    cloudflare_zone_id = ""
   }
 
   assert {
@@ -74,7 +83,8 @@ run "phase_2_the_site" {
   command = plan
 
   variables {
-    site_enabled = true
+    site_enabled       = true
+    cloudflare_zone_id = ""
   }
 
   assert {
