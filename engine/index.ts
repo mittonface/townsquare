@@ -1,5 +1,6 @@
 export { apply, validateCommand, MAX_SEATS } from "./apply.ts";
 export { checkInvariants } from "./invariants.ts";
+export { normalizeState } from "./normalize.ts";
 export { view } from "./view.ts";
 export { permissions, isAllowed } from "./permissions.ts";
 export { createGame, seatDisplayName } from "./state.ts";

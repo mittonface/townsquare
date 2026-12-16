@@ -2,6 +2,7 @@ import fc from "fast-check";
 import type { Actor, Command } from "../../../engine/index.ts";
 import { SYSTEM, as } from "../fixtures.ts";
 import { PLAYERS, type Weighted } from "./shared.ts";
+import * as conversations from "./conversations.ts";
 import * as endgame from "./endgame.ts";
 import * as game from "./game.ts";
 import * as grimoire from "./grimoire.ts";
@@ -41,7 +42,16 @@ const weightedCommands: Weighted<Command>[] = [
   ...notebook.arbitraries,
   ...storytellers.arbitraries,
   ...game.arbitraries,
+  ...conversations.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */
 export const commandArb: fc.Arbitrary<Command> = fc.oneof(...weightedCommands);
+
+/** A command from someone, or a guided step that picks its target from the state. */
+export type Step = [Actor, Command] | conversations.GuidedStep;
+
+export const stepArb: fc.Arbitrary<Step> = fc.oneof(
+  { arbitrary: fc.tuple(actorArb, commandArb), weight: 2 },
+  { arbitrary: conversations.guidedStepArb, weight: 1 },
+);

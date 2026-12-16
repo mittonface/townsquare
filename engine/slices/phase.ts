@@ -1,6 +1,7 @@
 import { command, storyteller, type Slice } from "../core.ts";
 import { boolean, literal } from "../validate.ts";
 import type { Settings } from "../types.ts";
+import { settleConversations } from "./conversations.ts";
 import { dropSecondVote } from "./seats.ts";
 
 /** Day and night, and game settings. */
@@ -9,7 +10,9 @@ export type PhaseCommand =
   | { type: "setSetting"; key: keyof Settings; value: boolean };
 
 export const phaseSlice: Slice<PhaseCommand> = {
-  // Nightfall takes the nominee off the block. Each change emits a
+  // Nightfall takes the nominee off the block and ends conversations without
+  // a storyteller (their members return to the town square), along with join
+  // requests and players' invites. Each change emits a
   // `phase_change` analytics effect; the host adds durations from its clock.
   setPhase: {
     validate: command("setPhase", { time: literal("day", "night") }),
@@ -22,6 +25,7 @@ export const phaseSlice: Slice<PhaseCommand> = {
         phase.number += 1;
         draft.grimoire.nightProgress = {};
         draft.public.markedSeat = null;
+        settleConversations(draft);
       }
       effects.push({
         type: "analytics",

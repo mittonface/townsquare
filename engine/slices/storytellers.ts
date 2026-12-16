@@ -19,6 +19,7 @@ import type {
   RequestId,
   StorytellerNotice,
 } from "../types.ts";
+import { settleConversations } from "./conversations.ts";
 
 /**
  * Co-storytellers: promotion by request, removal and stepping down, and
@@ -71,7 +72,11 @@ const playerOrSpectator = (state: GameState, actor: Actor): boolean =>
   Object.hasOwn(state.members, actor.id) &&
   state.members[actor.id].kind !== "storyteller";
 
-/** Make `member` a storyteller: they leave their seat and their requests go. */
+/**
+ * Make `member` a storyteller: they leave their seat and their requests go.
+ * They stay where they are talking: a player stays in their conversation, a
+ * spectator listening in one is now listed (seen) there.
+ */
 function becomeStoryteller(
   draft: GameState,
   member: MemberId,
@@ -87,6 +92,7 @@ function becomeStoryteller(
     name: draft.members[member].name,
     version: draft.version + 1, // the version this command produces
   };
+  settleConversations(draft);
 }
 
 /** A storyteller who stops being one is no longer announced as one. */
@@ -94,6 +100,18 @@ function forgetNotice(draft: GameState, member: MemberId) {
   if (draft.public.storytellerNotice?.member === member) {
     draft.public.storytellerNotice = null;
   }
+}
+
+/**
+ * A storyteller who becomes a spectator: no longer announced, their promotion
+ * requests lapse (a spectator is never shown to players) and they return to
+ * the town square, which may end their conversation.
+ */
+function demote(draft: GameState, member: MemberId) {
+  draft.members[member].kind = "spectator";
+  forgetNotice(draft, member);
+  draft.requests = draft.requests.filter((r) => r.from !== member);
+  settleConversations(draft);
 }
 
 export const storytellerSlice: Slice<StorytellerCommand> = {
@@ -154,8 +172,7 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
       if (actor.kind === "member" && member === actor.id) {
         reject("use stepDown to stop being a storyteller");
       }
-      draft.members[member].kind = "spectator";
-      forgetNotice(draft, member);
+      demote(draft, member);
     },
   },
 
@@ -163,9 +180,7 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
     validate: command("stepDown", {}),
     allowed: storyteller,
     apply({ draft, actor }) {
-      const member = actorId(actor);
-      draft.members[member].kind = "spectator";
-      forgetNotice(draft, member);
+      demote(draft, actorId(actor));
     },
   },
 

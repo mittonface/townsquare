@@ -77,6 +77,28 @@ describeDb("restarting on Postgres", () => {
     expect(again.rows[0].version).toBeGreaterThan(rows[0].version);
   });
 
+  it("loads a session saved before conversations existed", async () => {
+    const first = await start();
+    const { st, a, b } = await seatedGame(first, "old");
+    await first.stop();
+    servers.splice(servers.indexOf(first), 1);
+    // as an older engine stored it
+    await db.pool.query(
+      `UPDATE live_sessions
+          SET state = state - 'conversations' - 'spectatorLocations'
+        WHERE name = 'old'`,
+    );
+
+    const second = await start();
+    const st2 = await second.join("old", "storyteller", { account: st.member });
+    expect(st2.view.conversations.byId).toEqual({});
+    const a2 = await second.join("old", "player", { account: a.member });
+    const v = await a2.must({ type: "startConversation", with: [b.member.id] });
+    expect(Object.values(v.conversations.byId)[0].members).toEqual([
+      a.member.id,
+    ]);
+  });
+
   it("starts on an already migrated database", async () => {
     // the template is migrated; starting applies nothing and still works
     const srv = await start();

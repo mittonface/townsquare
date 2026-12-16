@@ -1,5 +1,6 @@
 import type {
   Actor,
+  ConversationId,
   GameState,
   Member,
   MemberId,
@@ -45,6 +46,8 @@ export function createGame(editionId = "tb"): GameState {
     told: {},
     notebooks: {},
     requests: [],
+    conversations: { byId: {}, invites: [], joinRequests: [] },
+    spectatorLocations: {},
   };
 }
 
@@ -107,3 +110,25 @@ export function seatDisplayName(state: GameState, seat: SeatId): string {
   if (!s) return "";
   return (s.occupant && state.members[s.occupant]?.name) || s.label || "";
 }
+
+/** The private conversation a member is in; null for the town square. */
+export function locationOf(
+  state: GameState,
+  member: MemberId,
+): ConversationId | null {
+  if (Object.hasOwn(state.spectatorLocations, member)) {
+    return state.spectatorLocations[member];
+  }
+  const found = Object.values(state.conversations.byId).find((c) =>
+    c.members.includes(member),
+  );
+  return found?.id ?? null;
+}
+
+/** Where every member is: a conversation id, or null for the town square. */
+export const locations = (
+  state: GameState,
+): Record<MemberId, ConversationId | null> =>
+  Object.fromEntries(
+    Object.keys(state.members).map((id) => [id, locationOf(state, id)]),
+  );

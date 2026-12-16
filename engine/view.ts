@@ -1,6 +1,8 @@
 import { seatOf } from "./state.ts";
 import type {
   Ballots,
+  ConversationId,
+  Conversations,
   GameState,
   GameView,
   Grimoire,
@@ -39,7 +41,48 @@ export function view(state: GameState, viewer: MemberId | null): GameView {
     told: toldFor(state, viewer, kind),
     notebook: notebookFor(state, viewer),
     requests: requestsFor(state, viewer, isST),
+    conversations: conversationsFor(state, viewer, isST),
+    spectatorLocations: spectatorLocationsFor(state, viewer, isST),
   };
+}
+
+/**
+ * Every conversation and who is in it (never spectators: they're never
+ * listed); invites only to you or to your conversation, join requests only
+ * your own or to your conversation.
+ */
+function conversationsFor(
+  state: GameState,
+  viewer: MemberId | null,
+  isST: boolean,
+): Conversations {
+  const { byId, invites, joinRequests } = state.conversations;
+  const mine = (id: ConversationId) =>
+    viewer !== null &&
+    Object.hasOwn(byId, id) &&
+    byId[id].members.includes(viewer);
+  return {
+    byId: copy(byId),
+    invites: invites
+      .filter((i) => isST || i.to === viewer || mine(i.conversation))
+      .map(copy),
+    joinRequests: joinRequests
+      .filter((r) => isST || r.from === viewer || mine(r.conversation))
+      .map(copy),
+  };
+}
+
+/** Storytellers see every spectator's location; a spectator only their own. */
+function spectatorLocationsFor(
+  state: GameState,
+  viewer: MemberId | null,
+  isST: boolean,
+): Record<MemberId, ConversationId> {
+  if (isST) return copy(state.spectatorLocations);
+  if (viewer && Object.hasOwn(state.spectatorLocations, viewer)) {
+    return { [viewer]: state.spectatorLocations[viewer] };
+  }
+  return {};
 }
 
 function ballotsFor(
