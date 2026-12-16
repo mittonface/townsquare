@@ -26,6 +26,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint-ci
+      - run: npm run typecheck
 
   unit:
     name: Unit, data & server tests

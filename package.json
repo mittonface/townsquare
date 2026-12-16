@@ -6,8 +6,8 @@
   "scripts": {
     "serve": "npm run fetch-assets && vite",
     "build": "npm run fetch-assets && vite build",
-    "lint": "eslint --ext .js,.vue --fix src tests server *.js *.mjs",
-    "lint-ci": "eslint --ext .js,.vue --max-warnings=0 src tests server *.js *.mjs",
+    "lint": "eslint --ext .js,.vue,.ts --fix src tests server engine *.js *.mjs",
+    "lint-ci": "eslint --ext .js,.vue,.ts --max-warnings=0 src tests server engine *.js *.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -17,7 +17,8 @@
     "serve:local": "cross-env VITE_WS_URL=ws://localhost:8001/ vite",
     "dev": "vite",
     "preview": "vite preview",
-    "update-assets": "node scripts/fetch-assets.mjs --update && node scripts/fetch-assets.mjs"
+    "update-assets": "node scripts/fetch-assets.mjs --update && node scripts/fetch-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^1.2.32",
@@ -30,19 +31,23 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
     "@vitejs/plugin-vue2": "^2.3.4",
     "@vitest/coverage-v8": "^3.2.7",
     "@vue/eslint-config-prettier": "^8.0.0",
     "@vue/test-utils": "^1.3.6",
     "copyfiles": "^2.4.1",
     "cross-env": "^7.0.3",
-    "eslint": "^8.53.0",
+    "eslint": "^8.57.1",
     "eslint-plugin-prettier": "^5.0.1",
     "eslint-plugin-vue": "^9.18.1",
+    "fast-check": "^4.11.0",
     "jsdom": "^29.1.1",
     "prettier": "^3.0.3",
     "prom-client": "^15.1.3",
     "rimraf": "^6.0.1",
+    "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vitest": "^3.2.7",
     "ws": "^8.23.3"

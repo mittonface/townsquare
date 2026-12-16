@@ -1,0 +1,91 @@
+import type {
+  Actor,
+  GameState,
+  Member,
+  MemberId,
+  Seat,
+  SeatId,
+} from "./types.ts";
+
+/** A new, empty game. `editionId` defaults to Trouble Brewing. */
+export function createGame(editionId = "tb"): GameState {
+  return {
+    version: 0,
+    nextId: 1,
+    members: {},
+    public: {
+      script: { editionId },
+      seats: [],
+      seatsById: {},
+      npcs: [],
+      phase: { time: "day", number: 0 },
+      nomination: null,
+      markedSeat: null,
+      settings: {
+        allowSelfNaming: true,
+        secretVote: false,
+        twoVotesEnabled: false,
+      },
+    },
+    ballots: { votes: {} },
+    grimoire: {
+      roles: {},
+      reminders: {},
+      bluffs: [null, null, null],
+      nightProgress: {},
+      voteHistory: [],
+      revealed: false,
+    },
+    told: {},
+    notebooks: {},
+    requests: [],
+  };
+}
+
+export function newSeat(id: SeatId, name: string): Seat {
+  return {
+    id,
+    name,
+    pronouns: "",
+    occupant: null,
+    isDead: false,
+    ghostVoteUsed: false,
+    hasTwoVotes: false,
+    handRaised: false,
+    travellerRole: null,
+  };
+}
+
+// ------------------------------------------------------------------ queries
+
+export const memberOf = (state: GameState, actor: Actor): Member | undefined =>
+  actor.kind === "member" ? state.members[actor.id] : undefined;
+
+export const isStoryteller = (state: GameState, actor: Actor): boolean =>
+  memberOf(state, actor)?.kind === "storyteller";
+
+export const isSystem = (actor: Actor): boolean => actor.kind === "system";
+
+export const storytellers = (state: GameState): Member[] =>
+  Object.values(state.members).filter((m) => m.kind === "storyteller");
+
+/** The seat a member occupies, if any. */
+export const seatOf = (
+  state: GameState,
+  member: MemberId,
+): SeatId | undefined =>
+  state.public.seats.find(
+    (id) => state.public.seatsById[id].occupant === member,
+  );
+
+/** True if the actor is the member sitting in `seat`. */
+export const occupies = (
+  state: GameState,
+  actor: Actor,
+  seat: SeatId,
+): boolean =>
+  actor.kind === "member" &&
+  state.public.seatsById[seat]?.occupant === actor.id;
+
+export const seatExists = (state: GameState, seat: SeatId): boolean =>
+  seat in state.public.seatsById;

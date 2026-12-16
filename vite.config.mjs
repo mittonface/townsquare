@@ -29,14 +29,17 @@ export default defineConfig({
   build: { outDir: "dist" },
   test: {
     environment: "jsdom",
-    include: ["tests/{unit,data,server}/**/*.test.js"],
+    include: [
+      "tests/{unit,data,server}/**/*.test.js",
+      "tests/engine/**/*.test.ts",
+    ],
     setupFiles: ["tests/helpers/setup.js"],
     restoreMocks: true,
     // undo vi.stubGlobal (prompt, WebSocket, ...) after every test
     unstubGlobals: true,
     coverage: {
       provider: "v8",
-      include: ["src/**/*.{js,vue}", "server/**/*.js"],
+      include: ["src/**/*.{js,vue}", "server/**/*.js", "engine/**/*.ts"],
       reporter: ["text-summary", "html"],
     },
   },
