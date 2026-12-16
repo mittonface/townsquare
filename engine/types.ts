@@ -240,6 +240,17 @@ export interface GameView {
   requests: Request[];
 }
 
+/**
+ * What the read-only helpers (vote maths, night order) read: a `GameState`
+ * or any `GameView`, so the UI can pass its view directly. The grimoire is
+ * null in a player's view; the helpers then see no characters.
+ */
+export interface GameData {
+  readonly public: PublicState;
+  readonly ballots: Ballots;
+  readonly grimoire: Grimoire | null;
+}
+
 // ---------------------------------------------------------------- commands
 
 /**
