@@ -311,6 +311,7 @@ export default {
   components: {
     Token,
   },
+  emits: ["trigger"],
   props: {
     player: {
       type: Object,
@@ -510,7 +511,7 @@ export default {
   transform: perspective(200px);
 }
 
-.fold-enter,
+.fold-enter-from,
 .fold-leave-to {
   transform: perspective(200px) rotateY(90deg);
 }

@@ -117,7 +117,7 @@ export default {
       },
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener("keydown", this.keydown, true);
     window.removeEventListener("keyup", this.keyup, true);
   },

@@ -11,7 +11,7 @@ const mountDialog = () => {
 };
 
 afterEach(() => {
-  wrapper?.destroy();
+  wrapper?.unmount();
   wrapper = null;
 });
 

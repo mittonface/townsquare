@@ -1,5 +1,5 @@
 <template>
-  <Modal v-if="isDisplayed" @close="toggleModal('reminder')">
+  <Modal :show="!!isDisplayed" @close="toggleModal('reminder')">
     <h3>Choose a reminder token:</h3>
     <ul class="reminders">
       <li

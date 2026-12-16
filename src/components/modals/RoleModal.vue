@@ -1,5 +1,5 @@
 <template>
-  <Modal class="role" v-if="isDisplayed" @close="toggleModal('role')">
+  <Modal class="role" :show="!!isDisplayed" @close="toggleModal('role')">
     <ul class="heading">
       <li>
         <div class="button-group alignment">

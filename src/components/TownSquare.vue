@@ -363,7 +363,7 @@ export default {
         .fold-leave-active {
           transform-origin: right center;
         }
-        .fold-enter,
+        .fold-enter-from,
         .fold-leave-to {
           transform: perspective(200px) rotateY(-90deg);
         }

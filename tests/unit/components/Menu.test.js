@@ -7,8 +7,7 @@ import { createTestStore } from "../../helpers/store";
 const mountMenu = () => {
   const store = createTestStore();
   const wrapper = shallowMount(Menu, {
-    store,
-    stubs: { "font-awesome-icon": true },
+    global: { plugins: [store], stubs: { "font-awesome-icon": true } },
   });
   return { store, wrapper };
 };

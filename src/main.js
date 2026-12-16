@@ -1,4 +1,4 @@
-import Vue from "vue";
+import { createApp } from "vue";
 import App from "./App";
 import store from "./store";
 import DialogPlugin from "./utils/dialog";
@@ -65,11 +65,8 @@ library.add(
   ...faIcons.map((i) => fas["fa" + i]),
   ...fabIcons.map((i) => fab["fa" + i]),
 );
-Vue.component("font-awesome-icon", FontAwesomeIcon);
-Vue.config.productionTip = false;
-Vue.use(DialogPlugin);
-
-new Vue({
-  render: (h) => h(App),
-  store,
-}).$mount("#app");
+createApp(App)
+  .component("font-awesome-icon", FontAwesomeIcon)
+  .use(store)
+  .use(DialogPlugin)
+  .mount("#root");

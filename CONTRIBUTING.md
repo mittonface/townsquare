@@ -144,7 +144,7 @@ $ npm run test:e2e
 
 ## Architecture
 
-- **`src/`**: the Vue 2 single-page app. `src/store/` is the Vuex store (game state, players, grimoire
+- **`src/`**: the Vue 3 single-page app. `src/store/` is the Vuex store (game state, players, grimoire
   and session modules). `src/socket.js` implements the live session: it connects to the server over a
   WebSocket and mirrors store changes between the storyteller and players.
 - **`server/`**: a small Node WebSocket relay that forwards messages between the members of a live

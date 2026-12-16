@@ -2,7 +2,7 @@
   <Modal
     class="characters"
     @close="toggleModal('reference')"
-    v-if="modals.reference && roles.size"
+    :show="modals.reference && roles.size > 0"
   >
     <font-awesome-icon
       @click="toggleModal('nightOrder')"

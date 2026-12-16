@@ -1,7 +1,7 @@
 <template>
   <Modal
     class="game-state"
-    v-if="modals.gameState"
+    :show="modals.gameState"
     @close="toggleModal('gameState')"
   >
     <h3>Current Game State</h3>

@@ -5,7 +5,7 @@
       storyteller: !session.isSpectator,
     }"
     @close="toggleModal('nightOrder')"
-    v-if="modals.nightOrder && roles.size"
+    :show="modals.nightOrder && roles.size > 0"
   >
     <font-awesome-icon
       @click="toggleModal('reference')"

@@ -1,7 +1,7 @@
 <template>
   <Modal
     class="vote-history"
-    v-if="modals.voteHistory && !session.isSpectator"
+    :show="modals.voteHistory && !session.isSpectator"
     @close="toggleModal('voteHistory')"
   >
     <font-awesome-icon

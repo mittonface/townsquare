@@ -9,8 +9,7 @@ const URL = "https://example.com/custom-script.json";
 const mountModal = () => {
   const store = createTestStore();
   const wrapper = shallowMount(EditionModal, {
-    store,
-    stubs: { "font-awesome-icon": true },
+    global: { plugins: [store], stubs: { "font-awesome-icon": true } },
   });
   const parseRoles = vi.spyOn(wrapper.vm, "parseRoles");
   const alert = vi.spyOn(dialog, "alert").mockResolvedValue();

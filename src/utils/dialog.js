@@ -4,11 +4,11 @@
 // once in App.vue) renders. Toasts are non-blocking notices that disappear on
 // their own. Usable from components (`this.$dialog.confirm(...)`) and from
 // plain modules (`import { dialog } from "@/utils/dialog"`).
-import Vue from "vue";
+import { reactive } from "vue";
 
 export const TOAST_DURATION = 5000;
 
-export const state = Vue.observable({
+export const state = reactive({
   // dialogs waiting to be shown; the first one is on screen
   queue: [],
   toasts: [],
@@ -81,7 +81,7 @@ export const dialog = { alert, confirm, prompt, toast };
 
 /** Vue plugin: adds `this.$dialog` to every component. */
 export default {
-  install(VueClass) {
-    VueClass.prototype.$dialog = dialog;
+  install(app) {
+    app.config.globalProperties.$dialog = dialog;
   },
 };

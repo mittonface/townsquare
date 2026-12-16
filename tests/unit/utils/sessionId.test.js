@@ -59,8 +59,7 @@ describe("generateSessionId (#5)", () => {
       .mockImplementation(async (message, defaultValue) => defaultValue);
     const store = createTestStore();
     const wrapper = shallowMount(Menu, {
-      store,
-      stubs: { "font-awesome-icon": true },
+      global: { plugins: [store], stubs: { "font-awesome-icon": true } },
     });
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,

@@ -1,6 +1,7 @@
 # Release Notes
 
 ### Unreleased
+- Upgraded the app from Vue 2.7 (end of life) to Vue 3, with Vuex 4 and vue-fontawesome 3
 - Fixed stored XSS through night reminder text and custom image URLs: reminders are HTML-escaped before formatting, and image URLs are quoted in CSS `url()`
 - Fixed custom scripts: bare string ids are accepted, reloading an edited script uses the new definitions, and players now receive homebrew jinxes, special and flavor
 - Switched the build from Vue CLI (webpack) to Vite; the dev server starts in about a second and production builds take about a second

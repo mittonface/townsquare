@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { toRaw } from "vue";
 import { createTestStore } from "../../helpers/store";
 import {
   customScript,
@@ -17,7 +18,8 @@ describe("setCustomRoles", () => {
       "imp",
       "washerwoman",
     ]);
-    expect(store.state.roles.get("washerwoman")).toBe(
+    // state is reactive, so compare the underlying object
+    expect(toRaw(store.state.roles.get("washerwoman"))).toBe(
       official.get("washerwoman"),
     );
     expect(store.state.roles.get("imp").isCustom).toBeUndefined();

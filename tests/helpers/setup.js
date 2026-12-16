@@ -1,5 +1,5 @@
 import { beforeEach } from "vitest";
-import Vue from "vue";
+import { config } from "@vue/test-utils";
 import DialogPlugin, { reset as resetDialogs } from "@/utils/dialog";
 
 // Node >= 22 defines an experimental global `localStorage` that shadows
@@ -12,7 +12,7 @@ if (globalThis.jsdom) {
 }
 
 // components use this.$dialog (in-app alert / confirm / prompt / toast)
-Vue.use(DialogPlugin);
+config.global.plugins.push(DialogPlugin);
 
 beforeEach(() => {
   resetDialogs();

@@ -1,5 +1,5 @@
-import Vue from "vue";
-import Vuex from "vuex";
+import { toRaw } from "vue";
+import { createStore as createVuexStore } from "vuex";
 import { iconUrl } from "../utils/assets";
 import players from "./modules/players";
 import session from "./modules/session";
@@ -7,8 +7,6 @@ import editionJSON from "../../engine/reference/editions.json";
 import rolesJSON from "../../engine/reference/roles.json";
 import nightJSON from "../../engine/reference/nightsheet.json";
 import jinxesJSON from "../../engine/reference/jinxes.json";
-
-Vue.use(Vuex);
 
 // helper functions
 const clean = (id) => id.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
@@ -116,7 +114,7 @@ const customRole = {
  * without localStorage persistence or the live socket session.
  */
 export const createStore = ({ plugins = [] } = {}) =>
-  new Vuex.Store({
+  createVuexStore({
     modules: {
       players,
       session,
@@ -181,7 +179,9 @@ export const createStore = ({ plugins = [] } = {}) =>
                 if (strippedProps.includes(prop)) {
                   continue;
                 }
-                const value = role[prop];
+                // unwrap, so defaults shared with customRole (e.g. its
+                // reminders array) compare equal to it
+                const value = toRaw(role[prop]);
                 if (customKeys.includes(prop) && value !== customRole[prop]) {
                   strippedRole[customKeys.indexOf(prop)] = value;
                 } else if (extraKeys.includes(prop) && value !== undefined) {
