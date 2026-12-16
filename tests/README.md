@@ -4,7 +4,7 @@
 | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `npm test`              | Vitest: unit (`tests/unit`), data integrity (`tests/data`) and WebSocket server integration (`tests/server`) |
 | `npm run test:coverage` | The same, with coverage                                                                                      |
-| `npm run test:e2e`      | Playwright multiplayer tests (`tests/e2e`); starts the ws server and the app itself                          |
+| `npm run test:e2e`      | Playwright multiplayer tests (`tests/e2e`); starts the ws server and the app itself. Needs Postgres (below)  |
 | `npm run fetch-assets`  | Downloads the character icons. Needed for e2e and the icon tests, which skip without them                    |
 
 ## Postgres tests
@@ -27,6 +27,17 @@ file a copy (`CREATE DATABASE … TEMPLATE`), so files run in parallel without
 sharing rows. Everything is dropped at the end of the run. CI runs them
 against a `postgres:17` service container and sets `REQUIRE_TEST_DATABASE`,
 which turns a missing `TEST_DATABASE_URL` into an error instead of a skip.
+
+## End-to-end tests and accounts
+
+Live games need accounts, so the e2e game server runs with a database:
+`docker compose up -d db` (the `townsquare` database), or set
+`E2E_DATABASE_URL`. Each browser context registers its own account through
+the real API (`createAccount` in `tests/e2e/helpers.js`), from a random
+`X-Forwarded-For` (the e2e server sets `TRUST_PROXY=1`) so runs don't hit
+the per-IP registration limit. One scenario registers through the sign-in
+form instead. The app reaches the server through `vite preview`'s proxy,
+on one origin as in production.
 
 ## Known bugs
 

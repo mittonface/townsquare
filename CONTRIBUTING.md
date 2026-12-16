@@ -55,39 +55,36 @@ lock; run `npm run update-assets` to move the pins to the latest upstream commit
 An `.nvmrc` is provided for `nvm use`.
 
 The development server (Vite) can be started with `npm run dev` (or `npm run serve`, which also
-re-fetches the icons). It connects live sessions to the production server at
-`wss://clocktower.live:8001/`.
+re-fetches the icons). The offline grimoire works on its own. Live sessions (hosting, joining,
+voting) need the game server and an account, so run those locally too.
 
 ### Running the live session server locally
 
-To work on live sessions (hosting, joining, voting) without touching production, run the
-WebSocket server and point the app at it, in two terminals:
-
-``` bash
-$ npm run dev:server     # ws://localhost:8001, NODE_ENV=development
-$ npm run serve:local    # app with VITE_WS_URL=ws://localhost:8001/
-```
-
-Open the app in two browser profiles (or a normal and a private window) to play as storyteller and
-player at the same time. The server's `PORT` can be changed in development; if you do, set
-`VITE_WS_URL` to match.
-
-By default the server keeps sessions in memory, so a restart loses them. To keep them in Postgres
-(and to run the database tests), start the database with Docker (needs Docker Compose):
+Live games need player accounts (ADR 0002), and accounts need Postgres. Start the database with
+Docker (needs Docker Compose), then the game server and the app, in two terminals:
 
 ``` bash
 $ docker compose up -d db   # Postgres 17 on localhost:55432, data in a named volume
 $ DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/townsquare npm run dev:server
+$ npm run dev               # the app on http://localhost:8080
 $ docker compose down       # when you're done; the data stays
 ```
 
-The server applies the migrations in `server/migrations/` when it starts. See
-[`server/README.md`](server/README.md#database).
+The app's dev server proxies `/api` and `/v2` to the game server on port 8001, so everything is
+on one origin as in production and the sign-in cookie just works. Open
+`http://localhost:8080` (the development cookie is only set for `localhost`), sign up from the
+menu's Live Session tab, and use two browser profiles (or a normal and a private window), each
+with its own account, to play as storyteller and player at the same time. If you change the
+server's `PORT`, set `GAME_SERVER_URL=http://localhost:<port>` for the app.
+
+Without `DATABASE_URL` the server still starts, but every live game is refused and the app says
+live games are unavailable. The server applies the migrations in `server/migrations/` when it
+starts. See [`server/README.md`](server/README.md#database).
 
 ### Tests
 
 See [`tests/README.md`](tests/README.md). In short: `npm test` for unit, data and server tests and
-`npm run test:e2e` for the Playwright multiplayer tests. Pull requests get a test summary comment.
+`npm run test:e2e` for the Playwright multiplayer tests (which need the database above running). Pull requests get a test summary comment.
 The Postgres tests skip unless `TEST_DATABASE_URL` is set; with the database above running:
 
 ``` bash

@@ -40,7 +40,7 @@ visibility as the baseline, so this refactor neither hides nor reveals anything 
 
 ```ts
 type SeatId = string;    // stable, never an array index (#18)
-type MemberId = string;  // the authenticated identity (today's playerId)
+type MemberId = string;  // the authenticated account's id (ADR 0002)
 type RoleId = string;
 
 interface GameState {
