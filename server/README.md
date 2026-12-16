@@ -74,7 +74,8 @@ once a new instance is up.
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
 | `RATE_LIMIT_PER_SECOND` | `10` | Sustained messages per second per socket |
 | `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
-| `DATABASE_URL` | unset (sessions in memory) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps sessions there; see [Database](#database) |
+| `DATABASE_URL` | unset (sessions in memory) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps sessions there; see [Database](#database). Needed for [accounts](#accounts-api) |
+| `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
 
 ### Allowed origins
 
@@ -243,7 +244,105 @@ kind, not id); `debug` adds each command's name and whether it was applied,
 and the size of dropped messages. Message payloads (which contain secret
 role assignments) and client IP addresses are never logged.
 
+### Accounts API
+
+Accounts (ADR 0002, #67) are served under `/api/` on the same port, from
+`server/accounts/`. They need `DATABASE_URL`: without a database every
+`/api` endpoint answers `503 {"error":"accounts_unavailable"}`. The `/v2`
+WebSocket doesn't use accounts yet (phase 4).
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `POST /api/register` | `{ email, password, displayName }` | `201 { id, email, displayName }` and the session cookie; `409 email_taken` |
+| `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
+| `POST /api/logout` | `{}` or empty | `204`, the auth session deleted and the cookie cleared |
+| `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
+| `PATCH /api/me` | `{ displayName }` | `200 { id, email, displayName }` |
+| `POST /api/me/password` | `{ currentPassword, newPassword }` | `204`; every *other* auth session is revoked. `403` for a wrong current password |
+
+Errors are `{ "error": code, "message": text }`. Every response has
+`Cache-Control: no-store`.
+
+**Input.** Bodies are JSON objects of at most 4 KiB (`413` otherwise) with
+exactly the listed fields, all strings; anything else is `400`.
+
+- Email: trimmed, NFC, lowercased for the login (`email_normalized`, unique),
+  `x@y.z` shape, at most 254 characters. No provider rules (Gmail dots,
+  `+tags`). The address as typed is kept for display.
+- Password: 8 to 128 characters (code points, after NFC), no composition
+  rules; refused if it is one of the 10k most common passwords
+  (`server/accounts/common-passwords.txt`, from SecLists, MIT) or the email.
+  Longer passwords are refused before any hashing.
+- Display name: 1 to 40 characters after trimming; not unique; no control
+  characters or bidi overrides.
+
+**Passwords** are hashed with argon2id, m = 64 MiB, t = 3, p = 1, a 16-byte
+salt and a 32-byte tag (the `argon2` package, which ships prebuilt binaries
+for Linux, macOS and Windows). At most 4 hashes run at once and 200 wait;
+past that the API answers `503 busy`. A login whose stored hash has other
+parameters rehashes it.
+
+**No account oracle.** Login answers `401 "Incorrect email or password"` for
+both an unknown email and a wrong password, and for an unknown email still
+verifies the password against a dummy hash with the same parameters, so it
+takes as long. Registering a taken email does say so (`409`): with no email
+to send a quiet notice to, ADR 0002 accepts that and relies on the
+registration limit per IP.
+
+**Throttling** (`login_throttle`, so it survives restarts):
+
+| Key | Limit |
+| --- | --- |
+| `email:<normalized>`, whether or not the account exists | 5 failed logins, then a lock of 1 min doubling to at most 15 min; never permanent. A success clears it; failures are forgotten after a day |
+| `ip:<addr>` | 10 logins a minute, burst 20, successful or not |
+| `ip:register:<addr>` | 5 registrations an hour |
+
+A refused attempt gets `429 too_many_attempts` with `Retry-After`, the
+same for known and unknown emails, and its password isn't checked. An
+attempt is counted before the password is verified, with the rows locked,
+so parallel guesses can't slip past the limit. IPv6 clients are limited per
+/64. A wrong current password on a password change counts like a failed
+login. Stale rows and expired auth sessions are swept hourly.
+
+**Sessions.** The cookie is
+`__Host-ts_session=<token>; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict`.
+The token is 32 random bytes; the database stores only its SHA-256, so a
+database leak doesn't leak sessions. Sessions expire after 30 days unused:
+`last_seen_at` and the expiry move forward (and the cookie is sent again)
+at most once an hour. Logging in replaces the session the request came
+with. With `NODE_ENV=development`, plain-HTTP requests whose `Host` is
+`localhost`, `127.0.0.1` or `[::1]` get a `ts_session` cookie without
+`Secure`, since not every browser stores a Secure cookie over HTTP.
+
+**CSRF.** Every non-GET request needs an `Origin` allowed by
+`ALLOWED_ORIGINS` (the same check as the WebSocket) and
+`Content-Type: application/json`, which a cross-site form can't send
+without a CORS preflight; the server never answers one. Once the app is
+served from one hostname (ADR 0002 phase 8), set `ALLOWED_ORIGINS` to
+exactly that origin.
+
+### Operator tool: resetting a password
+
+There is no email, so a forgotten password is reset by someone with
+access to the database (ADR 0002 section 3):
+
+```shell
+DATABASE_URL=postgres://... node server/admin.js reset-password someone@example.com
+# or, non-interactively (one trailing newline is dropped):
+printf '%s' "$NEW_PASSWORD" | DATABASE_URL=postgres://... \
+  node server/admin.js reset-password someone@example.com --password-stdin
+```
+
+It prompts twice for the new password without echoing it, applies the
+same password rules as the API, and in one transaction sets it, deletes
+every auth session of the account (logging it out everywhere) and clears
+its login lock. Exit codes: 0 done, 1 no such account or a database
+error, 2 bad usage or a refused password. Tell the user the new password
+over a channel you trust, and ask them to change it.
+
 ### HTTP endpoints
+
+- `/api/*`: the [accounts API](#accounts-api).
 
 - `GET /healthz`: `200 {"status":"ok"}`, or `503` while shutting down.
 - `GET /metrics`: Prometheus metrics, only when `METRICS_TOKEN` is set, and
@@ -263,5 +362,8 @@ role assignments) and client IP addresses are never logged.
 pending store writes have finished and the database pool (if any) is closed.
 The tests in `tests/server/` use it with `port: 0`: the transport protections
 (origins, URLs, payload size, rate limit, logs, HTTP) and the store and
-migration tests at the top level, the protocol in `tests/server/v2/`. The
+migration tests at the top level, the protocol in `tests/server/v2/`, the
+accounts API and the operator tool in `tests/server/accounts/` (with
+`createServer({ accounts: { now, hasher, argon2 } })` to step the clock,
+spy on the hasher and use cheap argon2 parameters). The
 Postgres tests need `TEST_DATABASE_URL` (see `tests/README.md`).
