@@ -10,5 +10,11 @@ export const rows: MatrixRows<VotingCommand> = {
     { type: "vote", seat: "s1", value: 1 },
     ["storyteller", "ownSeatPlayer"],
   ],
+  startVote: [{ type: "startVote", countdown: true }, ["storyteller"]],
+  pauseVote: [{ type: "pauseVote" }, ["storyteller"]],
+  resumeVote: [{ type: "resumeVote" }, ["storyteller"]],
+  stopVote: [{ type: "stopVote" }, ["storyteller"]],
+  setVotingSpeed: [{ type: "setVotingSpeed", ms: 1500 }, ["storyteller"]],
+  tickVote: [{ type: "tickVote" }, ["system"]],
   endNomination: [{ type: "endNomination" }, ["storyteller"]],
 };
