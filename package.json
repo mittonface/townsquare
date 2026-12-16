@@ -38,6 +38,7 @@
     "@vitest/coverage-v8": "^3.2.7",
     "@vue/eslint-config-prettier": "^8.0.0",
     "@vue/test-utils": "^2.4.6",
+    "argon2": "^0.45.2",
     "copyfiles": "^2.4.1",
     "cross-env": "^7.0.3",
     "eslint": "^8.57.1",
