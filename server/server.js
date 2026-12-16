@@ -22,6 +22,7 @@ const DEFAULTS = {
   rateLimit: { burst: 100, perSecond: 10 },
   shutdownTimeout: 10 * 1000,
   sessionTtl: 24 * 60 * 60 * 1000,
+  storytellerGrace: 5 * 60 * 1000,
   sweepInterval: 60 * 60 * 1000,
 };
 
@@ -88,6 +89,10 @@ function isAuthorized(header, token) {
  *   (msg, fields); defaults to JSON lines on stdout at level "info"
  * @param {number} [options.sessionTtl=86400000] ms a session is kept with
  *   nobody connected
+ * @param {number} [options.storytellerGrace=300000] ms with no storyteller
+ *   connected before anyone in the session may claim the role
+ * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
+ *   **tests only**: the storyteller grace timer's clock
  * @param {string} [options.databaseUrl] Postgres connection string: migrate
  *   the database on start and keep sessions in it
  * @param {{write: Function}} [options.history] **tests only**: replaces the
@@ -116,6 +121,7 @@ async function createServer(options = {}) {
     rateLimit,
     shutdownTimeout,
     sessionTtl,
+    storytellerGrace,
     sweepInterval,
   } = {
     ...DEFAULTS,
@@ -268,6 +274,8 @@ async function createServer(options = {}) {
   const hub = createHub({
     store,
     sessionTtl,
+    storytellerGrace,
+    timers: options.timers,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),

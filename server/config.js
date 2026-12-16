@@ -62,6 +62,11 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
       ),
     }),
     sessionTtl: number(env.SESSION_TTL, undefined, "SESSION_TTL"),
+    storytellerGrace: number(
+      env.STORYTELLER_GRACE_MS,
+      undefined,
+      "STORYTELLER_GRACE_MS",
+    ),
     databaseUrl: env.DATABASE_URL || undefined,
     accounts: {
       // a non-Secure session cookie, only for plain-HTTP localhost requests
