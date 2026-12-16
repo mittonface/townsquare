@@ -1,0 +1,139 @@
+// Validation and normalisation of account inputs (ADR 0002 section 2).
+// Everything here is pure, so it can be tested without a server.
+const fs = require("fs");
+const path = require("path");
+
+const EMAIL_MAX = 254;
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 128;
+const DISPLAY_NAME_MAX = 40;
+
+// x@y.z: no whitespace, exactly one "@", a dot in the domain
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/u;
+// control characters, line/paragraph separators and bidi overrides/isolates,
+// which could make a name render as something else
+const UNSAFE_NAME_CHARS = /[\p{Cc}\p{Zl}\p{Zp}‪-‮⁦-⁩]/u;
+
+/**
+ * The 10k most common passwords (SecLists, MIT licence,
+ * Passwords/Common-Credentials/10k-most-common.txt at 913b327), keeping only
+ * the entries of at least 8 characters: shorter ones fail the length rule
+ * anyway. Lowercased; loaded once.
+ */
+let commonPasswords;
+function isCommonPassword(password) {
+  commonPasswords ??= new Set(
+    fs
+      .readFileSync(path.join(__dirname, "common-passwords.txt"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((p) => p.toLowerCase()),
+  );
+  return commonPasswords.has(password.toLowerCase());
+}
+
+/** Number of Unicode code points (what Postgres's char_length counts). */
+function length(text) {
+  let n = 0;
+  // eslint-disable-next-line no-unused-vars
+  for (const _ of text) n++;
+  return n;
+}
+
+/**
+ * Trim, NFC and lowercase an email address and check its shape.
+ * @returns {{email: string, normalized: string} | null} the address as
+ *   typed (trimmed, NFC) and the normalised login, or null if invalid
+ */
+function normalizeEmail(input) {
+  if (typeof input !== "string") return null;
+  const email = input.trim().normalize("NFC");
+  const normalized = email.toLowerCase();
+  if (
+    length(email) > EMAIL_MAX ||
+    length(normalized) > EMAIL_MAX ||
+    !EMAIL_SHAPE.test(normalized) ||
+    /\p{Cc}/u.test(normalized)
+  ) {
+    return null;
+  }
+  return { email, normalized };
+}
+
+/** NFC-normalise a password; null unless it is a string of at most 128 characters. */
+function normalizePassword(input) {
+  if (typeof input !== "string") return null;
+  const password = input.normalize("NFC");
+  if (password.length === 0 || length(password) > PASSWORD_MAX) return null;
+  return password;
+}
+
+/**
+ * Check a new password (NIST SP 800-63B style): 8 to 128 characters, no
+ * composition rules, not a common password and not the email address.
+ * @param {string} password already NFC-normalised
+ * @param {string} [normalizedEmail]
+ * @returns {string | null} an error message, or null if acceptable
+ */
+function passwordProblem(password, normalizedEmail) {
+  const n = length(password);
+  if (n < PASSWORD_MIN) {
+    return `Password must be at least ${PASSWORD_MIN} characters`;
+  }
+  if (n > PASSWORD_MAX) {
+    return `Password must be at most ${PASSWORD_MAX} characters`;
+  }
+  if (isCommonPassword(password)) {
+    return "That password is too common; choose another";
+  }
+  if (normalizedEmail && password.toLowerCase() === normalizedEmail) {
+    return "Password must not be your email address";
+  }
+  return null;
+}
+
+/**
+ * Trim and NFC-normalise a display name: 1 to 40 characters, no control
+ * characters or bidi overrides. Display names are not unique.
+ * @returns {string | null}
+ */
+function normalizeDisplayName(input) {
+  if (typeof input !== "string") return null;
+  const name = input.normalize("NFC").trim();
+  if (name.length === 0 || length(name) > DISPLAY_NAME_MAX) return null;
+  if (UNSAFE_NAME_CHARS.test(name)) return null;
+  return name;
+}
+
+/**
+ * Check that `body` is a plain JSON object with exactly the `required`
+ * keys, each a string. Returns an error message or null.
+ */
+function shapeProblem(body, required) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return "Expected a JSON object";
+  }
+  for (const key of Object.keys(body)) {
+    if (!required.includes(key)) return `Unknown field "${key}"`;
+  }
+  for (const key of required) {
+    if (!Object.prototype.hasOwnProperty.call(body, key)) {
+      return `Missing field "${key}"`;
+    }
+    if (typeof body[key] !== "string") return `"${key}" must be a string`;
+  }
+  return null;
+}
+
+module.exports = {
+  EMAIL_MAX,
+  PASSWORD_MIN,
+  PASSWORD_MAX,
+  DISPLAY_NAME_MAX,
+  normalizeEmail,
+  normalizePassword,
+  passwordProblem,
+  normalizeDisplayName,
+  shapeProblem,
+  isCommonPassword,
+};

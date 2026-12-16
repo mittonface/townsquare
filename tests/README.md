@@ -11,7 +11,8 @@
 
 The session store contract (`tests/server/sessionStore.test.js`, run against
 both stores), the restart test (`tests/server/v2/restart.test.js`), the
-migration runner and the schema tests need a Postgres server. They skip, with
+migration runner, the schema tests and the accounts API and operator tool
+(`tests/server/accounts/`) need a Postgres server. They skip, with
 the reason in the test name, unless `TEST_DATABASE_URL` is set:
 
 ```shell
