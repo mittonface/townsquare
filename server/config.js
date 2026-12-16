@@ -11,6 +11,14 @@ function number(value, fallback, name) {
   return n;
 }
 
+function list(value) {
+  if (value === undefined || value === "") return undefined;
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /**
  * Build createServer() options from environment variables.
  * Everything has a production default, so an unconfigured server behaves
@@ -35,6 +43,8 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
   return {
     port: number(env.PORT, 8001, "PORT"),
     tls,
+    allowedOrigins: list(env.ALLOWED_ORIGINS),
+    maxPayload: number(env.MAX_PAYLOAD, undefined, "MAX_PAYLOAD"),
     pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
   };

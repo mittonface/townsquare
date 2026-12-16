@@ -4,10 +4,16 @@ const https = require("https");
 const { URL } = require("url");
 const WebSocket = require("ws");
 const client = require("prom-client");
+const {
+  createOriginCheck,
+  parseConnectionUrl,
+  parseMessage,
+} = require("./validation");
 
 const DEFAULTS = {
   port: 8001,
   pingInterval: 30 * 1000,
+  maxPayload: 1024 * 1024,
   shutdownTimeout: 10 * 1000,
 };
 
@@ -33,6 +39,10 @@ function isAuthorized(header, token) {
  * @param {object} [options]
  * @param {number} [options.port=8001] port to listen on; 0 picks a free one
  * @param {{cert, key}} [options.tls] serve wss:// with these; plain ws:// if unset
+ * @param {string[]} [options.allowedOrigins] hostname patterns like
+ *   "clocktower.live" or "*.github.io"; see validation.js for the default
+ * @param {number} [options.maxPayload=1048576] largest accepted message in
+ *   bytes; bigger ones close the socket with 1009
  * @param {number} [options.pingInterval=30000] heartbeat interval in ms
  * @param {{token: string}} [options.metrics] serve Prometheus metrics at
  *   /metrics to requests with "Authorization: Bearer <token>"; off if unset
@@ -40,7 +50,14 @@ function isAuthorized(header, token) {
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
-  const { port, tls, pingInterval, shutdownTimeout } = {
+  const {
+    port,
+    tls,
+    allowedOrigins,
+    maxPayload,
+    pingInterval,
+    shutdownTimeout,
+  } = {
     ...DEFAULTS,
     ...Object.fromEntries(
       Object.entries(options).filter(([, v]) => v !== undefined),
@@ -53,13 +70,18 @@ async function createServer(options = {}) {
 
   let shuttingDown = false;
   const server = tls ? https.createServer(tls) : http.createServer();
+  const isAllowedOrigin = createOriginCheck(allowedOrigins);
   const wss = new WebSocket.Server({
     server,
-    verifyClient: (info) =>
-      !!info.origin &&
-      !!info.origin.match(
-        /^https?:\/\/([^.]+\.github\.io|localhost|clocktower\.live)/i,
-      ),
+    maxPayload,
+    verifyClient: (info, done) => {
+      if (!isAllowedOrigin(info.origin)) return done(false, 401);
+      // url pattern: /<channel>/<playerId|host>?secret=<secret>
+      const target = parseConnectionUrl(info.req.url);
+      if (!target) return done(false, 400);
+      info.req.target = target;
+      done(true);
+    },
   });
 
   // calculate latency on heartbeat
@@ -124,13 +146,14 @@ async function createServer(options = {}) {
 
   // a new client connects
   wss.on("connection", function connection(ws, req) {
-    // url pattern: clocktower.live/<channel>/<playerId|host>
-    const url = new URL(req.url, "wss://clocktower.live/");
-    [ws.channel, ws.playerId] = url.pathname
-      .replace(/^\//, "")
-      .split("/")
-      .map((c) => decodeURIComponent(c));
-    ws.channel = ws.channel.toLowerCase();
+    const { channel, playerId, secret } = req.target;
+    ws.channel = channel;
+    ws.playerId = playerId;
+    // protocol errors (e.g. a message over maxPayload) close the socket;
+    // without a listener they would crash the process
+    ws.on("error", (error) => {
+      logger.info(ws.channel, ws.playerId, "socket error", error.message);
+    });
     // check for another host on this channel
     if (
       ws.playerId === "host" &&
@@ -148,11 +171,10 @@ async function createServer(options = {}) {
       return;
     }
     // Validate the player ID to confirm it's not an impersonation.
-    if (ws.playerId && ws.playerId.indexOf("__s_") === 0) {
+    if (ws.playerId.startsWith("__s_")) {
       let correctPlayerId;
-      let rawSecret = url.searchParams.get("secret");
-      if (rawSecret) {
-        let playerSecret = new Uint8Array(Buffer.from(rawSecret, "base64url"));
+      if (secret) {
+        let playerSecret = new Uint8Array(Buffer.from(secret, "base64url"));
         const digestInput = new Uint8Array([
           155,
           113,
@@ -200,8 +222,7 @@ async function createServer(options = {}) {
     ws.ping(noop);
     ws.on("pong", heartbeat);
     // handle message
-    ws.on("message", function incoming(buffer) {
-      const data = buffer.toString();
+    ws.on("message", function incoming(data, isBinary) {
       metrics.messages_incoming.inc();
       // check rate limit (max 5msg/second)
       ws.counter++;
@@ -214,75 +235,65 @@ async function createServer(options = {}) {
         metrics.connection_terminated_spam.inc();
         return;
       }
-      const messageType = data
-        .toLocaleLowerCase()
-        .substr(1)
-        .split(",", 1)
-        .pop();
-      switch (messageType) {
-        case '"ping"':
-          // ping messages will only be sent host -> all or all -> host
-          channels[ws.channel].forEach(function each(client) {
-            if (
-              client !== ws &&
-              client.readyState === WebSocket.OPEN &&
-              (ws.playerId === "host" || client.playerId === "host")
-            ) {
-              client.send(
-                data.replace(
-                  /latency/,
-                  (client.latency || 0) + (ws.latency || 0),
-                ),
-              );
-              metrics.messages_outgoing.inc();
-            }
-          });
-          break;
-        case '"direct"':
-          // handle "direct" messages differently
-          logger.info(
-            new Date(),
-            wss.clients.size,
-            ws.channel,
-            ws.playerId,
-            ws._socket.remoteAddress,
-            data,
-          );
-          try {
-            const dataToPlayer = JSON.parse(data)[1];
-            channels[ws.channel].forEach(function each(client) {
-              if (
-                client !== ws &&
-                client.readyState === WebSocket.OPEN &&
-                dataToPlayer[client.playerId]
-              ) {
-                client.send(JSON.stringify(dataToPlayer[client.playerId]));
-                metrics.messages_outgoing.inc();
-              }
-            });
-          } catch (e) {
-            logger.info("error parsing direct message JSON", e);
-          }
-          break;
-        default:
-          // all other messages
-          logger.info(
-            new Date(),
-            wss.clients.size,
-            ws.channel,
-            ws.playerId,
-            data,
-          );
-          channels[ws.channel].forEach(function each(client) {
-            if (client !== ws && client.readyState === WebSocket.OPEN) {
-              client.send(data);
-              metrics.messages_outgoing.inc();
-            }
-          });
-          break;
+      const text = isBinary ? null : data.toString();
+      const message = text && parseMessage(text);
+      if (!message) {
+        logger.info(ws.channel, ws.playerId, "dropped invalid message");
+        return;
       }
+      relay(ws, message, text);
     });
   });
+
+  /**
+   * Send to every other open socket in ws's channel. `payload(client)`
+   * returns the data for that client, or undefined to skip it.
+   */
+  function sendToChannel(ws, payload) {
+    for (const client of channels[ws.channel]) {
+      if (client === ws || client.readyState !== WebSocket.OPEN) continue;
+      const data = payload(client);
+      if (data === undefined) continue;
+      client.send(data);
+      metrics.messages_outgoing.inc();
+    }
+  }
+
+  function relay(ws, [command, params], data) {
+    const isHost = (client) => client.playerId === "host";
+    switch (command) {
+      case "ping":
+        // ping messages will only be sent host -> all or all -> host.
+        // A "latency" param is replaced by the round trip estimate.
+        sendToChannel(ws, (client) =>
+          isHost(ws) || isHost(client)
+            ? JSON.stringify([
+                command,
+                Array.isArray(params)
+                  ? params.map((p) =>
+                      p === "latency"
+                        ? (client.latency || 0) + (ws.latency || 0)
+                        : p,
+                    )
+                  : params,
+              ])
+            : undefined,
+        );
+        break;
+      case "direct":
+        // params maps player ids to the message each of them receives
+        if (!params || typeof params !== "object") return;
+        sendToChannel(ws, (client) =>
+          Object.hasOwn(params, client.playerId) && params[client.playerId]
+            ? JSON.stringify(params[client.playerId])
+            : undefined,
+        );
+        break;
+      default:
+        // everything else goes to everyone else, unchanged
+        sendToChannel(ws, () => data);
+    }
+  }
 
   // start ping interval timer
   const interval = setInterval(function ping() {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { startServer, makePlayerIdentity } from "./helpers.js";
+import WebSocket from "ws";
+import { startServer, makePlayerIdentity, ALLOWED_ORIGIN } from "./helpers.js";
 
 let server;
 let n = 0;
@@ -39,15 +40,73 @@ describe("origin check", () => {
     ).rejects.toThrow(/handshake rejected: 401/);
   });
 
-  // Bug: origin regex is not anchored at the end, so look-alike domains pass (#6)
-  it.fails.each([
+  it.each([
     "https://clocktower.live.evil.com",
     "http://localhost.attacker.net",
     "https://evil.github.io.example.com",
-  ])("rejects look-alike origin %s [known bug #6]", async (origin) => {
+    "https://evilclocktower.live",
+    "ftp://clocktower.live",
+  ])("rejects look-alike origin %s", async (origin) => {
     await expect(
       server.connect(channel(), "player", { origin }),
     ).rejects.toThrow(/handshake rejected/);
+  });
+});
+
+describe("configured origins", () => {
+  let custom;
+  beforeAll(async () => {
+    custom = await startServer({
+      allowedOrigins: ["example.com", "https://*.example.org"],
+    });
+  });
+  afterAll(async () => {
+    await custom?.stop();
+  });
+
+  it.each([
+    "https://example.com",
+    "http://example.com:3000",
+    "https://game.example.org",
+  ])("accepts %s", async (origin) => {
+    const c = await custom.connect(channel(), "player", { origin });
+    expect(c.isOpen).toBe(true);
+  });
+
+  it.each([
+    "http://localhost:8080",
+    "https://clocktower.live",
+    "http://game.example.org",
+    "https://a.b.example.org",
+  ])("rejects %s", async (origin) => {
+    await expect(
+      custom.connect(channel(), "player", { origin }),
+    ).rejects.toThrow(/handshake rejected: 401/);
+  });
+});
+
+describe("connection url", () => {
+  it.each([
+    ["a channel that is too long", "abcdefghijk", "player"],
+    ["a channel with punctuation", "my-game", "player"],
+    ["an empty player id", "game", ""],
+    ["a player id with spaces", "game", "a b"],
+    ["a player id that is too long", "game", "x".repeat(65)],
+  ])("rejects %s with 400", async (_, ch, playerId) => {
+    await expect(server.connect(ch, playerId)).rejects.toThrow(
+      /handshake rejected: 400/,
+    );
+  });
+
+  it("rejects a url without a player id", async () => {
+    const ws = new WebSocket(`${server.url}game`, { origin: ALLOWED_ORIGIN });
+    const status = await new Promise((resolve) => {
+      ws.once("unexpected-response", (req, res) => resolve(res.statusCode));
+      ws.once("open", () => resolve("open"));
+      ws.once("error", () => {});
+    });
+    ws.terminate();
+    expect(status).toBe(400);
   });
 });
 

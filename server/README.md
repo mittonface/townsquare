@@ -45,6 +45,23 @@ once a new instance is up.
 | `NODE_ENV`      |                                          | `development` serves plain `ws://` when no certificate is set |
 | `PING_INTERVAL` | `30000`                                  | Heartbeat interval in ms; sockets that miss one are dropped   |
 | `METRICS_TOKEN` | unset (metrics off)                      | Bearer token for `/metrics`                                   |
+| `ALLOWED_ORIGINS` | `localhost,*.github.io,clocktower.live` | Comma-separated hostnames whose pages may connect (see below) |
+| `MAX_PAYLOAD`   | `1048576` (1 MiB)                        | Largest message in bytes; bigger ones close the socket (1009) |
+
+### Allowed origins
+
+Browsers send the page's origin with the WebSocket handshake, and the server
+only accepts pages whose hostname matches `ALLOWED_ORIGINS`. A `*` matches
+exactly one DNS label, so `*.github.io` accepts `someone.github.io` but not
+`a.b.github.io`. Any port is accepted. Patterns accept both `http` and
+`https` unless they name a scheme, as in `https://example.com`.
+
+### Connections and messages
+
+Clients connect to `/<channel>/<playerId>`. The channel is 1 to 10 letters or
+digits (case-insensitive) and the player id is 1 to 64 characters from
+`A-Z a-z 0-9 _ -`; anything else is refused with HTTP 400. Messages must be
+JSON arrays of the form `[command, params]`; anything else is dropped.
 
 ### HTTP endpoints
 
