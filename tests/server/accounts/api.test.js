@@ -281,9 +281,12 @@ describeDb("accounts API", () => {
       const res = await api("POST", "/api/register", {
         body: { email: uniqueEmail(), password: PASSWORD, displayName: "C" },
       });
-      expect(res.cookies).toHaveLength(1);
-      const [cookie] = res.cookies;
-      expect(cookie.name).toBe("__Host-ts_session");
+      // the session, and the known-device cookie (lockout.test.js)
+      expect(res.cookies.map((c) => c.name)).toEqual([
+        "__Host-ts_session",
+        "__Host-ts_device",
+      ]);
+      const [cookie, device] = res.cookies;
       expect(cookie.attributes).toEqual({
         path: "/",
         "max-age": String(30 * 24 * 3600),
@@ -292,6 +295,13 @@ describeDb("accounts API", () => {
         samesite: "Strict",
       });
       expect(cookie.attributes.domain).toBeUndefined();
+      expect(device.attributes).toEqual({
+        path: "/",
+        "max-age": String(365 * 24 * 3600),
+        httponly: true,
+        secure: true,
+        samesite: "Strict",
+      });
       expect(res.headers["cache-control"]).toBe("no-store");
     });
 

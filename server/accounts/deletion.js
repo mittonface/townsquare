@@ -7,7 +7,8 @@
 //      `name` becomes "Deleted player". Characters, results and votes stay,
 //      so the other players' histories still add up;
 //   3. delete its auth sessions (returning their keys, so the server can close
-//      their sockets) and its email's login-throttle row;
+//      their sockets) and its email's and account's login-throttle rows (its
+//      known devices go with the account);
 //   4. delete the account, which frees the email at once;
 //   5. NOTIFY account_deleted, so a server (also one the operator tool isn't
 //      part of) removes the member from its live games. Postgres delivers it
@@ -20,6 +21,7 @@
 const DELETED_NAME = "Deleted player";
 
 const { DELETED_CHANNEL, MAX_NOTIFIED_KEYS } = require("./notify");
+const { clearAccount } = require("./throttle");
 
 /**
  * Delete an account by id or normalised email, in one transaction on
@@ -53,9 +55,10 @@ async function deleteAccount(client, { id, emailNormalized }) {
       "DELETE FROM auth_sessions WHERE account_id = $1 RETURNING token_hash",
       [account.id],
     );
-    await client.query("DELETE FROM login_throttle WHERE key = $1", [
-      `email:${account.email_normalized}`,
-    ]);
+    await clearAccount(client, {
+      email: account.email_normalized,
+      accountId: account.id,
+    });
     await client.query("DELETE FROM accounts WHERE id = $1", [account.id]);
     const sessionKeys = sessions.rows.map((r) => r.token_hash.toString("hex"));
     await client.query("SELECT pg_notify($1, $2)", [

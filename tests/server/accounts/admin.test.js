@@ -56,8 +56,15 @@ describeDb("admin.js reset-password", () => {
   it("sets the password, revokes every session and clears the lock", async () => {
     const { email, token, account } = await register(server);
     const second = tokenOf(await login(email, PASSWORD));
-    // lock the email with failed guesses
-    for (let i = 0; i < 5; i++) await login(email, "a wrong guess");
+    // lock the email with failed guesses, from one network and from many
+    const ip = randomIp();
+    const guess = (from) =>
+      server.api("POST", "/api/login", {
+        body: { email, password: "a wrong guess" },
+        ip: from,
+      });
+    for (let i = 0; i < 5; i++) await guess(ip);
+    for (let i = 0; i < 30; i++) await guess(randomIp());
     expect((await login(email, PASSWORD)).status).toBe(429);
 
     const result = await admin(
@@ -91,6 +98,16 @@ describeDb("admin.js reset-password", () => {
       /^\$argon2id\$v=19\$m=65536,t=3,p=1\$/,
     );
 
+    const { rows: throttle } = await db.pool.query(
+      "SELECT key FROM login_throttle WHERE starts_with(key, $1)",
+      [`email:${email}`],
+    );
+    expect(throttle).toEqual([]);
+    const { rows: devices } = await db.pool.query(
+      "SELECT count(*)::int AS n FROM known_devices WHERE account_id = $1",
+      [account.id],
+    );
+    expect(devices[0].n).toBe(0);
     expect((await login(email, PASSWORD)).status).toBe(401);
     expect((await login(email, NEW_PASSWORD)).status).toBe(200);
   });

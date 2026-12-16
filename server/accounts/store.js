@@ -9,6 +9,8 @@ const SESSION_LIFETIME = 30 * DAY;
 /** last_seen_at (and the expiry) are written at most this often. */
 const SESSION_TOUCH_INTERVAL = 60 * 60 * 1000;
 const USER_AGENT_MAX = 256;
+/** A known device is forgotten after this long without a login. */
+const DEVICE_LIFETIME = 365 * DAY;
 
 /** A new cookie token: 32 random bytes, base64url (43 characters). */
 function newToken() {
@@ -198,6 +200,53 @@ function createAccountStore(pool, now = Date.now) {
       ]);
     },
 
+    /**
+     * Remember a browser that logged in to the account (a known device);
+     * resolves to its cookie token. Only the token's SHA-256 is stored.
+     */
+    async createDevice(accountId) {
+      const token = newToken();
+      const t = new Date(now());
+      await pool.query(
+        `INSERT INTO known_devices (token_hash, account_id, created_at, last_used_at)
+         VALUES ($1, $2, $3, $3)`,
+        [hashToken(token), accountId, t],
+      );
+      return token;
+    },
+
+    /**
+     * Whether `token` is a known device of the account with this normalised
+     * email (false for an unknown email, or another account's device).
+     */
+    async isKnownDevice(token, normalizedEmail) {
+      if (!isWellFormedToken(token)) return false;
+      const { rows } = await pool.query(
+        `SELECT 1 FROM known_devices d JOIN accounts a ON a.id = d.account_id
+         WHERE d.token_hash = $1 AND a.email_normalized = $2
+           AND d.last_used_at > $3`,
+        [hashToken(token), normalizedEmail, new Date(now() - DEVICE_LIFETIME)],
+      );
+      return rows.length > 0;
+    },
+
+    /** A known device logged in again: its year starts over. */
+    async touchDevice(token) {
+      await pool.query(
+        "UPDATE known_devices SET last_used_at = $2 WHERE token_hash = $1",
+        [hashToken(token), new Date(now())],
+      );
+    },
+
+    /** Forget devices unused for a year; resolves to how many. */
+    async deleteStaleDevices() {
+      const { rowCount } = await pool.query(
+        "DELETE FROM known_devices WHERE last_used_at <= $1",
+        [new Date(now() - DEVICE_LIFETIME)],
+      );
+      return rowCount;
+    },
+
     /** Delete expired auth sessions; resolves to how many. */
     async deleteExpiredSessions() {
       const { rowCount } = await pool.query(
@@ -210,6 +259,7 @@ function createAccountStore(pool, now = Date.now) {
 }
 
 module.exports = {
+  DEVICE_LIFETIME,
   SESSION_LIFETIME,
   SESSION_TOUCH_INTERVAL,
   createAccountStore,
