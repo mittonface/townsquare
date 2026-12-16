@@ -23,9 +23,9 @@ const myView = view(state, "p1"); // only what p1 may see
 | `slices/*.ts` | One file per area. Each owns its command union and, for every command, what a valid payload is (`validate`), who may issue it (`allowed`) and what it does (`apply`) |
 | `slices/index.ts` | The registry: merges the slices. **Don't edit it to add a command** |
 | `permissions.ts` | `permissions` and `isAllowed`, read from the slices: **the only place permissions are checked** |
-| `apply.ts` | `validateCommand`, and `apply`: validates the command, checks permissions, then runs its handler on a cloned draft; a rejection leaves state untouched |
+| `apply.ts` | `validateCommand`, and `apply`: validates the command, checks permissions, then runs its handler on a cloned draft; a rejection leaves state untouched. Adds `conversationsChanged` when anyone's location changed, whatever the command |
 | `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent (used by the fuzz and leak tests) |
-| `state.ts` | `createGame()` and small read-only queries, including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`) |
+| `state.ts` | `createGame()` and small read-only queries, including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `votes.ts` | Vote order maths; takes any `GameData` (a `GameState` or a `GameView`) |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
@@ -45,6 +45,7 @@ offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
 | `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
+| `conversationsChanged` | `locations`: where every member now is (a conversation id, or `null` for the town square), spectators included. For the voice layer to recompute who hears whom. It reveals spectators, so it is never sent to clients; the server drops it for now and the offline grimoire ignores it |
 
 ### Names
 
@@ -69,6 +70,33 @@ can rename anyone.
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
+| `conversations` | `startConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `leaveConversation` (and `settleConversations`, which other slices call) |
+
+### Conversations
+
+Who is talking with whom ([ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md),
+"Conversation rules"). Every member is in exactly one place: the **town square** (the default,
+open day and night) or one private conversation.
+
+- **State:** `conversations` holds each conversation (`id`, `members`, `createdBy`), pending
+  `invites` and `joinRequests`. It **never holds a spectator**, so players can be shown it.
+  Where spectators are listening is the separate `spectatorLocations` partition (storytellers
+  only; a spectator sees their own). Everyone not listed is in the town square.
+- **Starting:** `startConversation { with }` (storytellers any time, players by day only) moves
+  the starter into a new conversation at once and invites the others; an invitee moves only if
+  they accept (`respondToInvite`). Spectators can't start one or be invited.
+- **Joining:** a player sends `requestToJoin` (by day); any one current member approves it with
+  `respondToJoinRequest`. Storytellers (listed, so seen) and spectators (never listed) just
+  `enterConversation`, day or night. `leaveConversation` returns you to the town square.
+- **Ending:** a conversation needs two people, or one waiting on a pending invite. At night it
+  also needs a storyteller: nightfall ends player-only conversations (their members, spectators
+  included, return to the town square) and drops join requests and players' invites; a
+  storyteller's invites stand. Dead players have the same abilities as the living.
+- **Settling:** `settleConversations(draft)` restores all of this after anything that could
+  break it; `removeMember`, `setPhase`, promotion, `removeStoryteller` and `stepDown` call it.
+  A storyteller who becomes a spectator returns to the town square (and is forgotten as
+  `createdBy`); a spectator promoted while listening is listed where they were. Seats don't
+  matter: conversations are between members, so leaving a seat changes nothing.
 
 ### Voting rules
 
@@ -98,7 +126,11 @@ Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engi
 (permission matrix rows) and `tests/engine/arbitraries/<slice>.ts` (leak and fuzz test generators,
 aggregated in `arbitraries/index.ts`). `core.test.ts`, `permissions.test.ts`, `leaks.test.ts`,
 `validate.test.ts` (every command's valid and invalid payloads) and `fuzz.test.ts` (hostile
-commands must never throw or break `checkInvariants`) hold the generic tests.
+commands must never throw or break `checkInvariants`) hold the generic tests. Random ids rarely hit
+a live invite or join request, so `arbitraries/conversations.ts` also has **guided steps** that pick
+their target from the current state; the leak tests mix them in (`stepArb`) and check that the
+search really reaches conversations, spectators listening in and night. The leak tests also check
+that **no other spectator's id appears anywhere** in a non-storyteller's view, as a key or a value.
 
 ## Rules
 

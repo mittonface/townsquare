@@ -42,6 +42,7 @@ visibility as the baseline, so this refactor neither hides nor reveals anything 
 type SeatId = string;    // stable, never an array index (#18)
 type MemberId = string;  // the authenticated account's id (ADR 0002)
 type RoleId = string;
+type ConversationId = string;
 
 interface GameState {
   version: number;                        // +1 per applied command
@@ -51,7 +52,15 @@ interface GameState {
   grimoire: Grimoire;                     // storytellers only, until revealed
   told: Record<MemberId, ToldInfo>;       // what each player has been told
   notebooks: Record<MemberId, Notebook>;  // ciphertext on the server, plaintext locally
-  requests: Request[];                    // promotions (later: invites, join requests)
+  requests: Request[];                    // promotions
+  conversations: Conversations;           // who is talking with whom; never holds a spectator
+  spectatorLocations: Record<MemberId, ConversationId>; // storytellers only
+}
+
+interface Conversations {                 // absent from every list: in the town square
+  byId: Record<ConversationId, { id; members: MemberId[]; createdBy: MemberId | null }>;
+  invites: { id; conversation; from: MemberId; to: MemberId }[];
+  joinRequests: { id; conversation; from: MemberId }[];
 }
 
 interface Member {
@@ -129,7 +138,9 @@ interface Notebook {                      // a player's own grimoire; private by
 | `grimoire` | ✔ | only if `revealed` | only if `revealed` |
 | `told[X]` | ✔ (all players) | ✔ (own only) | ✘ |
 | `notebooks[X]` | ✘ | ✔ (own only) | ✘ |
-| spectator list and locations | ✔ | ✘ | ✘ |
+| `conversations.byId` (no spectators in it) | ✔ | ✔ | ✔ |
+| `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
+| spectator list and `spectatorLocations` | ✔ | ✘ | own location only |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
 partition with its own tests. **Vote history is storyteller-only** (it lives in the grimoire).
@@ -169,13 +180,26 @@ acting on their own seat.
 | Storytellers | `claimStoryteller` | anyone, only after the grace period with no storyteller |
 | Notebook | `saveNotebook` | player (self) |
 
-Conversations (`startConversation`, `respondToInvite`, `requestJoin`, `approveJoin`,
-`leaveConversation`, `enterConversation`) are designed in step 4 and are listed here only so the
-state leaves room for them.
+| Conversations | `startConversation { with }` | ST; player by day |
+| Conversations | `respondToInvite` | the invitee |
+| Conversations | `requestToJoin` | player by day |
+| Conversations | `respondToJoinRequest` | any one current member of that conversation |
+| Conversations | `enterConversation` | ST (listed); spectator (never listed) |
+| Conversations | `leaveConversation` | any member |
 
-**`apply` returns effects** instead of performing side effects itself: `playSound` (the
-role-notification sound), `analytics` (today's `gtag` calls), and later `mediaSubscriptions`. The
-engine stays pure; the browser or server performs the effects.
+**Conversations** (step 4, ADR 0001 "Conversation rules"; details in `engine/README.md`): each
+member is in the town square or one private conversation. Conversations need two people (or one
+waiting on an invite) and, at night, a storyteller: nightfall ends player-only conversations and
+drops join requests and players' invites. `settleConversations` restores these rules after
+`removeMember`, `setPhase` and storyteller changes. The partitions keep spectators out of
+everything players receive: conversations list only storytellers and players, and spectators'
+locations are a storyteller-only partition.
+
+**`apply` returns effects** instead of performing side effects itself: `notify` (the
+role-notification sound), `analytics` (today's `gtag` calls), `gameEnded` and
+`conversationsChanged` (everyone's location, for the voice layer to recompute LiveKit
+subscriptions; it reveals spectators, so like `gameEnded` it is never sent to clients). The engine
+stays pure; the browser or server performs the effects.
 
 **Ending a game.** `endGame { winner: "good" | "evil" }` (storyteller, once per game, not during a
 nomination) stores `public.result` and emits `gameEnded`, which carries what the server needs to
