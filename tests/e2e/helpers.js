@@ -1,14 +1,14 @@
 // Shared helpers for the multiplayer e2e tests.
 // These drive the app only through what a user can see and do (menus,
-// keyboard shortcuts, dialogs), so they should survive a rewrite of
-// the socket layer.
+// keyboard shortcuts, dialogs, share links). The only test hook is the live
+// session indicator's `data-status`, which shows useSession()'s connection
+// state.
 const crypto = require("crypto");
 const { expect } = require("@playwright/test");
 
 /**
- * A channel name that won't collide with other tests or runs.
- * The app lowercases channel names, strips non-alphanumerics and truncates
- * them to 10 characters, so the random part has to fit in that.
+ * A session name that won't collide with other tests or runs. Session names
+ * are 1 to 10 letters or digits, so the random part has to fit in that.
  */
 function uniqueSessionId() {
   const random = Array.from(crypto.randomBytes(7), (b) =>
@@ -18,12 +18,16 @@ function uniqueSessionId() {
 }
 
 /**
- * Open the app in a fresh, isolated browser context (one per person).
+ * Open the app in a fresh, isolated browser context (one per person), at
+ * `url` (a share link, or "/" by default).
+ *
  * The app uses in-app dialogs (see `answerDialog`). A native browser dialog
  * would be a regression: it is dismissed and recorded in
  * `page.nativeDialogs`, which `test.afterEach` in the specs checks is empty.
+ * Uncaught page errors are recorded in `page.pageErrors`, and every text
+ * frame the page receives on a WebSocket in `page.wsFrames`.
  */
-async function openPerson(browser, hash = "") {
+async function openPerson(browser, url = "/") {
   // hosting copies the player link to the clipboard
   const context = await browser.newContext({
     permissions: ["clipboard-read", "clipboard-write"],
@@ -32,11 +36,19 @@ async function openPerson(browser, hash = "") {
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
   const page = await context.newPage();
   page.nativeDialogs = [];
+  page.pageErrors = [];
+  page.wsFrames = [];
   page.on("dialog", async (dialog) => {
     page.nativeDialogs.push(`${dialog.type()}: ${dialog.message()}`);
     await dialog.dismiss();
   });
-  await page.goto(hash ? `/#${hash}` : "/");
+  page.on("pageerror", (error) => page.pageErrors.push(error.message));
+  page.on("websocket", (ws) => {
+    ws.on("framereceived", ({ payload }) => {
+      if (typeof payload === "string") page.wsFrames.push(payload);
+    });
+  });
+  await page.goto(url);
   await expect(page.locator("#app")).toBeVisible();
   return page;
 }
@@ -86,15 +98,64 @@ function seat(page, name) {
 
 /** The top-right live session indicator (shows the connected player count). */
 function sessionIndicator(page) {
-  return page.locator("#controls .session");
+  return page.locator("#controls > span.session");
 }
 
-/** Storyteller: host a live session on `sessionId` via the [H] shortcut. */
+/**
+ * Wait until useSession() reports this page connected to the live game, as
+ * the storyteller or (`storyteller: false`) as a player.
+ */
+async function expectConnected(page, { storyteller }) {
+  const indicator = sessionIndicator(page);
+  await expect(indicator).toHaveAttribute("data-status", "connected");
+  if (storyteller) await expect(indicator).not.toHaveClass(/spectator/);
+  else await expect(indicator).toHaveClass(/spectator/);
+}
+
+/** Open the menu on one of its tabs (by the tab's icon name). */
+async function openMenu(page, tab) {
+  const menu = page.locator("#controls .menu");
+  if (!(await menu.evaluate((el) => el.classList.contains("open")))) {
+    await menu.locator("svg.fa-cog").click();
+  }
+  await menu.locator(`li.tabs svg.fa-${tab}`).click();
+  return menu;
+}
+
+async function closeMenu(page) {
+  const menu = page.locator("#controls .menu");
+  if (await menu.evaluate((el) => el.classList.contains("open"))) {
+    await menu.locator("svg.fa-cog").click();
+  }
+}
+
+/**
+ * Storyteller: host a live session on `sessionId` from the menu's Live
+ * Session tab. Resolves with the share link the app copied to the clipboard.
+ */
 async function hostSession(page, sessionId) {
-  await shortcut(page, "h");
+  const menu = await openMenu(page, "broadcast-tower");
+  await menu.locator("li", { hasText: "Host (Storyteller)" }).click();
   await answerDialog(page, sessionId);
-  await expect(sessionIndicator(page)).toBeVisible();
-  await expect(sessionIndicator(page)).not.toHaveClass(/spectator/);
+  await expectConnected(page, { storyteller: true });
+  await closeMenu(page);
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(link).toMatch(new RegExp(`#${sessionId}$`));
+  return link;
+}
+
+/** Player: open the share link in a new browser context and wait to be in. */
+async function joinByLink(browser, link) {
+  const page = await openPerson(browser, link);
+  await expectConnected(page, { storyteller: false });
+  return page;
+}
+
+/** Reload the page and wait for the live session to resume. */
+async function reload(page, { storyteller }) {
+  await page.reload();
+  await expect(page.locator("#app")).toBeVisible();
+  await expectConnected(page, { storyteller });
 }
 
 /** Storyteller: add players by name via the [A] shortcut. */
@@ -116,7 +177,7 @@ async function seatMenu(page, name, entry) {
 
 /** Player: claim the seat with `name` and wait for it to be marked as theirs. */
 async function claimSeat(page, name) {
-  // the gamestate (seats) arrives from the host asynchronously
+  // the seats arrive with the first view from the server
   await expect(seat(page, name)).toHaveCount(1);
   await seatMenu(page, name, "Claim seat");
   await expect(seat(page, name).locator(".player")).toHaveClass(/\byou\b/);
@@ -129,6 +190,39 @@ async function roleName(seatLocator) {
   return (await token.locator("svg.name text").textContent()).trim();
 }
 
+/**
+ * Storyteller: choose characters for every seat in the roles modal ([C]) and
+ * pass them out, which also sends each seated player their own.
+ */
+async function passOutCharacters(page, playerCount) {
+  await shortcut(page, "c");
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText(
+    `Select the characters for ${playerCount} players`,
+  );
+  // the random selection may include a character that can't be passed out
+  // (e.g. the Drunk); reshuffle until it doesn't
+  for (let i = 0; i < 30; i++) {
+    if (!(await modal.locator(".illegal.warning").isVisible())) break;
+    await modal.getByText("Shuffle characters").click();
+  }
+  await expect(modal.locator(".illegal.warning")).toBeHidden();
+  await modal
+    .getByText(new RegExp(`Pass out ${playerCount} characters randomly`))
+    .click();
+  // "some players have not yet taken their seats" confirm
+  await answerDialog(page, true);
+  await expect(modal).toBeHidden();
+}
+
+/** The views (GameView) this page received from the server, in order. */
+function receivedViews(page) {
+  return page.wsFrames
+    .map((frame) => JSON.parse(frame))
+    .filter((message) => message.t === "view")
+    .map((message) => message.view);
+}
+
 module.exports = {
   uniqueSessionId,
   openPerson,
@@ -138,9 +232,16 @@ module.exports = {
   seats,
   seat,
   sessionIndicator,
+  expectConnected,
+  openMenu,
+  closeMenu,
   hostSession,
+  joinByLink,
+  reload,
   addPlayers,
   seatMenu,
   claimSeat,
   roleName,
+  passOutCharacters,
+  receivedViews,
 };

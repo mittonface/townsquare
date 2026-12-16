@@ -19,6 +19,13 @@
         spectator: !isStoryteller,
         reconnecting: live.reconnecting,
       }"
+      :data-status="
+        live.connected
+          ? 'connected'
+          : live.reconnecting
+            ? 'reconnecting'
+            : 'connecting'
+      "
       v-if="isLive"
       @click="leaveSession"
       :title="`${playerCount} other players in this session${
