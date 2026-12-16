@@ -8,12 +8,13 @@ Before submitting your contribution, please make sure to take a moment and read 
 - [Pull Request Guidelines](#pull-request-guidelines)
 - [Development Setup](#development-setup)
 - [Project Structure](#project-structure)
+- [Architecture](#architecture)
 
 ## Issue Reporting Guidelines
 
-- Report a new issue either through [GitHub](https://github.com/bra1n/townsquare/issues/new/choose) or [Email](mailto:steffen@baumgart.biz)
+- Report a new issue through [GitHub](https://github.com/mittonface/townsquare/issues/new/choose)
 - Please include with your issue the browser and operating system you're using as well as steps necessary to reproduce the bug, if any
-- Be patient, I'm working on this project in my spare time :-)
+- Be patient, this project is maintained in spare time :-)
 
 ## Pull Request Guidelines
 
@@ -47,6 +48,11 @@ After cloning the repo, run:
 $ npm install
 $ npm run fetch-assets   # downloads character icons (needed once)
 ```
+
+The icons come from two third-party repositories, pinned to specific commits in `assets.lock.json`
+(see `scripts/fetch-assets.mjs`). The download is skipped when `src/assets/icons` already matches the
+lock; run `npm run update-assets` to move the pins to the latest upstream commits.
+An `.nvmrc` is provided for `nvm use`.
 
 The development server (Vite) can be started with `npm run dev` (or `npm run serve`, which also
 re-fetches the icons). It connects live sessions to the production server at
@@ -135,3 +141,19 @@ $ npm run test:e2e
   - **`store`**: the VueX data store and modules
     
     - **`modules`**: VueX modules that live in their own namespace
+
+## Architecture
+
+- **`src/`**: the Vue 2 single-page app. `src/store/` is the Vuex store (game state, players, grimoire
+  and session modules). `src/socket.js` implements the live session: it connects to the server over a
+  WebSocket and mirrors store changes between the storyteller and players.
+- **`server/`**: a small Node WebSocket relay that forwards messages between the members of a live
+  session. It holds no game logic of its own.
+- **`tests/`**: unit, data and server tests (Vitest) and Playwright end-to-end tests; see
+  [`tests/README.md`](tests/README.md).
+
+The architecture is being migrated towards a game engine that owns the rules and state transitions,
+with the store and the server becoming thinner layers around it. See
+[ADR 0001: server responsibilities and voice](docs/adr/0001-server-responsibilities-and-voice.md) and
+the [game engine design](docs/design/game-engine.md) for the direction and the reasoning. Please read
+them before making larger changes to the store, `socket.js` or the server.

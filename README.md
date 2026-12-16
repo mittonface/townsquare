@@ -54,14 +54,14 @@ for example. The logo will be shown to your players after they have enabled cust
 ### Custom Character Support
 
 In order to add custom characters to your local Grimoire, you need to create a JSON definition for them,
-similar to what is provided in the [`roles.json`](https://github.com/bra1n/townsquare/blob/main/src/roles.json) for the 3 base editions. Here's an example of how such a character
+similar to what is provided in the [`roles.json`](https://github.com/mittonface/townsquare/blob/main/src/roles.json) for the 3 base editions. Here's an example of how such a character
 definition file might be written:
 
 ```json
 [
   {
     "id": "acrobat",
-    "image": "https://github.com/bra1n/townsquare/blob/main/src/assets/icons/acrobat.png?raw=true",
+    "image": "https://example.com/acrobat.png",
     "edition": "custom",
     "firstNight": 0,
     "firstNightReminder": "",
@@ -106,6 +106,11 @@ For base game characters, it is sufficient to provide only the ID as a string, s
 
 For further details on the JSON structure, see the official app's [JSON Schema](https://github.com/ThePandemoniumInstitute/botc-release/blob/main/script-schema.json)
 
+## Development
+
+Run `npm install`, then `npm run dev`. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and an
+overview of the architecture.
+
 ## [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## [Contributing](CONTRIBUTING.md)
@@ -122,4 +127,4 @@ For further details on the JSON structure, see the official app's [JSON Schema](
 This project and its website are provided free of charge and not affiliated with The Pandemonium Institute in any way.
 
 ## Credits
-* Bra1n for building the original tool
+* [Bra1n](https://github.com/bra1n) (Steffen Baumgart) for building the original tool, [bra1n/townsquare](https://github.com/bra1n/townsquare), which this repository is a fork of

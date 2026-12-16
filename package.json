@@ -56,7 +56,7 @@
   "license": "GPL-3.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com//bra1n/townsquare.git"
+    "url": "git+https://github.com/mittonface/townsquare.git"
   },
   "engines": {
     "node": ">=22.12"
