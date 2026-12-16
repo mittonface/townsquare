@@ -13,7 +13,12 @@
 // and state changes are synchronous, so commands in a session are applied in
 // arrival order without locks. The only await is loading a session.
 const WebSocket = require("ws");
-const { apply, createGame, view } = require("../engine/index.ts");
+const {
+  apply,
+  createGame,
+  normalizeState,
+  view,
+} = require("../engine/index.ts");
 const {
   CLOSE_CODES,
   ERROR_CODES,
@@ -127,7 +132,9 @@ function createHub({
         (record) => {
           loading.delete(id);
           if (live.has(id) || !record) return live.get(id);
-          const session = newSession(id, record.state, record.version);
+          // saved by an older engine: fill in the fields added since
+          const state = normalizeState(record.state);
+          const session = newSession(id, state, record.version);
           // nobody is connected to a session that was just loaded
           for (const member of Object.values(session.state.members)) {
             if (member.connected) {

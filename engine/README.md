@@ -24,6 +24,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `slices/index.ts` | The registry: merges the slices. **Don't edit it to add a command** |
 | `permissions.ts` | `permissions` and `isAllowed`, read from the slices: **the only place permissions are checked** |
 | `apply.ts` | `validateCommand`, and `apply`: validates the command, checks permissions, then runs its handler on a cloned draft; a rejection leaves state untouched. Adds `conversationsChanged` when anyone's location changed, whatever the command |
+| `normalize.ts` | `normalizeState(saved)`: a copy with fields added since the state was saved set to their `createGame()` defaults. Hosts call it on every state they load (the server's session store, the offline grimoire's localStorage). **Add to it whenever you add state** |
 | `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent (used by the fuzz and leak tests) |
 | `state.ts` | `createGame()` and small read-only queries, including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
@@ -172,7 +173,7 @@ To add a command to an existing slice `<slice>`, edit only these five files:
    `NOTE-` markers for secret values.
 5. `tests/engine/<slice>.test.ts`: behaviour tests (create the file if the slice has none yet).
 
-If the command adds state, add what must always hold of it to `engine/invariants.ts`.
+If the command adds state, add what must always hold of it to `engine/invariants.ts`, and its default to `engine/normalize.ts` so saved games still load.
 
 You don't touch `types.ts`'s `Command` union, `slices/index.ts`, `permissions.ts`, `apply.ts`,
 `permissions.test.ts`, `leaks.test.ts` or `fuzz.test.ts`. You may still need `types.ts` and

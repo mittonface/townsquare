@@ -7,6 +7,7 @@ import { shallowReadonly, shallowRef, type Ref } from "vue";
 import {
   apply,
   createGame,
+  normalizeState,
   view as viewOf,
   type Actor,
   type Command,
@@ -114,14 +115,19 @@ export function loadGame(
   if (raw === null) return undefined;
   try {
     const saved: unknown = JSON.parse(raw);
+    // a game saved by an older engine gets the fields added since
+    const state =
+      isObject(saved) && isObject(saved.state)
+        ? normalizeState(saved.state as unknown as GameState)
+        : undefined;
     if (
       isObject(saved) &&
       saved.version === STORAGE_VERSION &&
-      isGameState(saved.state) &&
-      saved.state.members[me]?.kind === "storyteller"
+      isGameState(state) &&
+      state.members[me]?.kind === "storyteller"
     ) {
-      viewOf(saved.state, me); // throws on anything the shape check missed
-      return saved.state;
+      viewOf(state, me); // throws on anything the shape check missed
+      return state;
     }
   } catch {
     // fall through: corrupt
