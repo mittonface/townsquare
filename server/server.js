@@ -11,6 +11,7 @@ const { createPool } = require("./db");
 const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
+const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 
 const DEFAULTS = {
   port: 8001,
@@ -90,6 +91,10 @@ function isAuthorized(header, token) {
  *   are saved; overrides databaseUrl. In memory if neither is set
  * @param {number} [options.sweepInterval=3600000] ms between deletions of
  *   expired sessions from the store
+ * @param {object} [options.accounts] options for the accounts API
+ *   (server/accounts/api.js): `now`, `hasher`, `argon2`, `limits`,
+ *   `insecureCookies`, `trustProxy`, `maxBodyBytes`. The API needs
+ *   `databaseUrl`; without it every /api endpoint answers 503
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -111,10 +116,11 @@ async function createServer(options = {}) {
   };
   const logger = options.logger || createLogger();
 
-  // the session store: given, Postgres (migrated first) or in memory
+  // the database (migrated first), if any; the session store: given,
+  // Postgres or in memory
   let store = options.store;
   let pool;
-  if (!store && options.databaseUrl) {
+  if (options.databaseUrl) {
     pool = createPool(options.databaseUrl, { logger });
     try {
       await migrate(pool, { logger });
@@ -122,7 +128,7 @@ async function createServer(options = {}) {
       await pool.end();
       throw error;
     }
-    store = createPostgresStore(pool);
+    store ??= createPostgresStore(pool);
   }
   logger.info("session store", {
     store: options.store ? "custom" : pool ? "postgres" : "memory",
@@ -135,6 +141,15 @@ async function createServer(options = {}) {
   let shuttingDown = false;
   const server = tls ? https.createServer(tls) : http.createServer();
   const isAllowedOrigin = createOriginCheck(allowedOrigins);
+  const accounts = pool
+    ? createAccountsApi({
+        ...options.accounts,
+        pool,
+        isAllowedOrigin,
+        logger,
+      })
+    : createUnavailableApi();
+  logger.info("accounts", { enabled: !!pool });
   const wss = new WebSocket.Server({
     server,
     maxPayload,
@@ -275,8 +290,12 @@ async function createServer(options = {}) {
     });
   }, pingInterval);
 
-  // delete sessions that expired while no server held them in memory
+  // delete sessions that expired while no server held them in memory, and
+  // expired auth sessions and stale login throttling
   const sweep = setInterval(() => {
+    accounts.sweep().catch((error) => {
+      logger.error("sweeping accounts failed", { error });
+    });
     store.deleteExpired?.().then(
       (removed) => {
         if (removed) logger.info("expired sessions deleted", { removed });
@@ -286,11 +305,24 @@ async function createServer(options = {}) {
   }, sweepInterval);
   sweep.unref();
 
-  // HTTP endpoints: /healthz, and /metrics when a token is configured
+  // HTTP endpoints: the accounts API, /healthz, and /metrics when a token
+  // is configured
   const metricsToken = options.metrics && options.metrics.token;
   server.on("request", (req, res) => {
-    const { pathname } = new URL(req.url, "http://localhost/");
-    if (pathname === "/healthz") {
+    let pathname;
+    try {
+      ({ pathname } = new URL(req.url, "http://localhost/"));
+    } catch {
+      res.statusCode = 400;
+      res.end();
+      return;
+    }
+    if (pathname === "/api" || pathname.startsWith("/api/")) {
+      accounts.handle(req, res, pathname).catch((error) => {
+        logger.error("api request failed", { error });
+        res.destroy();
+      });
+    } else if (pathname === "/healthz") {
       res.statusCode = shuttingDown ? 503 : 200;
       res.setHeader("Content-Type", "application/json");
       res.end(

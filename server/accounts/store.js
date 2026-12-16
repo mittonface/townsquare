@@ -1,0 +1,191 @@
+// Accounts and auth sessions in Postgres (ADR 0002 sections 1 and 4).
+// Auth session tokens are 32 random bytes; only their SHA-256 is stored, so
+// a database leak doesn't leak sessions.
+const crypto = require("crypto");
+
+const DAY = 24 * 60 * 60 * 1000;
+/** Sliding expiry of an auth session. */
+const SESSION_LIFETIME = 30 * DAY;
+/** last_seen_at (and the expiry) are written at most this often. */
+const SESSION_TOUCH_INTERVAL = 60 * 60 * 1000;
+const USER_AGENT_MAX = 256;
+
+/** A new cookie token: 32 random bytes, base64url (43 characters). */
+function newToken() {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+/** What the database stores for a token. */
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token, "utf8").digest();
+}
+
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
+/** Whether `token` could be one of ours (checked before any query). */
+function isWellFormedToken(token) {
+  return typeof token === "string" && TOKEN_SHAPE.test(token);
+}
+
+function truncateUserAgent(userAgent) {
+  if (typeof userAgent !== "string" || !userAgent) return null;
+  return [...userAgent].slice(0, USER_AGENT_MAX).join("");
+}
+
+function toAccount(row) {
+  return row && { id: row.id, email: row.email, displayName: row.display_name };
+}
+
+/**
+ * @param {import("pg").Pool} pool
+ * @param {() => number} [now] the clock, in ms
+ */
+function createAccountStore(pool, now = Date.now) {
+  return {
+    /**
+     * Insert an account. Resolves to the account, or null if the normalised
+     * email is taken.
+     */
+    async createAccount({ email, normalized, passwordHash, displayName }) {
+      const { rows } = await pool.query(
+        `INSERT INTO accounts (email, email_normalized, password_hash, display_name)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (email_normalized) DO NOTHING
+         RETURNING id, email, display_name`,
+        [email, normalized, passwordHash, displayName],
+      );
+      return toAccount(rows[0]) || null;
+    },
+
+    /** The account and its password hash, by normalised email; or null. */
+    async findByEmail(normalized, db = pool) {
+      const { rows } = await db.query(
+        `SELECT id, email, display_name, password_hash FROM accounts
+         WHERE email_normalized = $1`,
+        [normalized],
+      );
+      const row = rows[0];
+      return row
+        ? { ...toAccount(row), passwordHash: row.password_hash }
+        : null;
+    },
+
+    async passwordHashOf(accountId) {
+      const { rows } = await pool.query(
+        "SELECT password_hash FROM accounts WHERE id = $1",
+        [accountId],
+      );
+      return rows[0]?.password_hash ?? null;
+    },
+
+    async setDisplayName(accountId, displayName) {
+      const { rows } = await pool.query(
+        `UPDATE accounts SET display_name = $2, updated_at = now()
+         WHERE id = $1 RETURNING id, email, display_name`,
+        [accountId, displayName],
+      );
+      return toAccount(rows[0]) || null;
+    },
+
+    /**
+     * Store a new password hash. With `keepToken`, every auth session of the
+     * account except that one is deleted; without, all of them. Returns the
+     * number of sessions revoked.
+     */
+    async setPassword(accountId, passwordHash, { keepToken, db = pool } = {}) {
+      await db.query(
+        `UPDATE accounts SET password_hash = $2, updated_at = now()
+         WHERE id = $1`,
+        [accountId, passwordHash],
+      );
+      const { rowCount } = await db.query(
+        `DELETE FROM auth_sessions
+         WHERE account_id = $1 AND ($2::bytea IS NULL OR token_hash <> $2)`,
+        [accountId, keepToken ? hashToken(keepToken) : null],
+      );
+      return rowCount;
+    },
+
+    /** Replace a hash with outdated parameters, if it is still the same. */
+    async rehash(accountId, oldHash, newHash) {
+      await pool.query(
+        `UPDATE accounts SET password_hash = $3
+         WHERE id = $1 AND password_hash = $2`,
+        [accountId, oldHash, newHash],
+      );
+    },
+
+    /** Start an auth session; resolves to its cookie token. */
+    async createSession(accountId, userAgent) {
+      const token = newToken();
+      const t = now();
+      await pool.query(
+        `INSERT INTO auth_sessions
+           (token_hash, account_id, created_at, last_seen_at, expires_at, user_agent)
+         VALUES ($1, $2, $3, $3, $4, $5)`,
+        [
+          hashToken(token),
+          accountId,
+          new Date(t),
+          new Date(t + SESSION_LIFETIME),
+          truncateUserAgent(userAgent),
+        ],
+      );
+      return token;
+    },
+
+    /**
+     * The account an unexpired token belongs to, or null. Once an hour it
+     * also moves last_seen_at and the expiry (sliding), and says `renewed`
+     * so the cookie can be sent again.
+     */
+    async authenticate(token) {
+      if (!isWellFormedToken(token)) return null;
+      const t = now();
+      const { rows } = await pool.query(
+        `SELECT a.id, a.email, a.display_name, s.last_seen_at
+         FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
+         WHERE s.token_hash = $1 AND s.expires_at > $2`,
+        [hashToken(token), new Date(t)],
+      );
+      const row = rows[0];
+      if (!row) return null;
+      let renewed = false;
+      if (t - row.last_seen_at.getTime() >= SESSION_TOUCH_INTERVAL) {
+        await pool.query(
+          `UPDATE auth_sessions SET last_seen_at = $2, expires_at = $3
+           WHERE token_hash = $1`,
+          [hashToken(token), new Date(t), new Date(t + SESSION_LIFETIME)],
+        );
+        renewed = true;
+      }
+      return { account: toAccount(row), renewed };
+    },
+
+    /** Delete one auth session (logout). */
+    async deleteSession(token) {
+      if (!isWellFormedToken(token)) return;
+      await pool.query("DELETE FROM auth_sessions WHERE token_hash = $1", [
+        hashToken(token),
+      ]);
+    },
+
+    /** Delete expired auth sessions; resolves to how many. */
+    async deleteExpiredSessions() {
+      const { rowCount } = await pool.query(
+        "DELETE FROM auth_sessions WHERE expires_at <= $1",
+        [new Date(now())],
+      );
+      return rowCount;
+    },
+  };
+}
+
+module.exports = {
+  SESSION_LIFETIME,
+  SESSION_TOUCH_INTERVAL,
+  createAccountStore,
+  hashToken,
+  isWellFormedToken,
+  newToken,
+};

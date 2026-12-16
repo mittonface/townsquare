@@ -63,6 +63,11 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     }),
     sessionTtl: number(env.SESSION_TTL, undefined, "SESSION_TTL"),
     databaseUrl: env.DATABASE_URL || undefined,
+    accounts: {
+      // a non-Secure session cookie, only for plain-HTTP localhost requests
+      insecureCookies: development,
+      trustProxy: number(env.TRUST_PROXY, 0, "TRUST_PROXY"),
+    },
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
