@@ -349,6 +349,39 @@ describeDb("accounts API", () => {
       clock.advance(30 * DAY);
       expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
     });
+
+    it("ends a session 90 days after it started, however often it is used", async () => {
+      const { token, account } = await register(server);
+      const start = clock.now();
+      // used every 20 days: the expiry slides, but never past 90 days
+      for (let i = 0; i < 4; i++) {
+        clock.advance(20 * DAY);
+        const res = await api("GET", "/api/me", { cookie: token });
+        expect(res.status).toBe(200);
+        const [row] = await sessionsOf(account.id);
+        const expected = Math.min(clock.now() + 30 * DAY, start + 90 * DAY);
+        expect(row.expires_at.getTime()).toBe(expected);
+        // the cookie's Max-Age matches
+        expect(res.cookies[0].attributes["max-age"]).toBe(
+          String(Math.floor((expected - clock.now()) / 1000)),
+        );
+      }
+      clock.advance(10 * DAY - 1); // 90 days less 1 ms
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(200);
+      clock.advance(1);
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
+    });
+
+    it("ends a session 90 days after it started even if its expiry says otherwise", async () => {
+      // e.g. a row whose expiry slid before the 90-day rule existed
+      const { token, account } = await register(server);
+      await db.pool.query(
+        "UPDATE auth_sessions SET expires_at = created_at + interval '200 days' WHERE account_id = $1",
+        [account.id],
+      );
+      clock.advance(90 * DAY);
+      expect((await api("GET", "/api/me", { cookie: token })).status).toBe(401);
+    });
   });
 
   describe("CSRF", () => {

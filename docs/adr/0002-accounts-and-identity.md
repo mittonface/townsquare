@@ -128,7 +128,7 @@ domain. The email is still the unique, normalised login; it is never mailed.
 **Recommended: an httpOnly session cookie, with the app and API on the same origin.**
 
 - Cookie: `__Host-ts_session=<256-bit random token>; Secure; HttpOnly; SameSite=Strict; Path=/`,
-  30-day sliding expiry. The database stores only its SHA-256, so a database leak doesn't leak
+  30-day sliding expiry, and at most 90 days from login however often it is used. The database stores only its SHA-256, so a database leak doesn't leak
   sessions. `Strict` is fine because every authenticated request comes from the app's own page,
   never a cross-site navigation.
 - **WebSocket:** the browser sends the cookie with the `/v2` upgrade. The server authenticates

@@ -6,6 +6,11 @@ const crypto = require("crypto");
 const DAY = 24 * 60 * 60 * 1000;
 /** Sliding expiry of an auth session. */
 const SESSION_LIFETIME = 30 * DAY;
+/**
+ * Absolute limit: an auth session ends this long after it started, however
+ * often it is used (the sliding expiry never passes it).
+ */
+const SESSION_MAX_AGE = 90 * DAY;
 /** last_seen_at (and the expiry) are written at most this often. */
 const SESSION_TOUCH_INTERVAL = 60 * 60 * 1000;
 const USER_AGENT_MAX = 256;
@@ -149,30 +154,36 @@ function createAccountStore(pool, now = Date.now) {
 
     /**
      * The account an unexpired token belongs to, or null. Once an hour it
-     * also moves last_seen_at and the expiry (sliding), and says `renewed`
-     * so the cookie can be sent again.
+     * also moves last_seen_at and the expiry (sliding, but never past
+     * SESSION_MAX_AGE after the session started), and says `renewed` and
+     * the new `expiresAt` so the cookie can be sent again.
      */
     async authenticate(token) {
       if (!isWellFormedToken(token)) return null;
       const t = now();
       const { rows } = await pool.query(
-        `SELECT a.id, a.email, a.display_name, s.last_seen_at
+        `SELECT a.id, a.email, a.display_name, s.last_seen_at, s.created_at
          FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
-         WHERE s.token_hash = $1 AND s.expires_at > $2`,
-        [hashToken(token), new Date(t)],
+         WHERE s.token_hash = $1 AND s.expires_at > $2 AND s.created_at > $3`,
+        [hashToken(token), new Date(t), new Date(t - SESSION_MAX_AGE)],
       );
       const row = rows[0];
       if (!row) return null;
       let renewed = false;
+      let expiresAt;
       if (t - row.last_seen_at.getTime() >= SESSION_TOUCH_INTERVAL) {
+        expiresAt = Math.min(
+          t + SESSION_LIFETIME,
+          row.created_at.getTime() + SESSION_MAX_AGE,
+        );
         await pool.query(
           `UPDATE auth_sessions SET last_seen_at = $2, expires_at = $3
            WHERE token_hash = $1`,
-          [hashToken(token), new Date(t), new Date(t + SESSION_LIFETIME)],
+          [hashToken(token), new Date(t), new Date(expiresAt)],
         );
         renewed = true;
       }
-      return { account: toAccount(row), renewed };
+      return { account: toAccount(row), renewed, expiresAt };
     },
 
     /**
@@ -187,8 +198,8 @@ function createAccountStore(pool, now = Date.now) {
       if (hashes.length === 0) return new Set();
       const { rows } = await pool.query(
         `SELECT token_hash FROM auth_sessions
-         WHERE token_hash = ANY($1) AND expires_at > $2`,
-        [hashes, new Date(now())],
+         WHERE token_hash = ANY($1) AND expires_at > $2 AND created_at > $3`,
+        [hashes, new Date(now()), new Date(now() - SESSION_MAX_AGE)],
       );
       return new Set(rows.map((r) => r.token_hash.toString("hex")));
     },
@@ -248,11 +259,11 @@ function createAccountStore(pool, now = Date.now) {
       return rowCount;
     },
 
-    /** Delete expired auth sessions; resolves to how many. */
+    /** Delete expired auth sessions (either limit); resolves to how many. */
     async deleteExpiredSessions() {
       const { rowCount } = await pool.query(
-        "DELETE FROM auth_sessions WHERE expires_at <= $1",
-        [new Date(now())],
+        "DELETE FROM auth_sessions WHERE expires_at <= $1 OR created_at <= $2",
+        [new Date(now()), new Date(now() - SESSION_MAX_AGE)],
       );
       return rowCount;
     },
@@ -262,6 +273,7 @@ function createAccountStore(pool, now = Date.now) {
 module.exports = {
   DEVICE_LIFETIME,
   SESSION_LIFETIME,
+  SESSION_MAX_AGE,
   SESSION_TOUCH_INTERVAL,
   createAccountStore,
   hashToken,

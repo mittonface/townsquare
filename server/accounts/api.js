@@ -349,7 +349,10 @@ function createAccountsApi({
       });
     }
     if (auth.renewed) {
-      res.setHeader("Set-Cookie", sessionCookie(req, token, SESSION_LIFETIME));
+      res.setHeader(
+        "Set-Cookie",
+        sessionCookie(req, token, auth.expiresAt - now()),
+      );
     }
     return { account: auth.account, token };
   }
