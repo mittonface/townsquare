@@ -1,6 +1,7 @@
 # Release Notes
 
 ### Unreleased
+- The offline grimoire has "End Game: Good/Evil Wins" and "New Game" in the Grimoire menu too, and the result shows in the town info. Nothing is recorded, as there is no server
 - Storytellers can end a live game from the menu (End Game: Good or Evil Wins) and everyone sees the result; "New Game" then starts the next one. The server records each finished game (players, characters, votes) in its database; nothing about it is shown to players yet
 - Player accounts: sign in (or create an account with an email, password and display name) to host or join a live game. A share link asks you to sign in, then joins. Your name in live games is your account's display name; change it in your account settings, even mid-game, and everyone sees it at once. Signing out leaves the live game, and changing your password signs out your other devices. The offline grimoire still works without an account
 - Your data: "Download my data" in your account settings saves everything the server holds about you (your account, where you're signed in and the games you played) as a JSON file, and "Delete account" (type your email and password to confirm) deletes your account for good: you leave your live games, your past games are kept for the other players as "Deleted player", and the email can be used again. Operators can do the same with `node server/admin.js delete-account <email>`
