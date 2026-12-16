@@ -139,15 +139,19 @@ export default {
       }
     },
     async handleURL(url) {
-      const res = await fetch(url);
-      if (res && res.json) {
-        try {
-          const script = await res.json();
-          this.parseRoles(script);
-        } catch (e) {
-          console.log(e);
-          this.$dialog.alert("Error loading custom script: " + e.message);
+      try {
+        // network errors (offline, CORS, bad URL) reject here
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(
+            `the server responded with ${res.status} ${res.statusText}`.trim(),
+          );
         }
+        const script = await res.json();
+        this.parseRoles(script);
+      } catch (e) {
+        console.log(e);
+        this.$dialog.alert("Error loading custom script: " + e.message);
       }
     },
     async readFromClipboard() {
