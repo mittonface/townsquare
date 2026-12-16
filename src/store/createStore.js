@@ -1,6 +1,6 @@
 import { toRaw } from "vue";
 import { createStore as createVuexStore } from "vuex";
-import { iconUrl } from "../utils/assets";
+import { getImage } from "../utils/roleImage";
 import players from "./modules/players";
 import session from "./modules/session";
 import editionJSON from "../../engine/reference/editions.json";
@@ -200,47 +200,11 @@ export const createStore = ({ plugins = [] } = {}) =>
       },
       getFirstNightOrder: () => (id) => getFirstNightOrder(id),
       getOtherNightOrder: () => (id) => getOtherNightOrder(id),
+      // kept for components not yet converted; see src/utils/roleImage.js
       getImage:
         ({ grimoire }) =>
-        (role, alignmentIndex) => {
-          if (role.image && grimoire.isImageOptIn) {
-            if (Array.isArray(role.image)) {
-              return role.image[alignmentIndex] || role.image[0];
-            }
-            return role.image;
-          }
-
-          const useUnofficialArt =
-            ["good", "evil"].includes(role.imageAlt) ||
-            grimoire.isArtUnofficial;
-          const alignment = ["fabled", "loric"].includes(role.team)
-            ? ""
-            : ["townsfolk", "outsider"].includes(role.team)
-              ? alignmentIndex === 0
-                ? "_g"
-                : "_e"
-              : ["minion", "demon"].includes(role.team)
-                ? alignmentIndex === 0
-                  ? "_e"
-                  : "_g"
-                : alignmentIndex === 1
-                  ? "_g"
-                  : alignmentIndex === 2
-                    ? "_e"
-                    : "";
-          return iconUrl(
-            (useUnofficialArt
-              ? "unofficial/" +
-                (alignmentIndex > 0 ? "Alternate/" : "") +
-                (role.imageAlt || role.id) +
-                (role.team === "traveller" ? alignment : "")
-              : "official/" +
-                (role.imageAlt ? "generic" : role.edition) +
-                "/" +
-                (role.imageAlt || role.id) +
-                alignment) + ".webp",
-          );
-        },
+        (role, alignmentIndex) =>
+          getImage(role, alignmentIndex, grimoire),
       clean: () => (id) => clean(id),
       rolesJSONbyId: () => rolesJSONbyId,
     },
