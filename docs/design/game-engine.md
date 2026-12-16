@@ -66,10 +66,8 @@ interface PublicState {
   phase: { time: "day" | "night"; number: number };
   nomination: Nomination | null;
   markedSeat: SeatId | null;              // on the block
-  voteHistory: VoteRecord[];
   settings: {
     allowSelfNaming: boolean;
-    voteHistoryAllowed: boolean;
     secretVote: boolean;                  // today: !isVoteWatchingAllowed (Organ Grinder)
     twoVotesEnabled: boolean;
   };
@@ -104,6 +102,7 @@ interface Grimoire {
   reminders: Record<SeatId, Reminder[]>;
   bluffs: [RoleId | null, RoleId | null, RoleId | null];
   nightProgress: Record<SeatId, Record<RoleId, boolean>>; // today: hasResponded
+  voteHistory: VoteRecord[];              // storytellers only; players keep their own
   revealed: boolean;                      // end of game: everyone can see the grimoire
 }
 
@@ -128,8 +127,9 @@ type Notebook =                           // a player's own grimoire
 | spectator list and locations | ✔ | ✘ | ✘ |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
-partition with its own tests. **Players never see vote history entries for secret votes.**
-Storytellers see everything, and normal votes still follow the `voteHistoryAllowed` setting. This fixes two current leaks: today, secret votes are only hidden in the UI while
+partition with its own tests. **Vote history is storyteller-only** (it lives in the grimoire).
+Players who want a record keep their own, e.g. in their notebook. This replaces today's
+"allow vote history" setting. This fixes two current leaks: today, secret votes are only hidden in the UI while
 every client receives all votes, and the vote history afterwards lists who voted.
 
 ## Commands
@@ -221,4 +221,5 @@ Each item is a reviewable PR with the existing e2e tests passing.
 1. Move to Vite first, and write the engine in TypeScript.
 2. Baseline: **public = what today's `gs` message sends**, so deaths, ghost votes, double votes
    and Travellers stay public.
-3. Players don't see vote history entries for secret votes (#52).
+3. **Players never see vote history**, secret or not. It's storyteller-only, and players keep
+   their own records. The "allow vote history" setting is removed (#52).
