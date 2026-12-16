@@ -184,8 +184,13 @@ describe("night order from a view", () => {
     );
   });
 
-  it("is null for players until the grimoire is revealed", () => {
-    expect(viewNightOrder(view(game(), "p1"))).toBeNull();
+  it("gives players the script's sheet without seats until the grimoire is revealed", () => {
+    const order = viewNightOrder(view(game(), "p1"));
+    const all = [...order.first, ...order.other];
+    expect(all.every((e) => e.seats.length === 0)).toBe(true);
+    expect(order.first.map((e) => e.id)).toContain("washerwoman");
+    expect(all.map((e) => e.id)).not.toContain("scapegoat"); // a Traveller
+    expect(order.other.map((e) => e.id)).toContain("imp");
     expect(viewNightNumbers(view(game(), "p1"))).toEqual({});
     const revealed = must(game(), as("st"), { type: "revealGrimoire" });
     expect(viewNightOrder(view(revealed, "p1"))).toEqual(nightOrder(revealed));

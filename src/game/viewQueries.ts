@@ -38,20 +38,32 @@ function asState(view: GameView): GameState {
 }
 
 /**
- * The night sheet, for a viewer who can see the grimoire (storytellers, or
- * everyone once it is revealed). Null otherwise: players don't get a night
- * order with seats in it.
+ * The night sheet. A viewer who can see the grimoire (storytellers, or
+ * everyone once it is revealed) gets the full sheet with seats. Anyone else
+ * gets the script's sheet as if no characters were assigned: no seats, no
+ * Travellers and no off-script characters (the old player night sheet).
  */
-export function viewNightOrder(view: GameView): NightOrder | null {
-  return view.grimoire ? nightOrder(asState(view)) : null;
+export function viewNightOrder(view: GameView): NightOrder {
+  if (view.grimoire) return nightOrder(asState(view));
+  const noGrimoire: GameView["grimoire"] = {
+    roles: {},
+    reminders: {},
+    bluffs: [null, null, null],
+    nightProgress: {},
+    voteHistory: [],
+    revealed: false,
+  };
+  return nightOrder(asState({ ...view, grimoire: noGrimoire }));
 }
 
-/** Each character's night order badge numbers (see engine nightNumbers). Empty without the grimoire. */
+/**
+ * Each character's night order badge numbers (see engine nightNumbers).
+ * Empty without the grimoire: badges are for storytellers.
+ */
 export function viewNightNumbers(
   view: GameView,
 ): Record<RoleId, { first: number; other: number }> {
-  const order = viewNightOrder(view);
-  return order ? nightNumbers(order) : {};
+  return view.grimoire ? nightNumbers(viewNightOrder(view)) : {};
 }
 
 export interface VoteTally {
