@@ -21,6 +21,31 @@ describe("telling players their characters", () => {
     expect(result.effects.filter((e) => e.type === "notify")).toHaveLength(3);
   });
 
+  it("reports the characters sent for analytics, as the old client did", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "assignRole", seat: "s1", roleId: "imp" });
+    const result = apply(s, as("st"), { type: "sendCharacters" });
+    expect(
+      result.ok && result.effects.filter((e) => e.type === "analytics"),
+    ).toEqual([
+      {
+        type: "analytics",
+        event: "send_roles",
+        params: { edition: "tb", player_count: 4 },
+      },
+      {
+        type: "analytics",
+        event: "send_role",
+        params: { edition: "tb", player_count: 4, role: "imp" },
+      },
+      {
+        type: "analytics",
+        event: "send_role_imp",
+        params: { edition: "tb", player_count: 4 },
+      },
+    ]);
+  });
+
   it("doesn't tell players about later grimoire edits", () => {
     let s = seatedGame();
     s = must(s, as("st"), { type: "assignRole", seat: "s1", roleId: "imp" });

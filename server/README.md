@@ -92,7 +92,7 @@ Server to client:
 | `{ t: "welcome", protocol, session, me }` | The join worked; `me` is the engine `Member`. A `view` follows. |
 | `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after every change to the session by anyone. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
-| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names. |
+| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
 | `{ t: "error", code, message }` | A protocol error (below). |
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
@@ -108,7 +108,9 @@ can't name a different actor (#1). On success it sends each connected socket
 - `notify` goes only to its target member's sockets;
 - `voteClock` drives a single-shot timer per session that applies `tickVote`
   as `system`, so the vote clock runs on the server;
-- `analytics` is ignored (the browser reports its own).
+- `analytics` goes only to the socket that sent the command, so the browser
+  that acted reports it once (it adds day and night lengths to
+  `phase_change` from its own clock, see `src/game/analytics.ts`).
 
 A rejected command gets `result` with the engine's error and changes nothing.
 

@@ -89,4 +89,18 @@ describe("applying commands", () => {
       expect(c.raw.some((r) => r.includes('"t":"effect"'))).toBe(false);
     }
   });
+
+  it("sends analytics only to the socket that caused them", async () => {
+    const { st, a, b, spec } = await seatedGame(srv, "game");
+    await st.must({ type: "setPhase", time: "night" });
+    const effect = await st.next((m) => m.t === "effect");
+    expect(effect.effect).toMatchObject({
+      type: "analytics",
+      event: "phase_change",
+      params: { time: "night", nightNumber: 1 },
+    });
+    for (const c of [a, b, spec]) {
+      expect(c.raw.some((r) => r.includes('"t":"effect"'))).toBe(false);
+    }
+  });
 });

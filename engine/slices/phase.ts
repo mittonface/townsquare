@@ -36,15 +36,29 @@ export const phaseSlice: Slice<PhaseCommand> = {
     },
   },
 
-  // Turning two votes off takes the second vote from every seat.
+  // Turning two votes off takes the second vote from every seat. Self-naming
+  // and secret votes are reported for analytics, as the old client did.
   setSetting: {
     validate: command("setSetting", {
       key: literal("allowSelfNaming", "secretVote", "twoVotesEnabled"),
       value: boolean,
     }),
     allowed: storyteller,
-    apply({ draft, command: { key, value } }) {
+    apply({ draft, effects, command: { key, value } }) {
       draft.public.settings[key] = value;
+      const event =
+        key === "allowSelfNaming"
+          ? `self_naming_${value ? "enabled" : "disabled"}`
+          : key === "secretVote"
+            ? `vote_watching_${value ? "disabled" : "enabled"}`
+            : null;
+      if (event) {
+        effects.push({
+          type: "analytics",
+          event,
+          params: { edition: draft.public.script.edition.id },
+        });
+      }
       if (key === "twoVotesEnabled" && !value) {
         for (const seat of Object.values(draft.public.seatsById)) {
           seat.hasTwoVotes = false;

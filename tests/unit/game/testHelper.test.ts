@@ -79,7 +79,10 @@ describe("testClient / memoryStorage", () => {
   it("records effects instead of performing them", async () => {
     const { client, track } = testClient({ state: seatedGame() });
     await client.send({ type: "sendCharacters" });
-    expect(track).toHaveBeenCalledWith("send_roles", { player_count: 4 });
+    expect(track).toHaveBeenCalledWith("send_roles", {
+      edition: "tb",
+      player_count: 4,
+    });
   });
 
   it("stores strings", () => {

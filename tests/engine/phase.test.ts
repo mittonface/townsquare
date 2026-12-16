@@ -46,6 +46,24 @@ describe("phase", () => {
     expect(same.ok && same.effects).toEqual([]);
   });
 
+  it("reports self-naming and vote watching for analytics", () => {
+    const events = (
+      key: "allowSelfNaming" | "secretVote" | "twoVotesEnabled",
+      value: boolean,
+    ) => {
+      const r = apply(seatedGame(), st, { type: "setSetting", key, value });
+      return r.ok
+        ? r.effects.map((e) => e.type === "analytics" && e.event)
+        : null;
+    };
+    expect(events("allowSelfNaming", true)).toEqual(["self_naming_enabled"]);
+    expect(events("allowSelfNaming", false)).toEqual(["self_naming_disabled"]);
+    // a secret vote is one nobody can watch
+    expect(events("secretVote", true)).toEqual(["vote_watching_disabled"]);
+    expect(events("secretVote", false)).toEqual(["vote_watching_enabled"]);
+    expect(events("twoVotesEnabled", true)).toEqual([]);
+  });
+
   it("turning two votes off takes every seat's second vote", () => {
     let s = must(seatedGame(), st, {
       type: "setSetting",

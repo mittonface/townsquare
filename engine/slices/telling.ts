@@ -33,6 +33,11 @@ export const tellingSlice: Slice<TellingCommand> = {
     }),
     allowed: storyteller,
     apply({ draft, command: { overrides = {} }, effects }) {
+      const params = {
+        edition: draft.public.script.edition.id,
+        player_count: draft.public.seats.length,
+      };
+      const sent: RoleId[] = [];
       for (const seat of draft.public.seats) {
         const occupant = draft.public.seatsById[seat].occupant;
         if (!occupant) continue;
@@ -41,12 +46,22 @@ export const tellingSlice: Slice<TellingCommand> = {
           : draft.grimoire.roles[seat]?.roleId ?? null;
         draft.told[occupant] = { roleId };
         effects.push({ type: "notify", to: occupant, reason: "characterSent" });
+        if (roleId) sent.push(roleId);
       }
-      effects.push({
-        type: "analytics",
-        event: "send_roles",
-        params: { player_count: draft.public.seats.length },
-      });
+      effects.push({ type: "analytics", event: "send_roles", params });
+      // one event per character handed out, as the old client reported
+      for (const role of sent) {
+        effects.push({
+          type: "analytics",
+          event: "send_role",
+          params: { ...params, role },
+        });
+        effects.push({
+          type: "analytics",
+          event: `send_role_${role}`,
+          params,
+        });
+      }
     },
   },
 

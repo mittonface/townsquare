@@ -37,8 +37,13 @@ export type ClientMessage =
 
 // ------------------------------------------------------------ server -> client
 
-/** The only effect forwarded to clients, and only to `effect.to`. */
+/** Forwarded only to the member it names (`effect.to`). */
 export type NotifyEffect = Extract<Effect, { type: "notify" }>;
+/**
+ * Forwarded only to the socket whose command caused it, so the browser that
+ * acted reports it (and adds day and night lengths from its own clock).
+ */
+export type AnalyticsEffect = Extract<Effect, { type: "analytics" }>;
 
 export type ServerMessage =
   /** The join succeeded. A `view` follows. */
@@ -49,7 +54,7 @@ export type ServerMessage =
   | { t: "result"; id: CommandId; ok: true }
   | { t: "result"; id: CommandId; ok: false; error: string }
   /** Something the receiver should be told about (e.g. a character sent). */
-  | { t: "effect"; effect: NotifyEffect }
+  | { t: "effect"; effect: NotifyEffect | AnalyticsEffect }
   | { t: "pong" }
   /** A protocol error. Fatal ones are followed by a close with CLOSE_CODES. */
   | { t: "error"; code: ErrorCode; message: string };

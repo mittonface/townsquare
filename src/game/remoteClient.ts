@@ -25,6 +25,7 @@ import {
   type ServerMessage,
 } from "../../engine/protocol.ts";
 import type { GameClient, SendResult } from "./client.ts";
+import { createAnalytics, type AnalyticsEffect } from "./analytics.ts";
 import type { Identity } from "./identity.ts";
 import { deepFreeze, playNotifySound } from "./localClient.ts";
 
@@ -111,6 +112,8 @@ export interface RemoteGameClientOptions {
   now?: () => number;
   isMuted?: () => boolean;
   playSound?: () => void;
+  /** Reports an analytics event. Defaults to Google Analytics. */
+  track?: (event: string, params: Record<string, unknown>) => void;
 }
 
 const FATAL_CLOSES: Record<number, string> = {
@@ -158,6 +161,7 @@ export class RemoteGameClient implements GameClient {
   readonly #now: () => number;
   readonly #random: () => number;
   readonly #pending = new Map<number, Pending>();
+  readonly #analytics: (effect: AnalyticsEffect) => void;
   #identity: Identity | null = null;
   #socket: SocketLike | null = null;
   #welcomed = false;
@@ -178,6 +182,7 @@ export class RemoteGameClient implements GameClient {
       ((url) => new WebSocket(url) as unknown as SocketLike);
     this.#now = options.now ?? (() => Date.now());
     this.#random = options.random ?? Math.random;
+    this.#analytics = createAnalytics({ track: options.track, now: this.#now });
     this.view = shallowReadonly(this.#view);
     this.me = shallowReadonly(this.#me);
     this.connection = shallowReadonly(this.#connection);
@@ -366,7 +371,9 @@ export class RemoteGameClient implements GameClient {
         }
         break;
       case "effect":
-        if (
+        if (message.effect.type === "analytics") {
+          this.#analytics(message.effect);
+        } else if (
           message.effect.type === "notify" &&
           message.effect.to === this.#me.value &&
           !(this.#options.isMuted?.() ?? false)

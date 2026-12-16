@@ -69,7 +69,7 @@ export const votingSlice: Slice<VotingCommand> = {
   nominate: {
     validate: command("nominate", { nominator: validId, nominee: validId }),
     allowed: storyteller,
-    apply({ draft, command: { nominator, nominee } }) {
+    apply({ draft, effects, command: { nominator, nominee } }) {
       requireSeat(draft, nominator);
       requireSeat(draft, nominee);
       if (draft.public.nomination) reject("a nomination is already open");
@@ -83,6 +83,11 @@ export const votingSlice: Slice<VotingCommand> = {
         speedMs: 1000,
       };
       draft.ballots = { votes: {} };
+      effects.push({
+        type: "analytics",
+        event: "nomination",
+        params: { edition: draft.public.script.edition.id },
+      });
     },
   },
 

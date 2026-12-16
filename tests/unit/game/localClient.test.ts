@@ -304,6 +304,40 @@ describe("LocalGameClient: effects", () => {
   it("reports analytics effects", async () => {
     const { client, track } = testClient({ state: toldGame() });
     await client.send({ type: "sendCharacters" });
-    expect(track).toHaveBeenCalledWith("send_roles", { player_count: 4 });
+    expect(track).toHaveBeenCalledWith("send_roles", {
+      edition: "tb",
+      player_count: 4,
+    });
+  });
+
+  // ported from tests/unit/store/edition.test.js (the old analyticsPlugin)
+  it("reports day and night lengths from its own clock", async () => {
+    let now = 1_000_000;
+    const { client, track } = testClient({
+      state: toldGame(),
+      now: () => now,
+    });
+    const phase = (time: "day" | "night") =>
+      client.send({ type: "setPhase", time });
+    // the first nightfall starts the clock: the first day's start is unknown
+    await phase("night");
+    expect(track).not.toHaveBeenCalled();
+    now += 90_500;
+    await phase("day");
+    expect(track).toHaveBeenLastCalledWith("night_end", {
+      duration: 90,
+      nightNumber: 1,
+      playerCount: 4,
+      edition: "tb",
+    });
+    now += 300_000;
+    await phase("night");
+    expect(track).toHaveBeenLastCalledWith("day_end", {
+      duration: 300,
+      nightNumber: 2,
+      playerCount: 4,
+      edition: "tb",
+    });
+    expect(track).toHaveBeenCalledTimes(2);
   });
 });

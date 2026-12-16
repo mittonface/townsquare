@@ -16,7 +16,7 @@ import {
   type MemberId,
 } from "../../engine/index.ts";
 import { COUNTDOWN_MS } from "../../engine/slices/voting.ts";
-import { track as defaultTrack } from "../utils/analytics.js";
+import { createAnalytics, type AnalyticsEffect } from "./analytics.ts";
 import rolesNotifySound from "../assets/sounds/roles-notify.mp3";
 import type { GameClient, SendResult } from "./client.ts";
 
@@ -45,6 +45,8 @@ export interface LocalGameClientOptions {
   playSound?: () => void;
   /** Reports an analytics event. */
   track?: (event: string, params: Record<string, unknown>) => void;
+  /** Milliseconds now, for the day and night lengths. Defaults to Date.now. */
+  now?: () => number;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -165,7 +167,7 @@ export class LocalGameClient implements GameClient {
   readonly #storage: StorageLike | null;
   readonly #isMuted: () => boolean;
   readonly #playSound: () => void;
-  readonly #track: (event: string, params: Record<string, unknown>) => void;
+  readonly #analytics: (effect: AnalyticsEffect) => void;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #disposed = false;
 
@@ -175,7 +177,7 @@ export class LocalGameClient implements GameClient {
       options.storage === undefined ? defaultStorage() : options.storage;
     this.#isMuted = options.isMuted ?? (() => false);
     this.#playSound = options.playSound ?? playNotifySound;
-    this.#track = options.track ?? defaultTrack;
+    this.#analytics = createAnalytics(options);
 
     if (options.state) {
       this.#state = structuredClone(options.state);
@@ -253,7 +255,7 @@ export class LocalGameClient implements GameClient {
           if (effect.to === this.#me && !this.#isMuted()) this.#playSound();
           break;
         case "analytics":
-          this.#track(effect.event, effect.params);
+          this.#analytics(effect);
           break;
       }
     }
