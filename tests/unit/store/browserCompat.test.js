@@ -7,11 +7,14 @@ import { createTestStore } from "../../helpers/store";
 // like an older browser.
 const IteratorProto = Object.getPrototypeOf(Object.getPrototypeOf([].values()));
 const helpers = ["some", "every", "map", "filter", "find", "forEach", "reduce"];
-const saved = Object.fromEntries(helpers.map((h) => [h, IteratorProto[h]]));
+// keep the original descriptors (non-enumerable) so restoring is exact
+const saved = Object.fromEntries(
+  helpers.map((h) => [h, Object.getOwnPropertyDescriptor(IteratorProto, h)]),
+);
 
 afterEach(() => {
   for (const h of helpers) {
-    if (saved[h]) IteratorProto[h] = saved[h];
+    if (saved[h]) Object.defineProperty(IteratorProto, h, saved[h]);
   }
 });
 
@@ -26,4 +29,15 @@ describe("browser compatibility", () => {
     ).not.toThrow();
     expect(store.state.npcs.map((n) => n.id)).toContain("djinn");
   });
+});
+
+// runs after the test above has deleted and the afterEach restored them
+it("restores Iterator helpers exactly afterwards", () => {
+  for (const h of helpers) {
+    if (saved[h]) {
+      expect(Object.getOwnPropertyDescriptor(IteratorProto, h)).toEqual(
+        saved[h],
+      );
+    }
+  }
 });

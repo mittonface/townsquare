@@ -740,6 +740,11 @@ class LiveSession {
           delete this._pings[player];
         }
       }
+      // record this player as connected before checking seats, so a seat
+      // claimed before the player's first ping isn't marked disconnected
+      if (playerIdOrCount) {
+        this._players[playerIdOrCount] = now;
+      }
       // reserve previously claimed seats for players that are no longer connected
       this._store.state.players.players.forEach((player) => {
         if (player.connected && !this._players[player.id]) {
@@ -750,9 +755,8 @@ class LiveSession {
           });
         }
       });
-      // store new player data
+      // store the player's latency
       if (playerIdOrCount) {
-        this._players[playerIdOrCount] = now;
         const ping = parseInt(latency, 10);
         if (ping && ping > 0 && ping < 30 * 1000) {
           // ping to Players
@@ -785,6 +789,7 @@ class LiveSession {
   _handleBye(playerId) {
     if (this._isSpectator) return;
     delete this._players[playerId];
+    delete this._pings[playerId];
     this._store.state.players.players.forEach((player) => {
       if (player.id === playerId) {
         this._store.commit("players/update", {
@@ -802,6 +807,13 @@ class LiveSession {
     this._store.commit(
       "session/setPlayerCount",
       Object.keys(this._players).length,
+    );
+    const pings = Object.values(this._pings);
+    this._store.commit(
+      "session/setPing",
+      pings.length
+        ? Math.round(pings.reduce((a, b) => a + b, 0) / pings.length)
+        : 0,
     );
   }
 

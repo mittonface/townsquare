@@ -7,6 +7,7 @@
 - Added `npm run dev:server` and `npm run serve:local` for running live sessions fully locally
 - Fixed the storyteller's player count being one too high after a player claimed a seat
 - Fixed seats still showing as occupied after their player left the session
+- Fixed a newly seated player sometimes showing as disconnected, and the storyteller's ping including players who had left
 - Fixed an error when cancelling the "join session" prompt
 - Fixed the app failing to load when saved browser data was corrupt or outdated
 - Fixed loading custom scripts on older browsers (Safari before 18.4, Firefox before 131)

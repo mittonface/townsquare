@@ -12,6 +12,8 @@ export default defineConfig({
     include: ["tests/{unit,data,server}/**/*.test.js"],
     setupFiles: ["tests/helpers/setup.js"],
     restoreMocks: true,
+    // undo vi.stubGlobal (prompt, WebSocket, ...) after every test
+    unstubGlobals: true,
     coverage: {
       provider: "v8",
       include: ["src/**/*.{js,vue}", "server/**/*.js"],

@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { connectedStore } from "../../helpers/liveSession";
+import { connectedStore, disconnectAll } from "../../helpers/liveSession";
 
 afterEach(() => {
+  disconnectAll();
   vi.unstubAllGlobals();
 });
 
@@ -41,5 +42,24 @@ describe("live session as host", () => {
     expect(bob.id).toBe("");
     expect(bob.connected).toBe(false);
     expect(store.state.session.playerCount).toBe(0);
+  });
+
+  it("keeps a seat connected when the claim arrives before the first ping", async () => {
+    const { store, ws } = await connectedStore({ players: ["Alice", "Bob"] });
+    ws.receive("claim", [1, "p1"]);
+    const bob = store.state.players.players[1];
+    expect(bob.connected).toBe(true);
+    expect(store.state.session.playerCount).toBe(1);
+  });
+
+  it("drops a departed player's latency from the average ping", async () => {
+    const { store, ws } = await connectedStore({ players: ["Alice", "Bob"] });
+    ws.receive("ping", ["p1", 100]);
+    ws.receive("ping", ["p2", 900]);
+    expect(store.state.session.ping).toBe(500);
+    ws.receive("bye", "p2");
+    expect(store.state.session.ping).toBe(100);
+    ws.receive("bye", "p1");
+    expect(store.state.session.ping).toBe(0);
   });
 });

@@ -83,6 +83,8 @@ describe("persistence hydration", () => {
   it.each([
     ["roles", "{bad"],
     ["roles", "{}"],
+    ["roles", "[null]"],
+    ["edition", "{}"],
     ["edition", "nope"],
     ["bluffs", '"not an array"'],
     ["npcs", "{bad"],
@@ -194,5 +196,50 @@ describe("persistence write-back", () => {
     expect(localStorage.getItem("zoom")).toBe("3");
     store.commit("setZoom", 0);
     expect(localStorage.getItem("zoom")).toBeNull();
+  });
+});
+
+describe("restoreJSON", () => {
+  const { restoreJSON } = persistence;
+  const quiet = () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  };
+
+  it("applies a valid value", () => {
+    localStorage.setItem("k", "[1,2]");
+    const apply = vi.fn();
+    expect(restoreJSON(localStorage, "k", Array.isArray, apply)).toBe(
+      "restored",
+    );
+    expect(apply).toHaveBeenCalledWith([1, 2]);
+  });
+
+  it("does nothing when the key is missing", () => {
+    const apply = vi.fn();
+    expect(restoreJSON(localStorage, "k", () => true, apply)).toBe("missing");
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("drops a value with the wrong shape without applying it", () => {
+    quiet();
+    localStorage.setItem("k", '{"a":1}');
+    const apply = vi.fn();
+    expect(restoreJSON(localStorage, "k", Array.isArray, apply)).toBe(
+      "dropped",
+    );
+    expect(apply).not.toHaveBeenCalled();
+    expect(localStorage.getItem("k")).toBeNull();
+  });
+
+  it("keeps a valid value when applying it throws (our bug, not bad data)", () => {
+    quiet();
+    localStorage.setItem("roles", '[{"id":"custom1"}]');
+    const result = restoreJSON(localStorage, "roles", Array.isArray, () => {
+      throw new Error("bug in setCustomRoles");
+    });
+    expect(result).toBe("failed");
+    expect(localStorage.getItem("roles")).toBe('[{"id":"custom1"}]');
+    expect(console.error).toHaveBeenCalled();
   });
 });

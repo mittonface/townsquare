@@ -1,3 +1,35 @@
+/**
+ * Restore one saved JSON value from storage.
+ * - Unparseable JSON or a value that fails `isValid` is corrupt or from an
+ *   incompatible version: it is removed so it can't break future loads.
+ * - If applying a valid value throws, that's a bug in our code, not bad data:
+ *   the value is kept (so the user doesn't lose e.g. a custom script) and the
+ *   error is logged. Shape is checked first so apply rarely fails half way.
+ * @returns {"missing"|"restored"|"dropped"|"failed"}
+ */
+const restoreJSON = (storage, key, isValid, apply) => {
+  const raw = storage.getItem(key);
+  if (raw === null) return "missing";
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    value = undefined;
+  }
+  if (value === undefined || !isValid(value)) {
+    console.warn(`Dropping unreadable saved "${key}"`);
+    storage.removeItem(key);
+    return "dropped";
+  }
+  try {
+    apply(value);
+    return "restored";
+  } catch (e) {
+    console.error(`Couldn't restore saved "${key}"; keeping it`, e);
+    return "failed";
+  }
+};
+
 module.exports = (store) => {
   const updatePagetitle = (isPublic) =>
     (document.title = `Blood on the Clocktower ${
@@ -30,27 +62,27 @@ module.exports = (store) => {
     store.commit("toggleGrimoire", false);
     updatePagetitle(false);
   }
-  // Restore one saved JSON value. A corrupt or incompatible value (bad JSON,
-  // or a shape older/newer code can't apply) is dropped instead of stopping
-  // the app from loading.
-  const restore = (key, apply) => {
-    const raw = localStorage.getItem(key);
-    if (raw === null) return;
-    try {
-      apply(JSON.parse(raw));
-    } catch (e) {
-      console.warn(`Ignoring unreadable saved "${key}"`, e);
-      localStorage.removeItem(key);
-    }
-  };
+  const restore = (key, isValid, apply) =>
+    restoreJSON(localStorage, key, isValid, apply);
+  const isObject = (value) => value !== null && typeof value === "object";
+  const isArrayOf = (check) => (value) =>
+    Array.isArray(value) && value.every(check);
 
-  restore("roles", (roles) => {
-    store.commit("setCustomRoles", roles);
-    store.commit("setEdition", { id: "custom" });
-  });
+  restore(
+    "roles",
+    isArrayOf((role) => typeof role === "string" || isObject(role)),
+    (roles) => {
+      store.commit("setCustomRoles", roles);
+      store.commit("setEdition", { id: "custom" });
+    },
+  );
   // this will initialize state.roles for official editions
-  restore("edition", (edition) => store.commit("setEdition", edition));
-  restore("bluffs", (bluffs) =>
+  restore(
+    "edition",
+    (edition) => isObject(edition) && typeof edition.id === "string",
+    (edition) => store.commit("setEdition", edition),
+  );
+  restore("bluffs", Array.isArray, (bluffs) =>
     bluffs.forEach((role, index) => {
       store.commit("setBluff", {
         index,
@@ -58,12 +90,12 @@ module.exports = (store) => {
       });
     }),
   );
-  restore("npcs", (npcs) =>
+  restore("npcs", isArrayOf(isObject), (npcs) =>
     store.commit("setNpcs", {
       npcs: npcs.map((npc) => store.state.otherNpcs.get(npc.id) || npc),
     }),
   );
-  restore("players", (players) =>
+  restore("players", isArrayOf(isObject), (players) =>
     store.commit(
       "players/set",
       players.map((player) => ({
@@ -86,10 +118,17 @@ module.exports = (store) => {
     );
   }
   if (!window.location.hash.substr(1)) {
-    restore("session", ([spectator, sessionId]) => {
-      store.commit("session/setSpectator", spectator);
-      store.commit("session/setSessionId", sessionId);
-    });
+    restore(
+      "session",
+      (session) =>
+        Array.isArray(session) &&
+        session.length === 2 &&
+        typeof session[1] === "string",
+      ([spectator, sessionId]) => {
+        store.commit("session/setSpectator", spectator);
+        store.commit("session/setSessionId", sessionId);
+      },
+    );
   }
 
   // listen to mutations
@@ -240,3 +279,5 @@ module.exports = (store) => {
     }
   });
 };
+
+module.exports.restoreJSON = restoreJSON;
