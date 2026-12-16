@@ -85,7 +85,7 @@ describe("seatName", () => {
   });
 
   it("uses the member's current name", () => {
-    const s = must(seatedGame(), as("st"), {
+    const s = must(seatedGame(), SYSTEM, {
       type: "setMemberName",
       member: "p1",
       name: "Alicia",

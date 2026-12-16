@@ -96,7 +96,6 @@ describe("seats", () => {
 
   it("keeps a seat's label when a member claims it, but shows the member's name", () => {
     let s = seatedGame();
-    s = must(s, as("spec"), { type: "setMyName", name: "Spec" });
     s = must(s, as("st"), {
       type: "setSeatLabel",
       seat: "s4",

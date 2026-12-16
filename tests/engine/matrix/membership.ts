@@ -6,15 +6,11 @@ export const rows: MatrixRows<MembershipCommand> = {
     { type: "addMember", member: { id: "x", kind: "player", name: "X" } },
     ["system"],
   ],
-  // any member while allowSelfNaming is on (the default)
-  setMyName: [
-    { type: "setMyName", name: "New name" },
-    ["storyteller", "ownSeatPlayer", "otherPlayer", "spectator"],
-  ],
   setMemberName: [
     { type: "setMemberName", member: "p1", name: "New name" },
-    ["storyteller"],
+    ["system"],
   ],
+  removeMember: [{ type: "removeMember", member: "p1" }, ["system"]],
   setConnected: [
     { type: "setConnected", member: "p1", connected: false },
     ["system"],

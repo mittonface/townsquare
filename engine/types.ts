@@ -66,7 +66,6 @@ export interface Nomination {
 }
 
 export interface Settings {
-  allowSelfNaming: boolean;
   secretVote: boolean; // today: !isVoteWatchingAllowed (Organ Grinder)
   twoVotesEnabled: boolean;
 }
@@ -157,6 +156,14 @@ export interface PublicState {
   nomination: Nomination | null;
   markedSeat: SeatId | null; // on the block
   settings: Settings;
+  result: GameResult | null; // set by endGame; everyone learns who won
+}
+
+export type Side = "good" | "evil";
+
+/** How the game ended. */
+export interface GameResult {
+  winner: Side;
 }
 
 /** Votes for the current nomination; visibility depends on secretVote. */
@@ -169,8 +176,13 @@ export interface VoteRecord {
   nominee: SeatId;
   nominatorName: string; // names as they were when the nomination ended
   nomineeName: string;
+  /** Who sat in the seats when the nomination ended (null: nobody), so history survives reseating. */
+  nominatorMember: MemberId | null;
+  nomineeMember: MemberId | null;
+  day: number; // the phase number the nomination was made in
   votes: Record<SeatId, 0 | 1 | 2>; // counted seats only
   voters: string[]; // names of those who voted, once per vote
+  voterMembers: (MemberId | null)[]; // the members behind `voters`, same order
   count: number;
   majority: number;
   kind: "execution" | "exile";
@@ -195,17 +207,15 @@ export interface ToldInfo {
 
 /**
  * A player's own grimoire. Only that player ever sees it, not even
- * storytellers. On the server it is opaque ciphertext; locally it is plain.
+ * storytellers: `view` is what keeps it private.
  */
-export type Notebook =
-  | { encrypted: string }
-  | {
-      roles: Record<SeatId, RoleId>;
-      reminders: Record<SeatId, Reminder[]>;
-      notes: string;
-      alignments?: Record<SeatId, Alignment>; // the player's guesses
-      bluffs?: RoleId[]; // their "other characters" slots
-    };
+export interface Notebook {
+  roles: Record<SeatId, RoleId>;
+  reminders: Record<SeatId, Reminder[]>;
+  notes: string;
+  alignments?: Record<SeatId, Alignment>; // the player's guesses
+  bluffs?: RoleId[]; // their "other characters" slots
+}
 
 export interface PromotionRequest {
   id: RequestId;
@@ -219,6 +229,7 @@ export type Request = PromotionRequest;
 export interface GameState {
   version: number; // +1 per applied command
   nextId: number; // deterministic ids for seats and requests
+  gameNumber: number; // 1 for the first game; resetGame starts the next
   members: Record<MemberId, Member>;
   public: PublicState;
   ballots: Ballots;
@@ -281,7 +292,33 @@ export type Effect =
   | { type: "notify"; to: MemberId; reason: "characterSent" | "promotion" }
   | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
   | { type: "voteClock"; action: "cancel" }
-  | { type: "analytics"; event: string; params: Record<string, unknown> };
+  | { type: "analytics"; event: string; params: Record<string, unknown> }
+  // endGame's record for the server to store: what history needs, and secret
+  // (characters), so hosts never forward it to clients
+  | ({ type: "gameEnded" } & GameRecord);
+
+/** One member's part in a finished game. */
+export interface GameParticipant {
+  member: MemberId;
+  name: string; // their display name at the end
+  kind: MemberKind;
+  seat: SeatId | null; // players only, while they hold a seat
+  seatIndex: number | null; // position in the seating order
+  character: RoleId | null; // what the grimoire says they were
+  toldCharacter: RoleId | null; // what they were told they were
+  alignment: Side | null; // resolved (see engine/result.ts); null if unknown
+  isDead: boolean;
+  result: "win" | "loss" | null; // null for storytellers, spectators, unknown
+}
+
+/** Everything the server needs to write a finished game to history. */
+export interface GameRecord {
+  gameNumber: number;
+  winner: Side;
+  script: Script;
+  participants: GameParticipant[];
+  votes: VoteRecord[];
+}
 
 export type ApplyResult =
   | { ok: true; state: GameState; effects: Effect[] }

@@ -187,18 +187,6 @@
           <!-- Users -->
           <li class="headline">Players</li>
           <li @click="addPlayer" v-if="seats.length < 20">Add<em>[A]</em></li>
-          <li @click="toggleSelfNaming">
-            Allow Self-Naming
-            <em
-              ><font-awesome-icon
-                :icon="[
-                  'fas',
-                  view.public.settings.allowSelfNaming
-                    ? 'check-square'
-                    : 'square',
-                ]"
-            /></em>
-          </li>
           <li @click="lowerHands" v-if="seats.length">
             Lower All Hands
             <em><font-awesome-icon icon="sign-language" /></em>
@@ -526,14 +514,6 @@ export default {
       const night = !this.isNight;
       // nightfall also clears the marked seat
       await this.send({ type: "setPhase", time: night ? "night" : "day" });
-    },
-    toggleSelfNaming() {
-      if (!this.isStoryteller) return;
-      return this.send({
-        type: "setSetting",
-        key: "allowSelfNaming",
-        value: !this.view.public.settings.allowSelfNaming,
-      });
     },
     async setTwoVotes() {
       if (!this.isStoryteller) return;

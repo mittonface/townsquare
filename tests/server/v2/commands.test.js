@@ -68,11 +68,10 @@ describe("applying commands", () => {
       error: "unknown command launchRockets",
     });
     // a payload that fails validation (name is not a string)
-    expect(await a.command({ type: "setMyName", name: 5 })).toMatchObject({
+    expect(await a.command({ type: "setSeatLabel", seat: 5 })).toMatchObject({
       ok: false,
-      error: "invalid setMyName: name: must be a string",
+      error: "invalid setSeatLabel: seat: must be a string",
     });
-    expect((await a.command({ type: "setMyName", name: "Al" })).ok).toBe(true);
   });
 
   it("notifies only the player a character was sent to", async () => {

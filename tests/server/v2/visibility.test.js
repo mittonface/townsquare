@@ -23,10 +23,13 @@ beforeAll(async () => {
     type: "sendCharacters",
     overrides: { [seats[0]]: "TOLD-a", [seats[1]]: "TOLD-b" },
   });
-  await a.must({ type: "saveNotebook", notebook: { encrypted: "NOTE-a" } });
+  await a.must({
+    type: "saveNotebook",
+    notebook: { roles: {}, reminders: {}, notes: "NOTE-a" },
+  });
   const last = await b.must({
     type: "saveNotebook",
-    notebook: { encrypted: "NOTE-b" },
+    notebook: { roles: {}, reminders: {}, notes: "NOTE-b" },
   });
   await Promise.all([st, a, b, spec].map((c) => c.viewAt(last.version)));
 });

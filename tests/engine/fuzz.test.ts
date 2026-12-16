@@ -18,6 +18,7 @@ import { MEMBERS, SEATS } from "./arbitraries/shared.ts";
 const COMMAND_TYPES = Object.keys(registry);
 const PROTO_KEYS = ["__proto__", "constructor", "prototype", "toString"];
 const FIELDS = [
+  "winner",
   "member",
   "seat",
   "name",
@@ -106,7 +107,7 @@ const junkArb: fc.Arbitrary<unknown> = fc.oneof(
       withProto({ s1: "imp" }, "imp"),
       withProto({ roleId: "imp", text: "x" }),
       [withProto({ id: "imp" })],
-      { encrypted: HUGE },
+      { roles: {}, reminders: {}, notes: HUGE },
       Array(300).fill("imp"),
       Object.fromEntries(
         Array.from({ length: 30 }, (_, i) => [`s${i}`, "imp"]),

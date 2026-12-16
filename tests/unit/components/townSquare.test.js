@@ -288,27 +288,13 @@ describe("TownSquare: a player's view", () => {
     expect(client.view.value.public.seatsById.s1.pronouns).toBe("they/them");
   });
 
-  it("renames themselves only when self naming is allowed", async () => {
-    let state = must(seatedGame(), st, {
-      type: "setSetting",
-      key: "allowSelfNaming",
-      value: false,
-    });
-    const { wrapper } = mountWithGame(TownSquare, { state, me: "p1" });
-    expect((await menuItem(wrapper, "s1", "rename")).exists()).toBe(false);
-
-    state = must(state, st, {
-      type: "setSetting",
-      key: "allowSelfNaming",
-      value: true,
-    });
-    const allowed = mountWithGame(TownSquare, { state, me: "p1" });
-    await (await menuItem(allowed.wrapper, "s1", "rename")).trigger("click");
-    settle("Alicia");
-    await flush();
-    expect(
-      allowed.client.view.value.members.find((m) => m.id === "p1").name,
-    ).toBe("Alicia");
+  it("offers no rename for a seat with a player: names come from accounts", async () => {
+    const mine = mountWithGame(TownSquare, { state: seatedGame(), me: "p1" });
+    expect((await menuItem(mine.wrapper, "s1", "rename")).exists()).toBe(false);
+    const teller = mountWithGame(TownSquare, { state: seatedGame(), me: "st" });
+    expect((await menuItem(teller.wrapper, "s1", "rename")).exists()).toBe(
+      false,
+    );
   });
 
   it("shows other players' secret ballots as hidden while voting", () => {
@@ -441,15 +427,6 @@ describe("Player: seat status (storyteller)", () => {
     await flush();
     expect(client.view.value.public.seatsById.s1.pronouns).toBe("she/her");
     expect(wrapper.find(".pronouns").text()).toBe("she/her");
-
-    await (await item("rename")).trigger("click");
-    expect(dialogs.queue[0]).toMatchObject({ defaultValue: "Alice" });
-    settle("Alex");
-    await flush();
-    expect(client.view.value.members.find((m) => m.id === "p1").name).toBe(
-      "Alex",
-    );
-    expect(wrapper.find("div.name span").text()).toBe("Alex");
   });
 
   it("labels an empty seat when renaming it", async () => {

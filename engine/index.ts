@@ -3,6 +3,7 @@ export { checkInvariants } from "./invariants.ts";
 export { view } from "./view.ts";
 export { permissions, isAllowed } from "./permissions.ts";
 export { createGame, seatDisplayName } from "./state.ts";
+export { gameRecord, playerResult, resolveAlignment } from "./result.ts";
 export { exportGame } from "./slices/game.ts";
 export type {
   ExportedGame,
