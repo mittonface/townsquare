@@ -38,11 +38,24 @@ const nightMarkers = urls(
   "../assets/",
 );
 
+const warned = new Set();
+// Webpack's require() threw on a missing file; a glob lookup just misses, so
+// say which file is missing instead of rendering url(undefined) silently.
+const lookup = (table, key, kind) => {
+  const url = table[key];
+  if (url === undefined && !warned.has(kind + key)) {
+    warned.add(kind + key);
+    console.warn(`Missing ${kind} image: ${key}`);
+  }
+  return url;
+};
+
 /** @param path e.g. "official/tb/imp_e.webp" */
-export const iconUrl = (path) => icons[path];
+export const iconUrl = (path) => lookup(icons, path, "icon");
 
 /** @param id edition id, e.g. "tb" or "custom" */
-export const editionUrl = (id) => editions[`${id}.webp`];
+export const editionUrl = (id) => lookup(editions, `${id}.webp`, "edition");
 
 /** @param id "dusk", "dawn", "minioninfo" or "demoninfo" */
-export const nightMarkerUrl = (id) => nightMarkers[`${id}.webp`];
+export const nightMarkerUrl = (id) =>
+  lookup(nightMarkers, `${id}.webp`, "night sheet");

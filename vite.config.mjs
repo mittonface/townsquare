@@ -24,7 +24,8 @@ export default defineConfig({
     // existing imports omit the .vue extension
     extensions: [".mjs", ".js", ".ts", ".json", ".vue"],
   },
-  server: { port: 8080 },
+  // listen on all interfaces so phones on the LAN can join as players
+  server: { port: 8080, host: true },
   build: { outDir: "dist" },
   test: {
     environment: "jsdom",
