@@ -8,6 +8,63 @@ import {
 import { SYSTEM, as, must, seatedGame } from "./fixtures.ts";
 
 describe("seats", () => {
+  it("adds a labelled seat in one step", () => {
+    let s = must(seatedGame(), as("st"), { type: "addSeat", label: " Eve " });
+    expect(s.public.seats).toEqual(["s1", "s2", "s3", "s4", "s5"]);
+    expect(s.public.seatsById.s5.label).toBe("Eve");
+    s = must(s, as("st"), { type: "addSeat" });
+    expect(s.public.seatsById.s6.label).toBe("");
+  });
+
+  it("unseat frees a claimed seat; the member stays", () => {
+    let s = must(seatedGame(), as("st"), { type: "unseat", seat: "s1" });
+    expect(s.public.seatsById.s1.occupant).toBeNull();
+    expect(s.members.p1).toBeDefined();
+    // an empty seat is fine; an unknown one isn't
+    s = must(s, as("st"), { type: "unseat", seat: "s1" });
+    expect(apply(s, as("st"), { type: "unseat", seat: "s9" }).ok).toBe(false);
+    // the player can sit down again
+    s = must(s, as("p1"), { type: "claimSeat", seat: "s1" });
+    expect(s.public.seatsById.s1.occupant).toBe("p1");
+  });
+
+  it("lowerHands lowers every hand", () => {
+    let s = seatedGame();
+    s = must(s, as("p1"), { type: "raiseHand", seat: "s1", raised: true });
+    s = must(s, as("p2"), { type: "raiseHand", seat: "s2", raised: true });
+    s = must(s, as("st"), { type: "lowerHands" });
+    expect(
+      Object.values(s.public.seatsById).some((seat) => seat.handRaised),
+    ).toBe(false);
+  });
+
+  it("clearSeats also resets the bluffs", () => {
+    let s = must(seatedGame(), as("st"), {
+      type: "setBluff",
+      index: 1,
+      roleId: "chef",
+    });
+    s = must(s, as("st"), { type: "clearSeats" });
+    expect(s.grimoire.bluffs).toEqual([null, null, null]);
+  });
+
+  it("turning a seat's second vote off turns a ballot of 2 into 1", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), {
+      type: "setTwoVotes",
+      seat: "s1",
+      hasTwoVotes: true,
+    });
+    s = must(s, as("st"), { type: "nominate", nominator: "s1", nominee: "s2" });
+    s = must(s, as("p1"), { type: "vote", seat: "s1", value: 2 });
+    s = must(s, as("st"), {
+      type: "setTwoVotes",
+      seat: "s1",
+      hasTwoVotes: false,
+    });
+    expect(s.ballots.votes.s1).toBe(1);
+  });
+
   it("assigns stable seat ids that survive removing other seats", () => {
     let s = seatedGame();
     expect(s.public.seats).toEqual(["s1", "s2", "s3", "s4"]);

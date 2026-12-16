@@ -17,6 +17,7 @@ import {
   literal,
   nullable,
   object,
+  optional,
   record,
   string,
 } from "../validate.ts";
@@ -29,9 +30,14 @@ import type {
 } from "../types.ts";
 
 /** Gives a seat a role (or none) and keeps its public Traveller role in step. */
-function setRole(draft: GameState, seat: SeatId, roleId: RoleId | null) {
+function setRole(
+  draft: GameState,
+  seat: SeatId,
+  roleId: RoleId | null,
+  alignment: Alignment = 0,
+) {
   if (roleId === null) delete draft.grimoire.roles[seat];
-  else draft.grimoire.roles[seat] = { roleId, alignment: 0 };
+  else draft.grimoire.roles[seat] = { roleId, alignment };
   // Travellers are public
   draft.public.seatsById[seat].travellerRole = isTraveller(
     draft.public.script,
@@ -43,7 +49,13 @@ function setRole(draft: GameState, seat: SeatId, roleId: RoleId | null) {
 
 /** The storyteller's grimoire: characters and reminders. */
 export type GrimoireCommand =
-  | { type: "assignRole"; seat: SeatId; roleId: RoleId | null }
+  // alignment defaults to 0 (the role's own); it needs a role
+  | {
+      type: "assignRole";
+      seat: SeatId;
+      roleId: RoleId | null;
+      alignment?: Alignment;
+    }
   | { type: "addReminder"; seat: SeatId; reminder: Reminder }
   | { type: "removeReminder"; seat: SeatId; index: number }
   | { type: "setAlignment"; seat: SeatId; alignment: Alignment }
@@ -56,7 +68,8 @@ export type GrimoireCommand =
     }
   | { type: "clearRoles" }
   // the host picks random or mock assignments and passes them in
-  | { type: "assignRoles"; roles: Record<SeatId, RoleId> };
+  | { type: "assignRoles"; roles: Record<SeatId, RoleId> }
+  | { type: "clearVoteHistory" };
 
 /** A reminder token (also used by notebooks). */
 export const reminder = object({
@@ -69,11 +82,15 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     validate: command("assignRole", {
       seat: validId,
       roleId: nullable(validId),
+      alignment: optional(alignment),
     }),
     allowed: storyteller,
-    apply({ draft, command: { seat, roleId } }) {
+    apply({ draft, command: { seat, roleId, alignment } }) {
       requireSeat(draft, seat);
-      setRole(draft, seat, roleId);
+      if (roleId === null && alignment !== undefined) {
+        reject("an alignment needs a role");
+      }
+      setRole(draft, seat, roleId, alignment);
     },
   },
 
@@ -174,6 +191,14 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
       for (const [seat, roleId] of entries) {
         setRole(draft, seat, roleId);
       }
+    },
+  },
+
+  clearVoteHistory: {
+    validate: command("clearVoteHistory", {}),
+    allowed: storyteller,
+    apply({ draft }) {
+      draft.grimoire.voteHistory = [];
     },
   },
 };

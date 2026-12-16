@@ -3,7 +3,16 @@ import type { SeatCommand } from "../../../engine/slices/seats.ts";
 import { SEATS, seatArb, type Weighted } from "./shared.ts";
 
 export const arbitraries: Weighted<SeatCommand>[] = [
-  { arbitrary: fc.constant({ type: "addSeat" as const }), weight: 1 },
+  {
+    arbitrary: fc.record(
+      {
+        type: fc.constant("addSeat" as const),
+        label: fc.constantFrom("Dan", "", "  Eve "),
+      },
+      { requiredKeys: ["type"] },
+    ),
+    weight: 1,
+  },
   {
     arbitrary: fc.record({
       type: fc.constant("addSeats" as const),
@@ -103,4 +112,12 @@ export const arbitraries: Weighted<SeatCommand>[] = [
     }),
     weight: 1,
   },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("unseat" as const),
+      seat: seatArb,
+    }),
+    weight: 1,
+  },
+  { arbitrary: fc.constant({ type: "lowerHands" as const }), weight: 1 },
 ];

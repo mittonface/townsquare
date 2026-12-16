@@ -272,8 +272,16 @@ const cases: Cases = {
   },
   // seats
   addSeat: {
-    valid: [{ type: "addSeat" }],
-    invalid: [{ type: "addSeat", count: 1 }],
+    valid: [
+      { type: "addSeat" },
+      { type: "addSeat", label: "" },
+      { type: "addSeat", label: x(40) },
+    ],
+    invalid: [
+      { type: "addSeat", count: 1 },
+      { type: "addSeat", label: x(41) },
+      { type: "addSeat", label: null },
+    ],
   },
   addSeats: {
     valid: [
@@ -379,13 +387,30 @@ const cases: Cases = {
     ],
     invalid: [{ type: "markSeat", seat: {} }],
   },
+  unseat: {
+    valid: [{ type: "unseat", seat: "s1" }],
+    invalid: [
+      { type: "unseat", seat: null },
+      { type: "unseat", seat: "__proto__" },
+      { type: "unseat" },
+    ],
+  },
+  lowerHands: {
+    valid: [{ type: "lowerHands" }],
+    invalid: [{ type: "lowerHands", seat: "s1" }],
+  },
   // grimoire
   assignRole: {
     valid: [
       { type: "assignRole", seat: "s1", roleId: "imp" },
       { type: "assignRole", seat: "s1", roleId: null },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: 0 },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: 2 },
     ],
     invalid: [
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: 3 },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: "evil" },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: null },
       { type: "assignRole", seat: "s1", roleId: "" },
       { type: "assignRole", seat: "s1", roleId: x(65) },
       { type: "assignRole", seat: "s1", roleId: "<img>" },
@@ -471,6 +496,10 @@ const cases: Cases = {
       { type: "assignRoles", roles: { "s 1": "imp" } },
       { type: "assignRoles", roles: ["imp"] },
     ],
+  },
+  clearVoteHistory: {
+    valid: [{ type: "clearVoteHistory" }],
+    invalid: [{ type: "clearVoteHistory", index: 0 }],
   },
   // telling
   sendCharacters: {
