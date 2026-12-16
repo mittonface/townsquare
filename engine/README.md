@@ -26,11 +26,11 @@ const myView = view(state, "p1"); // only what p1 may see
 | `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent (used by the fuzz and leak tests) |
 | `state.ts` | `createGame()` and small read-only queries, including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
-| `votes.ts` | Vote order maths |
+| `votes.ts` | Vote order maths; takes any `GameData` (a `GameState` or a `GameView`) |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
-| `nightOrder.ts` | `nightOrder(state)` (the night sheet) and `nightNumbers` (grimoire badges); pure |
+| `nightOrder.ts` | `nightOrder(state or view)` (the night sheet) and `nightNumbers` (grimoire badges); pure |
 
 ### Names
 
@@ -44,15 +44,40 @@ seats nobody has claimed (in-person games). `setMyName` lets a member rename the
 | Slice | Commands |
 | --- | --- |
 | `membership` | `addMember`, `setConnected`, `setMyName`, `setMemberName` |
-| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `setSeatLabel`, `claimSeat`, `setDead`, `raiseHand` |
-| `grimoire` | `assignRole`, `addReminder`, `removeReminder` |
+| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
+| `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters` |
 | `phase` | `setPhase`, `setSetting` |
-| `voting` | `nominate`, `vote`, `endNomination` |
+| `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
 | `endgame` | `revealGrimoire` |
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown` |
+| `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
+
+### Voting rules
+
+- **Ghost votes:** a player can't vote for a dead seat that has used its ghost vote, unless the
+  nominee has a public `travellerRole` (an exile). Storytellers can set any seat's vote.
+- **History:** `endNomination { at?, record? }` closes the nomination. By default it is recorded
+  only if the vote ran to the end (every seat locked), as in the old app; `record: true` or
+  `false` overrides that. `at` is the host's timestamp (the engine never reads the clock) and is
+  stored on the `VoteRecord`.
+
+### Import and export
+
+`exportGame(stateOrView)` returns the script (an official edition as `{ editionId }`, a custom
+script as `loadScript`'s `{ roles, meta }`), the Fabled/Loric in play, the seats (without the
+derived `travellerRole`) and the grimoire (without the vote history and `revealed`). It needs
+the grimoire, so it takes a `GameState` or a storyteller's view, and throws otherwise.
+
+`importGame { script, npcs, seats, grimoire }` (storyteller) takes exactly that. The script is
+validated and parsed as `loadScript` does; everything else is refused, not repaired, if odd:
+unknown fields, seat ids not of the engine's `s<n>` form, duplicate seats or occupants, grimoire
+entries for seats not imported, and Fabled/Loric not on the script. Occupants who aren't players
+in this game leave their seat empty. Members, `told`, notebooks, requests, the phase, settings
+and the vote history are kept; the nomination must be closed, the marked seat is cleared, and the
+grimoire is hidden again (`revealed: false`). `nextId` moves past the imported seat ids.
 
 Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engine/matrix/<slice>.ts`
 (permission matrix rows) and `tests/engine/arbitraries/<slice>.ts` (leak and fuzz test generators,

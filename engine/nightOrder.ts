@@ -6,7 +6,7 @@
  */
 import { globalNightPosition, type NightMarker } from "./reference/index.ts";
 import { otherTravellers, roleOf } from "./scripts.ts";
-import type { GameState, RoleId, SeatId } from "./types.ts";
+import type { GameData, RoleId, SeatId } from "./types.ts";
 
 type Night = "firstNight" | "otherNight";
 
@@ -31,7 +31,9 @@ export interface NightOrder {
 /** Minion and Demon info only happen with 7 or more players. */
 const INFO_MIN_SEATS = 7;
 
-function night(state: GameState, key: Night): NightOrderEntry[] {
+type NightData = Pick<GameData, "public" | "grimoire">;
+
+function night(state: NightData, key: Night): NightOrderEntry[] {
   const { script, npcs, seats } = state.public;
   const list = script.edition[key];
   const otherList =
@@ -41,7 +43,7 @@ function night(state: GameState, key: Night): NightOrderEntry[] {
 
   const seatsWith = (test: (roleId: RoleId) => boolean): SeatId[] =>
     seats.filter((seat) => {
-      const roleId = state.grimoire.roles[seat]?.roleId;
+      const roleId = state.grimoire?.roles[seat]?.roleId;
       return roleId !== undefined && test(roleId);
     });
   const seatsOf = (id: RoleId) => seatsWith((roleId) => roleId === id);
@@ -88,7 +90,7 @@ function night(state: GameState, key: Night): NightOrderEntry[] {
   // characters in play that aren't on the script
   const travellers = new Set(otherTravellers(script).map((r) => r.id));
   for (const seat of seats) {
-    const id = state.grimoire.roles[seat]?.roleId;
+    const id = state.grimoire?.roles[seat]?.roleId;
     const role = id === undefined ? undefined : roleOf(script, id);
     if (!role || script.roles.includes(role.id) || seen.has(role.id)) continue;
     let position: number;
@@ -125,7 +127,7 @@ function night(state: GameState, key: Night): NightOrderEntry[] {
  * only if in play), off-script characters in play, and Fabled/Loric in play.
  * Entries with position 0 don't act and are left out. Pure: changes nothing.
  */
-export function nightOrder(state: GameState): NightOrder {
+export function nightOrder(state: NightData): NightOrder {
   return {
     first: night(state, "firstNight"),
     other: night(state, "otherNight"),

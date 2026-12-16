@@ -7,6 +7,7 @@
  */
 
 import type { EndgameCommand } from "./slices/endgame.ts";
+import type { GameCommand } from "./slices/game.ts";
 import type { GrimoireCommand } from "./slices/grimoire.ts";
 import type { MembershipCommand } from "./slices/membership.ts";
 import type { NotebookCommand } from "./slices/notebook.ts";
@@ -174,6 +175,7 @@ export interface VoteRecord {
   majority: number;
   kind: "execution" | "exile";
   secret: boolean;
+  at?: number; // when it ended (ms since the epoch), if the host said
 }
 
 /** Storytellers only, until revealed at the end of the game. */
@@ -201,6 +203,8 @@ export type Notebook =
       roles: Record<SeatId, RoleId>;
       reminders: Record<SeatId, Reminder[]>;
       notes: string;
+      alignments?: Record<SeatId, Alignment>; // the player's guesses
+      bluffs?: RoleId[]; // their "other characters" slots
     };
 
 export interface PromotionRequest {
@@ -237,6 +241,17 @@ export interface GameView {
   requests: Request[];
 }
 
+/**
+ * What the read-only helpers (vote maths, night order) read: a `GameState`
+ * or any `GameView`, so the UI can pass its view directly. The grimoire is
+ * null in a player's view; the helpers then see no characters.
+ */
+export interface GameData {
+  readonly public: PublicState;
+  readonly ballots: Ballots;
+  readonly grimoire: Grimoire | null;
+}
+
 // ---------------------------------------------------------------- commands
 
 /**
@@ -253,7 +268,8 @@ export type Command =
   | ScriptCommand
   | EndgameCommand
   | NotebookCommand
-  | StorytellerCommand;
+  | StorytellerCommand
+  | GameCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;

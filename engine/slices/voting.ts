@@ -7,7 +7,7 @@ import {
   validId,
   type Slice,
 } from "../core.ts";
-import { boolean, integer, literal } from "../validate.ts";
+import { boolean, integer, literal, optional } from "../validate.ts";
 import { isStoryteller, occupies, seatDisplayName } from "../state.ts";
 import type { GameState, Nomination, SeatId } from "../types.ts";
 import {
@@ -21,6 +21,8 @@ import {
 export const COUNTDOWN_MS = 4000;
 export const MIN_SPEED_MS = 500;
 export const MAX_SPEED_MS = 4000;
+/** The latest timestamp a Date can hold, in ms. */
+export const MAX_TIMESTAMP = 8.64e15;
 
 /**
  * Voting, and the vote clock. The engine never reads the clock: it returns
@@ -38,10 +40,30 @@ export type VotingCommand =
   | { type: "stopVote" }
   | { type: "setVotingSpeed"; ms: number }
   | { type: "tickVote" }
-  | { type: "endNomination" };
+  /**
+   * Closes the nomination. `at` is the host's timestamp (ms since the epoch),
+   * stored on the record; the engine never reads the clock. `record` says
+   * whether to add it to the vote history; by default only a vote that ran to
+   * the end (every seat locked) is recorded, as in the old app.
+   */
+  | { type: "endNomination"; at?: number; record?: boolean };
 
 const open = (draft: GameState): Nomination =>
   draft.public.nomination ?? reject("there is no nomination");
+
+/**
+ * The ghost vote rule (`canVote` in the old Vote.vue): a dead seat that has
+ * used its ghost vote can't vote, except on an exile (Travellers are public).
+ * Storytellers can still set any seat's vote.
+ */
+const cannotVote = (
+  state: GameState,
+  seat: SeatId,
+  nomination: Nomination,
+): boolean => {
+  const { isDead, ghostVoteUsed } = state.public.seatsById[seat];
+  return isDead && ghostVoteUsed && !isExile(state, nomination.nominee);
+};
 
 export const votingSlice: Slice<VotingCommand> = {
   nominate: {
@@ -75,6 +97,9 @@ export const votingSlice: Slice<VotingCommand> = {
       const { seats } = draft.public;
       if (value === 2 && !draft.public.seatsById[seat].hasTwoVotes) {
         reject("this seat has one vote");
+      }
+      if (!isStoryteller(draft, actor) && cannotVote(draft, seat, nomination)) {
+        reject("this seat has used its ghost vote");
       }
       if (
         !isStoryteller(draft, actor) &&
@@ -194,39 +219,49 @@ export const votingSlice: Slice<VotingCommand> = {
     },
   },
 
-  // Records the nomination (counted votes only) and closes it. Allowed at any
-  // point, finished or not; a nomination open when night falls is simply ended
-  // by the storyteller. Seats can't be removed mid-vote (see seats.ts).
+  // Closes the nomination, recording it (counted votes only) if it ran to the
+  // end or `record` says so. Allowed at any point, finished or not; a
+  // nomination open when night falls is simply ended by the storyteller.
+  // Seats can't be removed mid-vote (see seats.ts).
   endNomination: {
-    validate: command("endNomination", {}),
+    validate: command("endNomination", {
+      at: optional(integer({ min: 0, max: MAX_TIMESTAMP })),
+      record: optional(boolean),
+    }),
     allowed: storyteller,
-    apply({ draft, effects }) {
+    apply({ draft, effects, command: { at, record } }) {
       const nomination = open(draft);
-      const name = (seat: SeatId) => seatDisplayName(draft, seat);
-      const exile = isExile(draft, nomination.nominee);
-      const votes: Record<SeatId, 0 | 1 | 2> = {};
-      const voters: string[] = [];
-      for (const seat of countedSeats(draft)) {
-        const value = draft.ballots.votes[seat];
-        if (value === undefined) continue;
-        votes[seat] = value;
-        for (let i = 0; i < value; i++) voters.push(name(seat));
-      }
-      draft.grimoire.voteHistory.push({
-        nominator: nomination.nominator,
-        nominee: nomination.nominee,
-        nominatorName: name(nomination.nominator),
-        nomineeName: name(nomination.nominee),
-        votes,
-        voters,
-        count: voteCount(draft),
-        majority: majority(draft, exile),
-        kind: exile ? "exile" : "execution",
-        secret: draft.public.settings.secretVote,
-      });
+      const finished = nomination.lockedUpTo > draft.public.seats.length;
+      if (record ?? finished) addRecord(draft, nomination, at);
       draft.public.nomination = null;
       draft.ballots = { votes: {} };
       effects.push({ type: "voteClock", action: "cancel" });
     },
   },
 };
+
+function addRecord(draft: GameState, nomination: Nomination, at?: number) {
+  const name = (seat: SeatId) => seatDisplayName(draft, seat);
+  const exile = isExile(draft, nomination.nominee);
+  const votes: Record<SeatId, 0 | 1 | 2> = {};
+  const voters: string[] = [];
+  for (const seat of countedSeats(draft)) {
+    const value = draft.ballots.votes[seat];
+    if (value === undefined) continue;
+    votes[seat] = value;
+    for (let i = 0; i < value; i++) voters.push(name(seat));
+  }
+  draft.grimoire.voteHistory.push({
+    nominator: nomination.nominator,
+    nominee: nomination.nominee,
+    nominatorName: name(nomination.nominator),
+    nomineeName: name(nomination.nominee),
+    votes,
+    voters,
+    count: voteCount(draft),
+    majority: majority(draft, exile),
+    kind: exile ? "exile" : "execution",
+    secret: draft.public.settings.secretVote,
+    ...(at === undefined ? {} : { at }),
+  });
+}

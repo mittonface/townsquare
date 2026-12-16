@@ -23,7 +23,13 @@ import { MEMBERS, PLAYERS } from "./arbitraries/shared.ts";
 /** The notebook player X saves is tagged NOTE-X. */
 const notebookCommand = (id: string): Command => ({
   type: "saveNotebook",
-  notebook: { roles: {}, reminders: {}, notes: `NOTE-${id}` },
+  notebook: {
+    roles: {},
+    reminders: {},
+    notes: `NOTE-${id}`,
+    alignments: { s1: 2 },
+    bluffs: [`NOTE-${id}`],
+  },
 });
 
 function run(steps: [Actor, Command][]): GameState {
@@ -95,7 +101,7 @@ describe("views never leak", () => {
     const state = run([
       [as("st"), { type: "nominate", nominator: "s1", nominee: "s2" }],
       [as("p1"), { type: "vote", seat: "s1", value: 1 }],
-      [as("st"), { type: "endNomination" }],
+      [as("st"), { type: "endNomination", record: true }],
       [as("st"), { type: "revealGrimoire" }],
     ]);
     expect(state.grimoire.voteHistory).toHaveLength(1);

@@ -226,6 +226,34 @@ const roles20 = Object.fromEntries(
 );
 const seats20 = Array.from({ length: 20 }, (_, i) => `s${i}`);
 
+const emptyGrimoire = {
+  roles: {},
+  reminders: {},
+  bluffs: [null, null, null] as [null, null, null],
+  nightProgress: {},
+};
+const importSeat = (id: string) => ({
+  id,
+  label: "",
+  pronouns: "",
+  occupant: null,
+  isDead: false,
+  ghostVoteUsed: false,
+  hasTwoVotes: false,
+  handRaised: false,
+});
+const seatsN = (n: number) =>
+  Array.from({ length: n }, (_, i) => importSeat(`s${i + 1}`));
+/** An importGame command: an empty Trouble Brewing game, with changes. */
+const importing = (change: object): CommandOf<"importGame"> => ({
+  type: "importGame",
+  script: { editionId: "tb" },
+  npcs: [],
+  seats: [],
+  grimoire: emptyGrimoire,
+  ...change,
+});
+
 const cases: Cases = {
   // membership
   addMember: {
@@ -272,8 +300,16 @@ const cases: Cases = {
   },
   // seats
   addSeat: {
-    valid: [{ type: "addSeat" }],
-    invalid: [{ type: "addSeat", count: 1 }],
+    valid: [
+      { type: "addSeat" },
+      { type: "addSeat", label: "" },
+      { type: "addSeat", label: x(40) },
+    ],
+    invalid: [
+      { type: "addSeat", count: 1 },
+      { type: "addSeat", label: x(41) },
+      { type: "addSeat", label: null },
+    ],
   },
   addSeats: {
     valid: [
@@ -379,13 +415,30 @@ const cases: Cases = {
     ],
     invalid: [{ type: "markSeat", seat: {} }],
   },
+  unseat: {
+    valid: [{ type: "unseat", seat: "s1" }],
+    invalid: [
+      { type: "unseat", seat: null },
+      { type: "unseat", seat: "__proto__" },
+      { type: "unseat" },
+    ],
+  },
+  lowerHands: {
+    valid: [{ type: "lowerHands" }],
+    invalid: [{ type: "lowerHands", seat: "s1" }],
+  },
   // grimoire
   assignRole: {
     valid: [
       { type: "assignRole", seat: "s1", roleId: "imp" },
       { type: "assignRole", seat: "s1", roleId: null },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: 0 },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: 2 },
     ],
     invalid: [
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: 3 },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: "evil" },
+      { type: "assignRole", seat: "s1", roleId: "imp", alignment: null },
       { type: "assignRole", seat: "s1", roleId: "" },
       { type: "assignRole", seat: "s1", roleId: x(65) },
       { type: "assignRole", seat: "s1", roleId: "<img>" },
@@ -471,6 +524,10 @@ const cases: Cases = {
       { type: "assignRoles", roles: { "s 1": "imp" } },
       { type: "assignRoles", roles: ["imp"] },
     ],
+  },
+  clearVoteHistory: {
+    valid: [{ type: "clearVoteHistory" }],
+    invalid: [{ type: "clearVoteHistory", index: 0 }],
   },
   // telling
   sendCharacters: {
@@ -561,8 +618,20 @@ const cases: Cases = {
     invalid: [{ type: "tickVote", x: 1 }],
   },
   endNomination: {
-    valid: [{ type: "endNomination" }],
-    invalid: [{ type: "endNomination", x: 1 }],
+    valid: [
+      { type: "endNomination" },
+      { type: "endNomination", at: 0, record: false },
+      { type: "endNomination", at: 8.64e15, record: true },
+    ],
+    invalid: [
+      { type: "endNomination", x: 1 },
+      { type: "endNomination", at: -1 },
+      { type: "endNomination", at: 8.64e15 + 1 },
+      { type: "endNomination", at: 1.5 },
+      { type: "endNomination", at: "2024-01-01" },
+      { type: "endNomination", record: "yes" },
+      { type: "endNomination", record: null },
+    ],
   },
   // script
   setEdition: {
@@ -631,6 +700,26 @@ const cases: Cases = {
           notes: x(10_000),
         },
       },
+      {
+        type: "saveNotebook",
+        notebook: {
+          roles: {},
+          reminders: {},
+          notes: "",
+          alignments: Object.fromEntries(seats20.map((s) => [s, 2])),
+          bluffs: ["imp", "chef", "drunk"],
+        },
+      },
+      {
+        type: "saveNotebook",
+        notebook: {
+          roles: {},
+          reminders: {},
+          notes: "",
+          alignments: {},
+          bluffs: [],
+        },
+      },
     ],
     invalid: [
       { type: "saveNotebook", notebook: { encrypted: x(MAX_NOTEBOOK + 1) } },
@@ -641,6 +730,26 @@ const cases: Cases = {
       },
       { type: "saveNotebook", notebook: { roles: {}, reminders: {} } },
       { type: "saveNotebook", notebook: { encrypted: "x", notes: "" } },
+      { type: "saveNotebook", notebook: { encrypted: "x", bluffs: [] } },
+      ...[
+        { alignments: { s1: 3 } },
+        { alignments: { s1: "evil" } },
+        { alignments: { "s 1": 1 } },
+        { alignments: JSON.parse('{"__proto__":1}') },
+        {
+          alignments: Object.fromEntries(
+            [...seats20, "s20"].map((s) => [s, 1]),
+          ),
+        },
+        { alignments: [] },
+        { bluffs: ["imp", "chef", "drunk", "spy"] },
+        { bluffs: [null] },
+        { bluffs: ["<b>"] },
+        { bluffs: "imp" },
+      ].map((extra) => ({
+        type: "saveNotebook",
+        notebook: { roles: {}, reminders: {}, notes: "", ...extra },
+      })),
       {
         // within each field's limit, but over the notebook's
         type: "saveNotebook",
@@ -673,6 +782,110 @@ const cases: Cases = {
   stepDown: {
     valid: [{ type: "stepDown" }],
     invalid: [{ type: "stepDown", member: "st" }],
+  },
+  // game
+  importGame: {
+    valid: [
+      importing({}),
+      importing({
+        script: {
+          roles: [{ id: "custom", name: "C", team: "townsfolk", ability: "x" }],
+          meta: { name: "My script" },
+        },
+        npcs: ["angel", "djinn"],
+        seats: seatsN(20),
+        grimoire: {
+          roles: { s1: { roleId: "imp", alignment: 2 } },
+          reminders: { s20: Array(50).fill({ roleId: "imp", text: "x" }) },
+          bluffs: ["chef", null, "drunk"],
+          nightProgress: { s1: { imp: true, poisoner: false } },
+        },
+      }),
+      importing({ seats: [{ ...importSeat("s999999999"), label: x(40) }] }),
+    ],
+    invalid: [
+      // the script, exactly as loadScript checks it
+      ...[
+        { editionId: "" },
+        { editionId: "tb", roles: [] },
+        { roles: Array(251).fill("imp"), meta: {} },
+        { roles: ["imp"], meta: null },
+        { roles: ["imp"] },
+        { roles: [x(101)], meta: {} },
+        { roles: [{ id: "a", ability: x(MAX_SCRIPT_BYTES) }], meta: {} },
+        { roles: [{ id: "a", n: [[[[[[[1]]]]]]] }], meta: {} },
+        { roles: [{ id: "a", n: NaN }], meta: {} },
+        { roles: [JSON.parse('{"id":"a","__proto__":{"x":1}}')], meta: {} },
+        "tb",
+        null,
+      ].map((script) => importing({ script })),
+      // Fabled and Loric
+      importing({ npcs: "angel" }),
+      importing({ npcs: [null] }),
+      importing({ npcs: Array(253).fill("angel") }),
+      // seats
+      importing({ seats: seatsN(21) }),
+      importing({ seats: {} }),
+      ...[
+        { id: "s0" },
+        { id: "s01" },
+        { id: "s1000000000" },
+        { id: "seat1" },
+        { id: "__proto__" },
+        { label: x(41) },
+        { pronouns: 1 },
+        { occupant: "" },
+        { occupant: "a b" },
+        { isDead: "no" },
+        { ghostVoteUsed: null },
+        { hasTwoVotes: 1 },
+        { handRaised: undefined },
+        { travellerRole: "bureaucrat" },
+        { extra: true },
+      ].map((change) =>
+        importing({ seats: [{ ...importSeat("s1"), ...change }] }),
+      ),
+      // the grimoire
+      ...[
+        { roles: { s1: { roleId: "imp", alignment: 3 } } },
+        { roles: { s1: { roleId: "imp" } } },
+        { roles: { s1: "imp" } },
+        { roles: { s0: { roleId: "imp", alignment: 0 } } },
+        { roles: JSON.parse('{"__proto__":{"roleId":"imp","alignment":0}}') },
+        { reminders: { s1: Array(51).fill({ roleId: "imp", text: "x" }) } },
+        { reminders: { s1: [{ roleId: "imp", text: x(2001) }] } },
+        { bluffs: [null, null] },
+        { bluffs: [null, null, null, null] },
+        { bluffs: ["", null, null] },
+        { nightProgress: { s1: { imp: "yes" } } },
+        {
+          nightProgress: {
+            s1: Object.fromEntries(seatsN(51).map((s) => [s.id, true])),
+          },
+        },
+        { voteHistory: [] },
+        { revealed: true },
+      ].map((change) =>
+        importing({ grimoire: { ...emptyGrimoire, ...change } }),
+      ),
+      importing({
+        grimoire: { roles: {}, reminders: {}, bluffs: [null, null, null] },
+      }),
+      // the whole game is bounded
+      importing({
+        seats: seatsN(20),
+        grimoire: {
+          ...emptyGrimoire,
+          reminders: Object.fromEntries(
+            seatsN(20).map((s) => [
+              s.id,
+              Array(30).fill({ roleId: "x", text: x(2000) }),
+            ]),
+          ),
+        },
+      }),
+      importing({ members: {} }),
+    ],
   },
 };
 

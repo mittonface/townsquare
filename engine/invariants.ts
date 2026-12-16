@@ -63,6 +63,9 @@ export function checkInvariants(state: GameState): string[] {
     check(seats.includes(id), `seat ${id} is not in the seating order`);
     check(seat.id === id, `seat ${id} is stored under another id`);
     check(isId(id), `seat id ${id} is not a valid id`);
+    // the next new seat (`s` + nextId) can't reuse this one's id
+    const n = /^s([0-9]+)$/.exec(id)?.[1];
+    check(!n || Number(n) < state.nextId, `seat ${id} is not below nextId`);
     check(seat.label.length <= MAX_NAME, `seat ${id} label is too long`);
     check(seat.pronouns.length <= MAX_NAME, `seat ${id} pronouns too long`);
     for (const flag of [

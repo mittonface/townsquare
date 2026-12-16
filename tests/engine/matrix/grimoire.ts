@@ -3,7 +3,7 @@ import type { MatrixRows } from "./shared.ts";
 
 export const rows: MatrixRows<GrimoireCommand> = {
   assignRole: [
-    { type: "assignRole", seat: "s1", roleId: "imp" },
+    { type: "assignRole", seat: "s1", roleId: "imp", alignment: 2 },
     ["storyteller"],
   ],
   addReminder: [
@@ -24,6 +24,7 @@ export const rows: MatrixRows<GrimoireCommand> = {
     ["storyteller"],
   ],
   clearRoles: [{ type: "clearRoles" }, ["storyteller"]],
+  clearVoteHistory: [{ type: "clearVoteHistory" }, ["storyteller"]],
   assignRoles: [
     { type: "assignRoles", roles: { s1: "imp", s2: "chef" } },
     ["storyteller"],

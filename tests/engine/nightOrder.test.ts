@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { createGame } from "../../engine/index.ts";
+import { createGame, view } from "../../engine/index.ts";
 import type { GameState } from "../../engine/index.ts";
 import { nightNumbers, nightOrder } from "../../engine/nightOrder.ts";
 import { officialRole } from "../../engine/reference/index.ts";
-import { SYSTEM, as, must } from "./fixtures.ts";
+import { SYSTEM, as, must, seatedGame } from "./fixtures.ts";
 
 /** A game with one seat per role id (null = no role), s1, s2, ... */
 function game(roles: (string | null)[], setup?: (s: GameState) => GameState) {
@@ -316,5 +316,20 @@ describe("night order sheet", () => {
     expect(s).toEqual(before);
     expect(officialRole("washerwoman")).toEqual(washerwoman);
     expect(Object.isFrozen(officialRole("washerwoman"))).toBe(true);
+  });
+});
+
+describe("night order from a view", () => {
+  it("takes a storyteller's view as is, and a player's without characters", () => {
+    const s = must(seatedGame(), as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "imp",
+    });
+    expect(nightOrder(view(s, "st"))).toEqual(nightOrder(s));
+    const imp = (order: ReturnType<typeof nightOrder>) =>
+      order.other.find((e) => e.id === "imp")?.seats;
+    expect(imp(nightOrder(s))).toEqual(["s1"]);
+    expect(imp(nightOrder(view(s, "p1")))).toEqual([]);
   });
 });

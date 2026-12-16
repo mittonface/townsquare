@@ -33,7 +33,7 @@ const isEntry = (v: unknown): v is Record<string, unknown> =>
  * of any other shape are dropped rather than refused, as the script tool
  * and hand-edited scripts produce them; sizes are always enforced.
  */
-const scriptRoles: Validator<ScriptRoleInput[]> = custom((input) => {
+export const scriptRoles: Validator<ScriptRoleInput[]> = custom((input) => {
   const entries = array(scriptJson, { max: MAX_SCRIPT_ROLES })(input);
   if (!entries.ok) return entries;
   const roles: ScriptRoleInput[] = [];
@@ -47,15 +47,23 @@ const scriptRoles: Validator<ScriptRoleInput[]> = custom((input) => {
   return valid(roles);
 });
 
+/** A custom script's `_meta` entry. */
+export const scriptMeta = record(string({ max: MAX_SCRIPT_ID }), scriptJson, {
+  maxKeys: 50,
+});
+
+/** The size limit on a custom script (for `refine`). */
+export const scriptSize = (script: {
+  roles: ScriptRoleInput[];
+  meta: Record<string, unknown>;
+}) =>
+  JSON.stringify([script.roles, script.meta]).length > MAX_SCRIPT_BYTES
+    ? `the script must be at most ${MAX_SCRIPT_BYTES} characters as JSON`
+    : undefined;
+
 const loadScript = refine(
-  command("loadScript", {
-    roles: scriptRoles,
-    meta: record(string({ max: MAX_SCRIPT_ID }), scriptJson, { maxKeys: 50 }),
-  }),
-  ({ roles, meta }) =>
-    JSON.stringify([roles, meta]).length > MAX_SCRIPT_BYTES
-      ? `the script must be at most ${MAX_SCRIPT_BYTES} characters as JSON`
-      : undefined,
+  command("loadScript", { roles: scriptRoles, meta: scriptMeta }),
+  scriptSize,
 );
 
 /**

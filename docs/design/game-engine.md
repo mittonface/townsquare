@@ -111,7 +111,13 @@ interface ToldInfo { roleId: RoleId | null }
 
 type Notebook =                           // a player's own grimoire
   | { encrypted: string }                 // server: opaque ciphertext
-  | { roles: Record<SeatId, RoleId>; reminders: Record<SeatId, Reminder[]> }; // local
+  | {                                     // local
+      roles: Record<SeatId, RoleId>;
+      reminders: Record<SeatId, Reminder[]>;
+      notes: string;
+      alignments?: Record<SeatId, Alignment>; // guesses on others' tokens
+      bluffs?: RoleId[];                       // "other characters" slots (at most 3)
+    };
 ```
 
 ## Views
