@@ -11,8 +11,9 @@
  * Env: LINT_RESULT, UNIT_RESULT, E2E_RESULT (GitHub job results),
  *      RUN_URL, SHA.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const MARKER = "<!-- townsquare-test-summary -->";
 const KNOWN_BUG = /\[known bug (#\d+)\]/;
@@ -96,7 +97,9 @@ export function summarizePlaywright(report) {
   };
 }
 
-const pct = (metric) => (metric ? `${Math.round(metric.pct)}%` : "–");
+// istanbul writes pct: "Unknown" when a metric has nothing to measure
+const pct = (metric) =>
+  typeof metric?.pct === "number" ? `${Math.round(metric.pct)}%` : "–";
 
 export function buildSummary({
   vitest,
@@ -201,7 +204,11 @@ export function buildSummary({
 }
 
 // CLI entry point
-if (import.meta.url === `file://${process.argv[1]}`) {
+// (compare real, URL-encoded paths so spaces and symlinks don't break this)
+const isMain =
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+if (isMain) {
   const dir = process.argv[2] || "reports";
   process.stdout.write(
     buildSummary({

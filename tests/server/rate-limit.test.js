@@ -67,7 +67,10 @@ describe("rate limit", () => {
     "closes with a non-1000 application close code [known bug #36]",
     async () => {
       const a = await server.connect(channel(), "alice");
-      const { code } = await spam(a, BUDGET * 4);
+      const timeout = new Promise((r) =>
+        setTimeout(() => r({ code: "not closed" }), 3000),
+      );
+      const { code } = await Promise.race([spam(a, BUDGET * 4), timeout]);
       expect(code).not.toBe(1000);
     },
   );

@@ -13,7 +13,12 @@ register.setDefaultLabels({
 });
 
 const PING_INTERVAL = Number(process.env.PING_INTERVAL) || 30000; // 30 seconds
-const PORT = Number(process.env.PORT) || 8001;
+// PORT is only honoured in development (tests, local play). Production stays on
+// 8001, which the client hard-codes; making prod configurable is part of #23.
+const PORT =
+  process.env.NODE_ENV === "development"
+    ? Number(process.env.PORT) || 8001
+    : 8001;
 
 const options = {};
 

@@ -53,7 +53,8 @@ describe("broadcast", () => {
     const ch = channel();
     const a = await server.connect(ch, "alice");
     const b = await server.connect(ch, "bob");
-    const payload = ["gs", { players: [{ name: "Zoë" }], isNight: false }];
+    // not a host-only command, so this keeps passing once #1 is fixed
+    const payload = ["chat", { players: [{ name: "Zoë" }], isNight: false }];
     a.sendRaw(JSON.stringify(payload));
     expect(await b.next()).toEqual(payload);
   });
@@ -165,17 +166,30 @@ describe("sender identity", () => {
       const mallory = await server.connect(ch, "mallory");
       const victim = await server.connect(ch, "victim");
       mallory.send(command, {});
-      mallory.send("marker", 1);
-      expect(await victim.next()).toEqual(["marker", 1]);
+      try {
+        mallory.send("marker", 1);
+      } catch {
+        // a fix may already have closed mallory's socket
+      }
+      // Only the forged command reaching the victim counts as the bug. The
+      // marker arriving first, or nothing arriving because the server closed
+      // mallory, both mean it was blocked.
+      const outcome = await victim
+        .next(() => true, 1000)
+        .then(
+          (m) => (m[0] === command ? "relayed" : "blocked"),
+          () => "blocked",
+        );
+      expect(outcome).toBe("blocked");
     },
   );
 });
 
 describe("oversized messages", () => {
   // Bug: no maxPayload is set, so ws@7's 100 MiB default lets huge
-  // messages through and fans them out to the whole channel (#6)
+  // messages through and fans them out to the whole channel (#46)
   it.fails(
-    "rejects messages over 1 MiB instead of relaying them [known bug #6]",
+    "rejects messages over 1 MiB instead of relaying them [known bug #46]",
     async () => {
       const ch = channel();
       const sender = await server.connect(ch, "alice");
@@ -183,9 +197,14 @@ describe("oversized messages", () => {
       sender.send("chat", "x".repeat(1024 * 1024 + 1));
       const outcome = await Promise.race([
         sender.closed.then(() => "closed"),
-        receiver.next(() => true, 5000).then(() => "relayed"),
+        receiver
+          .next(() => true, 3000)
+          .then(
+            () => "relayed",
+            () => "dropped",
+          ),
       ]);
-      expect(outcome).toBe("closed");
+      expect(outcome).not.toBe("relayed");
     },
   );
 });

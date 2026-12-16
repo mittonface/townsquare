@@ -297,7 +297,7 @@ describe("players/nightOrder getter", () => {
     // every evaluation rewrites them first. GameStateModal has to delete them
     // before export.
     it.fails(
-      "does not leak night positions onto shared role objects [known bug #41]",
+      "does not leak night positions onto shared role objects [known bug #44]",
       () => {
         const { a, b } = setup();
         orderById(a);

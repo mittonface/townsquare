@@ -31,7 +31,7 @@ describe("players mutations", () => {
   // are the same object for every player (latent: the nightOrder getter
   // already mutates player.role in place, which pollutes all unassigned players).
   it.fails(
-    "does not share nested objects between added players [known bug #41]",
+    "does not share nested objects between added players [known bug #45]",
     () => {
       const store = storeWith("A", "B");
       const [a, b] = store.state.players.players;

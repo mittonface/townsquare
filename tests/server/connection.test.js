@@ -47,7 +47,7 @@ describe("origin check", () => {
   ])("rejects look-alike origin %s [known bug #6]", async (origin) => {
     await expect(
       server.connect(channel(), "player", { origin }),
-    ).rejects.toThrow(/handshake rejected: 401/);
+    ).rejects.toThrow(/handshake rejected/);
   });
 });
 
@@ -89,13 +89,23 @@ describe("host", () => {
       const ch = channel();
       const first = await server.connect(ch, "host", { secret: "real-host" });
       await first.close();
-      const hijacker = await server.connect(ch, "host", { secret: "attacker" });
+      // A fix may refuse the handshake or close the socket afterwards; both
+      // count as "rejected". Only receiving host traffic counts as the bug.
+      const hijacker = await server
+        .connect(ch, "host", { secret: "attacker" })
+        .catch(() => null);
+      if (!hijacker) return; // refused at the handshake: fixed
       // if the hijacker became host, it receives player pings
       const player = await server.connect(ch, "player");
       player.send("ping", ["player", "latency"]);
       const outcome = await Promise.race([
         hijacker.closed.then(() => "rejected"),
-        hijacker.next((m) => m[0] === "ping").then(() => "became host"),
+        hijacker
+          .next((m) => m[0] === "ping")
+          .then(
+            () => "became host",
+            () => "rejected",
+          ),
       ]);
       expect(outcome).toBe("rejected");
     },

@@ -46,10 +46,12 @@ describe("setCustomRoles", () => {
   });
 
   // Bug: the JSDoc says "Array of role IDs or full role definitions", but a
-  // bare string id is treated as a numeric-key-encoded role (string indices
-  // are truthy) and silently dropped. Every current caller wraps ids in
-  // { id } first, so this is a doc/impl mismatch rather than a live bug.
-  it.fails("accepts bare string ids as documented [known bug #41]", () => {
+  // bare string id is treated as a numeric-key-encoded role ("washerwoman"[0]
+  // is truthy). Its characters are mapped onto customRole keys, producing a
+  // junk custom role (id "w", name "a", ability "h", firstNight NaN) that
+  // passes the filter and also triggers the auto-added bootlegger. Every
+  // current caller wraps ids in { id } first, so this is latent (#43).
+  it.fails("accepts bare string ids as documented [known bug #43]", () => {
     const store = createTestStore();
     store.commit("setCustomRoles", ["washerwoman", "imp"]);
     expect([...store.state.roles.keys()].sort()).toEqual([
