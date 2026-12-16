@@ -7,6 +7,7 @@
  */
 
 import type { EndgameCommand } from "./slices/endgame.ts";
+import type { GameCommand } from "./slices/game.ts";
 import type { GrimoireCommand } from "./slices/grimoire.ts";
 import type { MembershipCommand } from "./slices/membership.ts";
 import type { NotebookCommand } from "./slices/notebook.ts";
@@ -267,7 +268,8 @@ export type Command =
   | ScriptCommand
   | EndgameCommand
   | NotebookCommand
-  | StorytellerCommand;
+  | StorytellerCommand
+  | GameCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;

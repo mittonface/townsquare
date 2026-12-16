@@ -3,6 +3,7 @@ import type { Actor, Command } from "../../../engine/index.ts";
 import { SYSTEM, as } from "../fixtures.ts";
 import { PLAYERS, type Weighted } from "./shared.ts";
 import * as endgame from "./endgame.ts";
+import * as game from "./game.ts";
 import * as grimoire from "./grimoire.ts";
 import * as membership from "./membership.ts";
 import * as notebook from "./notebook.ts";
@@ -39,6 +40,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...endgame.arbitraries,
   ...notebook.arbitraries,
   ...storytellers.arbitraries,
+  ...game.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */
