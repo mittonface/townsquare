@@ -39,15 +39,36 @@ Before submitting your contribution, please make sure to take a moment and read 
 
 ## Development Setup
 
-You will need [Node.js](http://nodejs.org) **version 8+** and a Chrome browser.
+You will need [Node.js](http://nodejs.org) **version 22+** and a Chrome browser.
 
 After cloning the repo, run:
 
 ``` bash
 $ npm install
+$ npm run fetch-assets   # downloads character icons (needed once)
 ```
 
-The development server can be started with `npm run serve`.
+The development server can be started with `npm run serve`. It connects live sessions to the
+production server at `wss://clocktower.live:8001/`.
+
+### Running the live session server locally
+
+To work on live sessions (hosting, joining, voting) without touching production, run the
+WebSocket server and point the app at it, in two terminals:
+
+``` bash
+$ npm run dev:server     # ws://localhost:8001, NODE_ENV=development
+$ npm run serve:local    # app with VUE_APP_WS_URL=ws://localhost:8001/
+```
+
+Open the app in two browser profiles (or a normal and a private window) to play as storyteller and
+player at the same time. The server's `PORT` can be changed in development; if you do, set
+`VUE_APP_WS_URL` to match.
+
+### Tests
+
+See [`tests/README.md`](tests/README.md). In short: `npm test` for unit, data and server tests and
+`npm run test:e2e` for the Playwright multiplayer tests. Pull requests get a test summary comment.
 
 ### Deploying to GitHub pages or with a non-root path
 
@@ -80,6 +101,10 @@ $ npm run build
 
 # run linting scripts
 $ npm run lint
+
+# run the tests
+$ npm test
+$ npm run test:e2e
 ```
 
 ## Project Structure

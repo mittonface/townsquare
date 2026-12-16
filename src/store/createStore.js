@@ -401,14 +401,15 @@ export const createStore = ({ plugins = [] } = {}) =>
         });
         if (
           processedRoles.some((role) =>
-            new Map([
-              ...(state.jinxes.get(role.id) || []),
-              ...(role.jinxes || []),
-            ])
-              .keys()
-              .some((second) =>
-                processedRoles.some((role) => role.id === second),
-              ),
+            // spread to an array: iterator.some() needs Safari 18.4+ / Firefox 131+
+            [
+              ...new Map([
+                ...(state.jinxes.get(role.id) || []),
+                ...(role.jinxes || []),
+              ]).keys(),
+            ].some((second) =>
+              processedRoles.some((role) => role.id === second),
+            ),
           ) &&
           !state.npcs.some((npc) => npc.id === "djinn")
         ) {

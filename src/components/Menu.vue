@@ -364,6 +364,7 @@ export default {
       let sessionId = prompt(
         "Enter the channel number / name of the session you want to join",
       );
+      if (!sessionId) return;
       if (sessionId.match(/^https?:\/\//i)) {
         sessionId = sessionId.split("#").pop();
       }

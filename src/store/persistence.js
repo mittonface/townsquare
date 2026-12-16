@@ -1,3 +1,35 @@
+/**
+ * Restore one saved JSON value from storage.
+ * - Unparseable JSON or a value that fails `isValid` is corrupt or from an
+ *   incompatible version: it is removed so it can't break future loads.
+ * - If applying a valid value throws, that's a bug in our code, not bad data:
+ *   the value is kept (so the user doesn't lose e.g. a custom script) and the
+ *   error is logged. Shape is checked first so apply rarely fails half way.
+ * @returns {"missing"|"restored"|"dropped"|"failed"}
+ */
+const restoreJSON = (storage, key, isValid, apply) => {
+  const raw = storage.getItem(key);
+  if (raw === null) return "missing";
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    value = undefined;
+  }
+  if (value === undefined || !isValid(value)) {
+    console.warn(`Dropping unreadable saved "${key}"`);
+    storage.removeItem(key);
+    return "dropped";
+  }
+  try {
+    apply(value);
+    return "restored";
+  } catch (e) {
+    console.error(`Couldn't restore saved "${key}"; keeping it`, e);
+    return "failed";
+  }
+};
+
 module.exports = (store) => {
   const updatePagetitle = (isPublic) =>
     (document.title = `Blood on the Clocktower ${
@@ -30,41 +62,51 @@ module.exports = (store) => {
     store.commit("toggleGrimoire", false);
     updatePagetitle(false);
   }
-  if (localStorage.roles !== undefined) {
-    store.commit("setCustomRoles", JSON.parse(localStorage.roles));
-    store.commit("setEdition", { id: "custom" });
-  }
-  if (localStorage.edition !== undefined) {
-    // this will initialize state.roles for official editions
-    store.commit("setEdition", JSON.parse(localStorage.edition));
-  }
-  if (localStorage.bluffs !== undefined) {
-    JSON.parse(localStorage.bluffs).forEach((role, index) => {
+  const restore = (key, isValid, apply) =>
+    restoreJSON(localStorage, key, isValid, apply);
+  const isObject = (value) => value !== null && typeof value === "object";
+  const isArrayOf = (check) => (value) =>
+    Array.isArray(value) && value.every(check);
+
+  restore(
+    "roles",
+    isArrayOf((role) => typeof role === "string" || isObject(role)),
+    (roles) => {
+      store.commit("setCustomRoles", roles);
+      store.commit("setEdition", { id: "custom" });
+    },
+  );
+  // this will initialize state.roles for official editions
+  restore(
+    "edition",
+    (edition) => isObject(edition) && typeof edition.id === "string",
+    (edition) => store.commit("setEdition", edition),
+  );
+  restore("bluffs", Array.isArray, (bluffs) =>
+    bluffs.forEach((role, index) => {
       store.commit("setBluff", {
         index,
         role: store.state.roles.get(role) || {},
       });
-    });
-  }
-  if (localStorage.npcs !== undefined) {
+    }),
+  );
+  restore("npcs", isArrayOf(isObject), (npcs) =>
     store.commit("setNpcs", {
-      npcs: JSON.parse(localStorage.npcs).map(
-        (npc) => store.state.otherNpcs.get(npc.id) || npc,
-      ),
-    });
-  }
-  if (localStorage.players) {
+      npcs: npcs.map((npc) => store.state.otherNpcs.get(npc.id) || npc),
+    }),
+  );
+  restore("players", isArrayOf(isObject), (players) =>
     store.commit(
       "players/set",
-      JSON.parse(localStorage.players).map((player) => ({
+      players.map((player) => ({
         ...player,
         role:
           store.state.roles.get(player.role) ||
           store.getters.rolesJSONbyId.get(player.role) ||
           {},
       })),
-    );
-  }
+    ),
+  );
   /**** Session related data *****/
   if (localStorage.getItem("playerId")) {
     store.commit("session/setPlayerId", localStorage.getItem("playerId"));
@@ -75,10 +117,18 @@ module.exports = (store) => {
       localStorage.getItem("playerSecret"),
     );
   }
-  if (localStorage.getItem("session") && !window.location.hash.substr(1)) {
-    const [spectator, sessionId] = JSON.parse(localStorage.getItem("session"));
-    store.commit("session/setSpectator", spectator);
-    store.commit("session/setSessionId", sessionId);
+  if (!window.location.hash.substr(1)) {
+    restore(
+      "session",
+      (session) =>
+        Array.isArray(session) &&
+        session.length === 2 &&
+        typeof session[1] === "string",
+      ([spectator, sessionId]) => {
+        store.commit("session/setSpectator", spectator);
+        store.commit("session/setSessionId", sessionId);
+      },
+    );
   }
 
   // listen to mutations
@@ -229,3 +279,5 @@ module.exports = (store) => {
     }
   });
 };
+
+module.exports.restoreJSON = restoreJSON;
