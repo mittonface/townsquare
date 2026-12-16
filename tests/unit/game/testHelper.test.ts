@@ -58,15 +58,14 @@ describe("mountWithGame", () => {
     expect(wrapper.find(".seats").text()).toBe("4");
   });
 
-  it("passes props and UI state, and provides a Vuex store", () => {
-    const { wrapper, ui, store } = mountWithGame(Probe, {
+  it("passes props and UI state", () => {
+    const { wrapper, ui } = mountWithGame(Probe, {
       props: { label: "hi" },
       ui: { zoom: 2 },
     });
     expect(wrapper.find(".label").text()).toBe("hi");
     expect(wrapper.find(".zoom").text()).toBe("2");
     expect(ui.zoom).toBe(2);
-    expect(store.state.players.players).toEqual([]);
   });
 
   it("never touches localStorage", async () => {

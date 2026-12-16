@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { mountWithGame } from "../../helpers/game.ts";
-import { createTestStore } from "../../helpers/store";
+import { parseSessionId } from "@/game/session.ts";
 import {
   generateSessionId,
   SESSION_ID_ALPHABET,
@@ -19,11 +19,9 @@ describe("generateSessionId (#5)", () => {
     }
   });
 
-  it("survives the session store's normalisation unchanged", () => {
-    const store = createTestStore();
+  it("survives parseSessionId's normalisation unchanged", () => {
     const id = generateSessionId();
-    store.commit("session/setSessionId", id);
-    expect(store.state.session.sessionId).toBe(id);
+    expect(parseSessionId(id)).toBe(id);
   });
 
   it("uses crypto.getRandomValues, not Math.random", () => {
@@ -58,7 +56,7 @@ describe("generateSessionId (#5)", () => {
       .spyOn(dialog, "prompt")
       .mockImplementation(async (message, defaultValue) => defaultValue);
     const { wrapper } = mountWithGame(Menu);
-    // the live session is still a stub that rejects; that only shows a toast
+    // the live session (unconfigured in tests) rejects; that only shows a toast
     await wrapper.vm.hostSession();
     const offered = prompt.mock.calls[0][1];
     expect(offered).toMatch(/^[a-z2-9]{10}$/);

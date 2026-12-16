@@ -7,7 +7,7 @@ import { state as dialogs, settle } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 
 // The converted shell (App, Intro, TownInfo, Token) reads the engine view and
-// the Pinia UI store. Children that still use Vuex get the helper's test store.
+// the Pinia UI store.
 
 const mountApp = (options = {}) =>
   mountWithGame(App, {

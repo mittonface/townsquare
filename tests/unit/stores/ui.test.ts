@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { MODALS, useUiStore } from "@/stores/ui";
-import { createTestStore } from "../../helpers/store.js";
-import { syncUiWithVuex } from "@/stores/vuexUiSync.js";
 
 const fresh = () => {
   setActivePinia(createPinia());
@@ -127,49 +125,5 @@ describe("useUiStore", () => {
     } finally {
       Object.defineProperty(globalThis, "localStorage", original);
     }
-  });
-});
-
-describe("syncUiWithVuex (temporary)", () => {
-  it("copies Pinia into Vuex at the start and on every change", () => {
-    const ui = fresh();
-    ui.setZoom(2);
-    const store = createTestStore();
-    syncUiWithVuex(store, ui);
-    expect(store.state.grimoire.zoom).toBe(2);
-
-    ui.toggleModal("reference");
-    ui.toggleMenu();
-    expect(store.state.modals.reference).toBe(true);
-    expect(store.state.grimoire.isMenuOpen).toBe(true);
-  });
-
-  it("copies the old Vuex UI mutations back into Pinia", () => {
-    const ui = fresh();
-    const store = createTestStore();
-    syncUiWithVuex(store, ui);
-
-    store.commit("toggleModal", "edition");
-    store.commit("toggleMuted");
-    store.commit("setZoom", 1);
-    expect(ui.modals.edition).toBe(true);
-    expect(ui.isMuted).toBe(true);
-    expect(ui.zoom).toBe(1);
-    expect(localStorage.getItem("muted")).toBe("1");
-
-    // setEdition closes the edition modal
-    store.commit("setEdition", { id: "bmr" });
-    expect(ui.modals.edition).toBe(false);
-  });
-
-  it("stops when asked", () => {
-    const ui = fresh();
-    const store = createTestStore();
-    const stop = syncUiWithVuex(store, ui);
-    stop();
-    ui.toggleMenu();
-    store.commit("toggleMuted");
-    expect(store.state.grimoire.isMenuOpen).toBe(false);
-    expect(ui.isMuted).toBe(false);
   });
 });

@@ -112,7 +112,7 @@ export default {
         case "a":
           storytellerOnly(() => this.addSeat());
           break;
-        // live sessions: still Menu.vue's (Vuex) until the remote client lands
+        // live sessions: Menu.vue hosts and joins through useSession()
         case "h":
           this.$refs.menu.hostSession();
           break;

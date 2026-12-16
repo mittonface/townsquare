@@ -1,9 +1,8 @@
 /**
  * Who this browser is in live games, until accounts (#67): a random secret,
  * and the public member id "__s_" + base64url(SHA-256(pepper + secret)).
- * The server checks the pair in server/identity.js; the old relay client
- * (src/store/socket.js) uses the same scheme and the same localStorage keys,
- * so an existing identity carries over.
+ * The server checks the pair in server/identity.js. The keys and the scheme
+ * are the ones the old relay client used, so an existing identity carries over.
  */
 import type { MemberId } from "../../engine/index.ts";
 import type { StorageLike } from "./localClient.ts";
@@ -17,7 +16,7 @@ export interface Identity {
 export const ID_KEY = "playerId";
 export const SECRET_KEY = "playerSecret";
 
-// must match server/identity.js and src/store/socket.js
+// must match server/identity.js
 const PEPPER = [
   155, 113, 7, 193, 229, 225, 124, 147, 153, 27, 254, 60, 164, 234, 108, 10,
 ];

@@ -3,8 +3,8 @@
  * and the global night sheet. The JSON files beside this module are synced
  * from upstream; keep their bytes as they are.
  *
- * The objects here are fresh copies, frozen, so nothing (not even the old
- * Vuex store, which mutates the raw JSON) can change them through the engine.
+ * The objects here are fresh copies, frozen, so nothing can change them
+ * through the engine.
  *
  * The JSON imports carry `with { type: "json" }` so plain Node (the live
  * session server) can load them; Vite, Vitest and tsc accept it too.

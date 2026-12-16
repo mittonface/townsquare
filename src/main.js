@@ -1,7 +1,6 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App";
-import store from "./store";
 import {
   configureSession,
   createGamePlugin,
@@ -9,7 +8,6 @@ import {
   SwitchableGameClient,
 } from "./game";
 import { useUiStore } from "./stores/ui";
-import { syncUiWithVuex } from "./stores/vuexUiSync";
 import DialogPlugin from "./utils/dialog";
 import { library } from "@fortawesome/fontawesome-svg-core";
 import { fas } from "@fortawesome/free-solid-svg-icons";
@@ -77,8 +75,6 @@ library.add(
 
 const pinia = createPinia();
 const ui = useUiStore(pinia);
-// until a component is converted it reads UI state from Vuex; see the file
-syncUiWithVuex(store, ui);
 // the offline grimoire, and the client components use: it follows the live
 // session (a RemoteGameClient) while one is hosted or joined
 const local = new LocalGameClient({ isMuted: () => ui.isMuted });
@@ -97,6 +93,5 @@ createApp(App)
   .component("font-awesome-icon", FontAwesomeIcon)
   .use(pinia)
   .use(createGamePlugin(game))
-  .use(store)
   .use(DialogPlugin)
   .mount("#root");

@@ -14,7 +14,6 @@ import {
   type StorageLike,
 } from "../../src/game/localClient.ts";
 import { useUiStore, type UiStore } from "../../src/stores/ui.ts";
-import { createTestStore } from "./store.js";
 
 export { as, must, seat, seatedGame, SYSTEM } from "../engine/fixtures.ts";
 
@@ -79,8 +78,7 @@ export interface MountWithGameOptions<P> extends TestClientOptions {
 
 /**
  * Mount a component with a LocalGameClient seeded from `state` (default: a
- * fresh game with the local storyteller), a fresh Pinia and, for children
- * that haven't been converted yet, an isolated Vuex store.
+ * fresh game with the local storyteller) and a fresh Pinia.
  * font-awesome-icon is stubbed.
  */
 export function mountWithGame<P extends Record<string, unknown>>(
@@ -98,7 +96,6 @@ export function mountWithGame<P extends Record<string, unknown>>(
   setActivePinia(pinia);
   const ui = useUiStore();
   if (uiState) ui.$patch(uiState);
-  const store = createTestStore();
   const wrapper = mount(component, {
     ...mountOptions,
     props,
@@ -107,7 +104,6 @@ export function mountWithGame<P extends Record<string, unknown>>(
       plugins: [
         pinia,
         createGamePlugin(client),
-        store,
         ...(mountOptions.global?.plugins ?? []),
       ],
       stubs: {
@@ -116,5 +112,5 @@ export function mountWithGame<P extends Record<string, unknown>>(
       },
     },
   });
-  return { wrapper, client, ui, store, playSound, track };
+  return { wrapper, client, ui, playSound, track };
 }
