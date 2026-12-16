@@ -1,0 +1,42 @@
+const fs = require("fs");
+
+const LETSENCRYPT_DIR = "/etc/letsencrypt/live/clocktower.live";
+
+function number(value, fallback, name) {
+  if (value === undefined || value === "") return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`${name} must be a non-negative number, got "${value}"`);
+  }
+  return n;
+}
+
+/**
+ * Build createServer() options from environment variables.
+ * Everything has a production default, so an unconfigured server behaves
+ * like the original clocktower.live deployment.
+ */
+function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
+  const development = env.NODE_ENV === "development";
+
+  let tls;
+  if (env.TLS_CERT || env.TLS_KEY) {
+    if (!env.TLS_CERT || !env.TLS_KEY) {
+      throw new Error("TLS_CERT and TLS_KEY must be set together");
+    }
+    tls = { cert: readFile(env.TLS_CERT), key: readFile(env.TLS_KEY) };
+  } else if (!development) {
+    tls = {
+      cert: readFile(`${LETSENCRYPT_DIR}/fullchain.pem`),
+      key: readFile(`${LETSENCRYPT_DIR}/privkey.pem`),
+    };
+  }
+
+  return {
+    port: number(env.PORT, 8001, "PORT"),
+    tls,
+    pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
+  };
+}
+
+module.exports = { loadConfig };

@@ -13,6 +13,7 @@
 - Fixed an error when cancelling the "join session" prompt
 - Fixed the app failing to load when saved browser data was corrupt or outdated
 - Fixed loading custom scripts on older browsers (Safari before 18.4, Firefox before 131)
+- The live session server is now its own package (`server/package.json`), is configured through environment variables (`PORT`, `TLS_CERT`, `TLS_KEY`, …), shuts down gracefully on SIGTERM and has a `/healthz` endpoint
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON
