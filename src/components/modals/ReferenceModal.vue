@@ -1,11 +1,11 @@
 <template>
   <Modal
     class="characters"
-    @close="toggleModal('reference')"
-    :show="modals.reference && roles.size > 0"
+    @close="ui.toggleModal('reference')"
+    :show="ui.modals.reference && roles.length > 0"
   >
     <font-awesome-icon
-      @click="toggleModal('nightOrder')"
+      @click="ui.toggleModal('nightOrder')"
       icon="cloud-moon"
       class="toggle"
       title="Show Night Order"
@@ -33,6 +33,7 @@
                 getImage(
                   { id: 'bootlegger', team: 'loric', edition: 'loric' },
                   0,
+                  ui,
                 ),
               ),
             }"
@@ -60,7 +61,7 @@
             class="icon"
             v-if="role.id"
             :style="{
-              backgroundImage: cssUrl(getImage(role, 0)),
+              backgroundImage: cssUrl(getImage(role, 0, ui)),
             }"
           ></span>
           <div class="role">
@@ -85,13 +86,13 @@
           <span
             class="icon"
             :style="{
-              backgroundImage: cssUrl(getImage(jinx.first, 0)),
+              backgroundImage: cssUrl(getImage(jinx.first, 0, ui)),
             }"
           ></span>
           <span
             class="icon"
             :style="{
-              backgroundImage: cssUrl(getImage(jinx.second, 0)),
+              backgroundImage: cssUrl(getImage(jinx.second, 0, ui)),
             }"
           ></span>
           <div class="role">
@@ -110,39 +111,36 @@
 
 <script>
 import cssUrl from "../../utils/cssUrl";
+import { getImage } from "../../utils/roleImage";
+import {
+  scriptJinxes,
+  scriptRoles,
+  seatName,
+  seatRole,
+  useGame,
+} from "../../game";
+import { useUiStore } from "../../stores/ui";
 import Modal from "./Modal";
-import { mapGetters, mapMutations, mapState } from "vuex";
 
 export default {
   components: {
     Modal,
   },
+  setup() {
+    return { view: useGame().view, ui: useUiStore() };
+  },
   computed: {
-    /**
-     * Return a list of jinxes in the form of role IDs and a reason
-     * @returns {*[]} [{first, second, reason}]
-     */
-    jinxed: function () {
-      const jinxed = [];
-      const pushAllJinxes = (role, jinxes) => {
-        jinxes.forEach((reason, second) => {
-          if (this.roles.get(second)) {
-            jinxed.push({
-              first: role,
-              second: this.roles.get(second),
-              reason,
-            });
-          }
-        });
-      };
-      this.roles.forEach((role) => {
-        if (this.jinxes.get(role.id))
-          pushAllJinxes(role, this.jinxes.get(role.id));
-        if (role.jinxes) pushAllJinxes(role, role.jinxes);
-      });
-      return jinxed;
+    edition() {
+      return this.view.public.script.edition;
     },
-    rolesGrouped: function () {
+    roles() {
+      return scriptRoles(this.view);
+    },
+    /** @returns {*[]} [{first, second, reason}] */
+    jinxed() {
+      return scriptJinxes(this.view);
+    },
+    rolesGrouped() {
       const rolesGrouped = {};
       this.roles.forEach((role) => {
         if (!rolesGrouped[role.team]) {
@@ -153,25 +151,21 @@ export default {
       delete rolesGrouped["traveller"];
       return rolesGrouped;
     },
-    playersByRole: function () {
+    /** Names by character, from what this viewer may see (the storyteller's grimoire, or nothing). */
+    playersByRole() {
       const players = {};
-      this.players.forEach(({ name, role }) => {
-        if (role && role.id && role.team !== "traveller") {
-          if (!players[role.id]) {
-            players[role.id] = [];
-          }
-          players[role.id].push(name);
+      this.view.public.seats.forEach((seat) => {
+        const role = seatRole(this.view, seat)?.role;
+        if (role && role.team !== "traveller") {
+          (players[role.id] ??= []).push(seatName(this.view, seat));
         }
       });
       return players;
     },
-    ...mapGetters(["getImage"]),
-    ...mapState(["roles", "modals", "edition", "grimoire", "jinxes"]),
-    ...mapState("players", ["players"]),
   },
   methods: {
     cssUrl,
-    ...mapMutations(["toggleModal"]),
+    getImage,
   },
 };
 </script>

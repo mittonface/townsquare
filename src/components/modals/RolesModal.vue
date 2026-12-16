@@ -1,26 +1,26 @@
 <template>
   <Modal
     class="roles"
-    :show="modals.roles && nonTravellers >= 5"
-    @close="toggleModal('roles')"
+    :show="ui.modals.roles && nonTravellers >= 5"
+    @close="ui.toggleModal('roles')"
   >
     <h3>Select the characters for {{ nonTravellers }} players:</h3>
     <ul class="tokens" v-for="(teamRoles, team) in roleSelection" :key="team">
       <li class="count" :class="[team]">
-        {{ teamRoles.reduce((a, { selected }) => a + selected, 0) }} /
+        {{ teamRoles.reduce((a, role) => a + count(role), 0) }} /
         {{ game[nonTravellers - 5][team] }}
       </li>
       <li
         v-for="role in teamRoles"
         :class="[
           {
-            selected: role.selected,
+            selected: count(role),
             disabled: isDisabled(role),
           },
           role.team,
         ]"
         :key="role.id"
-        @click="role.selected = role.selected ? 0 : 1"
+        @click="selection[role.id] = count(role) ? 0 : 1"
       >
         <Token :role="role" />
         <font-awesome-icon
@@ -30,10 +30,13 @@
         <div class="buttons" v-if="allowMultiple">
           <font-awesome-icon
             icon="minus-circle"
-            @click.stop="role.selected--"
+            @click.stop="selection[role.id] = Math.max(0, count(role) - 1)"
           />
-          <span>{{ role.selected > 1 ? "x" + role.selected : "" }}</span>
-          <font-awesome-icon icon="plus-circle" @click.stop="role.selected++" />
+          <span>{{ count(role) > 1 ? "x" + count(role) : "" }}</span>
+          <font-awesome-icon
+            icon="plus-circle"
+            @click.stop="selection[role.id] = count(role) + 1"
+          />
         </div>
       </li>
     </ul>
@@ -45,15 +48,10 @@
     <div class="bottom">
       <div class="button-group">
         <div
-          class="button"
-          v-if="isGardenerOrTorActive || grimoire.isMockAssignmentsAllowed"
+          class="button assign"
+          v-if="isGardenerOrTorActive || ui.isMockAssignmentsAllowed"
           @click="assignRoles"
-          :class="{
-            disabled:
-              selectedRoles !== nonTravellers ||
-              !selectedRoles ||
-              isIllegalTokenSelected,
-          }"
+          :class="{ disabled: !canAssign }"
         >
           <font-awesome-icon
             :icon="isGardenerOrTorActive ? 'theater-masks' : 'search'"
@@ -64,20 +62,15 @@
           <template v-else> Mock assignment </template>
         </div>
         <div
-          class="button"
+          class="button assign-send"
           v-if="!isGardenerOrTorActive"
           @click="assignAndSendRoles"
-          :class="{
-            disabled:
-              selectedRoles !== nonTravellers ||
-              !selectedRoles ||
-              isIllegalTokenSelected,
-          }"
+          :class="{ disabled: !canAssign }"
         >
           <font-awesome-icon icon="people-arrows" />
           Pass out {{ selectedRoles }} characters randomly
         </div>
-        <div class="button" @click="selectRandomRoles">
+        <div class="button shuffle" @click="selectRandomRoles">
           <font-awesome-icon icon="random" />
           Shuffle characters
         </div>
@@ -105,7 +98,16 @@
 import Modal from "./Modal";
 import gameJSON from "./../../counts.json";
 import Token from "./../Token";
-import { mapGetters, mapMutations, mapState } from "vuex";
+import {
+  npcsInPlay,
+  scriptRoles,
+  seatRole,
+  sendOrToast,
+  shuffled,
+  townStats,
+  useGame,
+} from "../../game";
+import { useUiStore } from "../../stores/ui";
 
 const randomElement = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
@@ -114,114 +116,123 @@ export default {
     Token,
     Modal,
   },
+  setup() {
+    const game = useGame();
+    return {
+      view: game.view,
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
+  },
   data: function () {
     return {
-      roleSelection: {},
+      // how many of each character are selected, by role id (the view is frozen)
+      selection: {},
       game: gameJSON,
       allowMultiple: false,
     };
   },
   computed: {
-    selectedRoles: function () {
+    nonTravellers() {
+      return townStats(this.view).nonTravellers;
+    },
+    /** The script's characters by team, without Travellers. */
+    roleSelection() {
+      const groups = {};
+      scriptRoles(this.view).forEach((role) => {
+        if (role.team === "traveller") return;
+        (groups[role.team] ??= []).push(role);
+      });
+      return groups;
+    },
+    /** Changes when the script does, to pick a new random selection. */
+    scriptKey() {
+      return this.view.public.script.roles.join(",");
+    },
+    selectedRoles() {
       return Object.values(this.roleSelection)
-        .map((roles) => roles.reduce((a, { selected }) => a + selected, 0))
-        .reduce((a, b) => a + b, 0);
+        .flat()
+        .reduce((a, role) => a + this.count(role), 0);
     },
-    hasSelectedSetupRoles: function () {
+    hasSelectedSetupRoles() {
       return Object.values(this.roleSelection).some((roles) =>
-        roles.some((role) => role.selected && role.setup),
+        roles.some((role) => this.count(role) && role.setup),
       );
     },
-    isGardenerOrTorActive: function () {
-      return this.npcs.some((npc) => npc.id === "gardener" || npc.id === "tor");
-    },
-    isIllegalTokenSelected: function () {
-      return Object.values(this.roleSelection).some((roles) =>
-        roles.some((role) => role.selected && this.isDisabled(role)),
+    isGardenerOrTorActive() {
+      return npcsInPlay(this.view).some(
+        (npc) => npc.id === "gardener" || npc.id === "tor",
       );
     },
-    ...mapState(["grimoire", "roles", "npcs", "modals"]),
-    ...mapState("players", ["players"]),
-    ...mapGetters({ nonTravellers: "players/nonTravellers" }),
+    isIllegalTokenSelected() {
+      return Object.values(this.roleSelection).some((roles) =>
+        roles.some((role) => this.count(role) && this.isDisabled(role)),
+      );
+    },
+    canAssign() {
+      return (
+        this.selectedRoles === this.nonTravellers &&
+        !!this.selectedRoles &&
+        !this.isIllegalTokenSelected
+      );
+    },
   },
   methods: {
+    count(role) {
+      return this.selection[role.id] || 0;
+    },
     selectRandomRoles() {
-      this.roleSelection = {};
-      this.roles.forEach((role) => {
-        if (!this.roleSelection[role.team]) {
-          this.roleSelection[role.team] = [];
-        }
-        this.roleSelection[role.team].push(role);
-        role.selected = 0;
-      });
-      delete this.roleSelection["traveller"];
+      const selection = {};
       const playerCount = Math.max(5, this.nonTravellers);
       const composition = this.game[playerCount - 5];
       Object.keys(composition).forEach((team) => {
         for (let x = 0; x < composition[team]; x++) {
-          if (this.roleSelection[team]) {
-            const available = this.roleSelection[team].filter(
-              (role) => !role.selected,
-            );
-            if (available.length) {
-              randomElement(available).selected = 1;
-            }
+          const available = (this.roleSelection[team] ?? []).filter(
+            (role) => !selection[role.id],
+          );
+          if (available.length) {
+            selection[randomElement(available).id] = 1;
           }
         }
       });
+      this.selection = selection;
     },
-    assignRoles() {
-      if (
-        this.selectedRoles !== this.nonTravellers ||
-        !this.selectedRoles ||
-        this.isIllegalTokenSelected
-      ) {
-        return;
-      }
-      // generate list of selected roles and randomize it
-      const roles = Object.values(this.roleSelection)
-        .map((roles) =>
-          roles
-            // duplicate roles selected more than once and filter unselected
-            .reduce((a, r) => [...a, ...Array(r.selected).fill(r)], []),
-        )
-        // flatten into a single array
-        .reduce((a, b) => [...a, ...b], [])
-        .map((a) => [Math.random(), a])
-        .sort((a, b) => a[0] - b[0])
-        .map((a) => a[1]);
-      this.players.forEach((player) => {
-        if (player.role.team !== "traveller" && roles.length) {
-          const value = roles.pop();
-          this.$store.commit("players/update", {
-            player,
-            property: "role",
-            value,
-          });
+    /** Shuffle the selected characters in the browser and give one to each non-Traveller seat. */
+    async assignRoles() {
+      if (!this.canAssign) return false;
+      const bag = shuffled(
+        Object.values(this.roleSelection)
+          .flat()
+          // a character selected more than once goes in the bag that many times
+          .flatMap((role) => Array(this.count(role)).fill(role.id)),
+      );
+      const roles = {};
+      this.view.public.seats.forEach((seat) => {
+        if (
+          seatRole(this.view, seat)?.role.team !== "traveller" &&
+          bag.length
+        ) {
+          roles[seat] = bag.pop();
         }
       });
-      this.$store.commit("toggleModal", "roles");
+      if (!(await this.send({ type: "assignRoles", roles }))) return false;
+      this.ui.toggleModal("roles");
+      return true;
     },
     async assignAndSendRoles() {
-      if (
-        this.selectedRoles !== this.nonTravellers ||
-        !this.selectedRoles ||
-        this.isIllegalTokenSelected
-      ) {
-        return;
-      }
-      const popup = this.players.some((player) => !player.connected)
+      if (!this.canAssign) return;
+      const { seats, seatsById } = this.view.public;
+      const popup = seats.some((seat) => !seatsById[seat].occupant)
         ? "WARNING: Some players have not yet taken their seats. Are you sure you want to assign and distribute characters?"
         : "Do you want to assign and distribute characters to all players?";
       if (!(await this.$dialog.confirm(popup))) return;
-      this.assignRoles();
+      if (!(await this.assignRoles())) return;
+      if (!(await this.send({ type: "sendCharacters" }))) return;
+      // GAP: highlight (Player.vue still reads session.isRolesDistributed; no UI field yet)
       this.$store.commit("session/distributeRoles", true);
-      setTimeout(
-        (() => {
-          this.$store.commit("session/distributeRoles", false);
-        }).bind(this),
-        2000,
-      );
+      setTimeout(() => {
+        this.$store.commit("session/distributeRoles", false);
+      }, 2000);
     },
     isDisabled(role) {
       return (
@@ -232,15 +243,15 @@ export default {
         )
       );
     },
-    ...mapMutations(["toggleModal"]),
   },
   mounted: function () {
-    if (!Object.keys(this.roleSelection).length) {
-      this.selectRandomRoles();
-    }
+    this.selectRandomRoles();
   },
   watch: {
-    roles() {
+    scriptKey() {
+      this.selectRandomRoles();
+    },
+    nonTravellers() {
       this.selectRandomRoles();
     },
   },

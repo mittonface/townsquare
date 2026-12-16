@@ -1,8 +1,8 @@
 <template>
   <Modal
     class="editions"
-    :show="modals.edition"
-    @close="toggleModal('edition')"
+    :show="ui.modals.edition"
+    @close="ui.toggleModal('edition')"
   >
     <div v-if="!isCustom">
       <h3>Select an edition:</h3>
@@ -57,14 +57,14 @@
         <li
           v-for="(script, index) in customs.teensyville"
           :key="index"
-          @click="parseRoles(script)"
+          @click="loadCustom(script)"
         >
           {{ script[0].name + " by " + script[0].author + " (Teensyville)" }}
         </li>
         <li
           v-for="(script, index) in customs.standard"
           :key="index + customs.teensyville.length"
-          @click="parseRoles(script)"
+          @click="loadCustom(script)"
         >
           {{ script[0].name + " by " + script[0].author }}
         </li>
@@ -97,13 +97,21 @@
 import cssUrl from "../../utils/cssUrl";
 import customsJSON from "../../customs";
 import editionJSON from "../../../engine/reference/editions.json";
-import { mapMutations, mapState } from "vuex";
 import { editionUrl } from "../../utils/assets";
+import { sendOrToast, splitScript, useGame } from "../../game";
+import { useUiStore } from "../../stores/ui";
 import Modal from "./Modal";
 
 export default {
   components: {
     Modal,
+  },
+  setup() {
+    const game = useGame();
+    return {
+      ui: useUiStore(),
+      send: (command) => sendOrToast(game, command),
+    };
   },
   data: function () {
     return {
@@ -112,7 +120,6 @@ export default {
       isCustom: false,
     };
   },
-  computed: mapState(["roles", "modals", "edition"]),
   methods: {
     cssUrl,
     editionUrl,
@@ -126,7 +133,7 @@ export default {
         reader.addEventListener("load", () => {
           try {
             const roles = JSON.parse(reader.result);
-            this.parseRoles(roles);
+            this.loadCustom(roles);
           } catch (e) {
             console.log(e);
             this.$dialog.alert("Error reading custom script: " + e.message);
@@ -154,55 +161,38 @@ export default {
           );
         }
         const script = await res.json();
-        this.parseRoles(script);
+        await this.loadCustom(script);
       } catch (e) {
         console.log(e);
         this.$dialog.alert("Error loading custom script: " + e.message);
       }
     },
     async readFromClipboard() {
-      const text = await navigator.clipboard.readText();
       try {
+        const text = await navigator.clipboard.readText();
         const roles = JSON.parse(text);
-        this.parseRoles(roles);
+        await this.loadCustom(roles);
       } catch (e) {
         console.log(e);
         this.$dialog.alert("Error reading custom script: " + e.message);
       }
     },
-    loadOfficial(edition) {
-      this.$store.commit("setNpcs", {});
-      this.$store.commit("setEdition", edition);
+    async loadOfficial(edition) {
+      // setEdition also clears the Fabled and Loric in play
+      await this.send({ type: "setEdition", editionId: edition.id });
     },
-    parseRoles(roles) {
-      if (!roles || !roles.length) return;
-      roles = roles.map((role) =>
-        typeof role === "string" ? { id: role } : role,
-      );
-      const metaIndex = roles.findIndex(({ id }) => id === "_meta");
-      let meta = {};
-      if (metaIndex > -1) {
-        meta = roles.splice(metaIndex, 1).pop();
+    /** Hand the script to the engine, which cleans and validates it. */
+    async loadCustom(raw) {
+      const script = splitScript(raw);
+      if (!script) {
+        this.$dialog.alert("Error reading custom script: it isn't a list");
+        return;
       }
-      if (meta.firstNight) {
-        meta.firstNight = meta.firstNight.map((id) =>
-          this.$store.getters.clean(id),
-        );
+      if (!script.roles.length) return;
+      if (await this.send({ type: "loadScript", ...script })) {
+        this.isCustom = false;
       }
-      if (meta.otherNight) {
-        meta.otherNight = meta.otherNight.map((id) =>
-          this.$store.getters.clean(id),
-        );
-      }
-      this.$store.commit("setNpcs", []);
-      this.$store.commit("setCustomRoles", roles);
-      this.$store.commit(
-        "setEdition",
-        Object.assign({}, meta, { id: "custom" }),
-      );
-      this.isCustom = false;
     },
-    ...mapMutations(["toggleModal"]),
   },
 };
 </script>
