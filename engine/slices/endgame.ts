@@ -12,12 +12,12 @@ export const endgameSlice: Slice<EndgameCommand> = {
     },
   },
 
-  // A new game with the same members, seats, occupants and script. Notebooks
+  // A new game with the same members, seats, occupants, script and Fabled/Loric. Notebooks
   // are the players' own, so they stay.
   resetGame: {
     allowed: storyteller,
     apply({ draft }) {
-      const fresh = createGame(draft.public.script.editionId);
+      const fresh = createGame();
       draft.grimoire = fresh.grimoire;
       draft.told = fresh.told;
       draft.ballots = fresh.ballots;

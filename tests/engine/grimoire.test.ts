@@ -3,6 +3,22 @@ import { apply, view } from "../../engine/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
 
 describe("grimoire", () => {
+  it("assignRoles sets and clears the public Traveller role", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), {
+      type: "assignRoles",
+      roles: { s1: "bureaucrat", s2: "imp" },
+    });
+    expect(s.public.seatsById.s1.travellerRole).toBe("bureaucrat");
+    expect(s.public.seatsById.s2.travellerRole).toBeNull();
+    s = must(s, as("st"), {
+      type: "assignRoles",
+      roles: { s1: "chef" },
+    });
+    expect(s.public.seatsById.s1.travellerRole).toBeNull();
+    expect(s.grimoire.roles.s1.roleId).toBe("chef");
+  });
+
   it("sets alignment only where there is a role", () => {
     let s = seatedGame();
     expect(

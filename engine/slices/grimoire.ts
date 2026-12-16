@@ -1,6 +1,25 @@
 import { reject, requireSeat, storyteller, type Slice } from "../core.ts";
 import { isTraveller } from "../scripts.ts";
-import type { Alignment, Reminder, RoleId, SeatId } from "../types.ts";
+import type {
+  Alignment,
+  GameState,
+  Reminder,
+  RoleId,
+  SeatId,
+} from "../types.ts";
+
+/** Gives a seat a role (or none) and keeps its public Traveller role in step. */
+function setRole(draft: GameState, seat: SeatId, roleId: RoleId | null) {
+  if (roleId === null) delete draft.grimoire.roles[seat];
+  else draft.grimoire.roles[seat] = { roleId, alignment: 0 };
+  // Travellers are public
+  draft.public.seatsById[seat].travellerRole = isTraveller(
+    draft.public.script,
+    roleId,
+  )
+    ? roleId
+    : null;
+}
 
 /** The storyteller's grimoire: characters and reminders. */
 export type GrimoireCommand =
@@ -24,10 +43,7 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat, roleId } }) {
       requireSeat(draft, seat);
-      // TODO(engine step 1, item 3): with reference data in the engine,
-      // Travellers also update the public `travellerRole`.
-      if (roleId === null) delete draft.grimoire.roles[seat];
-      else draft.grimoire.roles[seat] = { roleId, alignment: 0 };
+      setRole(draft, seat, roleId);
     },
   },
 
@@ -105,7 +121,7 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
         if (typeof roleId !== "string" || !roleId) reject("invalid role");
       }
       for (const [seat, roleId] of entries) {
-        draft.grimoire.roles[seat] = { roleId, alignment: 0 };
+        setRole(draft, seat, roleId);
       }
     },
   },

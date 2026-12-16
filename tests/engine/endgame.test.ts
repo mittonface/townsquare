@@ -43,4 +43,26 @@ describe("resetGame", () => {
     expect(s.notebooks).toEqual(before.notebooks);
     expect(view(s, "p2").grimoire).toBeNull();
   });
+
+  it("keeps a custom script and its Fabled/Loric", () => {
+    let s = must(seatedGame(), as("st"), {
+      type: "loadScript",
+      roles: ["washerwoman", "imp", "bureaucrat"],
+      meta: { name: "Mine" },
+    });
+    s = must(s, as("st"), { type: "addNpc", roleId: "sentinel" });
+    s = must(s, as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "bureaucrat",
+    });
+    const before = s;
+    s = must(s, as("st"), { type: "resetGame" });
+    expect(s.public.script).toEqual(before.public.script);
+    expect(s.public.script.customRoles).toEqual(
+      before.public.script.customRoles,
+    );
+    expect(s.public.npcs).toEqual(["sentinel"]);
+    expect(s.public.seatsById.s1.travellerRole).toBeNull();
+  });
 });
