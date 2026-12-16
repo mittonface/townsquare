@@ -2,6 +2,9 @@
 
 - **Status:** Accepted (2026-12-16). Supersedes the earlier "storyteller's browser owns the game"
   version of this ADR. The ECS/Fargate deployment detail is pending the validation spike.
+- **Revised 2026-12-16 after the voice spike (#94):** §6 now enforces privacy with the
+  publisher's track permissions instead of server-controlled subscriptions, which LiveKit
+  doesn't support. See [the spike results](../../spikes/livekit/RESULTS.md).
 - **Date:** 2026-12-16
 - **Related:** #38 (voice/video epic), #1, #3, #18, #20, #21, #23, #36
 
@@ -53,7 +56,7 @@ flowchart LR
   E -- "filtered view" --> P
   E -- "filtered view" --> S
   CP <--> DB
-  CP -- "tokens, subscriptions" --> LK
+  CP -- "tokens, allow lists" --> LK
   LK -- webhooks --> CP
   ST <-- audio --> LK
   P <-- audio --> LK
@@ -163,28 +166,45 @@ Alongside the engine, the server owns:
 | Conversations | n/a | Engine state: where each person currently "is", invites and join requests |
 | Media access | n/a | Mints LiveKit tokens; decides who hears whom |
 
-### 6. Voice runs on a LiveKit media server (SFU), with the control plane enforcing who hears whom
+### 6. Voice runs on a LiveKit media server (SFU), with the speaker's permissions deciding who hears whom
 
 - **SFU, not peer-to-peer mesh.** With up to about 20 players plus the ST, a mesh means each
   client uploads to every other client. A media server (SFU) means one upload per client.
   LiveKit is open source, self-hostable, has a JS client SDK, and includes a TURN relay.
 - **One LiveKit room per session.** Tokens are minted by the control plane with
-  `canPublish: true` (microphone only) and **`canSubscribe: false`**. No client can choose what it
-  hears.
-- **The control plane subscribes people.** It uses LiveKit's `UpdateSubscriptions` server API,
-  which as room admin can subscribe a participant even when their token can't subscribe. When
-  anyone moves between conversations, the control plane recalculates "who hears whom" and applies
-  the difference. LiveKit webhooks (`participant_joined`, `track_published`) tell it about new
-  tracks, e.g. after a reconnect.
+  `canPublish: true` (microphone only), `canPublishData: false` and **`canSubscribe: true`**.
+- **Privacy is enforced on the publisher's side.** The control plane works out "who hears whom"
+  and sends each client its **allow list**: the people who may hear *its* tracks. The client
+  applies it with `setTrackSubscriptionPermissions(false, allowList)` **before it publishes**, so
+  there is no moment when everyone can subscribe, and again on every change. **LiveKit enforces
+  those permissions on the server**: a modified listener that calls `setSubscribed(true)` or
+  sends a raw subscribe for a track it isn't allowed gets nothing.
+- **Listeners auto-subscribe** to whatever they are allowed. The server's `UpdateSubscriptions`
+  (`applySubscriptions`) is an optional backstop that unsubscribes a departing listener.
+- **Trust model.** Privacy depends on the *speaker's* client being unmodified. A modified
+  speaker can widen its own allow list, which only exposes its own voice. Revoking a listener
+  relies on the other speakers' clients applying the new list, and those are the people whose
+  privacy is at stake. A slow or offline client fails open for its own voice only.
 - **Location model.** Each person is in exactly **one** conversation at a time: the town square
   or one private conversation. You hear only the people in the same conversation, like stepping
   away to whisper in person. It's simple to explain and to enforce, and moving doesn't require
-  reconnecting the media connection.
-- **Spectators** get tokens with `canPublish: false` and LiveKit's **`hidden: true`** grant, so
-  they don't appear in the room's participant list for anyone. The control plane never sends
-  spectator presence to players. Spectators are subscribed like any other listener in their
-  current conversation.
-- **Video later** is the same model: camera tracks follow the same subscriptions.
+  reconnecting the media connection. A move took **171 ms p50 and 177 ms p95** to become audible
+  (one message per affected speaker, no reconnect).
+- **Spectators** get tokens with `canPublish: false`, `canSubscribe: true` and LiveKit's
+  **`hidden: true`** grant, with an opaque per-session identity. No player's client receives an
+  event or signalling frame naming them. They are subscribed like any other listener, which
+  means they must appear in the speakers' allow lists (see the spectator rule in §7).
+- **Video later** is the same model: camera tracks follow the same permissions.
+
+**Rejected: server-controlled subscriptions.** The original design gave tokens
+`canSubscribe: false` and had the control plane subscribe people with `UpdateSubscriptions`. In
+LiveKit 1.14.1 a participant without `canSubscribe` can't have *any* subscription, including the
+server's own: the calls return 200 and nothing happens. Granting `canSubscribe` later also applies
+the client's queued self-subscriptions, so an eavesdropper heard a whisper.
+
+**Rejected: one room per conversation.** Moves need a full reconnect (`MoveParticipant` is
+LiveKit Cloud only), and the 10-minute refresh token let a removed participant rejoin the room
+and hear a whisper.
 
 ### 7. Conversation rules
 
@@ -200,8 +220,12 @@ Decided on 2026-12-16. The control plane enforces all of these; clients only dis
 | Nightfall | Player-only conversations end when night starts, and their members return to the town square. Conversations that include the storyteller continue. |
 | Dead players | Exactly the same conversation abilities as living players. |
 | Visibility | Players can see every private conversation and who is in it, so they can request to join. |
-| Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are **listen-only and can never be heard by players**: their token has no publish permission. **Players are never told** a spectator is present. |
+| Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are **listen-only and can never be heard by players**: their token has no publish permission. They are **never shown to players in the app; their presence may be inferable from network traffic** (accepted 2026-12-16, below). |
 | Spectator oversight | The **storyteller sees every spectator and which conversation they are in**. There is no admission gate: Blood on the Clocktower is a trust-based game, and the storyteller can remove a spectator they don't recognise. |
+
+**Accepted leak.** To let a spectator listen, speakers' allow lists must include them, so a player
+inspecting their own browser could infer that an unnamed listener is permitted. Players never learn
+*who*, and this is a trust-based game, so we accept it.
 
 Implications for the control plane:
 - Conversations are part of the engine state: an id, a member list, pending invites and join
@@ -211,7 +235,8 @@ Implications for the control plane:
 - Storytellers additionally receive the spectator list and each spectator's location, and can
   remove a spectator.
 - The control plane rejects disallowed actions server-side, e.g. a player starting a conversation
-  at night or a spectator publishing audio. A modified client can't bypass the rules.
+  at night. LiveKit rejects a spectator publishing audio. A modified client can't bypass the
+  rules, except that it can expose its own voice (§6).
 
 ### 8. Deployment on ECS
 
@@ -224,7 +249,9 @@ Implications for the control plane:
   load balancers handle badly:
   - Signalling (TCP 7880) goes behind the ALB with TLS.
   - Media uses LiveKit's **single UDP port** mode (7882) plus TCP fallback (7881), on a task with
-    a **public IP**, with `use_external_ip: true`.
+    a **public IP**. LiveKit must be told the external IP to advertise (`--node-ip`, or
+    `use_external_ip: true`). The spike showed this works, and that TCP fallback works when UDP
+    is blocked (515 ms vs 331 ms to first audio).
   - **TURN over TLS on 443** gets its own hostname and certificate, for players on restrictive
     networks.
   - Fargate only supports `awsvpc` networking (no host networking). If single-port media on
@@ -239,8 +266,8 @@ Implications for the control plane:
   which fixes the seat-wipe bug by design.
 - Co-storytellers work without syncing grimoires, and their edits are applied in order by the
   server.
-- Votes, whisper privacy and visibility are enforced by the server, not by trusting browsers
-  (#1, #3, #18 are fixed by design).
+- Votes and visibility are enforced by the server, not by trusting browsers (#1, #3, #18 are
+  fixed by design). Whisper privacy is enforced by LiveKit using each speaker's permissions.
 - Visibility uses separate partitions (notebooks are no longer encrypted; see ADR 0002), so leaks
   need a deliberate mistake rather than a missed field.
 - The engine is pure and shared, so it is the most testable part of the system, and the offline
@@ -255,6 +282,9 @@ Implications for the control plane:
   LiveKit task.
 - A lost notebook key means a player's notes can't be recovered. That's the intended trade-off
   for privacy. *Superseded by ADR 0002: no notebook key exists.*
+- **Voice trust model:** whisper privacy depends on the speaker's client being unmodified, and a
+  hidden spectator's presence may be inferable from network traffic. Both are accepted for a
+  trust-based game.
 - Claiming the storyteller role mid-game reveals the whole grimoire to the claimer. This is
   accepted as a trust-based trade-off: it only becomes possible after every storyteller has been
   gone past the grace period, and everyone is told who claimed it.
@@ -272,24 +302,28 @@ Each step ships on its own:
 
 ## Open questions
 
-All product questions were resolved on 2026-12-16. Still to do: run the validation spike below
-before committing to Fargate.
+All product questions were resolved on 2026-12-16. Still to do: validate Fargate networking
+(item 1 below) before committing to it.
 
 ## Validation plan (spike before committing)
 
-1. LiveKit on Fargate with a single UDP port and a public IP: 3 browsers on different networks
-   connect, including one through TURN/TLS on 443.
-2. Check `UpdateSubscriptions` with `canSubscribe: false`: a modified client cannot subscribe to a
-   track the server didn't grant.
-3. Check that a `hidden: true` spectator is absent from other clients' participant lists and room
-   events, including from a modified client inspecting raw signalling, and that a spectator token
-   cannot publish audio.
-4. Measure how long a conversation move takes to become audible (target under 500 ms).
+Items 2–4 ran in the spike (LiveKit 1.14.1, localhost): see
+[`spikes/livekit/RESULTS.md`](../../spikes/livekit/RESULTS.md).
+
+1. **Open.** LiveKit on Fargate with a single UDP port, a public IP and `--node-ip`: 3 browsers on
+   different networks connect, including one through TURN/TLS on 443 (untested so far).
+2. **Done, design changed.** `canSubscribe: false` blocks `UpdateSubscriptions` too, so it can't
+   be used. Publisher-side allow lists passed: a modified listener can't subscribe to a track it
+   wasn't allowed.
+3. **Done.** A `hidden: true` spectator is absent from players' participant lists, room events
+   and raw signalling, and can't publish. A spectator must be in allow lists to listen, so
+   its presence may be inferable (accepted).
+4. **Done.** Moves take 171 ms p50 and 177 ms p95 to become audible (target under 500 ms).
 5. If (1) fails, repeat on the EC2 launch type with host networking.
 
 ## References
 
-- [LiveKit Room service API: `UpdateSubscriptions`, admin subscribe without `canSubscribe`](https://docs.livekit.io/reference/other/roomservice-api/)
+- [LiveKit Room service API: `UpdateSubscriptions`](https://docs.livekit.io/reference/other/roomservice-api/)
 - [LiveKit self-hosting: ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
 - [LiveKit self-hosting: deployment (TLS termination, TURN)](https://docs.livekit.io/transport/self-hosting/deployment/)
 - [LiveKit: subscribing to tracks](https://docs.livekit.io/transport/media/subscribe/)
