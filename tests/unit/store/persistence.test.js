@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createTestStore } from "../../helpers/store";
-import persistence from "@/store/persistence";
+import persistence, { restoreJSON } from "@/store/persistence";
 
 const storeFromStorage = () => createTestStore({ plugins: [persistence] });
 
@@ -200,7 +200,6 @@ describe("persistence write-back", () => {
 });
 
 describe("restoreJSON", () => {
-  const { restoreJSON } = persistence;
   const quiet = () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});

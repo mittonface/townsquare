@@ -48,8 +48,9 @@ $ npm install
 $ npm run fetch-assets   # downloads character icons (needed once)
 ```
 
-The development server can be started with `npm run serve`. It connects live sessions to the
-production server at `wss://clocktower.live:8001/`.
+The development server (Vite) can be started with `npm run dev` (or `npm run serve`, which also
+re-fetches the icons). It connects live sessions to the production server at
+`wss://clocktower.live:8001/`.
 
 ### Running the live session server locally
 
@@ -58,12 +59,12 @@ WebSocket server and point the app at it, in two terminals:
 
 ``` bash
 $ npm run dev:server     # ws://localhost:8001, NODE_ENV=development
-$ npm run serve:local    # app with VUE_APP_WS_URL=ws://localhost:8001/
+$ npm run serve:local    # app with VITE_WS_URL=ws://localhost:8001/
 ```
 
 Open the app in two browser profiles (or a normal and a private window) to play as storyteller and
 player at the same time. The server's `PORT` can be changed in development; if you do, set
-`VUE_APP_WS_URL` to match.
+`VITE_WS_URL` to match.
 
 ### Tests
 
@@ -73,18 +74,15 @@ See [`tests/README.md`](tests/README.md). In short: `npm test` for unit, data an
 ### Deploying to GitHub pages or with a non-root path
 
 Deploying a forked version to GitHub Pages or running your local
-development copy in a sub-path (instead of the web root) will require you to modify
-the `vue.config.js` and configure the path at which the website will be served, as well
-as removing the CNAME file and updating the GitHub pages configuration. Otherwise, your fork
+development copy in a sub-path (instead of the web root) requires building with that path as the
+base, removing the CNAME file, and updating the GitHub Pages configuration. Otherwise, your fork
 will think it should be served at clocktower.live instead of \<user\>.github.io/townsquare/.
 
-For example, deploying your forked `townsquare` project to GitHub pages would need the following
-`vue.config.js` changes: 
-```js
-module.exports = {
-  publicPath: process.env.NODE_ENV === "production" ? "/townsquare/" : "/"
-};
+For example, to deploy your forked `townsquare` project to GitHub Pages:
+```bash
+npx vite build --base /townsquare/
 ```
+or set `base: "/townsquare/"` in `vite.config.mjs`.
 
 ### Committing Changes
 
@@ -93,11 +91,14 @@ Commit messages should be verbose enough to allow someone else to follow your ch
 ### Commonly used NPM scripts
 
 ``` bash
-# watch and auto re-build dist/
-$ npm run serve
+# dev server with hot reload (http://localhost:8080)
+$ npm run dev
 
-# build all dist files, including npm packages
+# production build into dist/ (fetches icons first)
 $ npm run build
+
+# serve the production build locally
+$ npm run preview
 
 # run linting scripts
 $ npm run lint

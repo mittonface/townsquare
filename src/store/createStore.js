@@ -1,5 +1,6 @@
 import Vue from "vue";
 import Vuex from "vuex";
+import { iconUrl } from "../utils/assets";
 import players from "./modules/players";
 import session from "./modules/session";
 import editionJSON from "../editions.json";
@@ -220,19 +221,17 @@ export const createStore = ({ plugins = [] } = {}) =>
                   : alignmentIndex === 2
                     ? "_e"
                     : "";
-          return require(
-            "../assets/icons/" +
-              (useUnofficialArt
-                ? "unofficial/" +
-                  (alignmentIndex > 0 ? "Alternate/" : "") +
-                  (role.imageAlt || role.id) +
-                  (role.team === "traveller" ? alignment : "")
-                : "official/" +
-                  (role.imageAlt ? "generic" : role.edition) +
-                  "/" +
-                  (role.imageAlt || role.id) +
-                  alignment) +
-              ".webp",
+          return iconUrl(
+            (useUnofficialArt
+              ? "unofficial/" +
+                (alignmentIndex > 0 ? "Alternate/" : "") +
+                (role.imageAlt || role.id) +
+                (role.team === "traveller" ? alignment : "")
+              : "official/" +
+                (role.imageAlt ? "generic" : role.edition) +
+                "/" +
+                (role.imageAlt || role.id) +
+                alignment) + ".webp",
           );
         },
       clean: () => (id) => clean(id),

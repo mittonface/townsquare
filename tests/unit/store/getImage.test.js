@@ -3,10 +3,10 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createTestStore } from "../../helpers/store";
 
-// getImage calls webpack's require() on an asset path. Under Vitest the
-// module runner's require resolves the .webp file and returns its absolute
-// path (and throws if the file is missing), so we assert on the path suffix.
-// This also checks the selected icon actually exists in src/assets/icons.
+// getImage looks the icon up in an import.meta.glob of src/assets/icons. Under
+// Vitest the URL is the file's dev path (/src/assets/icons/...), so we assert
+// on the path suffix. A missing icon returns undefined and fails the
+// assertion, so this also checks the selected icon exists.
 
 const ICONS = "/src/assets/icons/";
 

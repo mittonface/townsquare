@@ -29,23 +29,6 @@ async function openPerson(browser, hash = "") {
   });
   // keep tests hermetic: only talk to localhost (no analytics, web fonts, ...)
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
-  // Cut the webpack-dev-server live-reload socket: a rebuild (e.g. someone
-  // editing src during a run) must not reload pages mid-test.
-  await context.routeWebSocket(
-    // (game channels are always /<channel>/<player>, never just /ws)
-    (url) => url.pathname === "/ws",
-    (ws) => ws.close(),
-  );
-  // The dev server's error/warning overlay would cover the app and swallow
-  // clicks; tests assert on the app itself, so keep it out of the way.
-  await context.addInitScript(() => {
-    const style = document.createElement("style");
-    style.textContent =
-      "#webpack-dev-server-client-overlay { display: none !important; }";
-    document.addEventListener("DOMContentLoaded", () =>
-      document.head.appendChild(style),
-    );
-  });
   const page = await context.newPage();
   page.dialogAnswers = [];
   page.on("dialog", async (dialog) => {

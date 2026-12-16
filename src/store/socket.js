@@ -1,7 +1,9 @@
+import rolesNotifySound from "../assets/sounds/roles-notify.mp3";
+
 class LiveSession {
   constructor(store) {
-    // set VUE_APP_WS_URL=ws://localhost:8001/ to use a local server (NODE_ENV=development)
-    this._wss = process.env.VUE_APP_WS_URL || "wss://clocktower.live:8001/";
+    // set VITE_WS_URL=ws://localhost:8001/ to use a local server (NODE_ENV=development)
+    this._wss = import.meta.env.VITE_WS_URL || "wss://clocktower.live:8001/";
     this._socket = null;
     this._isSpectator = true;
     this._gamestate = [];
@@ -11,7 +13,7 @@ class LiveSession {
     this._reconnectTimer = null;
     this._players = {}; // map of players connected to a session
     this._pings = {}; // map of player IDs to ping
-    this._notify = new Audio(require("../assets/sounds/roles-notify.mp3"));
+    this._notify = new Audio(rolesNotifySound);
     // reconnect to previous session
     if (this._store.state.session.sessionId) {
       // resuming a session after a page reload: keep seat claims

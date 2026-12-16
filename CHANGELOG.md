@@ -1,9 +1,10 @@
 # Release Notes
 
 ### Unreleased
+- Switched the build from Vue CLI (webpack) to Vite; the dev server starts in about a second and production builds take about a second
 - Added automated tests: Vitest unit, data and WebSocket server tests, plus Playwright multiplayer tests
 - Added a CI workflow that runs lint and all tests on PRs and posts a summary comment
-- The WebSocket URL (`VUE_APP_WS_URL`) and server port (`PORT`) can now be set through environment variables
+- The WebSocket URL (`VITE_WS_URL`) and server port (`PORT`) can now be set through environment variables
 - Added `npm run dev:server` and `npm run serve:local` for running live sessions fully locally
 - Fixed the storyteller's player count being one too high after a player claimed a seat
 - Fixed seats still showing as occupied after their player left the session

@@ -2,10 +2,13 @@ module.exports = {
   root: true,
   env: {
     node: true,
+    browser: true,
+    es2022: true,
   },
   extends: ["plugin:vue/essential", "eslint:recommended", "@vue/prettier"],
   parserOptions: {
-    ecmaVersion: 2020,
+    ecmaVersion: 2022,
+    sourceType: "module",
   },
   rules: {
     "no-console": process.env.NODE_ENV === "production" ? "warn" : "off",
