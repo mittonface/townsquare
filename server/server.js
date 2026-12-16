@@ -15,10 +15,41 @@ const DEFAULTS = {
   port: 8001,
   pingInterval: 30 * 1000,
   maxPayload: 1024 * 1024,
+  rateLimit: { burst: 100, perSecond: 10 },
   shutdownTimeout: 10 * 1000,
 };
 
+/**
+ * Application close codes. The client stops on DUPLICATE_HOST and
+ * AUTH_FAILED and shows the reason; it reconnects on anything else except
+ * 1000 (a normal close).
+ */
+const CLOSE_CODES = {
+  DUPLICATE_HOST: 4001,
+  AUTH_FAILED: 4002,
+  RATE_LIMITED: 4003,
+};
+
 function noop() {}
+
+/**
+ * A token bucket: holds up to `burst` tokens and refills `perSecond` tokens
+ * per second. take() spends one token, or returns false if there is none.
+ */
+function createTokenBucket({ burst, perSecond }, now = Date.now) {
+  let tokens = burst;
+  let last = now();
+  return {
+    take() {
+      const t = now();
+      tokens = Math.min(burst, tokens + ((t - last) / 1000) * perSecond);
+      last = t;
+      if (tokens < 1) return false;
+      tokens -= 1;
+      return true;
+    },
+  };
+}
 
 /** Constant-time check of an "Authorization: Bearer <token>" header. */
 function isAuthorized(header, token) {
@@ -40,6 +71,8 @@ function isAuthorized(header, token) {
  * @param {number} [options.maxPayload=1048576] largest accepted message in
  *   bytes; bigger ones close the socket with 1009
  * @param {number} [options.pingInterval=30000] heartbeat interval in ms
+ * @param {{burst: number, perSecond: number}} [options.rateLimit] per-socket
+ *   token bucket; a socket that runs dry is closed with 4003
  * @param {{token: string}} [options.metrics] serve Prometheus metrics at
  *   /metrics to requests with "Authorization: Bearer <token>"; off if unset
  * @param {object} [options.logger] { debug, info, warn, error }, each
@@ -53,6 +86,7 @@ async function createServer(options = {}) {
     allowedOrigins,
     maxPayload,
     pingInterval,
+    rateLimit,
     shutdownTimeout,
   } = {
     ...DEFAULTS,
@@ -84,7 +118,6 @@ async function createServer(options = {}) {
   // calculate latency on heartbeat
   function heartbeat() {
     this.latency = Math.round((new Date().getTime() - this.pingStart) / 2);
-    this.counter = 0;
     this.isAlive = true;
   }
 
@@ -172,7 +205,10 @@ async function createServer(options = {}) {
       )
     ) {
       logger.info("rejected duplicate host", { channel });
-      ws.close(1000, `The channel "${ws.channel}" already has a host`);
+      ws.close(
+        CLOSE_CODES.DUPLICATE_HOST,
+        `The channel "${ws.channel}" already has a host`,
+      );
       metrics.connection_terminated_host.inc();
       return;
     }
@@ -206,14 +242,14 @@ async function createServer(options = {}) {
       }
       if (ws.playerId !== correctPlayerId) {
         logger.info("rejected player secret", { channel });
-        ws.close(1000, "Player secret failed to validate.");
+        ws.close(CLOSE_CODES.AUTH_FAILED, "Player secret failed to validate.");
         metrics.connection_terminated_player_validate.inc();
         return;
       }
     }
     ws.isAlive = true;
     ws.pingStart = new Date().getTime();
-    ws.counter = 0;
+    const bucket = createTokenBucket({ ...DEFAULTS.rateLimit, ...rateLimit });
     // join the channel
     if (!channels.has(channel)) channels.set(channel, new Set());
     channels.get(channel).add(ws);
@@ -229,15 +265,12 @@ async function createServer(options = {}) {
     ws.on("pong", heartbeat);
     // handle message
     ws.on("message", function incoming(data, isBinary) {
+      // ignore anything that arrives after we started closing the socket
+      if (ws.readyState !== WebSocket.OPEN) return;
       metrics.messages_incoming.inc();
-      // check rate limit (max 5msg/second)
-      ws.counter++;
-      if (ws.counter > (5 * pingInterval) / 1000) {
+      if (!bucket.take()) {
         logger.info("rate limited", { channel, role });
-        ws.close(
-          1000,
-          "Your app seems to be malfunctioning, please clear your browser cache.",
-        );
+        ws.close(CLOSE_CODES.RATE_LIMITED, "Too many messages");
         metrics.connection_terminated_spam.inc();
         return;
       }
@@ -394,4 +427,4 @@ async function createServer(options = {}) {
   return { port: server.address().port, close };
 }
 
-module.exports = { createServer };
+module.exports = { createServer, createTokenBucket, CLOSE_CODES };

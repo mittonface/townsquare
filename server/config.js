@@ -20,6 +20,12 @@ function list(value) {
     .filter(Boolean);
 }
 
+function definedOnly(object) {
+  return Object.fromEntries(
+    Object.entries(object).filter(([, v]) => v !== undefined),
+  );
+}
+
 /**
  * Build createServer() options from environment variables.
  * Everything has a production default, so an unconfigured server behaves
@@ -47,6 +53,14 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     allowedOrigins: list(env.ALLOWED_ORIGINS),
     maxPayload: number(env.MAX_PAYLOAD, undefined, "MAX_PAYLOAD"),
     pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
+    rateLimit: definedOnly({
+      burst: number(env.RATE_LIMIT_BURST, undefined, "RATE_LIMIT_BURST"),
+      perSecond: number(
+        env.RATE_LIMIT_PER_SECOND,
+        undefined,
+        "RATE_LIMIT_PER_SECOND",
+      ),
+    }),
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };

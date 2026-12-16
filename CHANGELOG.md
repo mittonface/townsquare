@@ -19,6 +19,7 @@
 - The server now rejects malformed session and player ids, drops malformed messages, and closes connections that send messages over 1 MiB instead of relaying them to everyone
 - The server no longer logs message contents (which included every player's secret role) or IP addresses; logs are now JSON lines with levels (`LOG_LEVEL`)
 - Fixed the server keeping every closed connection in memory until the whole session ended
+- The server's rate limit now allows short bursts (a token bucket), and a rate-limited client reconnects instead of leaving the session with an error; the server uses distinct close codes for duplicate hosts (4001), failed player secrets (4002) and rate limiting (4003)
 
 ### Version 2.22.8
 - Fixed errors when only the firstNight list is provided in the JSON

@@ -44,7 +44,10 @@ class LiveSession {
       this._socket = null;
       clearInterval(this._pingTimer);
       this._pingTimer = null;
-      if (err.code !== 1000) {
+      // 1000: we closed it; 4001: duplicate host; 4002: player secret
+      // rejected. Anything else (dropped connection, server restart, 4003
+      // rate limited) is temporary.
+      if (![1000, 4001, 4002].includes(err.code)) {
         // connection interrupted, reconnect after 3 seconds
         this._store.commit("session/setReconnecting", true);
         this._reconnectTimer = setTimeout(
