@@ -23,11 +23,14 @@
  * - Every move gives them a new one: the old id is retired where it was,
  *   and they ask for a new one, so an id can't be followed between places.
  * - A retired id (moved, removed, or no longer a spectator) stays where it
- *   was, owned by nobody, until an update in which no named member appears
- *   or disappears and no listener id is added. So a promoted spectator's
- *   id never vanishes in the update that names them, and a moved
- *   spectator's old id never vanishes in the update that gives them a new
- *   one. An update either adds ids or drops them, never both.
+ *   was, owned by nobody, until the host sends `pruneListeners` (a system
+ *   command on a timer, #161), which drops every retired id and changes
+ *   nothing else. So ids only ever appear in one update and vanish in
+ *   another: a promoted spectator's id never vanishes in the update that
+ *   names them, a moved spectator's old id never vanishes in the update
+ *   that gives them a new one, and no change in who may see a camera
+ *   (phase, camera settings) can line a vanishing id up with an appearing
+ *   one in observers' lists.
  *
  * Cameras (#129) aren't scoped like microphones:
  * - By day everyone in the game may see every camera that is on, wherever
@@ -44,7 +47,7 @@
  * Pure, like the rest of the engine.
  */
 import { locationOf } from "./state.ts";
-import type { GameState, MemberId, VoiceListener, VoiceView } from "./types.ts";
+import type { GameState, MemberId, VoiceView } from "./types.ts";
 
 /** Not a valid member id (engine/core.ts ID_PATTERN), so never one. */
 export const LISTENER_PREFIX = "listener:";
@@ -52,44 +55,34 @@ export const LISTENER_PREFIX = "listener:";
 /** A well-formed listener id: the prefix and 8 to 64 id characters. */
 export const LISTENER_PATTERN = /^listener:[A-Za-z0-9_-]{8,64}$/;
 
-/** Storytellers and players: the members everyone can name. */
-const named = (state: GameState) =>
-  Object.values(state.members)
-    .filter((m) => m.kind !== "spectator")
-    .map((m) => m.id)
-    .sort()
-    .join(",");
-
 /**
- * Keep listener ids in step with the command just applied to `draft`
- * (`before` is the state it was applied to). Ids of members who moved, left
- * or stopped being spectators are retired (owner null, kept where they
- * were). Retired ids from earlier updates are dropped, but only in a
- * *quiet* update: one that names nobody new, drops nobody named and adds no
- * listener id. Otherwise an id vanishing could be matched with what
- * appeared in the same update: a named member, or the new id a spectator
- * got after moving (seen by an observer in the other place). Mutates
- * `draft`; `apply` runs it after every command.
+ * Keep listener ids in step with the command just applied to `draft`: ids
+ * of members who moved, left or stopped being spectators are retired (owner
+ * null, kept where they were). Never drops an id: only `pruneListeners`
+ * does (`pruneRetired`), in an update of its own. Mutates `draft`; `apply`
+ * runs it after every command.
  */
-export function syncListeners(draft: GameState, before: GameState): void {
-  const had = new Set(before.voiceListeners.map((e) => e.id));
-  const added = draft.voiceListeners.some((e) => !had.has(e.id));
-  const quiet = !added && named(draft) === named(before);
-  const kept: VoiceListener[] = [];
-  for (const entry of draft.voiceListeners) {
-    // retired before this command: gone once nothing named changes
-    if (entry.member === null) {
-      if (!quiet) kept.push(entry);
-      continue;
-    }
+export function syncListeners(draft: GameState): void {
+  draft.voiceListeners = draft.voiceListeners.map((entry) => {
     const member = entry.member;
+    if (member === null) return entry;
     const stillHere =
       Object.hasOwn(draft.members, member) &&
       draft.members[member].kind === "spectator" &&
       locationOf(draft, member) === entry.at;
-    kept.push(stillHere ? entry : { ...entry, member: null });
-  }
+    return stillHere ? entry : { ...entry, member: null };
+  });
+}
+
+/**
+ * Drop every retired listener id (`pruneListeners`). False if there were
+ * none, so the host's timer changes nothing then.
+ */
+export function pruneRetired(draft: GameState): boolean {
+  const kept = draft.voiceListeners.filter((e) => e.member !== null);
+  if (kept.length === draft.voiceListeners.length) return false;
   draft.voiceListeners = kept;
+  return true;
 }
 
 const entryOf = (state: GameState, member: MemberId) =>

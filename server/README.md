@@ -204,7 +204,10 @@ the app hides voice.
 - **Listener ids** are random (`assignListener`, issued when a spectator
   without one asks for a token; everyone gets the views with it before the
   token goes out) and change with every move: the server removes the old
-  one from the room, and the client asks for a new token.
+  one from the room, and the client asks for a new token. The old id stays
+  in the lists, retired, until the server's prune timer (every minute, on
+  the minute, while a session has any) drops all retired ids with
+  `pruneListeners`, in an update of their own (#161).
 - **Removal from the room.** The server calls LiveKit's `RemoveParticipant`
   (retried once after a second, then logged) when a member's identity or
   right to speak changes (promoted, stepped down, removed from the game),

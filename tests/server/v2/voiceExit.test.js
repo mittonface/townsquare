@@ -363,3 +363,37 @@ describe("starting up", () => {
     expect(removed()).toEqual(["u1/stranger"]);
   });
 });
+
+describe("dropping retired listener ids (#161)", () => {
+  const views = (ws) => ws.sent.filter((m) => m.t === "view");
+
+  it("drops them on the host's timer, in an update of its own", async () => {
+    vi.setSystemTime(0);
+    await join("p1", "storyteller", "st");
+    const alice = await join("p1", "player", "alice");
+    const spec = await join("p1", "spectator", "watcher");
+    const old = await listenerOf(spec);
+    expect((await command(spec, { type: "enterRoom", room: "tower" })).ok).toBe(
+      true,
+    );
+    const fresh = await listenerOf(spec);
+    expect(fresh).not.toBe(old);
+    // retired but kept where it was: alice's lists still allow it
+    expect(views(alice).at(-1).view.voice.hearers).toContain(old);
+    const count = views(alice).length;
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(views(alice).length).toBe(count);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const [before, after] = views(alice).slice(-2);
+    expect(views(alice).length).toBe(count + 1);
+    expect(after.view.voice.hearers).not.toContain(old);
+    // only the retired id went: nothing else changed in that update
+    expect(after.view.voice.viewers).toEqual(
+      before.view.voice.viewers.filter((id) => id !== old),
+    );
+    expect(after.view.voice.viewers).toContain(fresh);
+    // nothing retired now: no more updates
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(views(alice).length).toBe(count + 1);
+  });
+});
