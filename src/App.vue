@@ -96,6 +96,8 @@ export const SESSION_ERRORS = {
   not_storyteller:
     "This session already has a storyteller. Join it as a player instead.",
   invalid_session: "That isn't a session name: use 1 to 10 letters or digits.",
+  session_ended:
+    "This session has ended: nobody was connected to it for a while. Host a new one to play again.",
   server_offline: OFFLINE_TEXT,
   accounts_unavailable:
     "Live games are unavailable: this server has no accounts.",

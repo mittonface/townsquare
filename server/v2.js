@@ -37,7 +37,6 @@ const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
 const CHAT_RATE_LIMITED = "slow down: too many chat messages";
 
 const SYSTEM = { kind: "system" };
-const MAX_TIMEOUT = 2 ** 31 - 1; // setTimeout's limit (about 24.8 days)
 /** How long a revoked auth session's key is remembered (see revokeSessions). */
 const REVOKED_MEMORY = 60 * 1000;
 
@@ -58,7 +57,8 @@ function memberName(displayName) {
 /**
  * @param {object} options
  * @param {import("./sessions").SessionStore} options.store
- * @param {number} options.sessionTtl ms a session survives with nobody connected
+ * @param {number} options.sessionTtl ms with nobody at all connected after
+ *   which a session closes for good (#145): see sweepSessions
  * @param {object} options.logger
  * @param {{write: (session: string, record: object) => Promise<{written: boolean}>}} [options.history]
  *   writes finished games to the database (server/history); none in memory mode
@@ -79,6 +79,8 @@ function memberName(displayName) {
  *   messages per member (all their sockets together); refused past it
  * @param {number} [options.voiceStartupGrace] ms after start during which
  *   the voice sweep and webhook remove nobody
+ * @param {number} [options.startupGrace] ms after start during which no
+ *   session closes, so clients have time to reconnect after a restart
  */
 function createHub({
   store,
@@ -93,18 +95,24 @@ function createHub({
   voiceGrace = 45 * 1000,
   voiceRetryMs = 1000,
   voiceStartupGrace = 2 * 60 * 1000,
+  startupGrace = 2 * 60 * 1000,
   chatRateLimit = CHAT_RATE_LIMIT,
 }) {
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
   let sweeping = false;
+  /** A session sweep is running (sweepSessions): likewise. */
+  let sweepingSessions = false;
   /**
-   * session id -> { id, state, version, sockets, voteTimer, expiryTimer,
-   * graceTimer, expiresAt, saving }. `version` is the store version of the
-   * last write.
+   * session id -> { id, state, version, sockets, voteTimer, graceTimer,
+   * emptySince, saving }. `version` is the store version of the last write.
    */
   const live = new Map();
   const loading = new Map();
+  /** session id -> the promise of its closing (closeSession, end) */
+  const ending = new Map();
+  /** session id -> its open sockets, joined or not */
+  const bySession = new Map();
   /** account id -> its open sockets, joined or not, in any session */
   const byAccount = new Map();
   /** auth session key -> its open sockets */
@@ -149,9 +157,9 @@ function createHub({
       version,
       sockets: new Set(),
       voteTimer: null,
-      expiryTimer: null,
       graceTimer: null,
-      expiresAt: null,
+      /** since when nobody has been connected; null while anyone is */
+      emptySince: null,
       saving: Promise.resolve(),
       recording: Promise.resolve(),
       /** member -> timer that removes them from voice (scheduleVoiceExit) */
@@ -166,6 +174,8 @@ function createHub({
   /** The live session, loading it from the store if needed; undefined if none. */
   function open(id) {
     if (live.has(id)) return Promise.resolve(live.get(id));
+    // closing now: wait, then load it only if it wasn't closed after all
+    if (ending.has(id)) return ending.get(id).then(() => open(id));
     if (!loading.has(id)) {
       const promise = store.get(id).then(
         (record) => {
@@ -174,6 +184,9 @@ function createHub({
           // saved by an older engine: fill in the fields added since
           const state = normalizeState(record.state);
           const session = newSession(id, state, record.version);
+          // stored while someone was connected (the server stopped without
+          // closing its sockets): nobody has been since this server started
+          session.emptySince = record.emptySince ?? startedAt;
           // nobody is connected to a session that was just loaded
           for (const member of Object.values(session.state.members)) {
             if (member.connected) {
@@ -188,7 +201,6 @@ function createHub({
           if (nomination?.inProgress && !nomination.paused) {
             scheduleTick(session, nomination.speedMs);
           }
-          startExpiry(session, record.expiresAt ?? now() + sessionTtl);
           logger.info("session loaded", { session: id });
           return session;
         },
@@ -206,7 +218,7 @@ function createHub({
     session.version += 1;
     const record = {
       state: session.state,
-      expiresAt: session.expiresAt,
+      emptySince: session.emptySince,
       version: session.version,
     };
     session.saving = session.saving
@@ -228,39 +240,93 @@ function createHub({
       });
   }
 
-  function startExpiry(session, at) {
-    clearTimeout(session.expiryTimer);
-    session.expiresAt = at;
-    persist(session);
-    if (closed) return;
-    session.expiryTimer = setTimeout(
-      () => expire(session),
-      Math.min(Math.max(at - now(), 0), MAX_TIMEOUT),
+  // ------------------------------------------------------ closing (#145)
+
+  /**
+   * Has nobody been connected to session `id` for `sessionTtl`, counting
+   * from `emptySince`? Never within `startupGrace` of this server's start:
+   * after a restart, clients are still reconnecting.
+   */
+  function due(id, emptySince, t = now()) {
+    if (emptySince === null || bySession.has(id)) return false;
+    if (t - startedAt < startupGrace) return false;
+    return t - emptySince >= sessionTtl;
+  }
+
+  /**
+   * End session `id` in the store (removed, its name remembered as ended)
+   * once `before` has settled, then delete its voice room. Joins wait until
+   * it is done (open). Failures are logged, and the next sweep tries again
+   * from the store.
+   */
+  function end(id, version, emptySince, before = Promise.resolve()) {
+    const done = before
+      .then(() => store.end(id, { version, at: now() }))
+      .then(
+        (ended) => {
+          if (!ended) {
+            // written since (another server task holds it): not closed
+            logger.warn("session not closed: written elsewhere", {
+              session: id,
+            });
+            return;
+          }
+          logger.info("session closed", {
+            session: id,
+            emptyMs: now() - emptySince,
+          });
+          if (voice) deleteVoiceRoom(id);
+        },
+        (error) =>
+          logger.error("closing session failed", { session: id, error }),
+      )
+      .finally(() => ending.delete(id));
+    ending.set(id, done);
+    return done;
+  }
+
+  /** Delete a closed session's LiveKit room, which disconnects anyone left. */
+  function deleteVoiceRoom(id) {
+    voice.deleteRoom(id).then(
+      (deleted) => {
+        if (deleted) logger.info("voice room deleted", { session: id });
+      },
+      (error) =>
+        logger.warn("deleting the voice room failed", { session: id, error }),
     );
-    session.expiryTimer.unref();
   }
 
-  function stopExpiry(session) {
-    clearTimeout(session.expiryTimer);
-    session.expiryTimer = null;
-    session.expiresAt = null;
-  }
-
-  function expire(session) {
-    if (session.sockets.size) return;
-    if (session.expiresAt > now()) {
-      // the TTL was longer than one setTimeout can wait
-      return startExpiry(session, session.expiresAt);
-    }
-    clearTimeout(session.voteTimer);
-    cancelGrace(session);
+  /**
+   * Close a session held here that nobody has been connected to for
+   * `sessionTtl`: out of memory at once, timers stopped, and ended in the
+   * store after its pending writes (history refers to its stored row).
+   * Game history already written stays; a game in progress records no
+   * result.
+   */
+  function closeSession(session) {
     live.delete(session.id);
-    session.saving = session.saving
-      .then(() => store.delete(session.id))
-      .catch((error) => {
-        logger.error("deleting session failed", { session: session.id, error });
-      });
-    logger.info("session expired", { session: session.id });
+    clearTimeout(session.voteTimer);
+    session.voteTimer = null;
+    cancelGrace(session);
+    for (const member of [...session.voiceExits.keys()]) {
+      cancelVoiceExit(session, member);
+    }
+    return end(
+      session.id,
+      session.version,
+      session.emptySince,
+      Promise.all([session.saving, session.recording]),
+    );
+  }
+
+  /**
+   * A socket for `session` closed: if it was the last one, nobody is
+   * connected from now on (the 10 minutes start again).
+   */
+  function markEmpty(session) {
+    if (bySession.has(session.id)) return;
+    session.emptySince = now();
+    persist(session);
   }
 
   // ------------------------------------------------------- state changes
@@ -800,8 +866,11 @@ function createHub({
     const id = ws.account.id;
     ws.joining = true;
     let session;
+    let endedAt;
     try {
       session = await open(ws.session);
+      // closed for good (#145): not a name to start a new game under
+      if (!session) endedAt = await store.endedAt(ws.session);
     } catch (error) {
       logger.error("loading session failed", { session: ws.session, error });
       ws.close(1011, "Session store unavailable");
@@ -811,6 +880,15 @@ function createHub({
     if (ws.readyState !== WebSocket.OPEN || closed) return;
 
     let created = false;
+    if (!session && endedAt !== undefined) {
+      logger.info("rejected join: session ended", { session: ws.session });
+      return fail(
+        ws,
+        ERROR_CODES.SESSION_ENDED,
+        "This session has ended.",
+        CLOSE_CODES.SESSION_ENDED,
+      );
+    }
     if (!session) {
       if (as !== "storyteller") {
         return fail(
@@ -864,7 +942,7 @@ function createHub({
     ws.memberId = id;
     session.sockets.add(ws);
     cancelVoiceExit(session, id);
-    stopExpiry(session);
+    session.emptySince = null;
     persist(session);
 
     const me = session.state.members[id];
@@ -942,6 +1020,7 @@ function createHub({
       };
       ws.sessionKey = auth.sessionKey;
       index(byAccount, ws.account.id, ws);
+      index(bySession, sessionId, ws);
       // coming back: don't take them out of voice while this joins
       const session = live.get(sessionId);
       if (session) cancelVoiceExit(session, ws.account.id);
@@ -1086,8 +1165,11 @@ function createHub({
     disconnect(ws) {
       if (ws.account) unindex(byAccount, ws.account.id, ws);
       if (ws.sessionKey) unindex(byAuthSession, ws.sessionKey, ws);
+      if (ws.session !== undefined) unindex(bySession, ws.session, ws);
       const session = live.get(ws.session);
       if (!ws.memberId || !session || !session.sockets.delete(ws)) {
+        // a socket that never joined was someone connected too
+        if (session && session.emptySince !== null) markEmpty(session);
         // a socket that never finished joining (it may have cancelled the
         // voice exit timer): start it again if they're gone
         const member = ws.account?.id;
@@ -1115,7 +1197,7 @@ function createHub({
         scheduleVoiceExit(session, ws.memberId);
       }
       logger.info("left", { session: session.id });
-      if (!session.sockets.size) startExpiry(session, now() + sessionTtl);
+      markEmpty(session);
     },
 
     /**
@@ -1162,12 +1244,46 @@ function createHub({
       }
     },
 
+    /**
+     * Close every session nobody has been connected to for `sessionTtl`
+     * (#145): those held here, and those only in the store (left behind by
+     * a restart nobody came back to; one stored while someone was
+     * connected counts from this server's start). Nothing in the first
+     * `startupGrace` after start; one sweep at a time. Resolves once the
+     * store has ended them.
+     */
+    async sweepSessions() {
+      if (closed || sweepingSessions) return;
+      if (now() - startedAt < startupGrace) return;
+      sweepingSessions = true;
+      try {
+        for (const session of [...live.values()]) {
+          if (due(session.id, session.emptySince)) closeSession(session);
+        }
+        let stored = [];
+        try {
+          stored = await store.list();
+        } catch (error) {
+          logger.error("listing sessions failed", { error });
+        }
+        for (const { id, version, emptySince } of stored) {
+          if (closed || live.has(id) || loading.has(id) || ending.has(id)) {
+            continue;
+          }
+          const since = emptySince ?? startedAt;
+          if (due(id, since)) end(id, version, since);
+        }
+        await Promise.all(ending.values());
+      } finally {
+        sweepingSessions = false;
+      }
+    },
+
     /** Stop all timers. Sessions stay in the store. */
     close() {
       closed = true;
       for (const session of live.values()) {
         clearTimeout(session.voteTimer);
-        clearTimeout(session.expiryTimer);
         cancelGrace(session);
         for (const member of [...session.voiceExits.keys()]) {
           cancelVoiceExit(session, member);

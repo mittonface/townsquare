@@ -54,7 +54,7 @@ One database, plain SQL. Ids are UUIDs (`gen_random_uuid()`), which fit the engi
 | `accounts` | `id` uuid PK, `email` (as typed), `email_normalized` **unique**, `password_hash` (argon2id PHC string), `display_name`, `created_at`, `updated_at` | Register; profile or password change |
 | `auth_sessions` | `token_hash` bytea PK (SHA-256 of the cookie token), `account_id` FK `ON DELETE CASCADE`, `created_at`, `last_seen_at`, `expires_at`, `user_agent` (truncated) | Login; `last_seen_at` at most once an hour; deleted on logout, password change (other sessions), operator reset and expiry |
 | `login_throttle` | `key` text PK (`email:<normalized>` or `ip:<addr>`), `failures`, `locked_until`, `updated_at` | Every failed login; cleared on success; swept daily |
-| `live_sessions` | `id` uuid PK, `name` text **unique** (the `/v2/<name>` path), `state` jsonb (engine `GameState`), `version` int, `expires_at` (null while anyone is connected), `updated_at` | Replaces `SessionStore`: upserted after each change, deleted on expiry |
+| `live_sessions` | `id` uuid PK, `name` text **unique** (the `/v2/<name>` path), `state` jsonb (engine `GameState`), `version` int, `empty_since` (null while anyone is connected; `expires_at` until #145), `updated_at` | Replaces `SessionStore`: upserted after each change, deleted when the session closes (its name kept in `ended_sessions` for 7 days) |
 | `games` | `id` uuid PK, `live_session_id`, `game_number`, `started_at`, `ended_at`, `winner` (`good`/`evil`), `edition_id`, `script_name`, `script` jsonb (custom definitions only), unique (`live_session_id`, `game_number`) | Once, at `endGame` (below) |
 | `game_participants` | `game_id` FK, `account_id` FK **`ON DELETE SET NULL`**, `name` (display name at the end), `kind`, `seat_id`, `seat_index`, `character`, `told_character`, `alignment` (resolved good/evil), `is_dead`, `result` (`win`/`loss`/null for storytellers and spectators) | At `endGame` |
 | `game_votes` | `game_id`, `ordinal`, `day`, `nominator` / `nominee` (participant refs), `kind` (execution/exile), `count`, `majority`, `secret`, `at` | At `endGame`, from the grimoire's vote history |
@@ -65,8 +65,9 @@ One database, plain SQL. Ids are UUIDs (`gen_random_uuid()`), which fit the engi
 implements today's `get`/`set`/`delete` with
 `INSERT … ON CONFLICT (name) DO UPDATE … WHERE live_sessions.version < EXCLUDED.version`, so a late
 write never overwrites a newer state. Writes stay serialised per session (`session.saving`); at
-20 players a write per command is a few KB and well within a small instance. An hourly sweep
-deletes rows past `expires_at`. JSONB, not columns: the engine state is versioned by the engine,
+20 players a write per command is a few KB and well within a small instance. The server's
+sweep closes sessions empty for longer than `SESSION_TTL` (#145; an hourly sweep deleted rows
+past `expires_at` before). JSONB, not columns: the engine state is versioned by the engine,
 and the server only ever loads it whole.
 
 **History is written once, at the end of a game.** A new engine command
@@ -178,7 +179,7 @@ tests, invariants), and the protocol version is bumped for the new `join`.
 a notebook only to its owner: not to storytellers, not to other players. Encryption would only
 protect notes from the server operator, at the cost of browser key handling and losing notes on
 a password reset. This **supersedes ADR 0001**'s claim that the server can't read notebooks.
-Notebooks live as long as their session (24 h once empty). The engine's unused `{ encrypted }`
+Notebooks live as long as their session (10 minutes once empty, since #145). The engine's unused `{ encrypted }`
 variant is removed, and the leak tests keep asserting that no one but the owner receives it.
 
 ### 7. Export and deletion

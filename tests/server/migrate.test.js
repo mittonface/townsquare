@@ -113,6 +113,7 @@ describeDb("the migration runner", () => {
     expect(await tables()).toEqual([
       "accounts",
       "auth_sessions",
+      "ended_sessions",
       "game_ballots",
       "game_messages",
       "game_participants",

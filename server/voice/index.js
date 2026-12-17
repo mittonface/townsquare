@@ -114,7 +114,7 @@ const isCamera = (source) =>
  * @param {string} options.url the ws(s):// URL clients connect to
  * @param {string} options.apiKey
  * @param {string} options.apiSecret
- * @param {Pick<RoomServiceClient, "removeParticipant" | "listParticipants" | "listRooms" | "updateParticipant">} [options.roomService]
+ * @param {Pick<RoomServiceClient, "removeParticipant" | "listParticipants" | "listRooms" | "updateParticipant" | "deleteRoom">} [options.roomService]
  *   injected in tests
  * @param {number} [options.ttlSeconds]
  */
@@ -182,6 +182,20 @@ function createVoice({
         return true;
       } catch (error) {
         // not in the room (or the room doesn't exist): nothing to do
+        if (notFound(error)) return false;
+        throw error;
+      }
+    },
+
+    /**
+     * Delete `room`, disconnecting everyone still in it: its session
+     * closed (#145). Resolves false if it didn't exist.
+     */
+    async deleteRoom(room) {
+      try {
+        await rooms.deleteRoom(room);
+        return true;
+      } catch (error) {
         if (notFound(error)) return false;
         throw error;
       }

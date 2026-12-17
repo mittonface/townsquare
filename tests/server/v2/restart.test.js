@@ -37,12 +37,12 @@ describeDb("restarting on Postgres", () => {
     await first.stop();
     servers.splice(servers.indexOf(first), 1);
 
-    // the stored row: every member marked disconnected, waiting to expire
+    // the stored row: every member marked disconnected, empty since the stop
     const { rows } = await db.pool.query(
-      `SELECT version, expires_at, state FROM live_sessions WHERE name = 'game'`,
+      `SELECT version, empty_since, state FROM live_sessions WHERE name = 'game'`,
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0].expires_at).toBeInstanceOf(Date);
+    expect(rows[0].empty_since).toBeInstanceOf(Date);
     expect(
       Object.values(rows[0].state.members).every((m) => !m.connected),
     ).toBe(true);
