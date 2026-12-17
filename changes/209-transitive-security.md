@@ -1,1 +1,0 @@
-- Development: removed two unused dev dependencies (copyfiles, rimraf) and updated or pinned the tools' nested dependencies (lodash, minimatch, brace-expansion, picomatch, flatted, postcss-selector-parser, glob) past their published security fixes. No change for players (#209)

@@ -1,1 +1,0 @@
-- Icons now come from Font Awesome 7 (was 5), so some look a little different (the settings gear, the hands, the menu tabs and others are redrawn); they keep their sizes and places (#207)
