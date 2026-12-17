@@ -107,6 +107,12 @@ jobs:
       vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # The apply role trusts only the production environment, so this job
+    # runs in it. If required reviewers are ever turned on for production,
+    # every recheck waits for an approval, and a database idle for 7 days is
+    # started by AWS and stays up until someone approves (#174). Before
+    # adding reviewers, give this job a role of its own that trusts the
+    # repository's main branch and may only stop the database.
     environment: production
     permissions:
       contents: read
@@ -118,7 +124,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -173,7 +179,7 @@ jobs:
     timeout-minutes: 115
     environment:
       name: production
-      url: https://play.ottawaplaysbotc.com
+      url: ${{ vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
     permissions:
       contents: read
       id-token: write # OIDC token for the apply role
@@ -190,12 +196,12 @@ jobs:
 
       - uses: ./.github/actions/setup-terraform-cache
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}

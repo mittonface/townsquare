@@ -22,6 +22,11 @@
 #   voice-smoke  with smoke on, voice (LiveKit running) and the SMOKE_EMAIL /
 #              SMOKE_PASSWORD secrets: log in, get a voice token, join
 #              LiveKit's signalling (.github/scripts/voice-smoke.mjs).
+#   health     whenever power is on, smoke or not: the site's /healthz and
+#              the accounts API answer once server and app are deployed.
+#
+# The site's address is the SITE_URL repository variable (default
+# https://play.ottawaplaysbotc.com, infra/variables.tf `domain`).
 #
 # server and app run only once the site exists (site_enabled = true in
 # infra/terraform.tfvars), and use the main stack's narrow deploy role, not the apply
@@ -75,7 +80,7 @@ jobs:
     timeout-minutes: 110
     environment:
       name: production
-      url: https://play.ottawaplaysbotc.com
+      url: ${{ vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
     permissions:
       contents: read
       id-token: write # OIDC token for the apply role
@@ -108,12 +113,12 @@ jobs:
 
       - uses: ./.github/actions/setup-terraform-cache
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -177,25 +182,41 @@ jobs:
         env:
           LOGS: ${{ steps.tf.outputs.logs }}
         run: |
-          terraform output -json | jq 'map_values(.value)' > "$LOGS/outputs.json"
+          # errors go to output.log, which the summary shows if this fails
+          # (#174), instead of a summary built from a partial file
+          fail() {
+            cat "$LOGS/output.log" >&2
+            echo "::error::reading the terraform outputs failed"
+            exit 1
+          }
+          terraform output -json 2> "$LOGS/output.log" \
+            | jq 'map_values(.value)' > "$LOGS/outputs.json" 2>> "$LOGS/output.log" \
+            || fail
           jq -r '
             "site_enabled=\(.site_enabled)",
             (.deploy // {} | to_entries[] | "\(.key)=\(.value)"),
             (.livekit // {} | to_entries[] | "livekit_\(.key)=\(.value)")
-          ' "$LOGS/outputs.json" >> "$GITHUB_OUTPUT"
+          ' "$LOGS/outputs.json" >> "$GITHUB_OUTPUT" 2>> "$LOGS/output.log" \
+            || fail
 
       - name: Job summary (DNS records to add)
         if: always() && steps.tf.outputs.logs != ''
         env:
           LOGS: ${{ steps.tf.outputs.logs }}
           FAILED: ${{ steps.tf.outputs.failed }}
+          OUTPUTS: ${{ steps.outputs.outcome }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # applied, but its outputs couldn't be read: the jobs after it
+          # have nothing to deploy to
+          if [ -z "$FAILED" ] && [ "$OUTPUTS" = failure ]; then
+            FAILED=output
+          fi
           args=(apply --outputs "$LOGS/outputs.json")
           # the plan, unless it never got that far
           case "$FAILED" in
-            "" | apply) args+=(--plan "$LOGS/plan.log") ;;
+            "" | apply | output) args+=(--plan "$LOGS/plan.log") ;;
           esac
           if [ -n "$FAILED" ]; then
             args+=(--failed-stage "$FAILED" --log "$LOGS/$FAILED.log")
@@ -222,14 +243,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ needs.infra.outputs.deploy_role_arn }}
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: false
 
       - id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - name: Check whether this commit's image exists
         id: image
@@ -245,12 +266,12 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.image.outputs.exists == 'false'
 
       - name: Build and push
         if: steps.image.outputs.exists == 'false'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: server/Dockerfile
@@ -339,7 +360,7 @@ jobs:
           name: dist
           path: dist
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ needs.infra.outputs.deploy_role_arn }}
           aws-region: ${{ needs.infra.outputs.region }}
@@ -386,7 +407,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ needs.infra.outputs.deploy_role_arn }}
           aws-region: ${{ needs.infra.outputs.region }}
@@ -394,6 +415,39 @@ jobs:
 
       - name: Wait until LiveKit is up
         run: .github/scripts/livekit-wait.sh "$HEALTH_URL"
+
+  health:
+    name: Health check
+    # whenever power is on, smoke opted in or not (#174): the server rolled
+    # (ecs-roll.sh waits for it) and the app synced, the site must answer
+    needs: [infra, server, app]
+    if: needs.infra.outputs.site_enabled == 'true' && needs.infra.outputs.power == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SITE_URL: ${{ vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
+    steps:
+      - name: The site, the server and its database answer
+        run: |
+          # CloudFront and the load balancer may take a moment to pick up the
+          # new task: retry for about 3 minutes
+          curl -fsS --retry 12 --retry-delay 15 --retry-all-errors \
+            --max-time 10 "$SITE_URL/healthz"
+          echo
+          # the accounts API: 401 signed out means it reached the database;
+          # 503 accounts_unavailable would mean no database
+          for _ in $(seq 1 12); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$SITE_URL/api/me" || true)
+            [ "$code" = 401 ] && break
+            echo "GET /api/me answered $code; retrying"
+            sleep 15
+          done
+          if [ "$code" != 401 ]; then
+            echo "::error::GET $SITE_URL/api/me answered $code, not 401 (signed out)"
+            exit 1
+          fi
+          curl -fsS --max-time 10 -o /dev/null "$SITE_URL/"
+          printf '### Health\n\n%s answers: /healthz, the accounts API (401 signed out) and the app.\n' "$SITE_URL" >> "$GITHUB_STEP_SUMMARY"
 
   smoke:
     name: Smoke test
@@ -416,7 +470,7 @@ jobs:
       - name: Run the smoke tests
         run: npm run test:smoke
         env:
-          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || 'https://play.ottawaplaysbotc.com' }}
+          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -449,6 +503,6 @@ jobs:
       - name: Check voice (login, voice token, LiveKit join)
         run: node .github/scripts/voice-smoke.mjs
         env:
-          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || 'https://play.ottawaplaysbotc.com' }}
+          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
