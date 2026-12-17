@@ -17,7 +17,7 @@ export interface GameClient {
    * applied (and `view` updated) or rejected. Never throws.
    */
   send(command: Command): Promise<SendResult>;
-  /** "local": the offline grimoire in this browser. "remote": a live game on the server. */
+  /** "local": not a live game (the placeholder, or a test harness). "remote": a live game on the server. */
   readonly mode: "local" | "remote";
   /** Stop timers and connections. The client can't be used afterwards. */
   dispose(): void;

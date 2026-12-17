@@ -1,7 +1,8 @@
 /**
  * The client the app provides to components. It forwards to whichever client
- * is active (the offline grimoire, or a live game), so components inject it
- * once and keep working when a session is hosted, joined or left.
+ * is active (a live game, or the placeholder while none is open), so
+ * components inject it once and keep working when a session is hosted,
+ * joined or left.
  */
 import { computed, shallowRef, type Ref } from "vue";
 import type { Command, GameView, MemberId } from "../../engine/index.ts";

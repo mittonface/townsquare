@@ -72,6 +72,7 @@ fixed". Change `it.fails` to `it` and drop the tag.
 ## Helpers
 
 - `tests/helpers/game.ts`: `mountWithGame()` and `testClient()` for components and the local game client.
+- `tests/helpers/localClient.ts`: `LocalGameClient`, the in-memory engine host behind `mountWithGame()` (it was the app's offline grimoire).
 - `tests/helpers/fakeServerSocket.ts`: a fake socket for the remote game client.
 - `tests/server/helpers.js`: starts the real server on a free port and provides ws clients.
 - `tests/e2e/helpers.js`: storyteller and player page helpers.

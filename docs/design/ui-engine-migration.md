@@ -35,7 +35,7 @@ done. Copy the pattern from those files.
 ```
 src/game/
   client.ts       GameClient interface; RemoteGameClient (type only)
-  localClient.ts  LocalGameClient: the offline grimoire
+  clientShared.ts deepFreeze, the notification sound, PlaceholderGameClient (no live game open)
   plugin.ts       createGamePlugin(client), useGame(), sendOrToast(client, command)
   helpers.ts      pure questions about a GameView (roles, seats, names, counts, reminders)
   viewQueries.ts  the engine's night order and vote maths, run on a view
@@ -58,7 +58,8 @@ interface GameClient {
 }
 ```
 
-`LocalGameClient` (created in `main.js`) holds the whole `GameState`, acts as the local
+`LocalGameClient` (once the offline grimoire, now `tests/helpers/localClient.ts`, the component
+tests' harness; `main.js` starts with a `PlaceholderGameClient` instead, #166) holds the whole `GameState`, acts as the local
 storyteller (member id `"storyteller"`, created on first run), saves `{ version: 1, state }` under
 `townsquare.game.v1` after every command, and runs effects:
 
