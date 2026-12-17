@@ -128,6 +128,14 @@ open day and night) or one private conversation.
   also needs a storyteller: nightfall ends player-only conversations (their members, spectators
   included, return to the town square) and drops join requests and players' invites; a
   storyteller's invites stand. Dead players have the same abilities as the living.
+- **Night visibility (#164):** at night a player doesn't see who the storytellers are talking
+  to. In their view (`view.ts`, `asSeenAtNight`) a conversation they aren't in lists only its
+  storytellers ("the storyteller is busy"), or is left out if it has none (a player waiting for a
+  storyteller, #132), and the players in it are, everywhere in the view, in the town square: also
+  in the viewer's voice lists, which is safe because the hidden player's own allow list still
+  leaves the viewer out (the app shows someone speaking only when it receives their microphone).
+  The leak test checks a player's whole night view equals the view of the same state with those
+  players moved to the square. By day, and for storytellers and spectators, nothing changes.
 - **Settling:** `settleConversations(draft)` restores all of this after anything that could
   break it; `removeMember`, `setPhase`, promotion, `claimStoryteller`,
   `removeStoryteller` and `stepDown` call it. A storyteller who becomes a spectator returns to

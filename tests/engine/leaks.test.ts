@@ -139,6 +139,7 @@ function checkView(state: GameState, viewer: string) {
 
   checkChat(state, viewer, v);
   checkVoice(state, viewer, v);
+  if (kind === "player") checkNight(state, viewer, v);
 
   // conversations: invites and join requests only if they concern you,
   // spectator locations only your own
@@ -175,6 +176,54 @@ function checkView(state: GameState, viewer: string) {
       (s) => state.public.seatsById[s].occupant === viewer,
     );
     expect(Object.keys(v.ballots.votes).every((s) => s === mySeat)).toBe(true);
+  }
+}
+
+/**
+ * The state with every player in a private conversation `viewer` isn't in
+ * moved to the town square, and every trace of those conversations a
+ * player could hold removed: conversations left with nobody, their invites
+ * and join requests (except invites to the viewer), and players as
+ * `createdBy`. Done here by hand, not with engine/view.ts's helper.
+ */
+function hidePlayersElsewhere(state: GameState, viewer: string): GameState {
+  const s = structuredClone(state);
+  const talk = s.conversations;
+  const isPlayer = (id: string | null) =>
+    id !== null && s.members[id]?.kind === "player";
+  for (const c of Object.values(talk.byId)) {
+    if (c.members.includes(viewer)) continue;
+    c.members = c.members.filter((m) => !isPlayer(m));
+    if (isPlayer(c.createdBy)) c.createdBy = null;
+    if (!c.members.length) delete talk.byId[c.id];
+  }
+  const live = (id: string) => Object.hasOwn(talk.byId, id);
+  talk.invites = talk.invites.filter(
+    (i) => i.to === viewer || live(i.conversation),
+  );
+  talk.joinRequests = talk.joinRequests.filter((r) => live(r.conversation));
+  return s;
+}
+
+/**
+ * At night a player can't tell who the storytellers are talking to (#164,
+ * ADR 0001 section 7): their whole view (conversations, voice and camera
+ * lists, rooms, chat requests, everything) is exactly what it would be if
+ * every player in a conversation they aren't in were in the town square.
+ * So nothing in it depends on those players' whereabouts, including
+ * players waiting for a storyteller (#132).
+ */
+function checkNight(state: GameState, viewer: string, v: GameView) {
+  if (state.public.phase.time !== "night") return;
+  expect(v, `night view of ${viewer}`).toEqual(
+    view(hidePlayersElsewhere(state, viewer), viewer),
+  );
+  // and no conversation they aren't in names a player
+  for (const c of Object.values(v.conversations.byId)) {
+    if (c.members.includes(viewer)) continue;
+    for (const m of [...c.members, c.createdBy]) {
+      if (m !== null) expect(state.members[m].kind, m).toBe("storyteller");
+    }
   }
 }
 
@@ -556,6 +605,7 @@ describe("views never leak", () => {
       // storyteller conversation is too rare here: tests/engine/video.test.ts
       cameraBlocked: 0,
       camerasOff: 0,
+      hiddenAtNight: 0,
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
@@ -572,6 +622,20 @@ describe("views never leak", () => {
         seen.hiddenInRoom++;
       }
       if (talk.length && state.public.phase.time === "night") seen.night++;
+      // #164: at night, a player in a conversation another player isn't in
+      if (
+        state.public.phase.time === "night" &&
+        talk.some(
+          (c) =>
+            c.members.some((m) => state.members[m].kind === "player") &&
+            PLAYERS.some(
+              (p) =>
+                state.members[p]?.kind === "player" && !c.members.includes(p),
+            ),
+        )
+      ) {
+        seen.hiddenAtNight++;
+      }
       if (state.conversations.invites.length) seen.invite++;
       if (state.public.cameras.blocked.length) seen.cameraBlocked++;
       if (state.public.cameras.off) seen.camerasOff++;
