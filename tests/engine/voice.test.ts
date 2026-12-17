@@ -485,12 +485,21 @@ function states(steps: Step[]): GameState[] {
  * `hearers`, their camera's `viewers`, and anything else that might ever
  * carry one), but not their own identity.
  */
+const seenListeners = new WeakMap<GameState, Map<string, string[]>>();
 const listenersIn = (s: GameState, viewer: string) => {
+  // each state is compared with the one before and the one after: build
+  // each view once
+  let cache = seenListeners.get(s);
+  if (!cache) seenListeners.set(s, (cache = new Map()));
+  const hit = cache.get(viewer);
+  if (hit) return hit;
   const own = voiceIdentity(s, viewer);
   const found = JSON.stringify(view(s, viewer)).match(
     /listener:[A-Za-z0-9_-]+/g,
   );
-  return [...new Set(found ?? [])].filter((id) => id !== own).sort();
+  const ids = [...new Set(found ?? [])].filter((id) => id !== own).sort();
+  cache.set(viewer, ids);
+  return ids;
 };
 
 describe("voice: properties", () => {
@@ -564,7 +573,7 @@ describe("voice: properties", () => {
       { numRuns: 400 },
     );
     expect(roleChanges).toBeGreaterThan(100);
-  });
+  }, 30_000);
 
   /**
    * Colluding observers: players (and the storyteller) in different places
@@ -621,7 +630,7 @@ describe("voice: properties", () => {
       { numRuns: 400 },
     );
     expect(pressure).toBeGreaterThan(10);
-  });
+  }, 30_000); // a view per observer per step: several seconds on CI with coverage
 
   it("a spectator's listener id never follows them to another place", () => {
     fc.assert(
