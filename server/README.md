@@ -210,6 +210,35 @@ the app hides voice.
   new identity can't be matched to the old one by timing alone (ADR 0001
   section 7).
 
+- **Reconciliation.** A removed client could come back with a token it
+  kept (the one we minted, or a refresh token LiveKit gave it). So the
+  server checks who is actually in each voice room: everyone must be the
+  *current* voice identity of a member with a socket in the session (or
+  whose last socket closed less than 45 seconds ago). Retired listener
+  ids, old role identities, signed-out members and strangers are removed.
+  - **Webhook** (immediate): `POST /livekit/webhook`, LiveKit's
+    `participant_joined` event, verified with the API key and secret (the
+    signed `Authorization` header); anything else gets 401. Only served
+    when voice is on.
+  - **Sweep** (backstop for missed webhooks): every 20 seconds the server
+    lists LiveKit's rooms and their participants (`ListRooms`,
+    `ListParticipants`) and removes whoever may not be there.
+
+  **Hosting:** LiveKit must be configured to send webhooks to the game
+  server, signed with the same key the server uses, and the load balancer
+  must route `/livekit/webhook` to the game server:
+
+  ```yaml
+  # livekit.yaml
+  webhook:
+    api_key: <LIVEKIT_API_KEY>
+    urls:
+      - https://<game server>/livekit/webhook
+  ```
+
+  Without webhooks, the sweep alone still removes such clients within 20
+  seconds.
+
 **Local LiveKit.** Run a dev server (key `devkey`, secret `secret`) with
 Docker:
 

@@ -20,6 +20,7 @@ const {
   AccessToken,
   RoomServiceClient,
   TrackSource,
+  WebhookReceiver,
 } = require("livekit-server-sdk");
 
 /**
@@ -86,7 +87,7 @@ function grantFor({ room, canPublish }) {
  * @param {string} options.url the ws(s):// URL clients connect to
  * @param {string} options.apiKey
  * @param {string} options.apiSecret
- * @param {Pick<RoomServiceClient, "removeParticipant">} [options.roomService]
+ * @param {Pick<RoomServiceClient, "removeParticipant" | "listParticipants" | "listRooms">} [options.roomService]
  *   injected in tests
  * @param {number} [options.ttlSeconds]
  */
@@ -99,6 +100,9 @@ function createVoice({
 }) {
   const rooms =
     roomService ?? new RoomServiceClient(apiUrl(url), apiKey, apiSecret);
+  const webhooks = new WebhookReceiver(apiKey, apiSecret);
+  const notFound = (error) =>
+    error?.status === 404 || error?.code === "not_found";
 
   return {
     /** Where clients connect. */
@@ -130,9 +134,40 @@ function createVoice({
         return true;
       } catch (error) {
         // not in the room (or the room doesn't exist): nothing to do
-        if (error?.status === 404 || error?.code === "not_found") return false;
+        if (notFound(error)) return false;
         throw error;
       }
+    },
+
+    /** The names of the rooms that exist now. */
+    async listRooms() {
+      return (await rooms.listRooms()).map((r) => r.name);
+    },
+
+    /** Who is in `room` now, hidden participants included. */
+    async listParticipants(room) {
+      try {
+        return (await rooms.listParticipants(room)).map((p) => ({
+          identity: p.identity,
+        }));
+      } catch (error) {
+        if (notFound(error)) return [];
+        throw error;
+      }
+    },
+
+    /**
+     * A webhook from LiveKit, checked against our API key and secret (the
+     * Authorization header signs the body's hash). Rejects anything not
+     * signed by our LiveKit.
+     * @param {string} body the raw request body
+     * @param {string | undefined} authorization the Authorization header
+     */
+    receiveWebhook(body, authorization) {
+      if (!authorization) {
+        return Promise.reject(new Error("unsigned webhook"));
+      }
+      return webhooks.receive(body, authorization);
     },
   };
 }

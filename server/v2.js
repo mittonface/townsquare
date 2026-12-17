@@ -280,13 +280,13 @@ function createHub({
    * Remove `identity` from the session's voice room. A failure is retried
    * once after `voiceRetryMs`, then logged. Not awaited.
    */
-  function removeFromVoice(session, identity, why) {
+  function removeFromVoice(room, identity, why) {
     if (!voice) return;
     const attempt = (retry) =>
-      voice.removeParticipant(session.id, identity).then(
+      voice.removeParticipant(room, identity).then(
         (removed) => {
           if (removed) {
-            logger.info("removed from voice", { session: session.id, why });
+            logger.info("removed from voice", { session: room, why });
           }
         },
         (error) => {
@@ -297,7 +297,7 @@ function createHub({
           }
           count.voiceRemoveFailed?.();
           logger.warn("removing from voice failed", {
-            session: session.id,
+            session: room,
             why,
             error,
           });
@@ -325,18 +325,44 @@ function createHub({
         Object.hasOwn(session.state.members, id) &&
         session.state.members[id].kind !== "spectator";
       if (now === was && spoke === speaks) continue;
-      removeFromVoice(session, was, "changed");
+      removeFromVoice(session.id, was, "changed");
     }
   }
 
-  /** Does `member` have an open socket in `session`, other than `except`? */
-  function connectedHere(session, member, except = new Set()) {
-    return [...session.sockets].some(
+  /**
+   * Does `member` have an open socket for `session` (joined, or still
+   * joining or loading it), other than those in `except`?
+   */
+  function present(session, member, except = new Set()) {
+    return [...(byAccount.get(member) ?? [])].some(
       (ws) =>
-        ws.memberId === member &&
+        ws.session === session.id &&
         !except.has(ws) &&
         ws.readyState === WebSocket.OPEN,
     );
+  }
+
+  /**
+   * May `identity` be in `room`'s voice room now? Only as the current voice
+   * identity of a member who has a socket in the session, or whose last
+   * socket closed less than `voiceGrace` ago. Retired listener ids, old
+   * role identities, signed-out members and anyone unknown may not.
+   */
+  function mayBeInVoice(room, identity) {
+    // still loading (after a restart): its members are coming back
+    if (loading.has(room)) return true;
+    const session = live.get(room);
+    if (!session) return false;
+    for (const member of Object.keys(session.state.members)) {
+      if (voiceIdentity(session.state, member) !== identity) continue;
+      return present(session, member) || session.voiceExits.has(member);
+    }
+    return false;
+  }
+
+  /** Remove `identity` from `room` unless it may be there (mayBeInVoice). */
+  function checkVoiceParticipant(room, identity, why) {
+    if (!mayBeInVoice(room, identity)) removeFromVoice(room, identity, why);
   }
 
   /**
@@ -350,9 +376,9 @@ function createHub({
     const timer = timers.setTimeout(() => {
       session.voiceExits.delete(member);
       if (live.get(session.id) !== session) return;
-      if (connectedHere(session, member)) return;
+      if (present(session, member)) return;
       const identity = voiceIdentity(session.state, member);
-      if (identity) removeFromVoice(session, identity, "disconnected");
+      if (identity) removeFromVoice(session.id, identity, "disconnected");
     }, voiceGrace);
     timer?.unref?.();
     session.voiceExits.set(member, timer);
@@ -709,6 +735,9 @@ function createHub({
       };
       ws.sessionKey = auth.sessionKey;
       index(byAccount, ws.account.id, ws);
+      // coming back: don't take them out of voice while this joins
+      const session = live.get(sessionId);
+      if (session) cancelVoiceExit(session, ws.account.id);
       index(byAuthSession, ws.sessionKey, ws);
       if (revoked.has(ws.sessionKey)) {
         fail(ws, ERROR_CODES.SIGNED_OUT, "Signed out", CLOSE_CODES.SIGNED_OUT);
@@ -763,10 +792,10 @@ function createHub({
         const key = `${ws.session}\n${ws.memberId}`;
         if (!session || !ws.memberId || done.has(key)) continue;
         done.add(key);
-        if (connectedHere(session, ws.memberId, closing)) continue;
+        if (present(session, ws.memberId, closing)) continue;
         cancelVoiceExit(session, ws.memberId);
         const identity = voiceIdentity(session.state, ws.memberId);
-        if (identity) removeFromVoice(session, identity, "signed out");
+        if (identity) removeFromVoice(session.id, identity, "signed out");
       }
     },
 
@@ -851,7 +880,21 @@ function createHub({
       if (ws.account) unindex(byAccount, ws.account.id, ws);
       if (ws.sessionKey) unindex(byAuthSession, ws.sessionKey, ws);
       const session = live.get(ws.session);
-      if (!ws.memberId || !session || !session.sockets.delete(ws)) return;
+      if (!ws.memberId || !session || !session.sockets.delete(ws)) {
+        // a socket that never finished joining (it may have cancelled the
+        // voice exit timer): start it again if they're gone
+        const member = ws.account?.id;
+        if (
+          session &&
+          member &&
+          Object.hasOwn(session.state.members, member) &&
+          !present(session, member) &&
+          !session.voiceExits.has(member)
+        ) {
+          scheduleVoiceExit(session, member);
+        }
+        return;
+      }
       const stillHere = [...session.sockets].some(
         (other) => other.memberId === ws.memberId,
       );
@@ -866,6 +909,48 @@ function createHub({
       }
       logger.info("left", { session: session.id });
       if (!session.sockets.size) startExpiry(session, now() + sessionTtl);
+    },
+
+    /**
+     * LiveKit says `identity` joined room `room` (its participant_joined
+     * webhook): remove them unless they may be there (mayBeInVoice), e.g.
+     * a modified client rejoining with a token it kept after a removal.
+     */
+    voiceParticipantJoined(room, identity) {
+      if (!voice || typeof room !== "string" || typeof identity !== "string") {
+        return;
+      }
+      checkVoiceParticipant(room, identity, "not allowed in");
+    },
+
+    /**
+     * The backstop for missed webhooks: list every voice room's
+     * participants and remove whoever may not be there. Resolves once
+     * every room is checked; failures are logged.
+     */
+    async sweepVoice() {
+      if (!voice || closed) return;
+      let rooms;
+      try {
+        rooms = await voice.listRooms();
+      } catch (error) {
+        logger.warn("listing voice rooms failed", { error });
+        return;
+      }
+      await Promise.all(
+        rooms.map(async (room) => {
+          try {
+            for (const p of await voice.listParticipants(room)) {
+              checkVoiceParticipant(room, p.identity, "swept");
+            }
+          } catch (error) {
+            logger.warn("listing voice participants failed", {
+              session: room,
+              error,
+            });
+          }
+        }),
+      );
     },
 
     /** Stop all timers. Sessions stay in the store. */

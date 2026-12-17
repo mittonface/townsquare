@@ -12,6 +12,10 @@ const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
 const { createVoice } = require("./voice");
+
+/** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
+const VOICE_WEBHOOK_PATH = "/livekit/webhook";
+const WEBHOOK_MAX_BYTES = 64 * 1024;
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 const { storedSessionsOf } = require("./accounts/deletion");
@@ -115,6 +119,8 @@ function isAuthorized(header, token) {
  *   LiveKit, for voice (#38, server/voice); voice is off without it
  * @param {object} [options.voiceClient] **tests only**: replaces
  *   createVoice(options.voice), e.g. with a fake RoomService
+ * @param {number} [options.voiceSweepMs=20000] ms between checks of every
+ *   voice room's participants against the games
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -283,15 +289,16 @@ async function createServer(options = {}) {
     }),
   };
 
+  const hubVoice = options.voice
+    ? options.voiceClient ?? createVoice(options.voice)
+    : null;
   const hub = createHub({
     store,
     sessionTtl,
     storytellerGrace,
     timers: options.timers,
     // LiveKit tokens (#38); none without LIVEKIT_* (config.js)
-    voice: options.voice
-      ? options.voiceClient ?? createVoice(options.voice)
-      : null,
+    voice: hubVoice,
     // **tests only**: how long before a disconnected member leaves voice,
     // and the wait before retrying a failed removal
     voiceGrace: options.voiceGrace,
@@ -440,6 +447,66 @@ async function createServer(options = {}) {
   }, sweepInterval);
   sweep.unref();
 
+  /**
+   * LiveKit's webhook (POST, signed with our API key and secret): a
+   * participant who joins a voice room is checked against the game at once
+   * (hub.voiceParticipantJoined). Anything unsigned or badly signed: 401.
+   */
+  function voiceWebhook(req, res) {
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.end();
+      return;
+    }
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > WEBHOOK_MAX_BYTES) {
+        res.statusCode = 413;
+        res.end();
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (res.writableEnded) return;
+      const body = Buffer.concat(chunks).toString("utf8");
+      hubVoice.receiveWebhook(body, req.headers.authorization).then(
+        (event) => {
+          if (event.event === "participant_joined") {
+            hub.voiceParticipantJoined(
+              event.room?.name,
+              event.participant?.identity,
+            );
+          }
+          res.statusCode = 200;
+          res.end();
+        },
+        (error) => {
+          logger.warn("rejected a voice webhook", { error });
+          res.statusCode = 401;
+          res.end();
+        },
+      );
+    });
+  }
+
+  // the backstop for missed webhooks: every voiceSweepMs, check every voice
+  // room's participants against the games
+  const voiceSweep = hubVoice
+    ? setInterval(
+        () => {
+          hub.sweepVoice().catch((error) => {
+            logger.warn("voice sweep failed", { error });
+          });
+        },
+        options.voiceSweepMs ?? 20 * 1000,
+      )
+    : null;
+  voiceSweep?.unref();
+
   // HTTP endpoints: the accounts API, /healthz, and /metrics when a token
   // is configured
   const metricsToken = options.metrics && options.metrics.token;
@@ -457,6 +524,8 @@ async function createServer(options = {}) {
         logger.error("api request failed", { error });
         res.destroy();
       });
+    } else if (pathname === VOICE_WEBHOOK_PATH && hubVoice) {
+      voiceWebhook(req, res);
     } else if (pathname === "/healthz") {
       res.statusCode = shuttingDown ? 503 : 200;
       res.setHeader("Content-Type", "application/json");
@@ -506,6 +575,7 @@ async function createServer(options = {}) {
     shuttingDown = true;
     clearInterval(interval);
     clearInterval(sweep);
+    clearInterval(voiceSweep);
     hub.close();
     accountEvents?.close();
     // every socket's "close" handler (hub.disconnect) has run once these
