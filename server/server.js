@@ -314,6 +314,12 @@ async function createServer(options = {}) {
       help: "Engine commands rejected",
       registers: [register],
     }),
+    internal_errors: new client.Counter({
+      name: "internal_errors",
+      help: "Bugs caught instead of crashing the server, by where (#154)",
+      labelNames: ["where"],
+      registers: [register],
+    }),
   };
 
   const hubVoice = options.voice
@@ -344,6 +350,7 @@ async function createServer(options = {}) {
       outgoing: () => metrics.messages_outgoing.inc(),
       applied: () => metrics.commands_applied.inc(),
       rejected: () => metrics.commands_rejected.inc(),
+      failed: (where) => metrics.internal_errors.inc({ where }),
     },
   });
 
