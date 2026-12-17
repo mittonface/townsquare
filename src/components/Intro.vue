@@ -30,21 +30,22 @@
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent } from "vue";
 import { useUiStore } from "../stores/ui";
 
-export default {
+export default defineComponent({
   setup() {
     return { ui: useUiStore() };
   },
   data() {
     return {
-      language: window.navigator.userLanguage || window.navigator.language,
+      language: window.navigator.language,
       // files in public/ are served from the base path (see vite.config.mjs)
       logoUrl: `${import.meta.env.BASE_URL}static/apple-icon.png`,
     };
   },
-};
+});
 </script>
 
 <style scoped lang="scss">

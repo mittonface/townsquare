@@ -115,12 +115,17 @@ export default {
       const opening = this.open !== panel;
       this.layout.toggleRight(panel);
       if (opening) {
-        this.$nextTick(() => this.$refs.frame?.focus({ preventScroll: true }));
+        this.$nextTick(() =>
+          /** @type {HTMLElement | undefined} */ (this.$refs.frame)?.focus({
+            preventScroll: true,
+          }),
+        );
       }
     },
     close() {
       const panel = this.open;
       this.layout.closeRight();
+      if (!panel) return;
       this.$nextTick(() =>
         this.tabRefs[panel]?.focus?.({ preventScroll: true }),
       );

@@ -34,9 +34,9 @@
 </template>
 
 <script>
-import Player from "./Player";
-import ReminderModal from "./modals/ReminderModal";
-import RoleModal from "./modals/RoleModal";
+import Player from "./Player.vue";
+import ReminderModal from "./modals/ReminderModal.vue";
+import RoleModal from "./modals/RoleModal.vue";
 import {
   canChooseSeatRole,
   isStoryteller,
@@ -59,6 +59,8 @@ export default {
       view: game.view,
       ui: useUiStore(),
       send: (command) => sendOrToast(game, command),
+      // not in data(): a reactive proxy of a ResizeObserver can't be used
+      observer: /** @type {ResizeObserver | null} */ (null),
     };
   },
   computed: {

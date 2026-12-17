@@ -1,0 +1,1 @@
+- `npm run typecheck` (and CI) now also type-checks the components and their templates with `vue-tsc`, so a renamed engine or view field fails the build instead of the game; `src/utils` is TypeScript, a few small components use `<script lang="ts">`, and ESLint parses `lang="ts"` components (#169)

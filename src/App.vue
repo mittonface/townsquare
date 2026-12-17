@@ -67,23 +67,23 @@ import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
 import { version } from "../package.json";
-import TownSquare from "./components/TownSquare";
-import TownInfo from "./components/TownInfo";
-import Menu from "./components/Menu";
-import RolesModal from "./components/modals/RolesModal";
-import EditionModal from "./components/modals/EditionModal";
-import Intro from "./components/Intro";
+import TownSquare from "./components/TownSquare.vue";
+import TownInfo from "./components/TownInfo.vue";
+import Menu from "./components/Menu.vue";
+import RolesModal from "./components/modals/RolesModal.vue";
+import EditionModal from "./components/modals/EditionModal.vue";
+import Intro from "./components/Intro.vue";
 import Landing from "./components/Landing.vue";
 import { showsLanding, watchSessionNotices } from "./game/landing.ts";
-import ReferenceModal from "./components/modals/ReferenceModal";
-import Vote from "./components/Vote";
-import Gradients from "./components/Gradients";
-import NightOrderModal from "./components/modals/NightOrderModal";
-import NpcModal from "@/components/modals/NpcModal";
-import VoteHistoryModal from "@/components/modals/VoteHistoryModal";
-import GameStateModal from "@/components/modals/GameStateModal";
-import AppDialog from "@/components/AppDialog";
-import AccountModal from "@/components/modals/AccountModal";
+import ReferenceModal from "./components/modals/ReferenceModal.vue";
+import Vote from "./components/Vote.vue";
+import Gradients from "./components/Gradients.vue";
+import NightOrderModal from "./components/modals/NightOrderModal.vue";
+import NpcModal from "@/components/modals/NpcModal.vue";
+import VoteHistoryModal from "@/components/modals/VoteHistoryModal.vue";
+import GameStateModal from "@/components/modals/GameStateModal.vue";
+import AppDialog from "@/components/AppDialog.vue";
+import AccountModal from "@/components/modals/AccountModal.vue";
 import StorytellerNotices from "@/components/StorytellerNotices.vue";
 import FocusView from "@/components/FocusView.vue";
 import ConversationNotices from "@/components/ConversationNotices.vue";
@@ -224,8 +224,10 @@ export default {
           break;
         case "arrowup":
         case "arrowdown":
-          if (this.view.public.nomination && this.$refs.vote) {
-            this.$refs.vote.vote(key.toLocaleLowerCase() === "arrowup");
+          if (this.view.public.nomination) {
+            /** @type {{ vote(yes: boolean): unknown } | undefined} */ (
+              this.$refs.vote
+            )?.vote(key.toLocaleLowerCase() === "arrowup");
           }
           break;
       }
@@ -249,7 +251,9 @@ export default {
     },
     /** [A]: the menu's "+", one more empty seat for a player to claim. */
     addSeat() {
-      return this.$refs.menu.addEmptySeat();
+      return /** @type {{ addEmptySeat(): unknown }} */ (
+        this.$refs.menu
+      ).addEmptySeat();
     },
     async toggleNight() {
       const night = this.view.public.phase.time !== "night";

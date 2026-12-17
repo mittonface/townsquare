@@ -18,7 +18,7 @@
       <li>
         <h3>
           Choose a new character for
-          {{ hasSeat ? seatDisplayName(view, seat) : "bluffing" }}:
+          {{ hasSeat && seat ? seatDisplayName(view, seat) : "bluffing" }}:
         </h3>
       </li>
     </ul>
@@ -62,8 +62,8 @@
 </template>
 
 <script>
-import Modal from "./Modal";
-import Token from "../Token";
+import Modal from "./Modal.vue";
+import Token from "../Token.vue";
 import { otherTravellers } from "../../../engine/scripts.ts";
 import {
   alignmentFor,
@@ -91,9 +91,9 @@ export default {
   },
   props: {
     /** The seat to choose a character for, or null for a bluff slot. */
-    seat: { type: String, default: null },
+    seat: { type: [String, null], default: null },
     /** The bluff slot (0..2) when `seat` is null. */
-    bluff: { type: Number, default: null },
+    bluff: { type: [Number, null], default: null },
   },
   computed: {
     isStoryteller() {
@@ -128,7 +128,7 @@ export default {
   data() {
     return {
       tab: "editionRoles",
-      alignment: "Regular",
+      alignment: /** @type {"Regular" | "Good" | "Evil"} */ ("Regular"),
       query: "",
     };
   },
@@ -136,10 +136,10 @@ export default {
     seatDisplayName,
     async setRole(role, alignment) {
       const roleId = role.id || null;
-      if (!this.hasSeat) {
+      const seat = this.hasSeat ? this.seat : null;
+      if (!seat) {
         await this.setBluff(role);
       } else if (this.isStoryteller) {
-        const seat = this.seat;
         const command = { type: "assignRole", seat, roleId };
         if (roleId && alignment) command.alignment = alignment;
         if (!(await this.send(command))) return;
@@ -150,7 +150,7 @@ export default {
         if (!notebook) return;
         await this.send({
           type: "saveNotebook",
-          notebook: notebookWithRole(notebook, this.seat, roleId, alignment),
+          notebook: notebookWithRole(notebook, seat, roleId, alignment),
         });
       }
       this.ui.toggleModal("role");
@@ -212,7 +212,11 @@ export default {
         this.tab = "editionRoles";
         this.alignment = "Regular";
         this.query = "";
-        this.$nextTick(() => this.$refs.searchInput?.focus());
+        this.$nextTick(() =>
+          /** @type {HTMLInputElement | undefined} */ (
+            this.$refs.searchInput
+          )?.focus(),
+        );
       }
     },
   },

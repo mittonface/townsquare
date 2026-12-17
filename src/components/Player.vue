@@ -384,7 +384,7 @@
 import formatNightReminder from "../utils/formatNightReminder";
 import cssUrl from "../utils/cssUrl";
 import { getImage } from "../utils/roleImage";
-import Token from "./Token";
+import Token from "./Token.vue";
 import VideoTile from "./VideoTile.vue";
 import AvatarImage from "./AvatarImage.vue";
 import {
@@ -532,7 +532,10 @@ export default {
       return seatToken(this.view, this.seat);
     },
     role() {
-      return this.token.role || {};
+      return (
+        this.token.role ||
+        /** @type {Partial<import("../../engine/index.ts").RoleDefinition>} */ ({})
+      );
     },
     /** The storyteller's grimoire entry, which setAlignment needs. */
     grimoireRole() {
@@ -544,7 +547,10 @@ export default {
       );
     },
     nightNumbers() {
-      return (this.role.id && viewNightNumbers(this.view)[this.role.id]) || {};
+      return (
+        (this.role.id && viewNightNumbers(this.view)[this.role.id]) ||
+        /** @type {{ first?: number; other?: number }} */ ({})
+      );
     },
     /** The 2-second highlight after the characters were sent. */
     isRolesDistributed() {
@@ -625,7 +631,7 @@ export default {
           notebook: notebookWithRole(
             notebook,
             this.seat,
-            this.role.id,
+            this.role.id ?? null,
             nextAlignment(this.token.alignment, this.role.team),
           ),
         });
@@ -738,7 +744,7 @@ export default {
     /** The envelope: open the text DM with the occupant; invite mode ends. */
     openDm() {
       this.ui.isInviting = false;
-      this.ui.openChat(this.dmThread);
+      if (this.dmThread) this.ui.openChat(this.dmThread);
     },
     /** Start a private chat with the occupant, or invite them to yours. */
     async inviteToChat() {

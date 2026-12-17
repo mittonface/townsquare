@@ -57,7 +57,7 @@
 </template>
 
 <script>
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 import { isStoryteller, sendOrToast, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
 

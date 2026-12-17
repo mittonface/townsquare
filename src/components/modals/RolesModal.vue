@@ -95,9 +95,9 @@
 </template>
 
 <script>
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 import gameJSON from "./../../counts.json";
-import Token from "./../Token";
+import Token from "./../Token.vue";
 import {
   npcsInPlay,
   scriptRoles,
@@ -138,6 +138,7 @@ export default {
     },
     /** The script's characters by team, without Travellers. */
     roleSelection() {
+      /** @type {Record<string, import("../../../engine/index.ts").RoleDefinition[]>} */
       const groups = {};
       scriptRoles(this.view).forEach((role) => {
         if (role.team === "traveller") return;

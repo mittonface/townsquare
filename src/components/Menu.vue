@@ -156,7 +156,7 @@
             {{ !isStoryteller ? "Playing" : "Hosting" }}
           </li>
           <li
-            v-if="account.signedIn"
+            v-if="account.account"
             class="account"
             data-test="account-menu"
             @click="account.openAccount()"
