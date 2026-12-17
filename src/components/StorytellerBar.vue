@@ -17,7 +17,7 @@
       :mirror="st.id === view.me?.id"
     >
       <template #placeholder>
-        <font-awesome-icon icon="book-open" />
+        <AvatarImage :avatar="st.avatar" :name="st.name || 'Storyteller'" />
       </template>
       <!-- Invite mode (#132): ask this storyteller for a private chat, day
            or night, like the bubbles over the players' tokens -->
@@ -56,6 +56,7 @@
 // camera is off, because in invite mode it also carries the bubble to invite
 // that storyteller (#132), which players may do day and night.
 import VideoTile from "./VideoTile.vue";
+import AvatarImage from "./AvatarImage.vue";
 import {
   invitable,
   sendOrToast,
@@ -67,7 +68,7 @@ import { useVoice } from "../game/voice";
 import { useUiStore } from "../stores/ui";
 
 export default {
-  components: { VideoTile },
+  components: { AvatarImage, VideoTile },
   setup() {
     const game = useGame();
     const voice = useVoice();
