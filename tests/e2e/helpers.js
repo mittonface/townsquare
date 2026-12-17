@@ -167,7 +167,7 @@ async function expectConnected(page, { storyteller }) {
 async function openMenu(page, tab) {
   const menu = page.locator("#controls .menu");
   if (!(await menu.evaluate((el) => el.classList.contains("open")))) {
-    await menu.locator("svg.fa-cog").click();
+    await menu.locator("svg.fa-gear").click();
   }
   await menu.locator(`li.tabs svg.fa-${tab}`).click();
   return menu;
@@ -176,7 +176,7 @@ async function openMenu(page, tab) {
 async function closeMenu(page) {
   const menu = page.locator("#controls .menu");
   if (await menu.evaluate((el) => el.classList.contains("open"))) {
-    await menu.locator("svg.fa-cog").click();
+    await menu.locator("svg.fa-gear").click();
   }
 }
 
@@ -237,7 +237,7 @@ async function registerInForm(page, displayName) {
 
 /** Open the account settings from the menu's Live Session tab. */
 async function openAccountSettings(page) {
-  const menu = await openMenu(page, "broadcast-tower");
+  const menu = await openMenu(page, "tower-broadcast");
   await menu.locator('[data-test="account-menu"]').click();
   await expect(accountForm(page)).toBeVisible();
   return accountForm(page);

@@ -234,3 +234,27 @@ describe("alignment and result", () => {
     expect(playerResult(null, "evil")).toBeNull();
   });
 });
+
+describe("resetGame during a nomination (#162)", () => {
+  it("cancels the host's vote clock", () => {
+    let s = must(seatedGame(), as("st"), {
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s2",
+    });
+    s = must(s, as("st"), { type: "startVote", countdown: false });
+    const result = apply(s, as("st"), { type: "resetGame" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.public.nomination).toBeNull();
+    expect(result.effects).toContainEqual({
+      type: "voteClock",
+      action: "cancel",
+    });
+  });
+
+  it("sends no cancel when no vote is open", () => {
+    const result = apply(seatedGame(), as("st"), { type: "resetGame" });
+    expect(result.ok && result.effects).toEqual([]);
+  });
+});

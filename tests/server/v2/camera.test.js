@@ -162,17 +162,14 @@ describe("camera grants", () => {
     const night = await a.viewWhere((v) => v.public.phase.time === "night");
     expect(night.voice.seeing).toEqual([st.me.id]);
     expect(night.conversations.byId[conversation]).toBeTruthy();
-    // a leaves: the conversation ends, and both cameras go
+    // a leaves: a's camera goes; st stays in the conversation (#188), and
+    // keeps theirs until they leave too
     rooms.updateParticipant.mockClear();
     await a.must({ type: "leaveConversation" });
-    await vi.waitFor(() =>
-      expect(grants().sort()).toEqual(
-        [
-          [a.me.id, false],
-          [st.me.id, false],
-        ].sort(),
-      ),
-    );
+    await vi.waitFor(() => expect(grants()).toEqual([[a.me.id, false]]));
+    rooms.updateParticipant.mockClear();
+    await st.must({ type: "leaveConversation" });
+    await vi.waitFor(() => expect(grants()).toEqual([[st.me.id, false]]));
     rooms.updateParticipant.mockClear();
     await st.must({ type: "setPhase", time: "day" });
     await vi.waitFor(() =>

@@ -8,7 +8,11 @@
       vote: view.public.nomination,
     }"
   >
-    <ul class="circle" :class="['size-' + seats.length]">
+    <ul
+      class="circle"
+      :class="['size-' + seats.length]"
+      :style="{ '--side': side + 'px' }"
+    >
       <Player
         v-for="seat in seats"
         :key="seat"
@@ -72,7 +76,20 @@ export default {
       swap: null,
       move: null,
       nominate: null,
+      // the circle's diameter, px: the smaller of the space's sides
+      side: 0,
     };
+  },
+  mounted() {
+    // the space between the edge tabs (and above a bottom sheet) changes
+    // with the window and the panels docked beside it
+    if (typeof ResizeObserver === "undefined") return;
+    this.observer = new ResizeObserver(() => this.measure());
+    this.observer.observe(this.$el);
+    this.measure();
+  },
+  beforeUnmount() {
+    this.observer?.disconnect();
   },
   watch: {
     // the BLUFFS panel (#148) chose a bluff slot for the role modal
@@ -81,6 +98,15 @@ export default {
     },
   },
   methods: {
+    /** The circle is as big as fits #townsquare, never an oval. */
+    measure() {
+      const el = this.$el;
+      const style = getComputedStyle(el);
+      const pad = (a, b) => parseFloat(style[a]) + parseFloat(style[b]);
+      const w = el.clientWidth - pad("paddingLeft", "paddingRight");
+      const h = el.clientHeight - pad("paddingTop", "paddingBottom");
+      this.side = Math.max(Math.floor(Math.min(w, h)), 0);
+    },
     handleTrigger(seat, [method, params]) {
       if (typeof this[method] === "function") {
         this[method](seat, params);
@@ -190,23 +216,33 @@ export default {
 
 .circle {
   padding: 0;
-  width: 100%;
-  height: 100%;
+  // always a true circle (never an oval): a square as big as the smaller
+  // of the space's width and height, centred in it
+  // --side (px) is set by TownSquare.vue: the smaller of the space's sides
+  position: relative;
+  flex: none;
+  width: var(--side);
+  height: var(--side);
   list-style: none;
   margin: 0;
 
-  @media (orientation: portrait) {
-    height: 100vw;
-  }
-
-  // Seats (#148): upright square cards on an ellipse that fills the town
+  // Seats (#148): upright square cards on a circle that fills the town
   // square, their centres at --x / --y (-1..1, set by Player.vue), kept
-  // far enough in for the card and its name label
+  // far enough in for the card and its name label (the same inset all
+  // round, so the radius is equal in x and y)
   > li {
+    // the card is the size asked for (--card-want), or smaller where the
+    // circle is too small for its neighbours to keep clear (--fit)
+    --inset: 36px;
+    --card: min(
+      var(--card-want),
+      calc(var(--fit) * (var(--side) / 2 - var(--inset)) / (1 + var(--fit) / 2))
+    );
+    --reach: calc(50% - var(--card) / 2 - var(--inset));
     position: absolute;
     width: var(--card);
-    left: calc(50% + var(--x) * (50% - var(--card) / 2 - 8px));
-    top: calc(50% + var(--y) * (50% - var(--card) / 2 - 2.2em));
+    left: calc(50% + var(--x) * var(--reach));
+    top: calc(50% + var(--y) * var(--reach));
     transform: translate(-50%, -50%);
     pointer-events: none;
 
@@ -250,10 +286,10 @@ export default {
             left: 100%;
           }
         }
-        .player .overlay svg.hand.fa-hand-paper {
+        .player .overlay svg.hand.fa-hand {
           transform: scaleX(-100%);
         }
-        .player.hand-raised .overlay svg.hand.fa-hand-paper {
+        .player.hand-raised .overlay svg.hand.fa-hand {
           transform: scaleX(-100%) rotateZ(45deg) translateY(-35%);
         }
         .fold-enter-active,

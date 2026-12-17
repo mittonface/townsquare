@@ -217,13 +217,6 @@ export default {
         case "a":
           storytellerOnly(() => this.addSeat());
           break;
-        // live sessions: Menu.vue hosts and joins through useSession()
-        case "h":
-          this.$refs.menu.hostSession();
-          break;
-        case "j":
-          this.$refs.menu.joinSession();
-          break;
         case "r":
           this.ui.toggleModal("reference");
           break;
@@ -277,9 +270,9 @@ export default {
       if (event.target?.closest?.("[data-invite-keep]")) return;
       this.ui.isInviting = false;
     },
-    /** [A]: the menu's "add a seat" (empty live, named offline). */
+    /** [A]: the menu's "+", one more empty seat for a player to claim. */
     addSeat() {
-      return this.$refs.menu.addPlayer();
+      return this.$refs.menu.addEmptySeat();
     },
     async toggleNight() {
       const night = this.view.public.phase.time !== "night";
@@ -290,8 +283,8 @@ export default {
       }
     },
     /** Raise or lower the viewer's hand, if they have a seat. */
-    space() {
-      if (this.showLanding) return;
+    space(event) {
+      if (this.showLanding || isTyping(event?.target)) return;
       const seat = mySeat(this.view);
       if (!seat) return;
       this.send({
@@ -323,6 +316,16 @@ export default {
   font-family: PiratesBay;
   src: url("assets/fonts/piratesbay.ttf");
   font-display: swap;
+}
+
+// The layout was built on Font Awesome 5's icons: as wide as their glyphs
+// (Font Awesome 7 makes every icon 1.25em wide by default), and sized like
+// everything else here, padding included (7 sets content-box on them)
+:root {
+  --fa-width: auto;
+}
+.svg-inline--fa {
+  box-sizing: border-box;
 }
 
 html,

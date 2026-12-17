@@ -8,7 +8,11 @@
 # which trusts only pull_request runs of this repository. Fork PRs get no
 # OIDC token and are skipped. A same-repository PR can change this workflow,
 # so anyone who can push a branch can use the role's read access: that is
-# why it can't write anything but the state lock file.
+# why it can write nothing at all, not even the state lock file. The plan
+# runs with -lock=false: it only reads the state, and a lock it could write
+# it could also delete (during a deploy's apply) or leave behind (blocking
+# deploys). The state holds no secret but the origin-verify header (#170;
+# infra/README.md, "Security model").
 name: Infrastructure plan
 
 on:
@@ -53,8 +57,29 @@ jobs:
           echo "::notice title=Terraform plan skipped::$msg"
           printf '### Terraform plan skipped\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
 
+  # no AWS credentials: formatting and validity fail fast, before the plan
+  # job takes the plan role (the backend is not touched)
+  validate:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-terraform-cache
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: fmt, init, validate
+        working-directory: infra
+        run: |
+          terraform fmt -check -recursive -diff -no-color
+          terraform init -backend=false -input=false -no-color
+          terraform validate -no-color
+
   plan:
     name: Terraform plan
+    needs: validate
     if: >-
       vars.TF_STATE_BUCKET != '' && vars.TF_PLAN_ROLE_ARN != '' &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -76,6 +101,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: ./.github/actions/setup-terraform-cache
+
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ env.TF_VERSION }}
@@ -84,7 +111,7 @@ jobs:
       - name: AWS credentials (read-only plan role)
         id: aws
         continue-on-error: true # reported in the comment
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -141,7 +168,10 @@ jobs:
           stage validate terraform validate -no-color
           # infra/tests: what each phase creates, with mocked providers
           stage test terraform test -no-color
-          stage plan terraform plan -input=false -no-color -lock-timeout=5m -out=tfplan
+          # -lock=false: the plan role can't write the lock file (above). A
+          # plan that overlaps a deploy may read the state from before it;
+          # the plan is a preview, and the deploy plans again.
+          stage plan terraform plan -input=false -no-color -lock=false -out=tfplan
 
           # the outputs as they'd be after the apply (unknown ones are left
           # out); the plan file holds secrets, so only this leaves it

@@ -18,7 +18,7 @@
           <font-awesome-icon
             @click="close"
             class="top-right-button"
-            icon="times-circle"
+            icon="circle-xmark"
           />
         </div>
         <div class="slot">

@@ -10,7 +10,9 @@
       :title="speakerLabel"
       @click="voice.setDeafened(!state.deafened)"
     >
-      <font-awesome-icon :icon="state.deafened ? 'volume-mute' : 'volume-up'" />
+      <font-awesome-icon
+        :icon="state.deafened ? 'volume-xmark' : 'volume-high'"
+      />
     </button>
     <button
       type="button"

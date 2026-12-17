@@ -405,11 +405,8 @@ function checkConversations(
       check(!placed.has(m), `${m} is in two conversations`);
       placed.set(m, id);
     }
-    const pending = invites.some((i) => i.conversation === id);
-    check(
-      c.members.length >= 2 || (c.members.length === 1 && pending),
-      `conversation ${id} has ${c.members.length} people`,
-    );
+    // someone left alone stays until they leave (#188)
+    check(c.members.length >= 1, `conversation ${id} is empty`);
     if (night) {
       // or a player waiting for the storyteller they invited (#132)
       const waitingForST =

@@ -185,7 +185,8 @@ describe("PlacesPanel", () => {
     );
     const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p2" });
     await click(wrapper, '[data-test="chat-invite-decline"]');
-    expect(client.view.value.conversations.byId.c5).toBeUndefined();
+    // Cara stays in her chat, alone (#188)
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p3"]);
     expect(rows(wrapper)).toEqual(["Alice 1"]);
   });
 
@@ -202,14 +203,15 @@ describe("PlacesPanel", () => {
     expect(wrapper.find("img").exists()).toBe(false);
   });
 
-  it("declining ends a chat nobody else was invited to", async () => {
+  it("declining leaves the inviter in their chat, alone (#188)", async () => {
     const state = run(seatedGame(), [
       "p1",
       { type: "startConversation", with: ["p2"] },
     ]);
     const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p2" });
     await click(wrapper, '[data-test="chat-invite-decline"]');
-    expect(client.view.value.conversations.byId).toEqual({});
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p1"]);
+    expect(client.view.value.conversations.invites).toEqual([]);
   });
 
   it("a player asks to join; any member lets them in", async () => {
@@ -252,8 +254,8 @@ describe("PlacesPanel", () => {
       me: "p1",
     });
     await click(wrapper, '[data-test="chat-leave"]');
-    // Bob was left alone, so the chat ended
-    expect(client.view.value.conversations.byId).toEqual({});
+    // Bob stays in it, alone, until he leaves too (#188)
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p2"]);
     expect(wrapper.find('[data-test="chat-leave"]').exists()).toBe(false);
   });
 
@@ -313,6 +315,27 @@ describe("PlacesPanel", () => {
     expect(wrapper.find('[data-test="chat-request"]').exists()).toBe(false);
     expect(wrapper.text()).toContain(
       "only the storyteller starts private chats",
+    );
+  });
+
+  it("at night shows another player the storyteller's chat with only the storyteller in it (#164)", () => {
+    const state = run(
+      seatedGame(),
+      ["st", { type: "setPhase", time: "night" }],
+      ["st", { type: "startConversation", with: ["p1"] }],
+      ["p1", { type: "respondToInvite", invite: "i6", accept: true }],
+    );
+    const { wrapper } = mountWithGame(PlacesPanel, { state, me: "p2" });
+    const chat = wrapper.find('[data-test="place-chat"] .names');
+    expect(chat.find(".storyteller").exists()).toBe(true);
+    expect(chat.text()).not.toContain("Alice");
+    // Alice is where the view puts her: the town square
+    const square = places(view(state, "p2")).find((p) => p.kind === "square");
+    expect(square.members.map((m) => m.id)).toContain("p1");
+    // Alice herself sees who she's with
+    const alice = mountWithGame(PlacesPanel, { state, me: "p1" }).wrapper;
+    expect(alice.find('[data-test="place-chat"] .names').text()).toContain(
+      "Alice",
     );
   });
 

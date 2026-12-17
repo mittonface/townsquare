@@ -181,7 +181,8 @@ export function createAccountApi(
 /**
  * Whether the game server is switched off or not answering (power modes),
  * as opposed to up and refusing this request. The rule:
- * - "network" (no answer) and "offline" (idle: 503 JSON) are down;
+ * - "network" (no answer) and "offline" (503 JSON) are down; power idle and
+ *   off answer 502 or 504 with closed.html (CloudFront, no origin): below;
  * - "busy" and "accounts_unavailable" are 503s the server itself sends, so
  *   it is up;
  * - 502/503/504 are down (a proxy or load balancer answered);

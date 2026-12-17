@@ -30,9 +30,14 @@ const copy = <T>(value: T): T => structuredClone(value);
  * the property-based leak tests in tests/engine/leaks.test.ts.
  */
 export function view(state: GameState, viewer: MemberId | null): GameView {
-  const me = (viewer && state.members[viewer]) || null;
+  const me =
+    viewer !== null && Object.hasOwn(state.members, viewer)
+      ? state.members[viewer]
+      : null;
   const kind: MemberKind = me?.kind ?? "spectator";
   const isST = kind === "storyteller";
+  // at night a player doesn't see who the storytellers talk to (#164)
+  const seen = kind === "player" ? asSeenAtNight(state, viewer!) : state;
 
   return {
     version: state.version,
@@ -48,15 +53,50 @@ export function view(state: GameState, viewer: MemberId | null): GameView {
     told: toldFor(state, viewer, kind),
     notebook: notebookFor(state, viewer),
     requests: requestsFor(state, viewer, isST),
-    conversations: conversationsFor(state, viewer, isST),
+    conversations: conversationsFor(seen, viewer, isST),
     spectatorLocations: spectatorLocationsFor(state, viewer, isST),
     roomOccupants: roomOccupantsFor(state, viewer, isST),
     // who may hear the viewer and whom they hear; spectators only as opaque
     // listener ids
-    voice: voiceFor(state, viewer),
+    voice: voiceFor(seen, viewer),
     // whole threads, only those the viewer may read: no ids or counts of others
     chat: chatFor(state, me),
   };
+}
+
+/**
+ * The state as a player may know it (#164, ADR 0001 section 7): at night,
+ * a private conversation they aren't in shows only the storytellers in it
+ * ("the storyteller is busy"), or nothing if it has none (a player waiting
+ * for a storyteller, #132). The players in it are, as far as this viewer can
+ * tell, in the town square: in the conversation list and in their voice
+ * lists alike, so no field of the view says who the storytellers are
+ * talking to. By day, or in their own conversation, nothing changes.
+ *
+ * Only `conversations.byId` differs, so a hidden player's microphone stays
+ * private: the player is in the viewer's lists (`hearing`, `hearers`), but
+ * their own allow list, from the real state, doesn't include the viewer.
+ */
+function asSeenAtNight(state: GameState, viewer: MemberId): GameState {
+  if (state.public.phase.time !== "night") return state;
+  const isST = (id: MemberId) =>
+    Object.hasOwn(state.members, id) &&
+    state.members[id].kind === "storyteller";
+  const byId: Conversations["byId"] = {};
+  for (const c of Object.values(state.conversations.byId)) {
+    if (c.members.includes(viewer)) {
+      byId[c.id] = c;
+      continue;
+    }
+    const members = c.members.filter(isST);
+    if (!members.length) continue;
+    const createdBy =
+      c.createdBy !== null && members.includes(c.createdBy)
+        ? c.createdBy
+        : null;
+    byId[c.id] = { id: c.id, members, createdBy };
+  }
+  return { ...state, conversations: { ...state.conversations, byId } };
 }
 
 /**
@@ -113,7 +153,8 @@ function roomOccupantsFor(
     if (
       isST ||
       member === viewer ||
-      state.members[member]?.kind !== "spectator"
+      (Object.hasOwn(state.members, member) &&
+        state.members[member].kind !== "spectator")
     ) {
       out[member] = room;
     }

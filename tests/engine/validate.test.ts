@@ -381,6 +381,13 @@ const cases: Cases = {
       { type: "assignListener", member: "", listener: "listener:abcdefgh" },
     ],
   },
+  pruneListeners: {
+    valid: [{ type: "pruneListeners" }],
+    invalid: [
+      { type: "pruneListeners", member: "spec" },
+      { type: "pruneListeners", listener: "listener:abcdefgh" },
+    ],
+  },
   setMemberName: {
     valid: [{ type: "setMemberName", member: "p1", name: "Al" }],
     invalid: [

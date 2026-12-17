@@ -142,11 +142,11 @@ interface Notebook {                      // a player's own grimoire; private by
 | `grimoire` | ✔ | only if `revealed` | only if `revealed` |
 | `told[X]` | ✔ (all players) | ✔ (own only) | ✘ |
 | `notebooks[X]` | ✘ | ✔ (own only) | ✘ |
-| `conversations.byId` (no spectators in it) | ✔ | ✔ | ✔ |
+| `conversations.byId` (no spectators in it) | ✔ | ✔ by day; at night X's own, and only the storytellers of the others (#164) | ✔ |
 | `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
 | spectator list and `spectatorLocations` | ✔ | ✘ | own location only |
 | `roomOccupants` (public rooms, #125) | ✔ | storytellers and players in rooms (spectators there are hidden) | storytellers and players in rooms, and own room |
-| `voice` (derived: who may hear X, whom X hears) | own lists | own lists; spectators only as opaque listener ids | own lists |
+| `voice` (derived: who may hear X, whom X hears) | own lists | own lists; spectators only as opaque listener ids; at night players in conversations X isn't in count as in the town square (#164) | own lists |
 | `chat` threads (#112): `public` | ✔ | ✔ | ✔ |
 | `chat`: `st:X`, `dm:X:Y` | ✔ (all) | own only (a DM while the other player is still a player or storyteller) | ✘ |
 | `chat`: `spectators` | ✔ | ✘ (never learns it exists) | ✔ |
@@ -199,8 +199,8 @@ acting on their own seat.
 | Conversations | `leaveConversation` | any member (back to the town square) |
 
 **Conversations** (step 4, ADR 0001 "Conversation rules"; details in `engine/README.md`): each
-member is in the town square or one private conversation. Conversations need two people (or one
-waiting on an invite) and, at night, a storyteller: nightfall ends player-only conversations and
+member is in the town square or one private conversation. Conversations last while anyone is in
+them (#188) and, at night, need a storyteller: nightfall ends player-only conversations and
 drops join requests and players' invites. `settleConversations` restores these rules after
 `removeMember`, `setPhase` and storyteller changes. The partitions keep spectators out of
 everything players receive: conversations list only storytellers and players, and spectators'

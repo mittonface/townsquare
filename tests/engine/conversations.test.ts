@@ -77,10 +77,12 @@ describe("starting a conversation", () => {
     expect(s.conversations.invites).toEqual([]);
   });
 
-  it("ends the conversation when the only invitee declines", () => {
-    const s = run(seatedGame(), start("p1", "p2"), respond("p2", "i6", false));
+  it("keeps the starter in it when the only invitee declines (#188)", () => {
+    let s = run(seatedGame(), start("p1", "p2"), respond("p2", "i6", false));
+    expect(membersOf(s, "c5")).toEqual(["p1"]);
+    expect(where(s, "p1")).toBe("c5");
+    s = run(s, leave("p1"));
     expect(s.conversations.byId).toEqual({});
-    expect(where(s, "p1")).toBeNull();
   });
 
   it("goes on while any invitee could still accept", () => {
@@ -117,11 +119,10 @@ describe("starting a conversation", () => {
     expect(s.conversations.invites.map((i) => i.to)).toEqual(["p2"]);
   });
 
-  it("leaves your current conversation, which may end", () => {
+  it("leaves your current conversation; whoever is left stays in it (#188)", () => {
     let s = p1AndP2();
     s = run(s, start("p1", "p3"));
-    expect(s.conversations.byId.c5).toBeUndefined(); // p2 was left alone
-    expect(where(s, "p2")).toBeNull();
+    expect(membersOf(s, "c5")).toEqual(["p2"]);
     expect(where(s, "p1")).toBe("c7");
   });
 
@@ -420,14 +421,35 @@ describe("night", () => {
 });
 
 describe("leaving", () => {
-  it("returns you to the town square, and ends a conversation left below two", () => {
+  it("returns you to the town square; the last one left stays until they leave too (#188)", () => {
     let s = run(p1AndP2(), ask("p3", "c5"), enter("spec", "c5"));
     refused(s, ...leave("p3")); // already in the town square
     s = run(s, leave("p2"));
     expect(where(s, "p2")).toBeNull();
+    // p1 stays, alone; p3 can still be let in
+    expect(membersOf(s, "c5")).toEqual(["p1"]);
+    expect(s.conversations.joinRequests).toHaveLength(1);
+    s = run(s, leave("p1"));
     expect(s.conversations.byId).toEqual({});
     expect(s.conversations.joinRequests).toEqual([]);
     expect(where(s, "spec")).toBeNull(); // spectators don't keep it going
+  });
+
+  it("someone left alone can invite people back (#188)", () => {
+    let s = run(p1AndP2(), leave("p2"));
+    s = must(s, as("p1"), {
+      type: "inviteToConversation",
+      conversation: "c5",
+      with: ["p2"],
+    });
+    s = run(s, respond("p2", s.conversations.invites[0].id));
+    expect(membersOf(s, "c5")).toEqual(["p1", "p2"]);
+  });
+
+  it("at nightfall a player left alone goes back to the square", () => {
+    const s = run(p1AndP2(), leave("p2"), phase("night"));
+    expect(s.conversations.byId).toEqual({});
+    expect(where(s, "p1")).toBeNull();
   });
 });
 
@@ -487,18 +509,116 @@ describe("what each viewer sees", () => {
   });
 });
 
+/**
+ * #164 (ADR 0001 section 7): at night players don't see who the
+ * storytellers are talking to. A conversation they aren't in shows only its
+ * storytellers ("the storyteller is busy"); the players in it, and players
+ * waiting for a storyteller, look as if they were in the town square.
+ */
+describe("what players see at night", () => {
+  /** st talking with p1 at night (c5); p2 and p3 in the square. */
+  const stWithP1 = () =>
+    run(seatedGame(), phase("night"), start("st", "p1"), respond("p1", "i6"));
+
+  /** A view without its version, to compare views across commands. */
+  const seen = (s: GameState, who: string) => ({ ...view(s, who), version: 0 });
+
+  it("shows a storyteller's conversation to other players with only its storytellers in it", () => {
+    const s = stWithP1();
+    expect(membersOf(s, "c5")).toEqual(["st", "p1"]);
+    for (const who of ["p2", "p3"]) {
+      const v = view(s, who);
+      expect(v.conversations.byId).toEqual({
+        c5: { id: "c5", members: ["st"], createdBy: "st" },
+      });
+      // p1 is where they'd be in the square: in the lists, st isn't
+      expect(v.voice?.hearing).toEqual(
+        ["p1", "p2", "p3"].filter((p) => p !== who),
+      );
+      expect(v.voice?.hearers).toEqual(v.voice?.hearing);
+      expect(JSON.stringify(v.conversations)).not.toContain("p1");
+    }
+    // those in it, storytellers and spectators see it all
+    for (const who of ["p1", "st", "spec"]) {
+      expect(view(s, who).conversations.byId.c5.members).toEqual(["st", "p1"]);
+    }
+    expect(view(s, "p1").voice?.hearing).toEqual(["st"]);
+  });
+
+  it("a player's moves in and out of a storyteller's conversation change nothing others see", () => {
+    let s = run(seatedGame(), phase("night"), start("st", "p1", "p3"));
+    const before = seen(s, "p2");
+    s = run(s, respond("p1", "i6"));
+    expect(seen(s, "p2")).toEqual(before);
+    s = run(s, respond("p3", "i7", false));
+    expect(seen(s, "p2")).toEqual(before);
+    // st, left alone, stays (#188): still "busy", so p2 can't tell that
+    // anyone left
+    s = run(s, leave("p1"));
+    expect(membersOf(s, "c5")).toEqual(["st"]);
+    expect(seen(s, "p2")).toEqual(before);
+    // only the storyteller's own move shows: back in the square
+    s = run(s, leave("st"));
+    expect(view(s, "p2").conversations.byId).toEqual({});
+    expect(view(s, "p2").voice?.hearing).toContain("st");
+  });
+
+  it("hides a player waiting for a storyteller (#132), and who invited them", () => {
+    let s = run(seatedGame(), phase("night"));
+    const before = seen(s, "p2");
+    s = run(s, start("p1", "st")); // c5, p1 waits; invite i6 to st
+    expect(where(s, "p1")).toBe("c5");
+    expect(seen(s, "p2")).toEqual(before);
+    expect(view(s, "p1").conversations.byId.c5.members).toEqual(["p1"]);
+    expect(view(s, "st").conversations.invites.map((i) => i.id)).toEqual([
+      "i6",
+    ]);
+    // the storyteller accepts: busy, with nobody named
+    s = run(s, respond("st", "i6"));
+    expect(view(s, "p2").conversations.byId).toEqual({
+      c5: { id: "c5", members: ["st"], createdBy: null },
+    });
+  });
+
+  it("an invitee sees the invite, not who is already there", () => {
+    const s = run(stWithP1(), [
+      as("st"),
+      { type: "inviteToConversation", conversation: "c5", with: ["p2"] },
+    ]);
+    const v = view(s, "p2").conversations;
+    expect(v.invites.map((i) => i.to)).toEqual(["p2"]);
+    expect(v.byId.c5.members).toEqual(["st"]);
+    // once in, they see everyone
+    const accepted = run(s, respond("p2", v.invites[0].id));
+    expect(view(accepted, "p2").conversations.byId.c5.members).toEqual([
+      "st",
+      "p1",
+      "p2",
+    ]);
+  });
+
+  it("by day every conversation shows everyone in it again", () => {
+    const s = run(stWithP1(), phase("day"));
+    expect(view(s, "p2").conversations.byId.c5.members).toEqual(["st", "p1"]);
+  });
+});
+
 describe("membership changes keep conversations consistent", () => {
-  it("removing a member takes them out, ends what drops below two, and forgets them", () => {
+  it("removing a member takes them out, ends what is left empty, and forgets them", () => {
     let s = run(
       p1AndP2(),
       ask("p3", "c5"),
       start("st", "p1"), // st waits in c8 with an invite to p1
     );
     s = must(s, SYSTEM, { type: "removeMember", member: "p1" });
-    expect(s.conversations.byId).toEqual({}); // c5 had p2 alone; c8 st alone
+    // whoever is left stays (#188): p2 in c5, with p3's request; st in c8
+    expect(membersOf(s, "c5")).toEqual(["p2"]);
+    expect(membersOf(s, "c8")).toEqual(["st"]);
     expect(s.conversations.invites).toEqual([]);
+    expect(s.conversations.joinRequests.map((r) => r.from)).toEqual(["p3"]);
+    s = must(s, SYSTEM, { type: "removeMember", member: "p2" });
+    expect(s.conversations.byId.c5).toBeUndefined();
     expect(s.conversations.joinRequests).toEqual([]);
-    expect(where(s, "p2")).toBeNull();
   });
 
   it("forgets who started a conversation once they're gone", () => {
@@ -674,9 +794,9 @@ describe("conversation invariants", () => {
       ],
       [
         (s) => {
-          s.conversations.byId.c5.members = ["p1"];
+          s.conversations.byId.c5.members = [];
         },
-        /conversation c5 has 1 people/,
+        /conversation c5 is empty/,
       ],
       [
         (s) => {
@@ -774,7 +894,7 @@ describe("claiming the storyteller role", () => {
     let s = run(open(p1AndP2()), claim("p1"));
     s = must(s, as("p1"), { type: "stepDown" });
     expect(s.public.storytellerNotice).toBeNull();
-    expect(s.conversations.byId).toEqual({}); // p2 was left alone
+    expect(membersOf(s, "c5")).toEqual(["p2"]); // p2 stays (#188)
     expect(where(s, "p1")).toBeNull();
     for (const p of ["p2", "p3"]) {
       expect(JSON.stringify(view(s, p))).not.toContain('"p1"');

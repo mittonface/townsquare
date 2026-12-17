@@ -10,6 +10,11 @@ import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 // right-hand character and night order panels, and the status block.
 
 const flush = () => new Promise((r) => setTimeout(r));
+// Vue ignores an event that bubbles to a listener attached in the same
+// millisecond the event was first handled (runtime-dom's invoker guard), and
+// the window's root listens for pointerdown in the capture phase: a pointer
+// dispatched straight after mounting can be dropped. Let the clock move first.
+const settle = () => new Promise((r) => setTimeout(r, 2));
 const viewport = { w: 1440, h: 900 };
 
 const pointer = (type, x, y) => {
@@ -40,6 +45,7 @@ describe("FloatingWindow", () => {
 
   it("drags by the title bar, kept on screen, and saves where it ends up", async () => {
     const wrapper = mountWindow();
+    await settle();
     const bar = wrapper.find('[data-test="floating-titlebar"]').element;
     bar.dispatchEvent(pointer("pointerdown", 150, 110));
     bar.dispatchEvent(pointer("pointermove", 250, 160));
@@ -53,8 +59,9 @@ describe("FloatingWindow", () => {
     wrapper.unmount();
   });
 
-  it("resizes by the corner grip", () => {
+  it("resizes by the corner grip", async () => {
     const wrapper = mountWindow();
+    await settle();
     const grip = wrapper.find('[data-test="floating-resize"]').element;
     grip.dispatchEvent(pointer("pointerdown", 400, 400));
     grip.dispatchEvent(pointer("pointermove", 450, 380));

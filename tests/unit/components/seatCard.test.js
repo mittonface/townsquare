@@ -67,7 +67,15 @@ describe("seat cards", () => {
     expect(card(wrapper, "s1").find(".chair").exists()).toBe(false);
   });
 
-  it("places each seat on the ellipse, with its label above in the top half", () => {
+  it("sizes the cards relative to the circle, so a rotation or resize rescales them (#168)", () => {
+    const { wrapper } = mountWithGame(TownSquare, { state: seatedGame() });
+    const style = wrapper.find(".circle > li").attributes("style");
+    expect(style).toMatch(
+      /--card-want: calc\([\d.]+ \* var\(--side\) \/ 100\)/,
+    );
+  });
+
+  it("places each seat on the circle, with its label above in the top half", () => {
     const { wrapper } = mountWithGame(TownSquare, { state: seatedGame() });
     const lis = wrapper.findAll(".circle > li");
     expect(lis).toHaveLength(4);

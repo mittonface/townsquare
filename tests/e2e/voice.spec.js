@@ -205,9 +205,12 @@ test("players and the storyteller talk in the square; a private conversation is 
     timeout: 15_000,
   });
 
-  // back to the square: everyone again
+  // back to the square: everyone again (Bob, left alone, stays until he
+  // leaves too: #188)
   const alicePanel = await openPlaces(alice);
   await alicePanel.locator('[data-test="chat-leave"]').click();
+  const bobPanel = await openPlaces(bob);
+  await bobPanel.locator('[data-test="chat-leave"]').click();
   for (const page of [st, alice, bob]) {
     await expect.poll(() => playing(page)).toBe(2);
     await expect(page.locator('[data-test="voice-place"]')).toHaveText(
@@ -222,7 +225,7 @@ test("players and the storyteller talk in the square; a private conversation is 
   await seatMenu(st, "Bob", "Invite as co-storyteller");
   await bob.locator('[data-test="promotion-accept"]').click();
   await expectConnected(bob, { storyteller: true });
-  const menu = await openMenu(st, "user-friends");
+  const menu = await openMenu(st, "user-group");
   await menu.locator('[data-test="step-down"]').click();
   await answerDialog(st, true);
   await expectConnected(st, { storyteller: false });

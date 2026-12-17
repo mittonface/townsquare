@@ -11,7 +11,7 @@
         {{ phase.text }}
       </span>
       <span v-if="stats.seats" class="alive" data-test="status-alive">
-        <font-awesome-icon icon="heartbeat" />
+        <font-awesome-icon icon="heart-pulse" />
         {{ stats.alive }} / {{ stats.seats }} players alive
       </span>
       <span

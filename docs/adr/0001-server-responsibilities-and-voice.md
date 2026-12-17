@@ -229,8 +229,9 @@ Decided on 2026-12-16. The control plane enforces all of these; clients only dis
 | Storytellers | Can **enter any private conversation at any time without a request**, and are visible to its members when they do. Storytellers can hold private conversations with each other, day or night. |
 | Night | The town square stays open. The **only** private conversations allowed are ones a **storyteller** starts (with players or with other storytellers). Players accept the invite. Players can't start private conversations or send join requests at night. |
 | Nightfall | Player-only conversations end when night starts, and their members return to the town square. Conversations that include the storyteller continue. |
+| Last one left | When everyone else leaves a private conversation, whoever is left **stays in it** until they leave; it ends only when nobody is in it (#188, decided 2026-12-17). Nightfall still ends player-only conversations. At night this also keeps players' moves hidden (#164): a storyteller left alone still shows as busy, so nobody can tell their companion left until the storyteller leaves too. |
 | Dead players | Exactly the same conversation abilities as living players. |
-| Visibility | Players can see every private conversation and who is in it, so they can request to join. |
+| Visibility | By day, players can see every private conversation and who is in it, so they can request to join. **At night they can't see who the storytellers are talking to** (#164, decided 2026-12-17): a conversation a player isn't in shows only the storytellers in it ("the storyteller is busy"), and the players in it, or waiting for a storyteller, look to them as if they were in the town square, in every part of what they receive (conversation list, voice and camera lists). From daybreak a conversation still going shows everyone in it again. |
 | Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are **listen-only and can never be heard by players**: their token has no publish permission. They are **never shown to players in the app; their presence may be inferable from network traffic** (accepted 2026-12-16, below). |
 | Spectator oversight | The **storyteller sees every spectator and which conversation they are in**. There is no admission gate: Blood on the Clocktower is a trust-based game, and the storyteller can remove a spectator they don't recognise. |
 
@@ -240,11 +241,21 @@ inspecting their own browser could infer that an unnamed listener is permitted. 
 
 To keep listener ids from being linked to anyone (#38 review), a spectator gets a random listener id
 only when they join voice, a new one every time they move, and a role change to or from spectator
-ends that person's voice until they join again by hand. A retired id disappears only in an update in
-which no named member appears or disappears. **Also accepted: timing correlation.** A player who
+ends that person's voice until they join again by hand. A retired id disappears only in an update of
+its own (`pruneListeners`, which the server sends on a timer), so ids never appear and disappear in
+the same update, and never as a named member appears or disappears or as the scope of the camera
+lists changes (#161). **Also accepted: timing correlation.** A player who
 watches their allow list can still notice a listener appear shortly after someone stepped down, or
 disappear shortly after a spectator was promoted, and guess they are the same person. Nothing in the
 data links them; the delay is the person's own.
+
+**Accepted: what the media server and your ears tell you at night.** The app never shows a player
+who is with a storyteller at night, but LiveKit tells every client in the room who is speaking and
+who publishes a camera, and a player's microphone refuses those it doesn't allow. So a modified
+client can still notice that someone it can't hear is talking, or showing a camera, at night, and
+anyone can notice that a player in the town square stopped answering. Hiding that would need a
+voice room per place, which section 6 rejected. The app only shows someone speaking when it
+actually receives their microphone.
 
 **Removal is enforced by the server task holding the session.** Whoever is in a voice room must be a
 member's current identity with a live socket; the task that holds the session checks LiveKit's
@@ -257,7 +268,8 @@ Implications for the control plane:
 - Conversations are part of the engine state: an id, a member list, pending invites and join
   requests.
 - Players receive the full list of private conversations and their members, **excluding
-  spectators**. Spectators are filtered out of every message sent to players.
+  spectators**, and at night excluding the players in conversations they aren't in (#164).
+  Spectators are filtered out of every message sent to players.
 - Storytellers additionally receive the spectator list and each spectator's location, and can
   remove a spectator.
 - The control plane rejects disallowed actions server-side, e.g. a player starting a conversation

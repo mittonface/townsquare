@@ -158,7 +158,8 @@ describe("Backspace: leave the chat", () => {
   it("leaves your private chat for the town square", async () => {
     const { wrapper, client } = mountApp({ state: inChat(), me: "p1" });
     await press(wrapper, "Backspace");
-    expect(client.view.value.conversations.byId).toEqual({});
+    // p2 stays in it (#188); p1 is back in the square
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p2"]);
   });
 
   it("leaves a public room", async () => {
@@ -187,6 +188,18 @@ describe("Backspace: leave the chat", () => {
     ui.toggleModal("reference");
     await press(wrapper, "Backspace");
     expect(Object.keys(client.view.value.conversations.byId)).toEqual(["c5"]);
+  });
+});
+
+describe("Space: raise your hand (#166)", () => {
+  it("raises the hand from the app, but not while typing in a field", async () => {
+    const { wrapper, client } = mountApp({ state: seatedGame(), me: "p2" });
+    // a field with no @keyup.stop of its own: the guard is App's
+    const input = addToApp(wrapper, "<input />");
+    await press(wrapper, " ", {}, input);
+    expect(client.view.value.public.seatsById.s2.handRaised).toBe(false);
+    await press(wrapper, " ");
+    expect(client.view.value.public.seatsById.s2.handRaised).toBe(true);
   });
 });
 

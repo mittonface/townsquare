@@ -1,7 +1,8 @@
 # Game engine
 
-A pure TypeScript module that owns the game state. The same code runs in the browser (the
-offline grimoire, `src/game/localClient.ts`) and on the server (live games, `server/v2.js`).
+A pure TypeScript module that owns the game state. It runs on the server (live games,
+`server/v2.js`) and in the component tests' harness (`tests/helpers/localClient.ts`, once the
+offline grimoire, which the app no longer has). The browser app only uses its views and types.
 See [ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md) and the
 [engine design](../docs/design/game-engine.md); progress is tracked in #60.
 
@@ -39,7 +40,8 @@ const myView = view(state, "p1"); // only what p1 may see
 ### Effects
 
 `apply` returns effects for the host to perform; the engine never performs them itself. The
-offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are the hosts:
+server (`server/v2.js`) and the test harness (`tests/helpers/localClient.ts`, "the offline
+grimoire" below) are the hosts:
 
 | Effect | Who performs it |
 | --- | --- |
@@ -85,7 +87,7 @@ motion (`src/components/AvatarImage.vue`).
 
 | Slice | Commands |
 | --- | --- |
-| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar` |
+| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `assignListener`, `pruneListeners` |
 | `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters` |
@@ -124,14 +126,23 @@ open day and night) or one private conversation.
   square's audio (`voiceFor`). Spectators there listen only and are hidden from everyone but
   storytellers, as in private conversations. Nightfall closes the rooms: everyone in them
   returns to the town square, and `enterRoom` is refused until day.
-- **Ending:** a conversation needs two people, or one waiting on a pending invite. At night it
+- **Ending:** a conversation ends when nobody is left in it; someone left alone stays (and can
+  invite others, who can ask to join) until they leave (#188). At night it
   also needs a storyteller: nightfall ends player-only conversations (their members, spectators
   included, return to the town square) and drops join requests and players' invites; a
   storyteller's invites stand. Dead players have the same abilities as the living.
+- **Night visibility (#164):** at night a player doesn't see who the storytellers are talking
+  to. In their view (`view.ts`, `asSeenAtNight`) a conversation they aren't in lists only its
+  storytellers ("the storyteller is busy"), or is left out if it has none (a player waiting for a
+  storyteller, #132), and the players in it are, everywhere in the view, in the town square: also
+  in the viewer's voice lists, which is safe because the hidden player's own allow list still
+  leaves the viewer out (the app shows someone speaking only when it receives their microphone).
+  The leak test checks a player's whole night view equals the view of the same state with those
+  players moved to the square. By day, and for storytellers and spectators, nothing changes.
 - **Settling:** `settleConversations(draft)` restores all of this after anything that could
   break it; `removeMember`, `setPhase`, promotion, `claimStoryteller`,
   `removeStoryteller` and `stepDown` call it. A storyteller who becomes a spectator returns to
-  the town square (and is forgotten as `createdBy`); a player or spectator who becomes a
+  the town square, from a public room too (and is forgotten as `createdBy`); a player or spectator who becomes a
   storyteller (promoted or claiming) stays where they were, now listed. Seats don't
   matter: conversations are between members, so leaving a seat changes nothing.
 
@@ -190,9 +201,12 @@ passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to su
   (`listener:<random>`, in `voiceListeners`, never sent to anyone as such): the host assigns one
   with `assignListener` when the spectator joins voice. A move, leaving the game or a role
   change **retires** it (owner null; still allowed where it was), so the next one is new and an
-  id never follows anyone between places. Retired ids are dropped only in an update in which no
-  storyteller or player appears or disappears, so an id never changes together with a named
-  member (ADR 0001 section 7).
+  id never follows anyone between places. Retired ids are dropped only by `pruneListeners`, a
+  `system` command the host sends on a timer (the server every minute, on the minute) in an
+  update that does nothing else (#161). So listener ids appear in one update and vanish in
+  another, never both, never with a named member appearing or disappearing, and never together
+  with a change in who may see a camera (whose `viewers` cover every listener id by day and the
+  same place at night) (ADR 0001 section 7).
 - A player's lists name only people their view already lists, plus the listener ids of
   spectators in the same place: a player can tell an unnamed listener is there, never who
   (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.
@@ -218,7 +232,8 @@ validated and parsed as `loadScript` does; everything else is refused, not repai
 unknown fields, seat ids not of the engine's `s<n>` form, duplicate seats or occupants, grimoire
 entries for seats not imported, and Fabled/Loric not on the script. Occupants who aren't players
 in this game leave their seat empty. Members, `told`, notebooks, requests, the phase, settings
-and the vote history are kept; the nomination must be closed, the marked seat is cleared, and the
+and the vote history are kept, except that notebook guesses about a seat that is gone, or now
+has a different occupant, are forgotten; the nomination must be closed, the marked seat is cleared, and the
 grimoire is hidden again (`revealed: false`). `nextId` moves past the imported seat ids.
 
 Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engine/matrix/<slice>.ts`

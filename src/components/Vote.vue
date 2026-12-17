@@ -24,19 +24,19 @@
           Time per player:
           <font-awesome-icon
             @mousedown.prevent="setVotingSpeed(-100)"
-            icon="minus-circle"
+            icon="circle-minus"
           />
           {{ nomination.speedMs / 1000 }}s
           <font-awesome-icon
             @mousedown.prevent="setVotingSpeed(100)"
-            icon="plus-circle"
+            icon="circle-plus"
           />
         </div>
         <div v-if="anySeatEmpty && !started">
           <em>
-            <font-awesome-icon icon="exclamation-triangle" />
+            <font-awesome-icon icon="triangle-exclamation" />
             Some seats are unoccupied
-            <font-awesome-icon icon="exclamation-triangle" />
+            <font-awesome-icon icon="triangle-exclamation" />
           </em>
         </div>
         <div class="button-group">

@@ -39,7 +39,11 @@ export const endgameSlice: Slice<EndgameCommand> = {
   resetGame: {
     validate: command("resetGame", {}),
     allowed: storyteller,
-    apply({ draft }) {
+    apply({ draft, effects }) {
+      // the host's vote clock stops with the nomination (#162)
+      if (draft.public.nomination) {
+        effects.push({ type: "voteClock", action: "cancel" });
+      }
       const fresh = createGame();
       draft.grimoire = fresh.grimoire;
       draft.told = fresh.told;

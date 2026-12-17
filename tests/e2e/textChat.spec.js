@@ -143,7 +143,7 @@ test("a spectator reads the public chat but can't write there; the spectator roo
   await seatMenu(st, "Eve", "Invite as co-storyteller");
   await eve.locator('[data-test="promotion-accept"]').click();
   await expectConnected(eve, { storyteller: true });
-  const menu = await openMenu(eve, "user-friends");
+  const menu = await openMenu(eve, "user-group");
   await menu.locator('[data-test="step-down"]').click();
   await answerDialog(eve, true);
   await expectConnected(eve, { storyteller: false });

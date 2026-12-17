@@ -2,14 +2,14 @@
 #
 #   on    everything runs; with voice, LiveKit comes up before the game server
 #         rolls, and the run waits until it answers
-#   idle  the game server scales to 0 and the database is stopped; the ALB
-#         stays. LiveKit's instance and service are destroyed (its address,
-#         certificates, secret and DNS records stay). Saves about USD 25/month
-#         (about 40 with voice); back on in about 10 minutes.
-#   off   idle, and the ECS service, ALB, DNS record and database are destroyed,
-#         the database after a final snapshot. Leaves a few dollars a month;
-#         back on in about 20-30 minutes (the database is restored from the
-#         snapshot).
+#   idle  the ECS service, the ALB and its DNS record are destroyed (CloudFront
+#         shows closed.html), and the database is stopped. LiveKit's instance
+#         and service are destroyed (its address, certificates, secret and
+#         DNS records stay). Saves about USD 50/month (about 105 with voice);
+#         back on in about 10-15 minutes.
+#   off   idle, and the database is destroyed, after a final snapshot.
+#         Leaves a few dollars a month; back on in about 20-30 minutes (the
+#         database is restored from the snapshot).
 #
 # Run it from Actions > Power > Run workflow (branch main), or:
 #   gh workflow run power.yml --ref main -f mode=idle
@@ -118,7 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -188,12 +188,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: ./.github/actions/setup-terraform-cache
+
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -254,12 +256,12 @@ jobs:
               ;;
           esac
 
-          # what is in the state: power off first lifts the deletion
-          # protection of what's there; a missing service is created again
+          # what is in the state: power off first lifts the database's
+          # deletion protection if it's there; a missing service is created
+          # again
           state=$(terraform state list)
-          db_in_state=false alb_in_state=false svc_in_state=false
+          db_in_state=false svc_in_state=false
           grep -q '^module\.site\[0\]\.aws_db_instance\.main' <<<"$state" && db_in_state=true
-          grep -q '^module\.site\[0\]\.aws_lb\.main' <<<"$state" && alb_in_state=true
           grep -q '^module\.site\[0\]\.aws_ecs_service\.server' <<<"$state" && svc_in_state=true
 
           {
@@ -268,7 +270,6 @@ jobs:
             echo "final=$final"
             echo "restore=$restore"
             echo "db_in_state=$db_in_state"
-            echo "alb_in_state=$alb_in_state"
             echo "svc_in_state=$svc_in_state"
           } | tee -a "$GITHUB_OUTPUT"
           terraform output -json deploy | jq -r '
@@ -302,32 +303,25 @@ jobs:
 
       # Deletion uses the values in the state, so the snapshot's name and
       # the lifted deletion protection go in with an apply of their own,
-      # targeted at the database and the ALB that are in the state (never
-      # untargeted: with nothing to target, the step is skipped). It uses
-      # the idle configuration, where both exist; the guard refuses a plan
-      # that creates or deletes anything.
+      # targeted at the database (never untargeted: with no database in the
+      # state, the step is skipped). It uses the idle configuration, where
+      # the database exists; the guard refuses a plan that creates or
+      # deletes anything. (The ALB has no deletion protection: every switch
+      # to idle or off deletes it.)
       - name: "Off: name the final snapshot, lift deletion protection"
-        if: env.MODE == 'off' && (steps.decide.outputs.db_in_state == 'true' || steps.decide.outputs.alb_in_state == 'true')
+        if: env.MODE == 'off' && steps.decide.outputs.db_in_state == 'true'
         working-directory: infra
         env:
           DB_STATUS: ${{ steps.decide.outputs.db_status }}
-          DB_IN_STATE: ${{ steps.decide.outputs.db_in_state }}
-          ALB_IN_STATE: ${{ steps.decide.outputs.alb_in_state }}
           TF_VAR_power: idle
           TF_VAR_db_final_snapshot_identifier: ${{ steps.decide.outputs.final }}
           TF_VAR_db_restore_snapshot_identifier: ""
           TF_VAR_server_task_definition: ""
         run: |
           set -o pipefail
-          targets=()
-          [ "$DB_IN_STATE" = true ] && targets+=("-target=module.site[0].aws_db_instance.main")
-          [ "$ALB_IN_STATE" = true ] && targets+=("-target=module.site[0].aws_lb.main")
-          if [ "${#targets[@]}" -eq 0 ]; then
-            echo "Nothing to release."
-            exit 0
-          fi
+          targets=("-target=module.site[0].aws_db_instance.main")
           # RDS can't modify a stopped instance
-          if [ "$DB_IN_STATE" = true ] && [ "$DB_STATUS" != available ] && [ "$DB_STATUS" != missing ]; then
+          if [ "$DB_STATUS" != available ] && [ "$DB_STATUS" != missing ]; then
             if [ "$DB_STATUS" = stopping ]; then
               until [ "$(../.github/scripts/power-state.sh db-status)" = stopped ]; do sleep 20; done
             fi
@@ -348,11 +342,12 @@ jobs:
           fi
           terraform apply -input=false -no-color -lock-timeout=10m release.tfplan
 
-      # Power back on (or idle) with no service: create it on a revision
-      # with the current image, never on Terraform's own (:initial).
+      # Power back on (from idle or off) with no service: create it on a
+      # revision with the current image, never on Terraform's own (:initial).
+      # Only on has the service.
       - name: Register the task definition for a new service
         id: taskdef
-        if: env.MODE != 'off' && steps.decide.outputs.svc_in_state != 'true'
+        if: env.MODE == 'on' && steps.decide.outputs.svc_in_state != 'true'
         env:
           ECS_TASK_FAMILY: ${{ steps.decide.outputs.ecs_task_family }}
           ECS_CONTAINER: ${{ steps.decide.outputs.ecs_container }}
@@ -537,7 +532,7 @@ jobs:
             echo
             case "$MODE" in
               on) echo "The game server and database are running. Run the Smoke test workflow to check accounts and saved games." ;;
-              idle) echo "The game server is at 0 tasks and the database is stopped (re-stopped daily if AWS restarts it). The ALB answers 503 \"offline\"; the app and the offline grimoire work." ;;
+              idle) echo "The ECS service, the ALB and its DNS record are gone, and the database is stopped (re-stopped daily if AWS restarts it). CloudFront shows closed.html for the API; the app and the offline grimoire work." ;;
               off) echo "The ECS service, the ALB, its DNS record and the database are gone; the database is in the snapshot above. CloudFront shows closed.html for the API; the app and the offline grimoire work." ;;
             esac
             if [ "$JOB_STATUS" != success ]; then
