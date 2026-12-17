@@ -110,7 +110,7 @@ export default {
     },
     available(on) {
       if (!on) {
-        this.ui.chatPicker = null;
+        this.ui.isInviting = false;
         this.ui.togglePanel(false);
       }
     },
@@ -122,9 +122,13 @@ export default {
     window.removeEventListener("keydown", this.onKeydown);
   },
   methods: {
-    /** Escape closes the open panel (unless an in-app dialog takes it). */
+    /**
+     * Escape closes the open panel (unless an in-app dialog takes it, or
+     * invite mode does: App.vue ends that first).
+     */
     onKeydown(event) {
       if (event.key !== "Escape" || !this.ui.isPanelOpen) return;
+      if (this.ui.isInviting) return;
       if (document.querySelector('[data-test="dialog"]')) return;
       this.close();
     },

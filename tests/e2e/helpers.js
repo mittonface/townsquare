@@ -352,32 +352,37 @@ function chatWith(panel, name) {
 }
 
 /**
- * Start a private chat from the places panel with the seats named `names`,
- * picked by clicking their seats.
+ * Start a private chat from the places panel: "Request Private Chat" turns on
+ * invite mode, and the speech bubble above each seat in `names` invites them.
  */
 async function startChat(page, names) {
   const panel = await openPlaces(page);
   await panel.locator('[data-test="chat-start"]').click();
   for (const name of names) {
-    await seat(page, name).locator('[data-test="seat-chat-pick"]').click();
+    await seat(page, name).locator('[data-test="seat-invite-voice"]').click();
+    await expect(
+      seat(page, name).locator('[data-test="seat-invite-voice"]'),
+    ).toHaveCount(0);
   }
-  await panel.locator('[data-test="chat-picker-confirm"]').click();
-  await expect(panel.locator('[data-test="chat-picker"]')).toHaveCount(0);
+  await panel.locator('[data-test="chat-start"]').click();
+  await expect(page.locator('[data-test="seat-invite"]')).toHaveCount(0);
   return panel;
 }
 
-/** Accept (or decline) the private chat invite waiting in the places panel. */
+/** Accept (or reject) the first Chat Request waiting in the places panel. */
 async function answerChatInvite(page, accept = true) {
   const panel = await openPlaces(page);
-  const invite = panel.locator('[data-test="chat-invite"]');
-  await invite
+  const rows = panel.locator('[data-test="chat-request-row"]');
+  const before = await rows.count();
+  await rows
+    .first()
     .locator(
       accept
         ? '[data-test="chat-invite-accept"]'
         : '[data-test="chat-invite-decline"]',
     )
     .click();
-  await expect(invite).toHaveCount(0);
+  await expect(rows).toHaveCount(before - 1);
   return panel;
 }
 
