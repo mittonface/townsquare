@@ -10,6 +10,7 @@ import {
   type Slice,
 } from "../core.ts";
 import { editionScript, isNpc, isTraveller, parseScript } from "../scripts.ts";
+import { forgetInNotebooks } from "./seats.ts";
 import type { ScriptRoleInput } from "../scripts.ts";
 import type {
   Grimoire,
@@ -246,6 +247,15 @@ export const gameSlice: Slice<GameCommand> = {
             s.occupant !== null && isPlayer(s.occupant) ? s.occupant : null,
           travellerRole: isTraveller(script, roleId) ? roleId : null,
         };
+      }
+
+      // players' guesses about seats that are gone, or now someone else's
+      // (#162): an imported seat id needn't mean the seat it meant here
+      for (const id of draft.public.seats) {
+        const now = Object.hasOwn(seatsById, id) ? seatsById[id] : null;
+        if (now?.occupant !== draft.public.seatsById[id].occupant) {
+          forgetInNotebooks(draft, id);
+        }
       }
 
       draft.public.script = script;

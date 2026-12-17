@@ -141,7 +141,7 @@ open day and night) or one private conversation.
 - **Settling:** `settleConversations(draft)` restores all of this after anything that could
   break it; `removeMember`, `setPhase`, promotion, `claimStoryteller`,
   `removeStoryteller` and `stepDown` call it. A storyteller who becomes a spectator returns to
-  the town square (and is forgotten as `createdBy`); a player or spectator who becomes a
+  the town square, from a public room too (and is forgotten as `createdBy`); a player or spectator who becomes a
   storyteller (promoted or claiming) stays where they were, now listed. Seats don't
   matter: conversations are between members, so leaving a seat changes nothing.
 
@@ -231,7 +231,8 @@ validated and parsed as `loadScript` does; everything else is refused, not repai
 unknown fields, seat ids not of the engine's `s<n>` form, duplicate seats or occupants, grimoire
 entries for seats not imported, and Fabled/Loric not on the script. Occupants who aren't players
 in this game leave their seat empty. Members, `told`, notebooks, requests, the phase, settings
-and the vote history are kept; the nomination must be closed, the marked seat is cleared, and the
+and the vote history are kept, except that notebook guesses about a seat that is gone, or now
+has a different occupant, are forgotten; the nomination must be closed, the marked seat is cleared, and the
 grimoire is hidden again (`revealed: false`). `nextId` moves past the imported seat ids.
 
 Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engine/matrix/<slice>.ts`

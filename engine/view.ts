@@ -30,7 +30,10 @@ const copy = <T>(value: T): T => structuredClone(value);
  * the property-based leak tests in tests/engine/leaks.test.ts.
  */
 export function view(state: GameState, viewer: MemberId | null): GameView {
-  const me = (viewer && state.members[viewer]) || null;
+  const me =
+    viewer !== null && Object.hasOwn(state.members, viewer)
+      ? state.members[viewer]
+      : null;
   const kind: MemberKind = me?.kind ?? "spectator";
   const isST = kind === "storyteller";
   // at night a player doesn't see who the storytellers talk to (#164)
@@ -150,7 +153,8 @@ function roomOccupantsFor(
     if (
       isST ||
       member === viewer ||
-      state.members[member]?.kind !== "spectator"
+      (Object.hasOwn(state.members, member) &&
+        state.members[member].kind !== "spectator")
     ) {
       out[member] = room;
     }
