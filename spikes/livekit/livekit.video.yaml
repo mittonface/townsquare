@@ -1,0 +1,13 @@
+# LiveKit config for the video spike (#129, video.mjs and video-load.mjs).
+# Same spike-only key as livekit.yaml, but on 17880-17882 so it can run next
+# to a dev LiveKit on 7880. The rtc ports are advertised in ICE candidates, so
+# docker-compose.video.yml maps them 1:1. log_level info: debug logging costs
+# real CPU under the load test.
+port: 17880
+log_level: info
+rtc:
+  tcp_port: 17881
+  udp_port: 17882
+  use_external_ip: false
+keys:
+  spikekey: spike-secret-0123456789abcdef0123456789abcdef

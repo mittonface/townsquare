@@ -17,6 +17,7 @@ const WebSocket = require("ws");
 const {
   apply,
   createGame,
+  mayPublishCamera,
   normalizeState,
   view,
   voiceIdentity,
@@ -287,6 +288,7 @@ function createHub({
     session.state = result.state;
     persist(session);
     leaveVoice(session, before);
+    syncCameras(session, before);
     watchStorytellers(session);
     return result;
   }
@@ -343,6 +345,92 @@ function createHub({
         session.state.members[id].kind !== "spectator";
       if (now === was && spoke === speaks) continue;
       removeFromVoice(session.id, was, "changed");
+    }
+  }
+
+  /**
+   * Grant or take away `identity`'s camera in the voice room (#129). A
+   * failure is retried once after `voiceRetryMs`, then logged. Not awaited.
+   */
+  function setCamera(room, identity, allowed, why) {
+    if (!voice) return;
+    const attempt = (retry) =>
+      voice.setCameraAllowed(room, identity, allowed).then(
+        (done) => {
+          if (done) {
+            logger.info("camera grant changed", {
+              session: room,
+              allowed,
+              why,
+            });
+          }
+        },
+        (error) => {
+          if (retry) {
+            const timer = timers.setTimeout(() => attempt(false), voiceRetryMs);
+            timer?.unref?.();
+            return;
+          }
+          count.voiceCameraFailed?.();
+          logger.warn("changing a camera grant failed", {
+            session: room,
+            allowed,
+            why,
+            error,
+          });
+        },
+      );
+    attempt(true);
+  }
+
+  /**
+   * Keep everyone's camera grant in step with the game (#129): whoever may
+   * no longer publish a camera (nightfall outside a storyteller
+   * conversation, a storyteller's switch) loses it in LiveKit at once, so a
+   * modified client can't stay visible; whoever may again gets it back.
+   * Members whose voice identity changed are being removed (leaveVoice) and
+   * rejoin with a new token.
+   */
+  function syncCameras(session, before) {
+    if (!voice) return;
+    for (const id of Object.keys(session.state.members)) {
+      const identity = voiceIdentity(session.state, id);
+      if (identity !== id || voiceIdentity(before, id) !== id) continue;
+      if (before.members[id]?.kind === "spectator") continue;
+      const now = mayPublishCamera(session.state, id);
+      if (now === mayPublishCamera(before, id)) continue;
+      setCamera(session.id, identity, now, now ? "allowed" : "not allowed");
+    }
+  }
+
+  /**
+   * May `identity` publish a camera in `session`'s room now? Null for an
+   * identity that isn't a storyteller's or player's (spectators' tokens
+   * can't publish anything).
+   */
+  function cameraRule(session, identity) {
+    if (!Object.hasOwn(session.state.members, identity)) return null;
+    if (session.state.members[identity].kind === "spectator") return null;
+    return mayPublishCamera(session.state, identity);
+  }
+
+  /**
+   * Bring a participant's camera grant in line with the game, given what
+   * LiveKit says about them (`cameraAllowed`: their grant has the camera;
+   * `camera`: they publish one). The backstop for a grant change that
+   * failed or a token minted before the game changed. Same conditions as
+   * checkVoiceParticipant.
+   */
+  function checkCamera(room, identity, { cameraAllowed, camera }, why) {
+    if (now() - startedAt < voiceStartupGrace) return;
+    const session = live.get(room);
+    if (!session) return;
+    const allowed = cameraRule(session, identity);
+    if (allowed === null) return;
+    if (!allowed && (cameraAllowed || camera)) {
+      setCamera(room, identity, false, why);
+    } else if (allowed && cameraAllowed === false) {
+      setCamera(room, identity, true, why);
     }
   }
 
@@ -418,6 +506,7 @@ function createHub({
           try {
             for (const p of await voice.listParticipants(room)) {
               checkVoiceParticipant(room, p.identity, "swept");
+              checkCamera(room, p.identity, p, "swept");
             }
           } catch (error) {
             logger.warn("listing voice participants failed", {
@@ -487,6 +576,7 @@ function createHub({
         room: session.id,
         identity,
         canPublish,
+        canPublishVideo: mayPublishCamera(session.state, member.id),
       });
     } catch (error) {
       logger.error("minting a voice token failed", {
@@ -1033,11 +1123,26 @@ function createHub({
      * webhook): remove them unless they may be there (mayBeInVoice), e.g.
      * a modified client rejoining with a token it kept after a removal.
      */
-    voiceParticipantJoined(room, identity) {
+    voiceParticipantJoined(room, identity, camera = null) {
       if (!voice || typeof room !== "string" || typeof identity !== "string") {
         return;
       }
       checkVoiceParticipant(room, identity, "not allowed in");
+      // a token minted before the game changed (#129): its camera grant
+      if (camera) checkCamera(room, identity, camera, "joined");
+    },
+
+    /**
+     * LiveKit says `identity` published a track (its track_published
+     * webhook): a camera published while the game doesn't allow it (a
+     * modified client, or a grant change that hasn't landed) loses the
+     * camera grant, which unpublishes it (#129).
+     */
+    voiceTrackPublished(room, identity, { camera }) {
+      if (!voice || typeof room !== "string" || typeof identity !== "string") {
+        return;
+      }
+      if (camera) checkCamera(room, identity, { camera: true }, "published");
     },
 
     /**

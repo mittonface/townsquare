@@ -193,9 +193,10 @@ the app hides voice.
 - **Tokens** (`server/voice/`) last 5 minutes (LiveKit refreshes them for
   connected clients), name no display name, and allow subscribing, never
   data or metadata. Storytellers and players are their member id and may
-  publish their microphone only. Spectators are **hidden** (no player's
-  client hears of them from LiveKit), can't publish, and join as an opaque
-  listener id: players' allow lists hold that id, never who it is.
+  publish their microphone (and their camera while allowed: see Cameras).
+  Spectators are **hidden** (no player's client hears of them from
+  LiveKit), can't publish, and join as an opaque listener id: players'
+  allow lists hold that id, never who it is.
 - **Listener ids** are random (`assignListener`, issued when a spectator
   without one asks for a token; everyone gets the views with it before the
   token goes out) and change with every move: the server removes the old
@@ -238,6 +239,25 @@ the app hides voice.
 
   Without webhooks, the sweep alone still removes such clients within 20
   seconds.
+
+- **Cameras** (#129). The view's `voice` also has `canPublishVideo`,
+  `viewers` (who may watch the member's camera) and `seeing` (whose cameras
+  they watch), from `engine/voice.ts`: by day everyone sees every camera,
+  wherever they are; at night only the members of a private conversation
+  with a storyteller see each other; spectators never publish; the
+  storytellers can turn every camera off (`setCamerasOff`) or one player's
+  (`setCameraBlocked`). Clients give each track its own audience
+  (`allowedTrackSids`: hearers the microphone, viewers the camera). The
+  server enforces who may publish a camera at all with the grant: tokens
+  include LiveKit's camera source only while `canPublishVideo` holds, and
+  when that changes (nightfall, a switch, leaving the storyteller's chat)
+  the server calls `UpdateParticipant` with the new sources, which ends a
+  camera already published. Backstops for a modified client or a failed
+  call: the `track_published` webhook (a camera published while not
+  allowed loses the grant at once), `participant_joined` (a token minted
+  before the game changed), and the sweep (anyone with the camera grant or
+  a camera track who may not have it, or allowed but missing the grant).
+  The same startup grace and one-task-per-session rule apply.
 
   **One server task per session.** The sweep and the webhook only act on
   rooms whose session is loaded in *this* process, and on nothing in the

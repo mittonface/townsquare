@@ -599,6 +599,18 @@ const cases: Cases = {
       { type: "setSetting", key: "secretVote", value: "true" },
     ],
   },
+  // cameras
+  setCamerasOff: {
+    valid: [{ type: "setCamerasOff", off: true }],
+    invalid: [{ type: "setCamerasOff", off: 1 }, { type: "setCamerasOff" }],
+  },
+  setCameraBlocked: {
+    valid: [{ type: "setCameraBlocked", member: "p1", blocked: true }],
+    invalid: [
+      { type: "setCameraBlocked", member: "__proto__ x", blocked: true },
+      { type: "setCameraBlocked", member: "p1" },
+    ],
+  },
   // voting
   nominate: {
     valid: [{ type: "nominate", nominator: "s1", nominee: "s2" }],

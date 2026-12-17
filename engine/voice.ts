@@ -29,6 +29,18 @@
  *   spectator's old id never vanishes in the update that gives them a new
  *   one. An update either adds ids or drops them, never both.
  *
+ * Cameras (#129) aren't scoped like microphones:
+ * - By day everyone in the game may see every camera that is on, wherever
+ *   they are: `viewers` is every storyteller and player and every listener
+ *   id (owned or retired, so ids still only appear or vanish as described
+ *   above), and `seeing` is every other camera allowed.
+ * - At night all video stops, except that the members of a private
+ *   conversation with a storyteller see each other (and the spectators
+ *   listening there watch). Nobody else may publish a camera at all, so the
+ *   server takes the camera out of their LiveKit grant.
+ * - Spectators never publish one; the storytellers can turn cameras off for
+ *   everyone or for one player (engine/slices/cameras.ts).
+ *
  * Pure, like the rest of the engine.
  */
 import { locationOf } from "./state.ts";
@@ -97,16 +109,61 @@ export function voiceIdentity(
   return entryOf(state, member)?.id ?? null;
 }
 
+const isNight = (state: GameState) => state.public.phase.time === "night";
+
+/**
+ * Is `member` (a speaker, or a spectator listening) in a private
+ * conversation with a storyteller in it?
+ */
+function inStorytellerConversation(
+  state: GameState,
+  member: MemberId,
+): boolean {
+  const here = locationOf(state, member);
+  if (here === null || !Object.hasOwn(state.conversations.byId, here)) {
+    return false;
+  }
+  return state.conversations.byId[here].members.some(
+    (m) =>
+      Object.hasOwn(state.members, m) &&
+      state.members[m].kind === "storyteller",
+  );
+}
+
+/**
+ * May `member` publish their camera now? Storytellers and players only,
+ * while cameras are on for the game and for them, and at night only inside a
+ * conversation with a storyteller. The server grants LiveKit's camera source
+ * exactly when this holds (server/v2.js), so nobody else can be seen.
+ */
+export function mayPublishCamera(state: GameState, member: MemberId): boolean {
+  if (!Object.hasOwn(state.members, member)) return false;
+  if (state.members[member].kind === "spectator") return false;
+  const { off, blocked } = state.public.cameras;
+  if (off || blocked.includes(member)) return false;
+  return !isNight(state) || inStorytellerConversation(state, member);
+}
+
+/**
+ * Do `a` and `b` see each other's cameras (if on)? By day, everyone does;
+ * at night, only two people in the same storyteller conversation.
+ */
+const shareVideo = (state: GameState, a: MemberId, b: MemberId) =>
+  !isNight(state) ||
+  (inStorytellerConversation(state, a) &&
+    locationOf(state, a) === locationOf(state, b));
+
 /**
  * What `viewer`'s voice client needs: its identity (null for a spectator
  * who must ask for one), whether it may speak, who may hear it and whom it
  * should hear. Everyone in the same place (the town square, a private
  * conversation or a public room) hears every storyteller and player there,
  * and is heard by the listener ids there; spectators are heard by nobody.
- * Null for a viewer who isn't a member.
+ * Null for a viewer who isn't a member. The same for the camera: whether it
+ * may publish one, who may watch it and whose cameras it watches.
  *
- * A player's lists name only people their view already lists, plus the
- * listener ids in the same place.
+ * A player's lists name only people their view already lists, plus listener
+ * ids: in `hearers` those in the same place, in `viewers` (by day) any.
  */
 export function voiceFor(
   state: GameState,
@@ -128,10 +185,41 @@ export function voiceFor(
   const listeners = state.voiceListeners
     .filter((e) => e.at === here && e.id !== identity)
     .map((e) => e.id);
+  // cameras (#129): not scoped by place by day, only the storyteller
+  // conversation at night
+  const canPublishVideo = mayPublishCamera(state, viewer);
+  const night = isNight(state);
+  const viewers = canPublishVideo
+    ? [
+        ...Object.values(state.members)
+          .filter(
+            (m) =>
+              m.id !== viewer &&
+              m.kind !== "spectator" &&
+              shareVideo(state, viewer, m.id),
+          )
+          .map((m) => m.id),
+        ...state.voiceListeners
+          .filter((e) => !night || e.at === here)
+          .map((e) => e.id),
+      ].sort()
+    : [];
+  const seeing = Object.values(state.members)
+    .filter(
+      (m) =>
+        m.id !== viewer &&
+        mayPublishCamera(state, m.id) &&
+        shareVideo(state, viewer, m.id),
+    )
+    .map((m) => m.id)
+    .sort();
   return {
     identity,
     canPublish,
     hearers: canPublish ? [...speakers, ...listeners].sort() : [],
     hearing: [...speakers].sort(),
+    canPublishVideo,
+    viewers,
+    seeing,
   };
 }

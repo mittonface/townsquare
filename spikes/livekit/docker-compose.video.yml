@@ -1,0 +1,19 @@
+# LiveKit for the video spike (#129). Not used by the app or CI.
+#
+#   docker compose -p townsquare-video-spike -f spikes/livekit/docker-compose.video.yml up -d
+#   docker compose -p townsquare-video-spike -f spikes/livekit/docker-compose.video.yml down
+#
+# Ports 17880 (signalling + RoomService API), 17881/tcp and 17882/udp (ICE),
+# mapped 1:1 because the server advertises its rtc ports to clients. Runs
+# next to a dev LiveKit on 7880 without clashing.
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    container_name: townsquare-video-spike-livekit
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "127.0.0.1"]
+    volumes:
+      - ./livekit.video.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:17880:17880"
+      - "127.0.0.1:17881:17881"
+      - "127.0.0.1:17882:17882/udp"

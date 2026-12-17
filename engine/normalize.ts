@@ -37,6 +37,8 @@ export function normalizeState(saved: GameState): GameState {
     pub.result ??= null;
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
+    // camera switches (#129): cameras on, nobody's turned off
+    if (!isObject(pub.cameras)) pub.cameras = { off: false, blocked: [] };
     if (isObject(pub.seatsById)) {
       for (const seat of Object.values(pub.seatsById)) {
         if (isObject(seat)) seat.label ??= "";

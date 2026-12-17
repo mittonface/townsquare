@@ -6,6 +6,7 @@
  * can be persisted, sent over the network and deep-compared in tests.
  */
 
+import type { CameraCommand } from "./slices/cameras.ts";
 import type { ChatCommand } from "./slices/chat.ts";
 import type { ConversationCommand } from "./slices/conversations.ts";
 import type { EndgameCommand } from "./slices/endgame.ts";
@@ -78,6 +79,17 @@ export interface Nomination {
   paused: boolean;
   lockedUpTo: number; // today: lockedVote; 0 = nothing locked yet
   speedMs: number;
+}
+
+/**
+ * The storytellers' camera switches (#129), enforced by the server through
+ * each member's LiveKit grant (engine/voice.ts, `canPublishVideo`).
+ */
+export interface CameraSettings {
+  /** Every camera in the game is off. */
+  off: boolean;
+  /** Players whose camera a storyteller turned off; always current players. */
+  blocked: MemberId[];
 }
 
 export interface Settings {
@@ -171,6 +183,8 @@ export interface PublicState {
   nomination: Nomination | null;
   markedSeat: SeatId | null; // on the block
   settings: Settings;
+  /** Storyteller camera switches (engine/slices/cameras.ts, #129). */
+  cameras: CameraSettings;
   result: GameResult | null; // set by endGame; everyone learns who won
   /**
    * The host opened the storyteller role to claims (no storyteller connected
@@ -402,6 +416,17 @@ export interface VoiceView {
   hearers: string[];
   /** Whose microphones the viewer should subscribe to. */
   hearing: string[];
+  /**
+   * The viewer may publish their camera now (#129): never a spectator, and
+   * not while the storytellers turned cameras off (for everyone or for
+   * them), nor at night outside a storyteller conversation. The server
+   * grants the camera source in LiveKit exactly when this is true.
+   */
+  canPublishVideo: boolean;
+  /** Who may subscribe to the viewer's camera (empty unless canPublishVideo). */
+  viewers: string[];
+  /** Whose cameras the viewer should subscribe to. */
+  seeing: string[];
 }
 
 /** What one viewer is allowed to see. Built from whole partitions. */
@@ -460,7 +485,8 @@ export type Command =
   | StorytellerCommand
   | GameCommand
   | ConversationCommand
-  | ChatCommand;
+  | ChatCommand
+  | CameraCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;

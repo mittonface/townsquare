@@ -4,6 +4,7 @@ import type { Actor, Command } from "../../engine/index.ts";
 import { slices } from "../../engine/slices/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
 import { ACTORS, type ActorName } from "./matrix/shared.ts";
+import * as cameras from "./matrix/cameras.ts";
 import * as chat from "./matrix/chat.ts";
 import * as conversations from "./matrix/conversations.ts";
 import * as endgame from "./matrix/endgame.ts";
@@ -39,6 +40,7 @@ const ROWS_BY_SLICE: Record<
   game: game.rows,
   conversations: conversations.rows,
   chat: chat.rows,
+  cameras: cameras.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));
@@ -85,7 +87,7 @@ describe("permission matrix", () => {
  * Voice by role, in the same fixture: st and p2 talk privately (c6), p1's
  * invite is pending and p3 asked to join, so p1, p3 and the spectator are
  * in the town square. Who may hear each actor (`hearers`, their allow list)
- * and whom they hear. The spectator hasn't joined voice, so has no listener
+ * and whom they hear; by day, cameras are seen by everyone wherever they are. The spectator hasn't joined voice, so has no listener
  * id yet and is in nobody's list.
  */
 describe("voice matrix", () => {
@@ -96,18 +98,27 @@ describe("voice matrix", () => {
       canPublish: true,
       hearers: ["p2"],
       hearing: ["p2"],
+      canPublishVideo: true,
+      viewers: ["p1", "p2", "p3"],
+      seeing: ["p1", "p2", "p3"],
     },
     ownSeatPlayer: {
       identity: "p1",
       canPublish: true,
       hearers: ["p3"],
       hearing: ["p3"],
+      canPublishVideo: true,
+      viewers: ["p2", "p3", "st"],
+      seeing: ["p2", "p3", "st"],
     },
     otherPlayer: {
       identity: "p2",
       canPublish: true,
       hearers: ["st"],
       hearing: ["st"],
+      canPublishVideo: true,
+      viewers: ["p1", "p3", "st"],
+      seeing: ["p1", "p3", "st"],
     },
     spectator: {
       // no listener id until they join voice
@@ -115,6 +126,10 @@ describe("voice matrix", () => {
       canPublish: false,
       hearers: [],
       hearing: ["p1", "p3"],
+      // by day every camera, wherever they are; never their own
+      canPublishVideo: false,
+      viewers: [],
+      seeing: ["p1", "p2", "p3", "st"],
     },
     stranger: null,
   };

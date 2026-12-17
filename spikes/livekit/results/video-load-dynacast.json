@@ -1,0 +1,221 @@
+{
+  "startedAt": "2026-12-17T14:16:39.589Z",
+  "N": 15,
+  "BROWSERS": 3,
+  "WINDOW": 60,
+  "PRESET": "h540",
+  "DYNACAST": true,
+  "phases": {
+    "audio": {
+      "seconds": 60.3,
+      "livekitCpuCores": 0.402,
+      "rxMbps": 2.01,
+      "txMbps": 26.72,
+      "rxPps": 818,
+      "txPps": 10563,
+      "perClient": {
+        "upMbps": 0.1,
+        "downVideoMbps": 0,
+        "downAudioMbps": 1.39,
+        "videoFramesPerSec": 0
+      },
+      "receivedWidths": {},
+      "publisherLayers": [],
+      "samples": [
+        {
+          "docker": "35.59% 317.1MiB / 17.55GiB 373MB / 1.86GB",
+          "chromiumCpu": 156,
+          "load1": 11.31103515625
+        },
+        {
+          "docker": "38.08% 317.1MiB / 17.55GiB 376MB / 1.89GB",
+          "chromiumCpu": 174,
+          "load1": 10.56494140625
+        },
+        {
+          "docker": "39.72% 317MiB / 17.55GiB 378MB / 1.92GB",
+          "chromiumCpu": 172,
+          "load1": 9.16748046875
+        },
+        {
+          "docker": "46.55% 317.2MiB / 17.55GiB 380MB / 1.95GB",
+          "chromiumCpu": 180,
+          "load1": 8.4716796875
+        },
+        {
+          "docker": "38.47% 317MiB / 17.55GiB 382MB / 1.97GB",
+          "chromiumCpu": 144,
+          "load1": 9.794921875
+        },
+        {
+          "docker": "40.03% 316.9MiB / 17.55GiB 384MB / 2GB",
+          "chromiumCpu": 129,
+          "load1": 8.28857421875
+        },
+        {
+          "docker": "44.27% 316.9MiB / 17.55GiB 386MB / 2.03GB",
+          "chromiumCpu": 137,
+          "load1": 7.77587890625
+        }
+      ]
+    },
+    "high": {
+      "seconds": 65.2,
+      "livekitCpuCores": 1.429,
+      "rxMbps": 8.84,
+      "txMbps": 51.96,
+      "rxPps": 2383,
+      "txPps": 14047,
+      "perClient": {
+        "upMbps": 0.44,
+        "downVideoMbps": 1.71,
+        "downAudioMbps": 1.19,
+        "videoFramesPerSec": 190
+      },
+      "receivedWidths": {
+        "320": 95,
+        "640": 93,
+        "960": 22
+      },
+      "publisherLayers": [
+        {
+          "rid": "h",
+          "width": 640,
+          "fps": 19,
+          "bytes": 3161147,
+          "limitation": "none",
+          "active": true
+        },
+        {
+          "rid": "f",
+          "width": 960,
+          "fps": 20,
+          "bytes": 972887,
+          "limitation": "none",
+          "active": true
+        },
+        {
+          "rid": "q",
+          "width": 320,
+          "fps": 20,
+          "bytes": 1279835,
+          "limitation": "none",
+          "active": true
+        }
+      ],
+      "samples": [
+        {
+          "docker": "293.09% 460.7MiB / 17.55GiB 417MB / 2.2GB",
+          "chromiumCpu": 738,
+          "load1": 12.5673828125
+        },
+        {
+          "docker": "411.70% 461.3MiB / 17.55GiB 429MB / 2.27GB",
+          "chromiumCpu": 906,
+          "load1": 19.26318359375
+        },
+        {
+          "docker": "263.23% 461.7MiB / 17.55GiB 435MB / 2.31GB",
+          "chromiumCpu": 884,
+          "load1": 25.73388671875
+        },
+        {
+          "docker": "70.92% 462.1MiB / 17.55GiB 441MB / 2.36GB",
+          "chromiumCpu": 555,
+          "load1": 27.2958984375
+        },
+        {
+          "docker": "341.73% 468.8MiB / 17.55GiB 452MB / 2.41GB",
+          "chromiumCpu": 766,
+          "load1": 31.9296875
+        },
+        {
+          "docker": "106.60% 469MiB / 17.55GiB 462MB / 2.47GB",
+          "chromiumCpu": 512,
+          "load1": 33.3525390625
+        },
+        {
+          "docker": "351.88% 469MiB / 17.55GiB 474MB / 2.54GB",
+          "chromiumCpu": 430,
+          "load1": 32.443359375
+        }
+      ]
+    },
+    "low": {
+      "seconds": 60.5,
+      "livekitCpuCores": 0.692,
+      "rxMbps": 4.86,
+      "txMbps": 60.3,
+      "rxPps": 1481,
+      "txPps": 15289,
+      "perClient": {
+        "upMbps": 0.25,
+        "downVideoMbps": 2.02,
+        "downAudioMbps": 1.39,
+        "videoFramesPerSec": 264
+      },
+      "receivedWidths": {
+        "320": 210
+      },
+      "publisherLayers": [
+        {
+          "rid": "h",
+          "bytes": 3378574,
+          "limitation": "none",
+          "active": false
+        },
+        {
+          "rid": "f",
+          "bytes": 1342468,
+          "limitation": "none",
+          "active": false
+        },
+        {
+          "rid": "q",
+          "width": 320,
+          "fps": 21,
+          "bytes": 2589383,
+          "limitation": "none",
+          "active": true
+        }
+      ],
+      "samples": [
+        {
+          "docker": "68.70% 469MiB / 17.55GiB 500MB / 2.69GB",
+          "chromiumCpu": 265,
+          "load1": 31.63330078125
+        },
+        {
+          "docker": "70.84% 469.3MiB / 17.55GiB 506MB / 2.76GB",
+          "chromiumCpu": 264,
+          "load1": 27.8134765625
+        },
+        {
+          "docker": "74.57% 458.1MiB / 17.55GiB 511MB / 2.82GB",
+          "chromiumCpu": 267,
+          "load1": 25.3017578125
+        },
+        {
+          "docker": "70.53% 458.4MiB / 17.55GiB 516MB / 2.89GB",
+          "chromiumCpu": 261,
+          "load1": 23.435546875
+        },
+        {
+          "docker": "70.72% 458.6MiB / 17.55GiB 521MB / 2.95GB",
+          "chromiumCpu": 261,
+          "load1": 20.66162109375
+        },
+        {
+          "docker": "69.86% 458.3MiB / 17.55GiB 527MB / 3.02GB",
+          "chromiumCpu": 272,
+          "load1": 20.15576171875
+        },
+        {
+          "docker": "71.41% 458.3MiB / 17.55GiB 532MB / 3.08GB",
+          "chromiumCpu": 269,
+          "load1": 24.45849609375
+        }
+      ]
+    }
+  }
+}
