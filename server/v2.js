@@ -28,6 +28,12 @@ const {
   parseClientMessage,
 } = require("../engine/protocol.ts");
 const { MAX_NAME } = require("../engine/core.ts");
+const { createTokenBucket } = require("./tokenBucket");
+
+/** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
+const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
+/** The error a rate-limited chat message gets (the socket stays open). */
+const CHAT_RATE_LIMITED = "slow down: too many chat messages";
 
 const SYSTEM = { kind: "system" };
 const MAX_TIMEOUT = 2 ** 31 - 1; // setTimeout's limit (about 24.8 days)
@@ -68,6 +74,8 @@ function memberName(displayName) {
  *   gone before they are removed from the voice room too
  * @param {number} [options.voiceRetryMs] wait before retrying a failed
  *   removal from the voice room
+ * @param {{burst: number, perSecond: number}} [options.chatRateLimit] chat
+ *   messages per member (all their sockets together); refused past it
  * @param {number} [options.voiceStartupGrace] ms after start during which
  *   the voice sweep and webhook remove nobody
  */
@@ -84,6 +92,7 @@ function createHub({
   voiceGrace = 45 * 1000,
   voiceRetryMs = 1000,
   voiceStartupGrace = 2 * 60 * 1000,
+  chatRateLimit = CHAT_RATE_LIMIT,
 }) {
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
@@ -146,6 +155,8 @@ function createHub({
       recording: Promise.resolve(),
       /** member -> timer that removes them from voice (scheduleVoiceExit) */
       voiceExits: new Map(),
+      /** member -> their chat token bucket (chatAllowed) */
+      chatBuckets: new Map(),
     };
     live.set(id, session);
     return session;
@@ -590,10 +601,52 @@ function createHub({
           // where everyone is, spectators included: for the voice layer to
           // recompute who hears whom (#38), and to no client, ever
           break;
+        case "chatMessage":
+        case "chatMessageRemoved":
+          // private threads and spectators' messages: history only (clients
+          // get messages through their views), never forwarded
+          recordChat(session, effect);
+          break;
         default:
           break;
       }
     }
+  }
+
+  /**
+   * Record a chat message, or its removal, in history ("track everything,
+   * don't surface": ADR 0002), in order, after the session's own pending
+   * write. A failure is logged; the message stays in the live game.
+   */
+  function recordChat(session, effect) {
+    const write =
+      effect.type === "chatMessage"
+        ? history?.chatMessage
+        : history?.chatMessageRemoved;
+    if (!write) return; // memory mode: no database
+    const record = { ...effect };
+    delete record.type;
+    session.recording = Promise.all([session.saving, session.recording])
+      .then(() => write.call(history, session.id, record))
+      .catch((error) => {
+        count.chatFailed?.();
+        logger.error("recording a chat message failed", {
+          session: session.id,
+          kind: effect.type,
+          error,
+        });
+      });
+  }
+
+  /**
+   * Whether `member` may send another chat message now: a token bucket per
+   * member and session, shared by all their sockets.
+   */
+  function chatAllowed(session, member) {
+    if (!session.chatBuckets.has(member)) {
+      session.chatBuckets.set(member, createTokenBucket(chatRateLimit, now));
+    }
+    return session.chatBuckets.get(member).take();
   }
 
   /**
@@ -746,6 +799,17 @@ function createHub({
       return fail(ws, ERROR_CODES.NOT_JOINED, "Join before sending commands");
     }
     const session = live.get(ws.session);
+    // chat has its own, tighter limit per member: every attempt counts
+    if (command.type === "sendMessage" && !chatAllowed(session, ws.memberId)) {
+      count.rejected();
+      logger.info("chat rate limited", { session: session.id });
+      return send(ws, {
+        t: "result",
+        id,
+        ok: false,
+        error: CHAT_RATE_LIMITED,
+      });
+    }
     // every command is applied as the authenticated member (#1)
     const result = change(
       session,
@@ -1015,4 +1079,4 @@ function createHub({
   };
 }
 
-module.exports = { createHub };
+module.exports = { createHub, CHAT_RATE_LIMITED };

@@ -3,13 +3,14 @@ import fc from "fast-check";
 import { apply, checkInvariants, view } from "../../engine/index.ts";
 import type { Command, GameState, GameView } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { as, seatedGame } from "./fixtures.ts";
+import { as, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
   stepArb,
   type Step,
 } from "./arbitraries/index.ts";
+import { chatText } from "./arbitraries/chat.ts";
 import { MEMBERS, PLAYERS } from "./arbitraries/shared.ts";
 
 /**
@@ -100,14 +101,18 @@ function checkView(state: GameState, viewer: string) {
     v.members.filter((m) => m.kind === "spectator" && m.id !== viewer),
   ).toEqual([]);
   // ...anywhere in the view, in any form: no other spectator's id appears as
-  // a key or a value (members, conversations, invites, requests, locations)
+  // a key or a value (members, conversations, invites, requests, locations,
+  // chat). The one exception: spectators chatting in the spectator room see
+  // each other there, and only there
   const spectators = Object.values(state.members)
     .filter((m) => m.kind === "spectator" && m.id !== viewer)
     .map((m) => m.id);
-  const seen = [...stringsIn(v)];
+  const outsideRoom = { ...v, chat: { ...v.chat, spectators: null } };
+  const seen = [...stringsIn(outsideRoom)];
   for (const id of spectators)
     expect(seen, `spectator ${id}`).not.toContain(id);
 
+  checkChat(state, viewer, v);
   checkVoice(state, viewer, v);
 
   // conversations: invites and join requests only if they concern you,
@@ -137,6 +142,47 @@ function checkView(state: GameState, viewer: string) {
       (s) => state.public.seatsById[s].occupant === viewer,
     );
     expect(Object.keys(v.ballots.votes).every((s) => s === mySeat)).toBe(true);
+  }
+}
+
+/**
+ * Chat (engine/slices/chat.ts), worked out here independently of the
+ * engine's own rule: a non-storyteller's view holds exactly the threads they
+ * may read, whole, and no trace of any other: no thread id, message, marker
+ * text or count. Players never get the spectator room or a spectator's
+ * message; nobody gets someone else's private thread.
+ */
+function checkChat(state: GameState, viewer: string, v: GameView) {
+  const kind = state.members[viewer]?.kind ?? null; // null: not a member
+  const speaker = (id: string) =>
+    ["player", "storyteller"].includes(state.members[id]?.kind ?? "");
+  const expected = Object.keys(state.chat).filter((id) => {
+    if (id === "public") return true;
+    if (id === "spectators") return kind === "spectator";
+    if (kind !== "player") return false;
+    if (id === `st:${viewer}`) return true;
+    const [, a, b] = id.split(":");
+    if (!id.startsWith("dm:") || (a !== viewer && b !== viewer)) return false;
+    return speaker(a === viewer ? b : a);
+  });
+  expect(Object.keys(v.chat).sort()).toEqual(expected.sort());
+  for (const id of expected) expect(v.chat[id]).toEqual(state.chat[id]);
+
+  // marker texts (arbitraries/chat.ts) only from threads the viewer reads
+  const markers = JSON.stringify(v).match(/CHAT-(SPEC|DM|ST)-[\w-]*/g) ?? [];
+  for (const marker of markers) {
+    const [, channel, ...who] = marker.split("-");
+    if (channel === "SPEC") expect(kind, marker).toBe("spectator");
+    else expect(kind, marker).toBe("player");
+    if (channel === "DM") expect(who, marker).toContain(viewer);
+    // CHAT-ST-<player> (their own) or CHAT-ST-<storyteller>-<player>
+    if (channel === "ST") expect(who.at(-1), marker).toBe(viewer);
+  }
+  if (kind !== "spectator") {
+    // not even a spectator's message elsewhere, or a hint the room exists
+    const messages = Object.values(v.chat).flatMap((t) => t.messages);
+    expect(messages.every((m) => m.kind !== "spectator")).toBe(true);
+    expect(JSON.stringify(v)).not.toContain('"spectators"');
   }
 }
 
@@ -224,6 +270,137 @@ describe("views never leak", () => {
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
+  it("keeps the spectator room and other players' DMs out of players' views", () => {
+    const send = (
+      from: string,
+      channel: "public" | "neighbour" | "storyteller" | "spectators",
+      to?: string,
+    ): Step => [
+      as(from),
+      {
+        type: "sendMessage",
+        channel,
+        ...(to ? { to } : {}),
+        text: chatText(channel, from, to),
+      },
+    ];
+    const state = run([
+      send("spec", "spectators"),
+      send("st", "spectators"),
+      send("p1", "neighbour", "p2"),
+      send("p2", "neighbour", "p3"),
+      send("p3", "storyteller"),
+      send("st", "storyteller", "p1"),
+      send("st", "public"),
+      send("p2", "public"),
+    ]);
+    expect(Object.keys(state.chat).sort()).toEqual([
+      "dm:p1:p2",
+      "dm:p2:p3",
+      "public",
+      "spectators",
+      "st:p1",
+      "st:p3",
+    ]);
+    expect(Object.keys(view(state, "p1").chat).sort()).toEqual([
+      "dm:p1:p2",
+      "public",
+      "st:p1",
+    ]);
+    expect(Object.keys(view(state, "spec").chat).sort()).toEqual([
+      "public",
+      "spectators",
+    ]);
+    expect(Object.keys(view(state, "nobody").chat)).toEqual(["public"]);
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("never shows players the id of a storyteller who chatted, then became a spectator", () => {
+    const state = run([
+      [as("st"), { type: "requestPromotion", member: "p1" }],
+      [as("p1"), { type: "respondToPromotion", request: "r5", accept: true }],
+      [as("p1"), { type: "sendMessage", channel: "public", text: "hi" }],
+      [
+        as("p1"),
+        { type: "sendMessage", channel: "storyteller", to: "p2", text: "psst" },
+      ],
+      [as("p1"), { type: "stepDown" }],
+    ]);
+    expect(state.members.p1.kind).toBe("spectator");
+    expect(state.chat.public.messages[0]).toMatchObject({
+      from: null,
+      name: "Alice",
+      kind: "storyteller",
+    });
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("a storyteller who stepped down, was removed as one, or left the game reads the same in chat", () => {
+    // the spectator becomes a co-storyteller and writes to everyone, then
+    // stops being one in three ways; players must not tell them apart
+    const chatted: Step[] = [
+      [as("st"), { type: "requestPromotion", member: "spec" }],
+      [as("spec"), { type: "respondToPromotion", request: "r5", accept: true }],
+      [as("spec"), { type: "sendMessage", channel: "public", text: "hi all" }],
+      [
+        as("spec"),
+        { type: "sendMessage", channel: "storyteller", to: "p2", text: "psst" },
+      ],
+      [as("p2"), { type: "sendMessage", channel: "storyteller", text: "ok" }],
+    ];
+    const endings: Step[] = [
+      [as("spec"), { type: "stepDown" }],
+      [as("st"), { type: "removeStoryteller", member: "spec" }],
+      [SYSTEM, { type: "removeMember", member: "spec" }],
+    ];
+    const states = endings.map((ending) => run([...chatted, ending]));
+    expect(states[0].members.spec.kind).toBe("spectator");
+    expect(states[1].members.spec.kind).toBe("spectator");
+    expect(states[2].members.spec).toBeUndefined();
+    for (const viewer of ["p1", "p2", "p3", "nobody"]) {
+      const [a, b, c] = states.map((s) => view(s, viewer).chat);
+      expect(b, viewer).toEqual(a);
+      expect(c, viewer).toEqual(a);
+    }
+    // attributed by name, without an id, whatever happened
+    expect(view(states[0], "p2").chat["st:p2"].messages[0]).toMatchObject({
+      from: null,
+      name: "Spectator",
+      kind: "storyteller",
+    });
+    for (const state of states) {
+      for (const viewer of MEMBERS) checkView(state, viewer);
+    }
+  });
+
+  it("a removed member's id, kept in thread keys, reaches no player or spectator", () => {
+    const state = run([
+      [as("p1"), { type: "sendMessage", channel: "public", text: "a" }],
+      [as("p1"), { type: "sendMessage", channel: "storyteller", text: "b" }],
+      [
+        as("p1"),
+        { type: "sendMessage", channel: "neighbour", to: "p2", text: "c" },
+      ],
+      [
+        as("st"),
+        { type: "sendMessage", channel: "storyteller", to: "p1", text: "d" },
+      ],
+      [SYSTEM, { type: "removeMember", member: "p1" }],
+    ]);
+    // the stored state and storytellers keep the keys (like vote history)
+    expect(Object.keys(state.chat)).toEqual(
+      expect.arrayContaining(["st:p1", "dm:p1:p2"]),
+    );
+    expect(Object.keys(view(state, "st").chat)).toContain("dm:p1:p2");
+    for (const viewer of ["p2", "p3", "spec", "nobody"]) {
+      const seen = [...stringsIn(view(state, viewer))];
+      expect(
+        seen.filter((s) => s.includes("p1")),
+        viewer,
+      ).toEqual([]);
+    }
+  });
+
   it("for any command sequence, every non-storyteller view respects its partitions", () => {
     fc.assert(
       fc.property(
@@ -239,7 +416,7 @@ describe("views never leak", () => {
       ),
       { numRuns: 500 },
     );
-  });
+  }, 30_000); // 500 long runs: about 1.5 s locally, over 5 s on CI with coverage
 
   it("the random search reaches conversations, with spectators and at night", () => {
     const seen = { conversation: 0, spectator: 0, night: 0, invite: 0 };
@@ -254,6 +431,25 @@ describe("views never leak", () => {
       if (Object.keys(state.spectatorLocations).length) seen.spectator++;
       if (talk.length && state.public.phase.time === "night") seen.night++;
       if (state.conversations.invites.length) seen.invite++;
+    }
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
+  });
+
+  it("the random search reaches every chat channel, and removals", () => {
+    const seen = { dm: 0, st: 0, spectators: 0, public: 0, removed: 0 };
+    const samples = fc.sample(
+      fc.array(stepArb, { maxLength: 40, size: "max" }),
+      { numRuns: 300, seed: 2 },
+    );
+    for (const steps of samples) {
+      const state = run(steps);
+      const ids = Object.keys(state.chat);
+      if (ids.some((id) => id.startsWith("dm:"))) seen.dm++;
+      if (ids.some((id) => id.startsWith("st:"))) seen.st++;
+      if (ids.includes("spectators")) seen.spectators++;
+      if (ids.includes("public")) seen.public++;
+      const all = Object.values(state.chat).flatMap((t) => t.messages);
+      if (all.some((m) => m.removed)) seen.removed++;
     }
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
   });
