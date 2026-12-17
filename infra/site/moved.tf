@@ -36,3 +36,29 @@ moved {
   from = aws_secretsmanager_secret_version.database_url
   to   = aws_secretsmanager_secret_version.database_url[0]
 }
+
+# #170: these passwords are ephemeral now (database.tf, livekit.tf), so no
+# secret value stays in the state. Forget the old ones instead of destroying
+# them: destroying a random_password does nothing, but would read as a
+# destroy in the plan comment. The same apply replaces what they held: RDS
+# gets a new password, and each secret a new version.
+removed {
+  from = random_password.db
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = random_password.metrics_token
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = random_password.livekit_api_secret
+  lifecycle {
+    destroy = false
+  }
+}
