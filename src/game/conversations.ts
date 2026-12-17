@@ -188,11 +188,17 @@ export function myChat(view: GameView): ConversationId | null {
 
 /**
  * Who the invite-mode overlay can offer a voice invite to: nobody for
- * spectators, nor for players at night (the engine enforces it too).
+ * spectators, and at night players only the storytellers (#132; the engine
+ * enforces it too).
  */
 export function invitable(view: GameView): Member[] {
-  if (!canStartChat(view)) return [];
-  return inviteCandidates(view, myChat(view));
+  const kind = view.me?.kind;
+  if (kind !== "storyteller" && kind !== "player") return [];
+  const candidates = inviteCandidates(view, myChat(view));
+  if (kind === "player" && isNight(view)) {
+    return candidates.filter((m) => m.kind === "storyteller");
+  }
+  return candidates;
 }
 
 /** The command that invites `member` to a private voice chat with the viewer. */

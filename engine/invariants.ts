@@ -406,8 +406,14 @@ function checkConversations(
       `conversation ${id} has ${c.members.length} people`,
     );
     if (night) {
+      // or a player waiting for the storyteller they invited (#132)
+      const waitingForST =
+        c.members.length === 1 &&
+        invites.some(
+          (i) => i.conversation === id && kind(i.to) === "storyteller",
+        );
       check(
-        c.members.some((m) => kind(m) === "storyteller"),
+        c.members.some((m) => kind(m) === "storyteller") || waitingForST,
         `conversation ${id} has no storyteller at night`,
       );
     }
@@ -438,7 +444,10 @@ function checkConversations(
     check(speaker(i.to), `invite ${i.id} to ${i.to}`);
     check(placed.get(i.to) !== i.conversation, `invite ${i.id}: already there`);
     if (night) {
-      check(kind(i.from) === "storyteller", `invite ${i.id} at night`);
+      check(
+        kind(i.from) === "storyteller" || kind(i.to) === "storyteller",
+        `invite ${i.id} at night`,
+      );
     }
   }
   for (const r of joinRequests) {

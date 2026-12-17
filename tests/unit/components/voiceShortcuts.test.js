@@ -60,7 +60,7 @@ describe("Enter: invite mode", () => {
     expect(ui.isInviting).toBe(false);
   });
 
-  it("is ignored for spectators, and for players at night", async () => {
+  it("is ignored for spectators; at night players may invite only a storyteller (#132)", async () => {
     const spectator = mountApp({ state: seatedGame(), me: "spec" });
     await press(spectator.wrapper, "Enter");
     expect(spectator.ui.isInviting).toBe(false);
@@ -71,7 +71,9 @@ describe("Enter: invite mode", () => {
     ]);
     const player = mountApp({ state: night, me: "p1" });
     await press(player.wrapper, "Enter");
-    expect(player.ui.isInviting).toBe(false);
+    expect(player.ui.isInviting).toBe(true);
+    // no bubbles over the players' tokens: only the storyteller's tile
+    expect(player.wrapper.findAll('[data-test="seat-invite"]')).toHaveLength(0);
 
     // storytellers' invites stand at night
     const teller = mountApp({ state: night, me: "st" });
@@ -79,13 +81,17 @@ describe("Enter: invite mode", () => {
     expect(teller.ui.isInviting).toBe(true);
   });
 
-  it("ends when night falls on a player", async () => {
+  it("at nightfall a player's bubbles go, leaving only the storyteller to invite", async () => {
     const { wrapper, ui, client } = mountApp({ state: seatedGame(), me: "p1" });
     await press(wrapper, "Enter");
     expect(ui.isInviting).toBe(true);
+    expect(wrapper.findAll('[data-test="seat-invite"]').length).toBeGreaterThan(
+      0,
+    );
     client.act(as("st"), { type: "setPhase", time: "night" });
     await flush();
-    expect(ui.isInviting).toBe(false);
+    expect(ui.isInviting).toBe(true);
+    expect(wrapper.findAll('[data-test="seat-invite"]')).toHaveLength(0);
   });
 
   it("is ignored while typing in a field", async () => {

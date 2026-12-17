@@ -46,6 +46,8 @@ const faIcons = [
   "Link",
   "Microphone",
   "MicrophoneSlash",
+  "Video",
+  "VideoSlash",
   "MinusCircle",
   "PeopleArrows",
   "PhoneSlash",

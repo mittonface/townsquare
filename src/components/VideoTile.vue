@@ -1,0 +1,159 @@
+<template>
+  <div
+    class="video-tile"
+    :class="{ speaking, empty: !track, mirror }"
+    data-test="video-tile"
+    :data-identity="identity || ''"
+    :data-live="track ? 'true' : 'false'"
+  >
+    <video
+      v-show="track"
+      ref="video"
+      autoplay
+      muted
+      playsinline
+      disablepictureinpicture
+    ></video>
+    <div v-if="!track" class="placeholder">
+      <slot name="placeholder">
+        <font-awesome-icon icon="video-slash" />
+      </slot>
+    </div>
+    <div v-if="caption" class="caption">
+      <span class="name">{{ name }}</span>
+      <font-awesome-icon
+        v-if="micMuted"
+        icon="microphone-slash"
+        class="mic-off"
+        title="Muted"
+      />
+    </div>
+    <slot />
+  </div>
+</template>
+
+<script>
+// One person's camera (#129): their LiveKit video track, attached to a muted
+// <video> (the sound plays through voice), with a caption bar (name, and a
+// muted-microphone sign). Without a camera it shows a placeholder, or
+// nothing when the parent hides empty tiles. adaptiveStream sizes the
+// subscription to this element, so a small tile takes the low layer.
+import { useVoice } from "../game/voice";
+
+export default {
+  props: {
+    /** Whose camera: their voice identity (a member id). */
+    identity: { type: String, default: null },
+    name: { type: String, default: "" },
+    speaking: { type: Boolean, default: false },
+    micMuted: { type: Boolean, default: false },
+    /** Show the name bar. */
+    caption: { type: Boolean, default: true },
+    /** Our own camera: shown mirrored, as in a mirror. */
+    mirror: { type: Boolean, default: false },
+  },
+  setup() {
+    // the attached track stays a plain object: LiveKit's tracks don't
+    // survive Vue's reactive proxies
+    return { videos: useVoice().videos, held: { track: null } };
+  },
+  computed: {
+    track() {
+      return (this.identity && this.videos[this.identity]) || null;
+    },
+  },
+  watch: {
+    track() {
+      this.attach();
+    },
+  },
+  mounted() {
+    this.attach();
+  },
+  beforeUnmount() {
+    this.detach();
+  },
+  methods: {
+    attach() {
+      if (this.held.track === this.track) return;
+      this.detach();
+      const el = this.$refs.video;
+      if (!this.track || !el) return;
+      this.track.attach(el);
+      this.held.track = this.track;
+    },
+    detach() {
+      const el = this.$refs.video;
+      if (this.held.track && el) this.held.track.detach(el);
+      this.held.track = null;
+    },
+  },
+};
+</script>
+
+<style scoped lang="scss">
+.video-tile {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.75);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 0 6px black;
+  transition:
+    border-color 200ms,
+    box-shadow 200ms;
+
+  &.speaking {
+    border-color: #6dd36d;
+    box-shadow: 0 0 10px #6dd36d;
+  }
+
+  &.mirror video {
+    transform: scaleX(-1);
+  }
+
+  video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 1.4em;
+}
+
+.caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  background: rgba(0, 0, 0, 0.6);
+  color: white;
+  font-size: 0.75em;
+  line-height: 1.4;
+  white-space: nowrap;
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+  }
+  .mic-off {
+    color: #ff6b6b;
+    flex: none;
+  }
+}
+</style>

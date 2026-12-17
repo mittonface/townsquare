@@ -274,12 +274,83 @@ describe("storytellers", () => {
 });
 
 describe("night", () => {
-  it("players can't start conversations or ask to join", () => {
+  it("players can't start conversations with players or ask to join", () => {
     const s = run(seatedGame(), start("st", "p1"), respond("p1", "i6"));
     const night = run(s, phase("night"));
     refused(night, ...start("p2", "p3"));
-    refused(night, ...start("p2", "st"));
+    refused(night, ...start("p2", "st", "p3"));
     refused(night, ...ask("p2", "c5"));
+  });
+
+  // #132: players can always talk privately to a storyteller
+  it("a player invites a storyteller at night and waits; accepting starts the chat, declining ends it", () => {
+    const night = run(seatedGame(), phase("night"));
+    let s = run(night, start("p2", "st")); // c5, i6 to st
+    expect(where(s, "p2")).toBe("c5");
+    expect(s.conversations.invites).toEqual([
+      { id: "i6", conversation: "c5", from: "p2", to: "st" },
+    ]);
+    expect(checkInvariants(s)).toEqual([]);
+    const accepted = run(s, respond("st", "i6"));
+    expect(membersOf(accepted, "c5")).toEqual(["p2", "st"]);
+    s = run(s, respond("st", "i6", false));
+    expect(s.conversations.byId).toEqual({});
+    expect(where(s, "p2")).toBeNull();
+  });
+
+  it("at night a player in a chat may invite a storyteller, not a player", () => {
+    let s = run(
+      seatedGame(),
+      [
+        SYSTEM,
+        {
+          type: "addMember",
+          member: { id: "st2", kind: "storyteller", name: "Two" },
+        },
+      ],
+      phase("night"),
+      start("st", "p1"),
+    );
+    const c = where(s, "st")!;
+    s = run(s, respond("p1", s.conversations.invites[0].id));
+    refused(s, as("p1"), {
+      type: "inviteToConversation",
+      conversation: c,
+      with: ["p2"],
+    });
+    s = run(s, [
+      as("p1"),
+      { type: "inviteToConversation", conversation: c, with: ["st2"] },
+    ]);
+    expect(s.conversations.invites.map((i) => i.to)).toEqual(["st2"]);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("at nightfall a player waiting for a storyteller keeps waiting; one waiting for a player doesn't", () => {
+    let s = run(
+      seatedGame(),
+      start("p1", "st"), // c5, i6 to st
+      start("p2", "p3"), // c7, i8 to p3
+    );
+    s = run(s, phase("night"));
+    expect(Object.keys(s.conversations.byId)).toEqual(["c5"]);
+    expect(where(s, "p1")).toBe("c5");
+    expect(where(s, "p2")).toBeNull();
+    expect(s.conversations.invites.map((i) => i.id)).toEqual(["i6"]);
+  });
+
+  it("two players with a storyteller invited still part at nightfall", () => {
+    let s = run(
+      seatedGame(),
+      start("p1", "p2"),
+      respond("p2", "i6"), // c5: p1, p2
+      [
+        as("p1"),
+        { type: "inviteToConversation", conversation: "c5", with: ["st"] },
+      ],
+    );
+    s = run(s, phase("night"));
+    expect(s.conversations.byId).toEqual({});
   });
 
   it("nightfall ends player-only conversations; ones with a storyteller go on", () => {
