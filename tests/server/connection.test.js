@@ -4,7 +4,7 @@
 // aren't protocol messages. Joining, identity and storyteller binding are in
 // v2/join.test.js.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { startServer, delay } from "./helpers.js";
+import { startServer } from "./helpers.js";
 
 let server;
 let n = 0;
@@ -151,9 +151,9 @@ describe("invalid messages", () => {
   it("drops binary messages silently", async () => {
     const c = await server.connect(session());
     c.ws.send(Buffer.from('{"t":"ping"}'), { binary: true });
-    await delay(50);
-    expect(c.messages).toEqual([]);
+    // an answer would come before the pong
     expect(await ping(c)).toEqual({ t: "pong" });
+    expect(c.messages).toEqual([]);
   });
 
   it("answers with text frames", async () => {

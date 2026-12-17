@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { ALLOWED_ORIGIN } from "../helpers";
-import { delay, startV2Server } from "./helpers";
+import { startV2Server } from "./helpers";
 import { LocalGameClient } from "../../helpers/localClient.ts";
 import { SwitchableGameClient } from "@/game/switchableClient";
 import { connectedPlayers, createSession } from "@/game/session";
@@ -67,6 +67,23 @@ const viewWhere = (b, predicate) =>
     { timeout: 3000, interval: 10 },
   );
 
+/**
+ * Resolve once the server has handled everything the browser sent on its
+ * latest socket, and the browser has what the server sent back: a ping's
+ * pong comes after both.
+ */
+function settled(b) {
+  const ws = b.sockets.at(-1);
+  return new Promise((resolve) => {
+    ws.on("message", function pong(data) {
+      if (JSON.parse(data.toString()).t !== "pong") return;
+      ws.off("message", pong);
+      resolve();
+    });
+    ws.send(JSON.stringify({ t: "ping" }));
+  });
+}
+
 async function must(b, command) {
   const result = await b.game.send(command);
   if (!result.ok) throw new Error(`${command.type}: ${result.error}`);
@@ -114,7 +131,7 @@ describe("browser client against the /v2 server", () => {
     await st.local.send({ type: "addSeats", count: 3 });
     await st.session.host("game1");
     await viewWhere(st, (v) => v.grimoire !== null);
-    await delay(200);
+    await settled(st);
     expect(st.game.view.value.public.seats).toHaveLength(0);
     expect(st.game.view.value.public.script.edition.id).not.toBe("bmr");
     // the local grimoire itself is untouched
@@ -232,7 +249,10 @@ describe("browser client against the /v2 server", () => {
     await st.session.leave();
     expect(st.game.active).toBe(st.local);
     expect(st.game.view.value.public.seats).toHaveLength(4);
-    await delay(20);
-    expect(st.sockets[0].readyState).toBe(WebSocket.CLOSED);
+    const [socket] = st.sockets;
+    if (socket.readyState !== WebSocket.CLOSED) {
+      await new Promise((resolve) => socket.once("close", resolve));
+    }
+    expect(socket.readyState).toBe(WebSocket.CLOSED);
   });
 });

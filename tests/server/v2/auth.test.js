@@ -4,7 +4,7 @@
 // account changes (display name, logout, password change) reach live games.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, describeDb } from "../db/helpers.js";
-import { delay, startServer } from "../helpers.js";
+import { startServer } from "../helpers.js";
 import {
   PASSWORD,
   randomIp,
@@ -335,6 +335,13 @@ describeDb("the periodic auth session check", () => {
     return client.next((m) => m.t === "pong");
   }
 
+  /** One whole run of the periodic auth-session check, now. */
+  async function checkAuthSessions() {
+    // the first may join a run that started earlier
+    await server.runJob("auth sessions");
+    await server.runJob("auth sessions");
+  }
+
   it("closes the socket of a deleted auth session with 4002", async () => {
     const gone = await register(server);
     const kept = await register(server);
@@ -382,7 +389,7 @@ describeDb("the periodic auth session check", () => {
     ).rejects.toThrow(/401/);
     // this tab's socket moved to the new auth session: the periodic check
     // keeps it, and a logout with the new token closes it
-    await delay(200);
+    await checkAuthSessions();
     expect(await pong(socket)).toEqual({ t: "pong" });
     await server.api("POST", "/api/logout", { cookie: fresh });
     expect((await socket.closed).code).toBe(4002);
@@ -391,7 +398,7 @@ describeDb("the periodic auth session check", () => {
   it("closes the socket of an auth session that expired while open", async () => {
     const { token } = await register(server);
     const socket = await server.connect("chk2", { cookie: cookie(token) });
-    await delay(200);
+    await checkAuthSessions();
     expect(await pong(socket)).toEqual({ t: "pong" });
     server.clock.advance(31 * DAY);
     expect(await socket.closed).toEqual({ code: 4002, reason: "Signed out" });

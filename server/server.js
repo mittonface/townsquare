@@ -810,6 +810,11 @@ async function createServer(options = {}) {
     sweepSessions,
     /** Resolves once every pending session write has landed (tests). */
     idle: () => hub.flush(),
+    /**
+     * Run background job `name` now ("heartbeat", "auth sessions", ...),
+     * or join its run in progress (tests).
+     */
+    runJob: (name) => jobs.run(name),
   };
 }
 
