@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import App from "@/App.vue";
 import Menu from "@/components/Menu.vue";
+import TownInfo from "@/components/TownInfo.vue";
 import { dialog, state as dialogs } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
@@ -201,6 +202,8 @@ describe("Menu: players tab", () => {
       },
     });
     signIn();
+    // the menu loads on demand
+    await vi.waitFor(() => expect(app.findComponent(Menu).exists()).toBe(true));
     const wrapper = app.findComponent(Menu);
     wrapper.vm.tab = "players";
     await nextTick();
@@ -562,6 +565,11 @@ describe("Menu: ending a game", () => {
       mount: {
         global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
       },
+    });
+    // the menu and town info load on demand
+    await vi.waitFor(() => {
+      expect(wrapper.findComponent(Menu).exists()).toBe(true);
+      expect(wrapper.findComponent(TownInfo).exists()).toBe(true);
     });
     expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
     const menu = wrapper.findComponent(Menu);

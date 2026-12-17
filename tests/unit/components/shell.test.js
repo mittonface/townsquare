@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import App from "@/App.vue";
+import Menu from "@/components/Menu.vue";
 import Intro from "@/components/Intro.vue";
 import TownInfo from "@/components/TownInfo.vue";
 import Token from "@/components/Token.vue";
@@ -28,21 +29,24 @@ const flush = () => new Promise((r) => setTimeout(r));
 describe("App", () => {
   it("shows the intro with no seats and the town info once there are some", async () => {
     const empty = mountApp();
+    await flush();
     expect(empty.wrapper.findComponent(Intro).exists()).toBe(true);
     expect(empty.wrapper.findComponent(TownInfo).exists()).toBe(false);
 
     const { wrapper } = mountApp({ state: seatedGame() });
+    await flush();
     expect(wrapper.findComponent(Intro).exists()).toBe(false);
     expect(wrapper.findComponent(TownInfo).exists()).toBe(true);
   });
 
-  it("shows the vote during a nomination", () => {
+  it("shows the vote during a nomination", async () => {
     const state = must(seatedGame(), as("st"), {
       type: "nominate",
       nominator: "s1",
       nominee: "s2",
     });
     const { wrapper } = mountApp({ state });
+    await flush();
     expect(wrapper.find(".vote").exists()).toBe(true);
   });
 
@@ -96,6 +100,10 @@ describe("App", () => {
 
   it("adds an empty seat with [A], asking nothing", async () => {
     const { wrapper, client } = mountApp();
+    // the menu loads on demand
+    await vi.waitFor(() =>
+      expect(wrapper.findComponent(Menu).exists()).toBe(true),
+    );
     await key(wrapper, "a");
     await flush();
     expect(dialogs.queue).toHaveLength(0);
