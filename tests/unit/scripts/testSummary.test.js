@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildSummary,
+  reportFailures,
   summarizeUnhandled,
 } from "../../../.github/scripts/test-summary.mjs";
 
@@ -80,5 +81,38 @@ describe("test summary", () => {
     const md = buildSummary({ results: { ...passing, unit: "failure" } });
     expect(md).toContain("## ❌ Test summary");
     expect(md).toContain("| ❌ no results |");
+  });
+
+  it("finds failures in the reports whatever the job results say", () => {
+    expect(reportFailures({ vitest })).toEqual([]);
+    expect(reportFailures({})).toEqual([]);
+    expect(
+      reportFailures({
+        vitest: { ...vitest, numFailedTests: 1, numFailedTestSuites: 1 },
+      }),
+    ).toEqual(["Vitest: 1 failed tests", "Vitest: 1 failed test files"]);
+    expect(
+      reportFailures({ vitest, unhandled: summarizeUnhandled(log) }),
+    ).toEqual(["Vitest: 1 unhandled errors"]);
+    const playwright = {
+      stats: { expected: 1, unexpected: 1, flaky: 1 },
+      suites: [
+        {
+          title: "a.spec.js",
+          specs: [
+            { title: "ok", ok: true },
+            { title: "broken", ok: false },
+          ],
+        },
+      ],
+    };
+    expect(reportFailures({ playwright })).toEqual([
+      "Playwright: 1 failed tests",
+    ]);
+    expect(
+      reportFailures({
+        playwright: { stats: { expected: 2, flaky: 1 }, suites: [] },
+      }),
+    ).toEqual([]);
   });
 });
