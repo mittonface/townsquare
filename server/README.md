@@ -559,6 +559,7 @@ stays open. The server closes sockets with these codes:
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
 | 4006 | The account was deleted         | Leaves, shows "account deleted" |
 | 4007 | The session has ended (closed after nobody was connected for `SESSION_TTL`) | Leaves, shows "this session has ended" |
+| 4008 | A new spectator, and the session already has 50 (#158); spectators already in it rejoin as usual | Leaves, shows "as many spectators as it can take" |
 
 4001 (the relay's "channel already has a host") is no longer used. A socket
 with over 8 MB waiting to be sent (a client that stopped reading) is

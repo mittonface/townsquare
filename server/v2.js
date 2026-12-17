@@ -52,6 +52,11 @@ const MAX_BACKLOG = 8 * 1024 * 1024;
  * More are closed as rate limited (4003), so the client retries later.
  */
 const MAX_SOCKETS_PER_ACCOUNT = 5;
+/**
+ * Spectators one session may have (#158): each gets its own view on every
+ * change they can see. One already in the game comes back as usual.
+ */
+const MAX_SPECTATORS = 50;
 /** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
 const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
 /** The error a rate-limited chat message gets (the socket stays open). */
@@ -96,8 +101,9 @@ function memberName(displayName) {
  *   "voice" webhook or "shutdown" write
  * @param {() => number} [options.now]
  * @param {{viewBacklog?: number, maxBacklog?: number,
- *   socketsPerAccount?: number}} [options.limits] **tests only**: overrides
- *   of VIEW_BACKLOG, MAX_BACKLOG and MAX_SOCKETS_PER_ACCOUNT
+ *   socketsPerAccount?: number, spectators?: number}} [options.limits]
+ *   **tests only**: overrides of VIEW_BACKLOG, MAX_BACKLOG,
+ *   MAX_SOCKETS_PER_ACCOUNT and MAX_SPECTATORS
  * @param {number} [options.storytellerGrace] ms with no storyteller
  *   connected before the role opens to claims (ADR 0001 section 3)
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
@@ -142,6 +148,7 @@ function createHub({
   const viewBacklog = limits.viewBacklog ?? VIEW_BACKLOG;
   const maxBacklog = limits.maxBacklog ?? MAX_BACKLOG;
   const socketsPerAccount = limits.socketsPerAccount ?? MAX_SOCKETS_PER_ACCOUNT;
+  const maxSpectators = limits.spectators ?? MAX_SPECTATORS;
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
   let sweeping = false;
@@ -1254,6 +1261,24 @@ function createHub({
         ERROR_CODES.NOT_STORYTELLER,
         "This session already has a storyteller.",
         CLOSE_CODES.NOT_STORYTELLER,
+      );
+    }
+
+    // a new spectator, once the session has as many as it allows (#158)
+    if (
+      as === "spectator" &&
+      !existing &&
+      Object.values(session.state.members).filter((m) => m.kind === "spectator")
+        .length >= maxSpectators
+    ) {
+      logger.info("rejected spectator join: session full", {
+        session: session.id,
+      });
+      return fail(
+        ws,
+        ERROR_CODES.SESSION_FULL,
+        "This game has as many spectators as it can take.",
+        CLOSE_CODES.SESSION_FULL,
       );
     }
 

@@ -402,6 +402,7 @@ describe("RemoteGameClient: reconnecting", () => {
     [4005, "not_storyteller"],
     [4006, "account_deleted"],
     [4007, "session_ended"],
+    [4008, "session_full"],
   ])("doesn't reconnect after %i, and reports %s", async (code, error) => {
     vi.useFakeTimers();
     const c = client();
