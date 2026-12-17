@@ -573,13 +573,88 @@ for LiveKit, and the server rolls onto that revision. Without Cloudflare automat
 records from the job summary (`dns_records`) as soon as the Elastic IP
 exists: Caddy retries the certificates until they resolve.
 
-**Testing voice in production:** open a live game in two browsers (two
-accounts, one of them on a phone off Wi-Fi), join voice in both and check
-that each hears the other; move one into a private conversation and check
-the third party stops hearing it. `chrome://webrtc-internals` shows the
-selected candidate pair: `udp` to the Elastic IP on 7882 normally. To test
-TURN/TLS, block UDP and 7881 (a firewall rule, or a strict corporate
-network): the pair is then a `relay` over `tls` to `turn.ottawaplaysbotc.com:443`.
+### First enable: what to expect and how to check
+
+The first apply with `livekit_enabled = true` (and every power `on`) brings
+LiveKit up in this order. Times are rough.
+
+| Step | Takes | Done when |
+| --- | --- | --- |
+| 1. The apply creates the Elastic IP, volume, secret, DNS records, instance, EIP association, volume attachment and ECS service | 1–2 min | the deploy's `infra` job finishes (it doesn't wait for LiveKit) |
+| 2. The instance boots; user data sets the UDP buffers, waits for the volume, formats it (first time only) and mounts it | 1–2 min | `cloud-final` finishes |
+| 3. The ECS agent starts and registers the instance in the cluster | < 1 min | **ECS → townsquare-production → Infrastructure** lists one container instance |
+| 4. ECS places the task and pulls both images from Docker Hub | 1–2 min | the `livekit` service shows 1/1 running |
+| 5. Caddy gets both certificates over HTTP-01 (port 80), once `livekit.` and `turn.` resolve to the Elastic IP; later boots reuse them from the volume | under a minute when DNS is in place (seconds on later boots) | Caddy logs `certificate obtained successfully` for each name |
+| 6. LiveKit answers through Caddy | immediately after 5 | `curl https://livekit.ottawaplaysbotc.com/` prints `OK` |
+
+So about **5–8 minutes** in all. The deploy's `livekit` job (and Power
+`on`) waits up to 20 minutes for steps 3–6. Meanwhile the game server may
+already have voice: joining shows "Voice chat is unavailable right now"
+until LiveKit answers, then works when pressed again.
+
+**Where to look:**
+
+- **The deploy's `livekit` job log:** the service's state every 15 s, then
+  the HTTPS status every 10 s.
+- **ECS → townsquare-production → livekit → Events:** "unable to place a
+  task" means no instance is registered yet (step 3); a task stopping over
+  and over means a container exits (see its logs).
+- **CloudWatch Logs `/ecs/townsquare-production/livekit`:** `caddy/...`
+  streams (certificates, TLS) and `livekit/...` (server start, ports, the
+  node IP it advertises, webhook errors).
+- **The instance itself:** EC2 → `townsquare-production-livekit` →
+  Connect → Session Manager. `sudo cat /var/log/cloud-init-output.log` shows
+  the user data (`livekit: ...; not starting ECS` means the volume wasn't
+  attached or mounted); `df -h /mnt/livekit-data`, `ls
+  /mnt/livekit-data/caddy/certificates`; `systemctl status ecs`.
+
+**When certificates fail:** Caddy logs `could not get certificate from
+issuer` or `challenge failed` with the reason, and HTTPS to either name
+fails the TLS handshake (`curl` says `tlsv1 alert internal error`, or the
+browser shows a protocol error), while ECS shows the task running. Usual
+causes: the A records don't point at the Elastic IP yet (`dig +short
+livekit.ottawaplaysbotc.com` must print it; without Cloudflare automation,
+add them from the deploy summary), they're proxied (orange cloud: must be
+grey), or port 80 is blocked. Caddy retries by itself with backoff, so fix
+the cause and wait, rather than restarting it in a loop.
+
+**Let's Encrypt rate limits** to keep in mind: 5 certificates for the same
+set of names per week, 5 failed validations per name per hour, and 50
+certificates per registered domain per week. The certificate volume is what
+keeps power cycling and instance replacement inside them: if it were ever
+lost or recreated, every boot would issue again. A failing setup burns the
+failed-validation limit quickly, so don't keep restarting the task while
+DNS is wrong.
+
+**Testing voice in production:**
+
+1. Two accounts, two devices: a laptop browser and a phone **on mobile data**
+   (a different network, so the media really crosses the internet). Open the
+   same live game, press the microphone button on both, allow the
+   microphone, and check that each hears the other and the speaking ring
+   lights up.
+2. Privacy: with a third person, start a private conversation between two of
+   them and check the third stops hearing them within a second, and hears
+   them again when they return to the town square.
+3. The path: in Chrome, `chrome://webrtc-internals` → the peer connection →
+   the selected candidate pair. Normally it's `udp` to the Elastic IP on port
+   7882 (or `tcp` on 7881 where UDP is blocked).
+4. **TURN/TLS** (networks that only allow HTTPS): force relaying, and check
+   the selected pair becomes a `relay` candidate over `tls` to
+   `turn.ottawaplaysbotc.com:443`. Either:
+   - block the media ports: on a laptop, a firewall rule that drops outbound
+     UDP and TCP 7881 to the Elastic IP (macOS: `pf`; Windows: Defender
+     Firewall), or a guest or corporate network that blocks UDP; or
+   - force relay in the client with LiveKit's connect option
+     `rtcConfig: { iceTransportPolicy: "relay" }`. The app doesn't expose
+     it: in Chrome, DevTools → Sources → Overrides, override the deployed
+     bundle and add the option to the `connect(url, token, { autoSubscribe:
+     false })` call (`room.connect` in `src/game/voice/voiceClient.ts`),
+     then reload. (The server only admits its own origin, so a local build
+     can't simply be pointed at production.)
+5. The webhook: the server's logs (CloudWatch, `/ecs/townsquare-production/server`)
+   show no `401` for `/livekit/webhook`, and someone who isn't allowed in a
+   room is removed at once, not after the 20 s sweep.
 
 ### Testing Terraform changes without AWS
 

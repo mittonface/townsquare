@@ -20,11 +20,14 @@ deadline=$((SECONDS + timeout))
 
 echo "Waiting for the $ECS_SERVICE service (up to ${timeout}s)"
 while :; do
+  # errors count as "not yet": on the first enable the deploy role's
+  # permission to read the service is minutes old (IAM is eventually
+  # consistent)
   state=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
     --query 'services[0].{d: length(deployments), r: runningCount, w: desiredCount, s: status}' \
-    --output json)
+    --output json 2>&1) || state="{\"error\": $(jq -Rs . <<<"$state")}"
   echo "$(date -u +%H:%M:%S) $state"
-  if jq -e '.s == "ACTIVE" and .d == 1 and .r == .w and .w > 0' <<<"$state" >/dev/null; then
+  if jq -e '.s == "ACTIVE" and .d == 1 and .r == .w and .w > 0' <<<"$state" >/dev/null 2>&1; then
     break
   fi
   if [ "$SECONDS" -ge "$deadline" ]; then

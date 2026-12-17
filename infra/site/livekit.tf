@@ -405,6 +405,9 @@ resource "aws_instance" "livekit" {
   lifecycle {
     ignore_changes = [ami]
   }
+
+  # the ECS agent registers (and SSM connects) with these as soon as it boots
+  depends_on = [aws_iam_role_policy_attachment.livekit_instance]
 }
 
 resource "aws_eip_association" "livekit" {
