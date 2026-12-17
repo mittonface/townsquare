@@ -42,6 +42,12 @@ const { createTokenBucket } = require("./tokenBucket");
 const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
 /** The error a rate-limited chat message gets (the socket stays open). */
 const CHAT_RATE_LIMITED = "slow down: too many chat messages";
+/**
+ * How long a session write waits for more changes to write with it (#157):
+ * at most 4 writes a second per session, however busy it is. A crash loses
+ * at most this much; a shutdown or deploy flushes first.
+ */
+const PERSIST_DELAY = 250;
 
 const SYSTEM = { kind: "system" };
 /** How long a revoked auth session's key is remembered (see revokeSessions). */
@@ -94,6 +100,8 @@ function memberName(displayName) {
  *   session closes, so clients have time to reconnect after a restart
  * @param {number} [options.listenerPruneMs] the grid on which retired
  *   listener ids are dropped (schedulePrune)
+ * @param {number} [options.persistDelay] ms a change waits for others to be
+ *   written with it (write); flush() and closing don't wait
  */
 function createHub({
   store,
@@ -111,6 +119,7 @@ function createHub({
   startupGrace = 2 * 60 * 1000,
   chatRateLimit = CHAT_RATE_LIMIT,
   listenerPruneMs = 60 * 1000,
+  persistDelay = PERSIST_DELAY,
 }) {
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
@@ -230,7 +239,7 @@ function createHub({
 
   // ------------------------------------------------------------- sessions
 
-  function newSession(id, state, version = 0) {
+  function newSession(id, state, version = 0, persisted = false) {
     // two would split the game (and collide on `version`): callers check
     if (live.has(id)) throw new Error("session already live");
     const session = {
@@ -242,7 +251,16 @@ function createHub({
       graceTimer: null,
       /** since when nobody has been connected; null while anyone is */
       emptySince: null,
+      /** its row is in the store (history refers to it) */
+      persisted,
+      /** settles once the state as of now is written (write) */
       saving: Promise.resolve(),
+      /** a write is queued that hasn't read the state yet (write) */
+      queued: false,
+      /** the queued write is to skip its wait (hurry) */
+      hurried: false,
+      /** ends the queued write's wait at once, while it waits */
+      wake: null,
       recording: Promise.resolve(),
       /** member -> timer that removes them from voice (scheduleVoiceExit) */
       voiceExits: new Map(),
@@ -265,7 +283,7 @@ function createHub({
           if (live.has(id) || !record) return live.get(id);
           // saved by an older engine: fill in the fields added since
           const state = normalizeState(record.state);
-          const session = newSession(id, state, record.version);
+          const session = newSession(id, state, record.version, true);
           // stored while someone was connected (the server stopped without
           // closing its sockets): nobody has been since this server started
           session.emptySince = record.emptySince ?? startedAt;
@@ -318,36 +336,86 @@ function createHub({
     if (writable(session)) write(session);
   }
 
+  /**
+   * Write the session's state to the store, coalesced (#157): at most one
+   * write per session is in flight and one queued behind it, and the queued
+   * one reads the state only when it starts, so it writes whatever is
+   * latest then. A burst of changes is one or two writes, not one each, and
+   * a slow or unreachable database holds at most two states per session in
+   * memory, not one per change. The queued write first waits `persistDelay`
+   * for more changes, unless hurried (flush, closing, shutdown).
+   * `session.saving` settles once the state as of this call is written.
+   */
   function write(session) {
+    // bumped per change, so a version read now (closeSession) is the one
+    // the queued write will use
     session.version += 1;
-    const record = {
-      state: session.state,
-      emptySince: session.emptySince,
-      version: session.version,
-    };
+    if (session.queued) return;
+    session.queued = true;
+    // a new session's first write creates its row: no waiting for that
+    if (!session.persisted) session.hurried = true;
     session.saving = session.saving
-      .then(() => store.set(session.id, record))
-      .catch((error) => {
-        if (error.code === "version_conflict") {
-          // another server task wrote a newer state: during a deploy, the
-          // old task still finishing. While the clients are connected here,
-          // ours is what they see: write it over theirs (#155). The latest
-          // write here does it; earlier queued ones are superseded anyway.
-          if (holding(session) && record.version === session.version) {
-            return adopt(session);
-          }
-          logger.warn("stale session write rejected", {
-            session: session.id,
-            version: record.version,
-          });
-        } else {
-          logger.error("saving session failed", {
-            session: session.id,
-            error,
-          });
-        }
-        return undefined;
+      .then(() => pause(session))
+      .then(() => {
+        session.queued = false;
+        session.hurried = false;
+        const record = {
+          state: session.state,
+          emptySince: session.emptySince,
+          version: session.version,
+        };
+        return store.set(session.id, record).then(
+          () => {
+            session.persisted = true;
+            count.sessionWritten?.();
+          },
+          (error) => writeFailed(session, record, error),
+        );
       });
+  }
+
+  /** The queued write's wait for more changes; hurry() ends it at once. */
+  function pause(session) {
+    if (!(persistDelay > 0) || session.hurried) return undefined;
+    return new Promise((resolve) => {
+      const timer = setTimeout(wake, persistDelay);
+      function wake() {
+        clearTimeout(timer);
+        session.wake = null;
+        resolve();
+      }
+      session.wake = wake;
+    });
+  }
+
+  /** Start `session`'s queued write, if any, without waiting. */
+  function hurry(session) {
+    if (!session.queued) return;
+    session.hurried = true;
+    session.wake?.();
+  }
+
+  function writeFailed(session, record, error) {
+    if (error.code === "version_conflict") {
+      // another server task wrote a newer state: during a deploy, the old
+      // task still finishing. While the clients are connected here, ours is
+      // what they see: write it over theirs (#155). The latest write here
+      // does it; a write queued behind it would anyway.
+      if (holding(session) && record.version === session.version) {
+        return adopt(session);
+      }
+      logger.warn("stale session write rejected", {
+        session: session.id,
+        version: record.version,
+      });
+    } else {
+      count.sessionWriteFailed?.();
+      logger.error("saving session failed", {
+        session: session.id,
+        error,
+      });
+    }
+    return undefined;
   }
 
   /**
@@ -438,6 +506,7 @@ function createHub({
     for (const member of [...session.voiceExits.keys()]) {
       cancelVoiceExit(session, member);
     }
+    hurry(session);
     return end(
       session.id,
       session.version,
@@ -937,9 +1006,17 @@ function createHub({
   }
 
   /**
+   * Settles once `session`'s row is in the store, which history refers to:
+   * at once unless it is new and its first write is pending.
+   */
+  function stored(session) {
+    return session.persisted ? undefined : session.saving;
+  }
+
+  /**
    * Record a chat message, or its removal, in history ("track everything,
-   * don't surface": ADR 0002), in order, after the session's own pending
-   * write. A failure is logged; the message stays in the live game.
+   * don't surface": ADR 0002), in order, once the session's row is stored.
+   * A failure is logged; the message stays in the live game.
    */
   function recordChat(session, effect) {
     const write =
@@ -949,7 +1026,7 @@ function createHub({
     if (!write) return; // memory mode: no database
     const record = { ...effect };
     delete record.type;
-    session.recording = Promise.all([session.saving, session.recording])
+    session.recording = Promise.all([stored(session), session.recording])
       .then(() => write.call(history, session.id, record))
       .catch((error) => {
         count.chatFailed?.();
@@ -973,8 +1050,8 @@ function createHub({
   }
 
   /**
-   * Write a finished game to history, after the session's own pending write
-   * (history refers to its stored row). A failure is logged and counted; the
+   * Write a finished game to history, once the session's row is stored
+   * (history refers to it). A failure is logged and counted; the
    * live game carries on, and the next gameEnded is a new attempt.
    */
   function recordHistory(session, effect) {
@@ -987,7 +1064,7 @@ function createHub({
     }
     const record = { ...effect };
     delete record.type;
-    session.recording = Promise.all([session.saving, session.recording])
+    session.recording = Promise.all([stored(session), session.recording])
       .then(() => history.write(session.id, record))
       .then(
         ({ written }) => {
@@ -1314,6 +1391,7 @@ function createHub({
     session.state = state;
     session.emptySince = now();
     write(session);
+    hurry(session);
   }
 
   return {
@@ -1619,6 +1697,7 @@ function createHub({
     async flush() {
       let pending = [];
       for (;;) {
+        for (const session of live.values()) hurry(session);
         const current = [
           ...[...live.values()].flatMap((s) => [s.saving, s.recording]),
           ...ending.values(),

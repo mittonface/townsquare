@@ -70,6 +70,9 @@ async function migrate(db, { dir = MIGRATIONS_DIR, logger } = {}) {
   const client = pooled ? await db.connect() : db;
   const applied = [];
   try {
+    // no statement timeout (db/index.js) for this run: waiting for another
+    // task's migrations, and a migration itself, may take longer
+    await client.query("SET statement_timeout = 0");
     await client.query("SELECT pg_advisory_lock($1)", [LOCK_KEY]);
     try {
       await client.query(`
@@ -121,6 +124,8 @@ async function migrate(db, { dir = MIGRATIONS_DIR, logger } = {}) {
       await client.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
     }
   } finally {
+    // back to the connection's own limit before the pool reuses it
+    await client.query("RESET statement_timeout").catch(() => {});
     if (pooled) client.release();
   }
   return { applied };

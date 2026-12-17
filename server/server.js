@@ -336,6 +336,16 @@ async function createServer(options = {}) {
       help: "Finished games whose history could not be written",
       registers: [register],
     }),
+    session_writes: new client.Counter({
+      name: "session_writes",
+      help: "Live session states written to the store (coalesced, #157)",
+      registers: [register],
+    }),
+    session_write_failures: new client.Counter({
+      name: "session_write_failures",
+      help: "Live session writes that failed (the next change writes again)",
+      registers: [register],
+    }),
     commands_rejected: new client.Counter({
       name: "commands_rejected",
       help: "Engine commands rejected",
@@ -387,6 +397,8 @@ async function createServer(options = {}) {
     count: {
       historyWritten: () => metrics.history_games_written.inc(),
       historyFailed: () => metrics.history_write_failures.inc(),
+      sessionWritten: () => metrics.session_writes.inc(),
+      sessionWriteFailed: () => metrics.session_write_failures.inc(),
       outgoing: () => metrics.messages_outgoing.inc(),
       applied: () => metrics.commands_applied.inc(),
       rejected: () => metrics.commands_rejected.inc(),
@@ -762,7 +774,13 @@ async function createServer(options = {}) {
     return closing;
   }
 
-  return { port: server.address().port, close, sweepSessions };
+  return {
+    port: server.address().port,
+    close,
+    sweepSessions,
+    /** Resolves once every pending session write has landed (tests). */
+    idle: () => hub.flush(),
+  };
 }
 
 module.exports = { createServer, createTokenBucket, CLOSE_CODES };

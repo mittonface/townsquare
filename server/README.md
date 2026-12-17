@@ -413,9 +413,22 @@ first cancels the timer, or closes claims that are already open.
 #### Storage
 
 Active sessions live in memory and are written through to a `SessionStore`
-(`server/sessions.js`) after every change: `{ state, emptySince, version }`,
+(`server/sessions.js`) after changes: `{ state, emptySince, version }`,
 where `emptySince` is set only while nobody is connected and `version` grows
-by one with every write. A store rejects a write whose version isn't newer
+with every change (by one per change, so writes may skip numbers).
+
+Writes are **coalesced** (#157): the whole state is one JSONB value, so a
+write per change made a chat burst hundreds of writes and MBs of WAL, and a
+slow or unreachable database queued a state copy per change without bound.
+Now at most one write per session is in flight and one is queued behind it;
+the queued one reads the state when it starts, so it writes the latest, and
+first waits up to 250 ms (`PERSIST_DELAY` in `v2.js`) for more changes: at
+most 4 writes a second per session. A new session's first write (its row)
+doesn't wait, and neither do shutdown, closing a session and `flush()`, so
+a deploy loses nothing; a crash loses at most the last 250 ms. A failed
+write is logged and counted (`session_write_failures`); the next change
+writes again. Chat and game history wait only for the session's row to
+exist, not for its latest state. A store rejects a write whose version isn't newer
 than the stored one (`VersionConflictError`), so a late write never
 overwrites a newer state; the server logs it as `stale session write
 rejected`. The exception is a server that the session's clients are
@@ -456,6 +469,11 @@ docker compose down        # stop it; the data stays in a named volume
 The host port is 55432, not 5432, so it doesn't clash with a Postgres you
 already run.
 
+The pool (`server/db/index.js`) gives up rather than hang when the database
+stops answering (#157): waiting for a connection fails after 10 s, and a
+statement after 30 s (`statement_timeout`, which migrations lift for their
+own run).
+
 **Migrations** are plain SQL files in `server/migrations/`, named
 `NNNN_name.sql` and applied in order. The server applies pending ones on
 start when `DATABASE_URL` is set; `npm run migrate` (in the root or
@@ -486,8 +504,8 @@ When a storyteller sends `endGame`, the engine emits a `gameEnded` effect and
 the hub (`perform` in `v2.js`) hands it to `server/history/writer.js`, which
 writes the game, its participants, votes and ballots in one transaction. The
 effect holds every character, so it is **never forwarded to a client**. The
-write waits for the session's own pending save (history points at its
-`live_sessions` row). `games` is unique on (live session, game number), so a
+write waits for the session's row to be stored (history points at its
+`live_sessions` row), which matters only for a brand-new session. `games` is unique on (live session, game number), so a
 retried or duplicated record writes nothing. Choices: every member (including
 spectators and the storyteller) is a participant, so ballots always have one;
 a vote's nominator/nominee is null for a seat nobody held, and a raised hand
@@ -793,7 +811,8 @@ over a channel you trust, and ask them to change it.
   only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise):
   `players_concurrent` (open sockets), `sessions_concurrent`,
   `messages_incoming`, `messages_outgoing`, `commands_applied`,
-  `commands_rejected`, `connection_terminated_spam`,
+  `commands_rejected`, `session_writes` and `session_write_failures`
+  (coalesced session writes, #157), `connection_terminated_spam`,
   `connection_terminated_timeout`, `internal_errors` (bugs caught
   instead of crashing the server, labelled `where`: `message`,
   `disconnect`, `timer`, `account`, `voice` or `shutdown`; each closes only the socket
