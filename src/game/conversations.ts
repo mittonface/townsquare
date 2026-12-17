@@ -333,3 +333,7 @@ export function roomClosedAtNightfall(
   const me = before.me?.id;
   return !!me && Object.hasOwn(before.roomOccupants, me);
 }
+
+/** The VOICE tab (#125, #148): conversations need two people who can talk. */
+export const voiceTabAvailable = (view: GameView): boolean =>
+  !!view.me && view.members.filter((m) => m.kind !== "spectator").length >= 2;

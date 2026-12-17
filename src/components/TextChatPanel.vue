@@ -1,176 +1,135 @@
 <template>
-  <div v-if="available" class="chat-panel-root">
-    <!-- the tab at the right edge: CHAT, with an envelope and the unread count -->
-    <button
-      type="button"
-      ref="toggle"
-      class="chat-toggle"
-      data-test="chat-toggle"
-      :class="{ open: ui.isChatOpen }"
-      :aria-expanded="ui.isChatOpen"
-      :title="ui.isChatOpen ? 'Hide text chat' : 'Text chat'"
-      @click="ui.toggleChat()"
-    >
-      <font-awesome-icon icon="envelope" />
-      <span class="label">Chat</span>
-      <span
-        v-if="unreadTotal"
-        class="badge"
-        data-test="chat-badge"
-        :title="unreadTotal + ' unread'"
-        >{{ unreadTotal }}</span
+  <section
+    v-if="available"
+    class="chat-panel"
+    data-test="chat-panel"
+    aria-label="Text chat"
+    ref="panel"
+    tabindex="-1"
+  >
+    <nav class="threads" aria-label="Conversations">
+      <button
+        v-for="thread in threads"
+        :key="thread.id"
+        type="button"
+        class="thread-tab"
+        data-test="chat-thread-tab"
+        :data-thread="thread.id"
+        :class="[thread.channel, { current: thread.id === current?.id }]"
+        :aria-pressed="thread.id === current?.id"
+        @click="select(thread.id)"
       >
-    </button>
-
-    <transition name="slide">
-      <aside
-        v-if="ui.isChatOpen"
-        class="chat-panel"
-        data-test="chat-panel"
-        aria-label="Text chat"
-        ref="panel"
-        tabindex="-1"
-        @keydown.esc.stop="close"
-      >
-        <button
-          type="button"
-          class="close"
-          title="Close"
-          aria-label="Close"
-          data-test="chat-close"
-          @click="close"
+        <span class="thread-name">{{ label(thread) }}</span>
+        <span
+          v-if="thread.unread && thread.id !== current?.id"
+          class="unread"
+          data-test="chat-thread-unread"
+          >{{ thread.unread }}</span
         >
-          <font-awesome-icon icon="times" />
-        </button>
+      </button>
+    </nav>
 
-        <nav class="threads" aria-label="Conversations">
+    <section v-if="current" class="thread" :data-thread="current.id">
+      <ol class="messages" ref="messages" data-test="chat-messages">
+        <li v-if="!current.messages.length" class="empty">No messages yet.</li>
+        <li
+          v-for="message in current.messages"
+          :key="message.n"
+          class="message"
+          data-test="chat-message"
+          :data-n="message.n"
+          :class="{
+            mine: message.from !== null && message.from === me,
+            removed: message.removed,
+            storyteller: message.kind === 'storyteller',
+          }"
+        >
+          <span class="from" data-test="chat-message-from">{{
+            sender(message)
+          }}</span>
+          <span
+            v-if="message.kind === 'storyteller'"
+            class="kind"
+            title="Storyteller"
+            >ST</span
+          >
+          <span class="phase" :title="phaseTitle(message)">{{
+            phaseShort(message)
+          }}</span>
           <button
-            v-for="thread in threads"
-            :key="thread.id"
+            v-if="isStoryteller && !message.removed"
             type="button"
-            class="thread-tab"
-            data-test="chat-thread-tab"
-            :data-thread="thread.id"
-            :class="[thread.channel, { current: thread.id === current?.id }]"
-            :aria-pressed="thread.id === current?.id"
-            @click="select(thread.id)"
+            class="remove"
+            data-test="chat-delete"
+            title="Remove this message"
+            aria-label="Remove this message"
+            @click="remove(message)"
           >
-            <span class="thread-name">{{ label(thread) }}</span>
-            <span
-              v-if="thread.unread && thread.id !== current?.id"
-              class="unread"
-              data-test="chat-thread-unread"
-              >{{ thread.unread }}</span
-            >
+            <font-awesome-icon icon="trash-alt" />
           </button>
-        </nav>
-
-        <section v-if="current" class="thread" :data-thread="current.id">
-          <ol class="messages" ref="messages" data-test="chat-messages">
-            <li v-if="!current.messages.length" class="empty">
-              No messages yet.
-            </li>
-            <li
-              v-for="message in current.messages"
-              :key="message.n"
-              class="message"
-              data-test="chat-message"
-              :data-n="message.n"
-              :class="{
-                mine: message.from !== null && message.from === me,
-                removed: message.removed,
-                storyteller: message.kind === 'storyteller',
-              }"
-            >
-              <span class="from" data-test="chat-message-from">{{
-                sender(message)
-              }}</span>
-              <span
-                v-if="message.kind === 'storyteller'"
-                class="kind"
-                title="Storyteller"
-                >ST</span
-              >
-              <span class="phase" :title="phaseTitle(message)">{{
-                phaseShort(message)
-              }}</span>
-              <button
-                v-if="isStoryteller && !message.removed"
-                type="button"
-                class="remove"
-                data-test="chat-delete"
-                title="Remove this message"
-                aria-label="Remove this message"
-                @click="remove(message)"
-              >
-                <font-awesome-icon icon="trash-alt" />
-              </button>
-              <em
-                v-if="message.removed"
-                class="text"
-                data-test="chat-message-removed"
-                >Message removed by a storyteller</em
-              >
-              <span v-else class="text" data-test="chat-message-text">{{
-                message.text
-              }}</span>
-            </li>
-          </ol>
-
-          <form
-            v-if="current.canPost"
-            class="composer"
-            data-test="chat-composer"
-            @submit.prevent="submit"
+          <em
+            v-if="message.removed"
+            class="text"
+            data-test="chat-message-removed"
+            >Message removed by a storyteller</em
           >
-            <textarea
-              ref="input"
-              v-model="draft"
-              rows="2"
-              data-test="chat-input"
-              :placeholder="'Message ' + label(current)"
-              :aria-label="'Message ' + label(current)"
-              :maxlength="MAX_RAW"
-              @keydown="keydown"
-              @keyup.stop
-            ></textarea>
-            <div class="composer-row">
-              <span
-                class="count"
-                data-test="chat-count"
-                :class="{ over: length > MAX_CHAT_TEXT }"
-                >{{ length }}/{{ MAX_CHAT_TEXT }}</span
-              >
-              <button
-                type="submit"
-                class="send"
-                data-test="chat-send"
-                :disabled="!canSend"
-                title="Send (Enter; Shift+Enter for a new line)"
-              >
-                <font-awesome-icon icon="paper-plane" />
-                Send
-              </button>
-            </div>
-          </form>
-          <p v-else class="read-only" data-test="chat-read-only">
-            {{ readOnlyReason }}
-          </p>
-        </section>
-      </aside>
-    </transition>
-  </div>
+          <span v-else class="text" data-test="chat-message-text">{{
+            message.text
+          }}</span>
+        </li>
+      </ol>
+
+      <form
+        v-if="current.canPost"
+        class="composer"
+        data-test="chat-composer"
+        @submit.prevent="submit"
+      >
+        <textarea
+          ref="input"
+          v-model="draft"
+          rows="2"
+          data-test="chat-input"
+          :placeholder="'Message ' + label(current)"
+          :aria-label="'Message ' + label(current)"
+          :maxlength="MAX_RAW"
+          @keydown="keydown"
+          @keyup.stop
+        ></textarea>
+        <div class="composer-row">
+          <span
+            class="count"
+            data-test="chat-count"
+            :class="{ over: length > MAX_CHAT_TEXT }"
+            >{{ length }}/{{ MAX_CHAT_TEXT }}</span
+          >
+          <button
+            type="submit"
+            class="send"
+            data-test="chat-send"
+            :disabled="!canSend"
+            title="Send (Enter; Shift+Enter for a new line)"
+          >
+            <font-awesome-icon icon="paper-plane" />
+            Send
+          </button>
+        </div>
+      </form>
+      <p v-else class="read-only" data-test="chat-read-only">
+        {{ readOnlyReason }}
+      </p>
+    </section>
+  </section>
 </template>
 
 <script>
-// Text chat in a live game (#112): a "Chat" tab at the right edge (with the
-// unread count) opens and closes a drawer with the viewer's threads (Public,
-// the Storyteller thread, each neighbour, the spectator room; storytellers
-// see every thread) and a composer. The drawer is open by default on a wide
-// screen; ui.toggleChat remembers the person's choice for the session. The engine decides who reads and writes
-// what (engine/slices/chat.ts); src/game/chat.ts lists it. Everything is
-// rendered as text with {{ }}: never v-html.
-import { reactive } from "vue";
+// Text chat in a live game (#112): the TEXT tab's panel at the left edge
+// (#148; docked or floating, see LeftDock.vue), with the viewer's threads
+// (Public, the Storyteller thread, each neighbour, the spectator room;
+// storytellers see every thread) and a composer. It shows only while open,
+// so whatever thread it shows is read. The engine decides who reads and
+// writes what (engine/slices/chat.ts); src/game/chat.ts lists it.
+// Everything is rendered as text with {{ }}: never v-html.
 import {
   MAX_CHAT_TEXT,
   chatAvailable,
@@ -178,7 +137,6 @@ import {
   chatPanelThreads,
   cleanChatText,
   isStoryteller,
-  lastReadKey,
   messageTo,
   sendOrToast,
   useChat,
@@ -187,21 +145,16 @@ import {
 import { useUiStore } from "../stores/ui";
 import { dialog } from "../utils/dialog";
 
-/** A phone held upright: the voice and text panels share the space below the circle. */
-const portrait = () =>
-  typeof window !== "undefined" &&
-  !!window.matchMedia?.("(orientation: portrait)").matches;
-
 export default {
   setup() {
     const game = useGame();
-    const lastRead = reactive({});
+    const ui = useUiStore();
     return {
       game,
       view: game.view,
-      ui: useUiStore(),
-      chat: useChat(game, lastRead),
-      lastRead,
+      ui,
+      chat: useChat(game, ui.chatLastRead),
+      lastRead: ui.chatLastRead,
       MAX_CHAT_TEXT,
       // what the engine accepts before cleaning (padding, surrogates)
       MAX_RAW: MAX_CHAT_TEXT * 4,
@@ -232,9 +185,6 @@ export default {
         null
       );
     },
-    unreadTotal() {
-      return this.threads.reduce((sum, t) => sum + t.unread, 0);
-    },
     length() {
       return chatLength(cleanChatText(this.draft));
     },
@@ -261,9 +211,9 @@ export default {
       }
       return "You can read this but not write in it.";
     },
-    /** What to mark read: the open thread's newest message, while it shows. */
+    /** What to mark read: the open thread's newest message (it shows). */
     readMark() {
-      if (!this.ui.isChatOpen || !this.current) return null;
+      if (!this.current) return null;
       return `${this.current.id}#${this.current.messages.at(-1)?.n ?? 0}`;
     },
   },
@@ -276,29 +226,10 @@ export default {
       },
       immediate: true,
     },
-    // opening (or the envelope picking a thread) moves focus to the composer
-    "ui.isChatOpen"(open) {
-      if (!open) return;
-      if (portrait()) this.ui.togglePanel(false);
-      this.focus();
-    },
+    // the envelope picking a thread moves focus to the composer
     "ui.chatThread"() {
       this.draft = "";
-      if (this.ui.isChatOpen) this.focus();
-    },
-    // on a phone held upright only one panel fits below the circle
-    "ui.isPanelOpen"(open) {
-      if (open && portrait()) this.ui.isChatOpen = false;
-    },
-    // the panel goes with the game; whether it's open stays for the next one
-    available(on) {
-      if (!on) this.ui.chatThread = null;
-    },
-    // a new game starts its threads over: forget the last game's positions
-    "view.gameNumber"(number) {
-      for (const key of Object.keys(this.lastRead)) {
-        if (!key.startsWith(lastReadKey(number, ""))) delete this.lastRead[key];
-      }
+      this.focus();
     },
   },
   methods: {
@@ -348,10 +279,7 @@ export default {
     select(id) {
       this.ui.chatThread = id;
     },
-    close() {
-      this.ui.toggleChat(false);
-      this.$nextTick(() => this.$refs.toggle?.focus({ preventScroll: true }));
-    },
+    /** Focus the composer (or the panel, read-only): LeftDock on opening. */
     focus() {
       this.$nextTick(() => {
         const target = this.$refs.input ?? this.$refs.panel;
@@ -409,123 +337,15 @@ export default {
 <style scoped lang="scss">
 @import "../vars.scss";
 
-// covers the app (everything is position: relative), letting clicks through
-.chat-panel-root {
-  position: absolute;
-  inset: 0;
-  z-index: 65;
-  pointer-events: none;
-
-  > * {
-    pointer-events: auto;
-  }
-}
-
-// a tab at the right edge, mirroring the voice tab on the left
-.chat-toggle {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 5px;
-  border: 3px solid black;
-  border-right: 0;
-  border-radius: 10px 0 0 10px;
-  background: rgba(0, 0, 0, 0.7);
-  color: white;
-  cursor: pointer;
-  font-size: 14px;
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
-  transition: color 200ms;
-
-  .label {
-    writing-mode: vertical-rl;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    font-size: 11px;
-    font-weight: bold;
-  }
-
-  &:hover {
-    color: red;
-  }
-  // beside the open panel
-  &.open {
-    right: calc(#{$panel-width} + 10px);
-    @media (orientation: portrait) {
-      right: 0;
-    }
-  }
-
-  .badge {
-    position: absolute;
-    top: -8px;
-    left: -8px;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
-    border-radius: 9px;
-    background: $demon;
-    color: white;
-    font-size: 11px;
-    line-height: 18px;
-    font-weight: bold;
-  }
-}
-
-// A drawer at the right edge, in the space beside the circle; on a phone
-// held upright, a sheet in the space below it (the voice panel closes, as
-// only one fits). Open by default beside the circle (the town square makes
-// room for it); on a phone, closed until you open it, so it never stays
-// over the grimoire.
+// the panel's content, docked or floating (LeftDock.vue frames it)
 .chat-panel {
-  position: absolute;
-  z-index: 70;
-  top: 60px;
-  right: 10px;
-  bottom: 72px;
-  width: $panel-width;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: rgba(0, 0, 0, 0.9);
-  border: 3px solid black;
-  border-radius: 10px;
-  box-shadow: 0 0 10px black;
-  font-size: 80%;
-  overflow: hidden;
-
-  @media (orientation: portrait) {
-    top: auto;
-    right: 34px;
-    left: 10px;
-    bottom: 72px;
-    width: auto;
-    height: $panel-height;
-  }
 
   &:focus {
     outline: none;
-  }
-
-  .close {
-    position: absolute;
-    top: 4px;
-    right: 6px;
-    z-index: 1;
-    background: none;
-    border: none;
-    color: white;
-    cursor: pointer;
-    opacity: 0.6;
-    font-size: 120%;
-    &:hover {
-      opacity: 1;
-    }
   }
 }
 
@@ -702,17 +522,5 @@ export default {
       cursor: default;
     }
   }
-}
-
-.slide-enter-active,
-.slide-leave-active {
-  transition:
-    transform 200ms,
-    opacity 200ms;
-}
-.slide-enter-from,
-.slide-leave-to {
-  transform: translateX(20px);
-  opacity: 0;
 }
 </style>

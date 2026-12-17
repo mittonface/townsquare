@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
+import { h } from "vue";
 import TownSquare from "@/components/TownSquare.vue";
+import BluffsPanel from "@/components/layout/BluffsPanel.vue";
+import NpcsPanel from "@/components/layout/NpcsPanel.vue";
 import Player from "@/components/Player.vue";
 import RoleModal from "@/components/modals/RoleModal.vue";
 import ReminderModal from "@/components/modals/ReminderModal.vue";
@@ -47,6 +50,11 @@ const openMenu = async (wrapper, seat) => {
   return seatEl(wrapper, seat).find(".menu");
 };
 
+/** The town square with the BLUFFS and NPCS panels (#148) beside it. */
+const WithPanels = {
+  render: () => h("div", [h(TownSquare), h(BluffsPanel), h(NpcsPanel)]),
+};
+
 const menuItem = async (wrapper, seat, cls) =>
   (await openMenu(wrapper, seat)).find(`li.${cls}`);
 
@@ -54,7 +62,7 @@ describe("TownSquare: the storyteller's grimoire", () => {
   it("renders every seat with names, roles, reminders, bluffs and NPCs", () => {
     let state = grimoireGame();
     state = must(state, st, { type: "addSeat" });
-    const { wrapper } = mountWithGame(TownSquare, { state });
+    const { wrapper } = mountWithGame(WithPanels, { state });
     const players = wrapper.findAllComponents(Player);
     expect(players.map((p) => p.props("seat"))).toEqual(
       state.public.seats.slice(),
@@ -74,9 +82,15 @@ describe("TownSquare: the storyteller's grimoire", () => {
       expect.arrayContaining(["demon", "alignment-1"]),
     );
     expect(wrapper.text()).toContain("SECRET-REMINDER");
-    expect(wrapper.find(".bluffs h3").text()).toContain("Demon Bluffs");
-    expect(wrapper.find(".bluffs .token").classes()).toContain("chef");
-    expect(wrapper.find(".npcs .token").classes()).toContain("angel");
+    expect(wrapper.find('[data-test="bluffs-panel"]').text()).toContain(
+      "Demon may bluff",
+    );
+    expect(wrapper.find('[data-test="bluff"] .token').classes()).toContain(
+      "chef",
+    );
+    expect(wrapper.find('[data-test="npc"] .token').classes()).toContain(
+      "angel",
+    );
     // night order badges are the storyteller's
     expect(seatEl(wrapper, "s1").find(".night-order").exists()).toBe(true);
     expect(wrapper.find("#townsquare").classes()).not.toContain("spectator");
@@ -188,16 +202,16 @@ describe("TownSquare: the storyteller's grimoire", () => {
   });
 
   it("removes an NPC", async () => {
-    const { wrapper, client } = mountWithGame(TownSquare, {
+    const { wrapper, client } = mountWithGame(NpcsPanel, {
       state: grimoireGame(),
     });
-    await wrapper.find(".npcs li").trigger("click");
+    await wrapper.find('[data-test="npc"] .token-wrap').trigger("click");
     await flush();
     expect(client.view.value.public.npcs).toEqual([]);
   });
 
   it("opens the role modal for a seat and for a bluff slot", async () => {
-    const { wrapper, ui } = mountWithGame(TownSquare, {
+    const { wrapper, ui } = mountWithGame(WithPanels, {
       state: grimoireGame(),
     });
     await seatEl(wrapper, "s3").find(".token").trigger("click");
@@ -207,7 +221,7 @@ describe("TownSquare: the storyteller's grimoire", () => {
       bluff: null,
     });
     ui.toggleModal();
-    await wrapper.findAll(".bluffs li")[2].trigger("click");
+    await wrapper.findAll('[data-test="bluff"]')[2].trigger("click");
     expect(ui.modals.role).toBe(true);
     expect(wrapper.findComponent(RoleModal).props()).toEqual({
       seat: null,
@@ -229,7 +243,7 @@ describe("TownSquare: the storyteller's grimoire", () => {
 
 describe("TownSquare: a player's view", () => {
   it("never shows grimoire data", () => {
-    const { wrapper } = mountWithGame(TownSquare, {
+    const { wrapper } = mountWithGame(WithPanels, {
       state: grimoireGame(),
       me: "p1",
     });
@@ -239,7 +253,9 @@ describe("TownSquare: a player's view", () => {
     expect(html).not.toMatch(/\bchef\b/);
     expect(html).not.toMatch(/washerwoman/);
     expect(wrapper.find(".night-order").exists()).toBe(false);
-    expect(wrapper.find(".bluffs h3").text()).toContain("Other Characters");
+    expect(wrapper.find('[data-test="bluffs-panel"]').text()).toContain(
+      "not in play",
+    );
     expect(wrapper.find("#townsquare").classes()).toContain("spectator");
   });
 
@@ -746,8 +762,8 @@ describe("a player's notebook on the town square", () => {
         bluffs: ["empath", "chef"],
       },
     });
-    const { wrapper } = mountWithGame(TownSquare, { state, me: "p1" });
-    const slots = wrapper.findAll(".bluffs li .token");
+    const { wrapper } = mountWithGame(WithPanels, { state, me: "p1" });
+    const slots = wrapper.findAll('[data-test="bluff"] .token');
     expect(slots).toHaveLength(3);
     expect(slots[0].classes()).toContain("empath");
     expect(slots[1].classes()).toContain("chef");

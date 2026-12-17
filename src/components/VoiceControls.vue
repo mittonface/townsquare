@@ -127,11 +127,8 @@ export default {
 </script>
 
 <style scoped lang="scss">
+// above the status block (layout/StatusBlock.vue), in the bottom-right corner
 .voice-controls {
-  position: absolute;
-  right: 10px;
-  bottom: 28px;
-  z-index: 60;
   display: flex;
   align-items: center;
   gap: 6px;

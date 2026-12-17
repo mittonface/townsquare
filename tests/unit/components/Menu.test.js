@@ -506,7 +506,7 @@ describe("Menu: session tab", () => {
       expect(wrapper.text()).toContain("mygame");
     });
 
-    it("counts the other connected members", async () => {
+    it("counts everyone connected, the viewer included, beside the connection icon", async () => {
       // the fixture has p1..p3 and a spectator connected; drop p1
       const state = must(
         seatedGame(),
@@ -514,10 +514,28 @@ describe("Menu: session tab", () => {
         { type: "setConnected", member: "p1", connected: false },
       );
       const { wrapper } = mountMenu({ state });
-      expect(wrapper.find(".session").text()).toBe("3");
+      expect(wrapper.find('[data-test="connected-count"]').text()).toBe("4");
       expect(wrapper.find(".session").attributes("title")).toContain(
-        "3 other players",
+        "4 people connected",
       );
+    });
+
+    it("lets players show the night order tabs, and anyone reset the layout", async () => {
+      const player = mountMenu({ me: "p1" });
+      const toggle = player.wrapper.find('[data-test="show-night-orders"]');
+      expect(player.layout.state.showNightOrders).toBe(false);
+      await toggle.trigger("click");
+      expect(player.layout.state.showNightOrders).toBe(true);
+      player.layout.state.left = "voice";
+      await player.wrapper.find('[data-test="reset-layout"]').trigger("click");
+      expect(player.layout.state.left).toBe("text");
+      // the setting stays
+      expect(player.layout.state.showNightOrders).toBe(true);
+      // storytellers always have them: no setting
+      const storyteller = mountMenu();
+      expect(
+        storyteller.wrapper.find('[data-test="show-night-orders"]').exists(),
+      ).toBe(false);
     });
 
     it("leaves the session after a confirmation", async () => {
