@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Candle</title>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#7a2a0c"/>
+      <stop offset="1" stop-color="#1a0804"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <ellipse cx="256" cy="190" rx="130" ry="150" fill="#ffb347" opacity=".2"/>
+  <path d="M256 70C300 130 316 160 316 196 316 234 290 254 256 254 222 254 196 234 196 196 196 160 214 130 256 70Z" fill="#ff8a1f"/>
+  <path d="M256 140C282 176 290 192 290 210 290 232 276 244 256 244 236 244 222 232 222 210 222 192 230 176 256 140Z" fill="#ffe08a"/>
+  <path d="M256 262V282" stroke="#111" stroke-width="8" stroke-linecap="round"/>
+  <path d="M206 282H306V420H206Z" fill="#f3e6c4"/>
+  <path d="M206 282H306V300Q290 312 280 300 270 340 256 320 240 312 226 300 214 306 206 300Z" fill="#fff8e4"/>
+  <path d="M130 440Q130 420 160 420H352Q382 420 382 440V460H130Z" fill="#c9a75a"/>
+  <path d="M170 420H342" stroke="#e8d5a3" stroke-width="8"/>
+</svg>

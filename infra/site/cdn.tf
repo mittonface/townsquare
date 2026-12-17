@@ -1,6 +1,7 @@
 # CloudFront: one hostname for everything (ADR 0002, "Hosting").
 #
 #   default        -> private S3 bucket (the built app, dist/), through OAC
+#   /avatars/*     -> the avatars bucket (avatars.tf), through OAC, cached
 #   /api/*, /v2/*  -> the ALB, uncached, with cookies, Origin, query strings
 #                     and the WebSocket upgrade passed through
 #   /livekit/*     -> the ALB too (LiveKit's webhook), with voice only
@@ -109,6 +110,8 @@ resource "aws_s3_bucket_policy" "app" {
   depends_on = [aws_s3_bucket_public_access_block.app]
 }
 
+# Signs CloudFront's requests to both buckets, this one and the avatars one
+# (an OAC isn't tied to a bucket; each bucket's policy names the distribution).
 resource "aws_cloudfront_origin_access_control" "app" {
   name                              = "${local.name}-app"
   description                       = "The app bucket"
@@ -228,8 +231,9 @@ resource "aws_cloudfront_response_headers_policy" "security" {
 # --- Distribution -------------------------------------------------------------
 
 locals {
-  s3_origin_id  = "app-bucket"
-  alb_origin_id = "game-server"
+  s3_origin_id      = "app-bucket"
+  avatars_origin_id = "avatars-bucket"
+  alb_origin_id     = "game-server"
 }
 
 # No WAF (from about USD 6/month) or access logs yet: see "Security" in
@@ -238,7 +242,7 @@ locals {
 # trivy:ignore:AVD-AWS-0010
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
-  comment             = "${local.name}: app, /api and /v2"
+  comment             = "${local.name}: app, /avatars, /api and /v2"
   aliases             = [var.domain_name]
   default_root_object = "index.html"
   price_class         = var.cloudfront_price_class
@@ -248,6 +252,12 @@ resource "aws_cloudfront_distribution" "main" {
   origin {
     origin_id                = local.s3_origin_id
     domain_name              = aws_s3_bucket.app.bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.app.id
+  }
+
+  origin {
+    origin_id                = local.avatars_origin_id
+    domain_name              = aws_s3_bucket.avatars.bucket_regional_domain_name
     origin_access_control_id = aws_cloudfront_origin_access_control.app.id
   }
 
@@ -285,6 +295,21 @@ resource "aws_cloudfront_distribution" "main" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.spa_rewrite.arn
     }
+  }
+
+  # Custom avatars (avatars.tf): the path is the object's key. The server
+  # uploads them immutable (content-hashed keys), so CachingOptimized keeps
+  # them. No SPA rewrite, so a missing one is S3's 403, not index.html; and
+  # WebP is already compressed.
+  ordered_cache_behavior {
+    path_pattern               = "/avatars/*"
+    target_origin_id           = local.avatars_origin_id
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = false
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
   }
 
   # The accounts API

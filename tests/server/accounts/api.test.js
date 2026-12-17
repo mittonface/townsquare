@@ -94,6 +94,7 @@ describeDb("accounts API", () => {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),
         email,
         displayName: "Ann",
+        avatar: null,
       });
       const regToken = tokenOf(reg);
       expect(regToken).toMatch(/^[A-Za-z0-9_-]{43}$/);

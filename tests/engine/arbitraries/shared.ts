@@ -19,3 +19,17 @@ export interface Weighted<C> {
   arbitrary: fc.Arbitrary<C>;
   weight: number;
 }
+
+/**
+ * Each member's avatar key (#150): a marker, so a spectator's avatar showing
+ * up in a player's view is easy to spot. 32 hex digits, as uploads have.
+ */
+export const AVATAR_KEYS: Record<string, string> = Object.fromEntries(
+  MEMBERS.map((id, i) => [id, `a${i}`.padEnd(32, "0")]),
+);
+
+/** A member's own avatar (its marker key). */
+export const avatarOf = (member: string) => ({
+  src: `/avatars/${AVATAR_KEYS[member]}.webp`,
+  still: `/avatars/${AVATAR_KEYS[member]}-still.webp`,
+});

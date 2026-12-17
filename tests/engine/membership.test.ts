@@ -37,6 +37,68 @@ describe("member names", () => {
   });
 });
 
+describe("member avatars (#150)", () => {
+  const fox = {
+    src: "/static/avatars/fox.svg",
+    still: "/static/avatars/fox.svg",
+  };
+  const upload = {
+    src: `/avatars/${"ab".repeat(16)}.webp`,
+    still: `/avatars/${"ab".repeat(16)}-still.webp`,
+  };
+
+  it("takes an avatar when the host adds a member, or none", () => {
+    let s = seatedGame();
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p9", kind: "player", name: "Nine", avatar: fox },
+    });
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p8", kind: "player", name: "Eight", avatar: null },
+    });
+    expect(s.members.p9.avatar).toEqual(fox);
+    expect("avatar" in s.members.p8).toBe(false);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("lets the host change and remove an avatar, even mid-game at night", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "setPhase", time: "night" });
+    s = must(s, SYSTEM, {
+      type: "setMemberAvatar",
+      member: "p1",
+      avatar: upload,
+    });
+    expect(s.members.p1.avatar).toEqual(upload);
+    s = must(s, SYSTEM, { type: "setMemberAvatar", member: "p1", avatar: fox });
+    expect(s.members.p1.avatar).toEqual(fox);
+    s = must(s, SYSTEM, {
+      type: "setMemberAvatar",
+      member: "p1",
+      avatar: null,
+    });
+    expect("avatar" in s.members.p1).toBe(false);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("lets nobody in the game set anyone's avatar", () => {
+    const s = seatedGame();
+    for (const who of ["st", "p1", "spec"]) {
+      const r = apply(s, as(who), {
+        type: "setMemberAvatar",
+        member: who,
+        avatar: fox,
+      });
+      expect(r.ok, who).toBe(false);
+    }
+    expect(
+      apply(s, SYSTEM, { type: "setMemberAvatar", member: "zz", avatar: fox })
+        .ok,
+    ).toBe(false);
+  });
+});
+
 describe("removeMember", () => {
   const st = as("st");
 

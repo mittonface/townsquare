@@ -173,6 +173,125 @@ describe("AccountModal: settings", () => {
   });
 });
 
+describe("AccountModal: avatar (#150)", () => {
+  async function openSettings() {
+    const mounted = mountModal({ signedIn: true });
+    mounted.account.openAccount();
+    await flushPromises();
+    return mounted;
+  }
+
+  /** Pick `file` in the hidden file input. */
+  async function pick(wrapper, file) {
+    const input = field(wrapper, "avatar-file");
+    Object.defineProperty(input.element, "files", {
+      value: [file],
+      configurable: true,
+    });
+    await input.trigger("change");
+    await flushPromises();
+  }
+
+  const preview = (wrapper) => field(wrapper, "avatar-preview");
+
+  it("shows the default, their initial, until an avatar is set", async () => {
+    const { wrapper } = await openSettings();
+    expect(preview(wrapper).find('[data-test="avatar-default"]').text()).toBe(
+      "A",
+    );
+    expect(field(wrapper, "remove-avatar").exists()).toBe(false);
+  });
+
+  it("offers every built-in and picks one, marking it chosen", async () => {
+    const { wrapper, account } = await openSettings();
+    const buttons = wrapper.findAll(".builtin");
+    expect(buttons.length).toBeGreaterThanOrEqual(6);
+    for (const b of buttons) {
+      expect(b.find("img").attributes("src")).toMatch(
+        /^\/static\/avatars\/[a-z-]+\.svg$/,
+      );
+    }
+    await field(wrapper, "builtin-owl").trigger("click");
+    await flushPromises();
+    expect(api.setBuiltinAvatar).toHaveBeenCalledWith("owl");
+    expect(account.account.avatar).toMatchObject({
+      kind: "builtin",
+      id: "owl",
+    });
+    expect(field(wrapper, "builtin-owl").attributes("aria-pressed")).toBe(
+      "true",
+    );
+    expect(field(wrapper, "builtin-fox").attributes("aria-pressed")).toBe(
+      "false",
+    );
+    expect(preview(wrapper).find("img").attributes("src")).toBe(
+      "/static/avatars/owl.svg",
+    );
+    expect(toasts()).toContain("Avatar saved");
+  });
+
+  it("uploads a picked image, previewing its first frame for reduced motion", async () => {
+    const { wrapper, account } = await openSettings();
+    expect(field(wrapper, "avatar-file").attributes("accept")).toBe(
+      "image/png,image/jpeg,image/gif,image/webp",
+    );
+    const file = new File([new Uint8Array([1, 2, 3])], "me.gif", {
+      type: "image/gif",
+    });
+    await pick(wrapper, file);
+    expect(api.uploadAvatar).toHaveBeenCalledWith(file);
+    const { src, still } = account.account.avatar;
+    const picture = preview(wrapper).find("picture");
+    expect(picture.find("img").attributes("src")).toBe(src);
+    const source = picture.find("source");
+    expect(source.attributes("media")).toBe("(prefers-reduced-motion: reduce)");
+    expect(source.attributes("srcset")).toBe(still);
+    expect(toasts()).toContain("Avatar saved");
+  });
+
+  it("refuses a file over 2 MB without uploading it", async () => {
+    const { wrapper } = await openSettings();
+    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.png", {
+      type: "image/png",
+    });
+    await pick(wrapper, big);
+    expect(api.uploadAvatar).not.toHaveBeenCalled();
+    expect(field(wrapper, "account-error").text()).toBe(
+      "Images must be 2 MB or smaller.",
+    );
+  });
+
+  it("explains a refused image in the server's words", async () => {
+    const { wrapper } = await openSettings();
+    api.failNext(
+      "uploadAvatar",
+      new ApiError(
+        400,
+        "too_many_frames",
+        "Animations may have at most 120 frames",
+      ),
+    );
+    await pick(wrapper, new File([new Uint8Array([1])], "a.gif"));
+    expect(field(wrapper, "account-error").text()).toBe(
+      "Animations may have at most 120 frames.",
+    );
+  });
+
+  it("removes the avatar", async () => {
+    const { wrapper, account } = await openSettings();
+    await field(wrapper, "builtin-cat").trigger("click");
+    await flushPromises();
+    await field(wrapper, "remove-avatar").trigger("click");
+    await flushPromises();
+    expect(api.removeAvatar).toHaveBeenCalled();
+    expect(account.account.avatar).toBeNull();
+    expect(preview(wrapper).find('[data-test="avatar-default"]').exists()).toBe(
+      true,
+    );
+    expect(toasts()).toContain("Avatar removed");
+  });
+});
+
 describe("AccountModal: your data", () => {
   async function openSettings() {
     const mounted = mountModal({ signedIn: true });

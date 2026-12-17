@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Fox</title>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#a8431a"/>
+      <stop offset="1" stop-color="#3a1206"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <path d="M96 100L214 190 150 270ZM416 100L298 190 362 270Z" fill="#e8742a"/>
+  <path d="M120 140L186 196 150 236ZM392 140L326 196 362 236Z" fill="#2a0e06"/>
+  <path d="M256 170C340 170 410 190 430 250 410 330 330 430 256 440 182 430 102 330 82 250 102 190 172 170 256 170Z" fill="#f08a3a"/>
+  <path d="M82 250C130 280 200 330 256 440 160 420 90 340 82 250ZM430 250C382 280 312 330 256 440 352 420 422 340 430 250Z" fill="#fbeedd"/>
+  <ellipse cx="190" cy="250" rx="16" ry="22" fill="#111"/>
+  <ellipse cx="322" cy="250" rx="16" ry="22" fill="#111"/>
+  <circle cx="195" cy="242" r="5" fill="#fff"/>
+  <circle cx="327" cy="242" r="5" fill="#fff"/>
+  <path d="M226 380Q256 400 286 380 276 410 256 436 236 410 226 380Z" fill="#111"/>
+</svg>

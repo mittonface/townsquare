@@ -56,6 +56,22 @@ describe("loadConfig input settings", () => {
     expect(config.maxPayload).toBe(undefined);
   });
 
+  it("keeps avatars in AVATAR_BUCKET, else AVATAR_DIR, else a temporary directory in development only (#150)", () => {
+    const readFile = (file) => `contents of ${file}`;
+    const prod = { NODE_ENV: "production", ALLOWED_ORIGINS: "https://x.y" };
+    expect(
+      loadConfig(
+        { ...prod, AVATAR_BUCKET: "b", AVATAR_BUCKET_REGION: "ca-central-1" },
+        { readFile },
+      ).avatars,
+    ).toEqual({ bucket: "b", region: "ca-central-1" });
+    expect(
+      loadConfig({ ...prod, AVATAR_DIR: "/srv/avatars" }, { readFile }).avatars,
+    ).toEqual({ dir: "/srv/avatars" });
+    expect(loadConfig(prod, { readFile }).avatars).toBeUndefined();
+    expect(loadConfig(env).avatars.dir).toMatch(/townsquare-avatars$/);
+  });
+
   it("refuses to run in production without ALLOWED_ORIGINS", () => {
     // fail closed: the default accepts any *.github.io page and localhost
     const readFile = (file) => `contents of ${file}`;

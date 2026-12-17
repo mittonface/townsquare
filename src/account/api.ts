@@ -4,11 +4,31 @@
  * browser sends it with every request (and with the /v2 WebSocket upgrade).
  */
 
+/**
+ * The account's avatar (#150): a built-in (`id`) or an upload, with the URLs
+ * to show (`still` for prefers-reduced-motion). Live games get the URLs in
+ * each member's `avatar` (engine/avatars.ts).
+ */
+export type AccountAvatar =
+  | { kind: "builtin"; id: string; src: string; still: string }
+  | { kind: "upload"; src: string; still: string };
+
 export interface Account {
   id: string;
   email: string;
   displayName: string;
+  avatar: AccountAvatar | null;
 }
+
+/** The image types an avatar upload may be (the server decodes it anyway). */
+export const AVATAR_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+];
+/** The largest avatar upload, in bytes. */
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
 /** An error answer from the API, or a request that never got one. */
 export class ApiError extends Error {
@@ -38,7 +58,7 @@ export type Fetch = (
   init?: {
     method?: string;
     headers?: Record<string, string>;
-    body?: string;
+    body?: string | Blob;
     credentials?: "same-origin" | "include" | "omit";
   },
 ) => Promise<{
@@ -63,6 +83,12 @@ export interface AccountApi {
     currentPassword: string;
     newPassword: string;
   }): Promise<void>;
+  /** Upload an image as the avatar (POST /api/me/avatar, the body is the image). */
+  uploadAvatar(image: Blob): Promise<Account>;
+  /** Use a built-in avatar (engine/avatars.ts BUILTIN_AVATARS). */
+  setBuiltinAvatar(id: string): Promise<Account>;
+  /** Remove the avatar. */
+  removeAvatar(): Promise<Account>;
   /** Everything the server holds about the account (GET /api/me/export). */
   exportData(): Promise<unknown>;
   /** Delete the account for good; needs the current password. */
@@ -80,17 +106,30 @@ export function createAccountApi(
   const doFetch: Fetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
-  async function call<T>(method: string, path: string, body?: unknown) {
+  async function call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    image?: Blob,
+  ) {
     let res;
     try {
       res = await doFetch(base + path, {
         method,
         credentials: "same-origin",
         // the server refuses non-GET requests without a JSON Content-Type
-        // (CSRF, ADR 0002); the browser adds the Origin header
-        headers:
-          body === undefined ? {} : { "Content-Type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        // (CSRF, ADR 0002), or an image one for an avatar upload; the
+        // browser adds the Origin header
+        headers: image
+          ? {
+              "Content-Type": AVATAR_TYPES.includes(image.type)
+                ? image.type
+                : "image/png",
+            }
+          : body === undefined
+            ? {}
+            : { "Content-Type": "application/json" },
+        body: image ?? (body === undefined ? undefined : JSON.stringify(body)),
       });
     } catch {
       throw new ApiError(0, "network", "Couldn't reach the server");
@@ -129,6 +168,11 @@ export function createAccountApi(
     setDisplayName: (displayName) =>
       call<Account>("PATCH", "/me", { displayName }),
     changePassword: (input) => call<void>("POST", "/me/password", input),
+    uploadAvatar: (image) =>
+      call<Account>("POST", "/me/avatar", undefined, image),
+    setBuiltinAvatar: (id) =>
+      call<Account>("PUT", "/me/avatar", { builtin: id }),
+    removeAvatar: () => call<Account>("DELETE", "/me/avatar", {}),
     exportData: () => call<unknown>("GET", "/me/export"),
     deleteAccount: (password) => call<void>("DELETE", "/me", { password }),
   };
@@ -207,6 +251,13 @@ export function describeError(
         : "The server is busy. Try again shortly.";
     case "not_logged_in":
       return "You're signed out. Sign in again.";
+    case "avatars_unavailable":
+      return "Uploading avatars isn't available on this server. You can still pick a built-in one.";
+    case "invalid_image":
+    case "too_large":
+    case "too_many_frames":
+    case "too_long":
+    case "image_too_complex":
     case "invalid_email":
     case "invalid_password":
     case "invalid_display_name":

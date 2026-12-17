@@ -21,6 +21,15 @@ const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 const { storedSessionsOf } = require("./accounts/deletion");
 const { listenForAccountEvents } = require("./accounts/notify");
 const { createTokenBucket } = require("./tokenBucket");
+const {
+  CACHE_CONTROL: AVATAR_CACHE_CONTROL,
+  CONTENT_TYPE: AVATAR_CONTENT_TYPE,
+  NAME_PATTERN: AVATAR_NAME_PATTERN,
+  createAvatarStorage,
+} = require("./accounts/avatarStorage");
+
+/** Uploaded avatars, served from local storage (#150). */
+const AVATAR_PATH = "/avatars/";
 
 const DEFAULTS = {
   port: 8001,
@@ -121,6 +130,13 @@ function isAuthorized(header, token) {
  *   voice room's participants against the games
  * @param {number} [options.voiceStartupGrace=120000] **tests only**: ms
  *   after start during which the sweep and webhook remove nobody
+ * @param {{bucket?: string, region?: string, endpoint?: string,
+ *   dir?: string}} [options.avatars] where uploaded avatars are kept (#150,
+ *   server/accounts/avatarStorage.js): an S3 bucket, or a local directory,
+ *   which this server then serves at /avatars/. Uploads are off without
+ *   either
+ * @param {import("./accounts/avatarStorage").AvatarStorage} [options.avatarStorage]
+ *   **tests only**: replaces createAvatarStorage(options.avatars)
  * @returns {Promise<{port: number, close: () => Promise<void>,
  *   sweepSessions: () => Promise<void>}>} `sweepSessions` runs one check for
  *   sessions to close now (it also runs every `sessionSweepInterval`)
@@ -179,15 +195,20 @@ async function createServer(options = {}) {
   let shuttingDown = false;
   const server = tls ? https.createServer(tls) : http.createServer();
   const isAllowedOrigin = createOriginCheck(allowedOrigins);
+  const avatarStorage =
+    options.avatarStorage ?? createAvatarStorage(options.avatars);
+  logger.info("avatars", { storage: avatarStorage?.kind ?? "none" });
   const accounts = pool
     ? createAccountsApi({
         ...options.accounts,
         pool,
         isAllowedOrigin,
         logger,
+        avatarStorage,
         // account changes reach live games (the hub is created below)
         events: {
           displayNameChanged: (account) => hub.renameAccount(account),
+          avatarChanged: (account) => hub.setAccountAvatar(account),
           sessionsRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
           sessionRotated: (from, to) => hub.moveSession(from, to),
           accountDeleted: (deleted) => removeDeletedAccount(deleted),
@@ -556,6 +577,11 @@ async function createServer(options = {}) {
         logger.error("api request failed", { error });
         res.destroy();
       });
+    } else if (
+      pathname.startsWith(AVATAR_PATH) &&
+      avatarStorage?.kind === "local"
+    ) {
+      serveAvatar(req, res, pathname.slice(AVATAR_PATH.length));
     } else if (pathname === VOICE_WEBHOOK_PATH && hubVoice) {
       voiceWebhook(req, res);
     } else if (pathname === "/healthz") {
@@ -587,6 +613,45 @@ async function createServer(options = {}) {
       res.end();
     }
   });
+
+  /**
+   * An uploaded avatar from local storage (development and tests; in
+   * production CloudFront serves /avatars/* from the bucket). Names are
+   * content-hashed, so they can be cached for ever.
+   */
+  function serveAvatar(req, res, name) {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.statusCode = 405;
+      res.setHeader("Allow", "GET, HEAD");
+      res.end();
+      return;
+    }
+    if (!AVATAR_NAME_PATTERN.test(name)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    avatarStorage.get(name).then(
+      (body) => {
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        if (!body) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        res.setHeader("Content-Type", AVATAR_CONTENT_TYPE);
+        res.setHeader("Cache-Control", AVATAR_CACHE_CONTROL);
+        res.setHeader("Content-Security-Policy", "default-src 'none'");
+        res.setHeader("Content-Length", body.length);
+        res.end(req.method === "HEAD" ? undefined : body);
+      },
+      (error) => {
+        logger.error("reading an avatar failed", { error });
+        res.statusCode = 500;
+        res.end();
+      },
+    );
+  }
 
   await new Promise((resolve, reject) => {
     server.once("error", reject);

@@ -276,6 +276,77 @@ const cases: Cases = {
         member: { id: "p", kind: "player", name: "x", connected: true },
       },
       { type: "addMember", member: "p" },
+      {
+        type: "addMember",
+        member: {
+          id: "p",
+          kind: "player",
+          name: "x",
+          avatar: { src: "https://evil.example/a.png", still: "/x" },
+        },
+      },
+    ],
+  },
+  setMemberAvatar: {
+    valid: [
+      { type: "setMemberAvatar", member: "p1", avatar: null },
+      {
+        type: "setMemberAvatar",
+        member: "p1",
+        avatar: {
+          src: `/avatars/${"0".repeat(32)}.webp`,
+          still: `/avatars/${"0".repeat(32)}-still.webp`,
+        },
+      },
+      {
+        type: "setMemberAvatar",
+        member: "p1",
+        avatar: {
+          src: "/static/avatars/owl.svg",
+          still: "/static/avatars/owl.svg",
+        },
+      },
+    ],
+    invalid: [
+      { type: "setMemberAvatar", member: "p1" },
+      {
+        type: "setMemberAvatar",
+        member: "p1",
+        avatar: "/static/avatars/owl.svg",
+      },
+      {
+        type: "setMemberAvatar",
+        member: "p1",
+        avatar: {
+          src: "javascript:alert(1)",
+          still: "/static/avatars/owl.svg",
+        },
+      },
+      {
+        type: "setMemberAvatar",
+        member: "p1",
+        avatar: {
+          src: "//evil.example/avatars/x.webp",
+          still: "/static/avatars/owl.svg",
+        },
+      },
+      {
+        type: "setMemberAvatar",
+        member: "p1",
+        avatar: {
+          src: "/avatars/../api/me.webp",
+          still: "/static/avatars/owl.svg",
+        },
+      },
+      {
+        type: "setMemberAvatar",
+        member: "p1",
+        avatar: {
+          src: "/static/avatars/owl.svg",
+          still: "/static/avatars/owl.svg",
+          extra: 1,
+        },
+      },
     ],
   },
   setConnected: {

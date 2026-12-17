@@ -28,6 +28,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent (used by the fuzz and leak tests) |
 | `state.ts` | `createGame()` and small read-only queries, including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
+| `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
 | `votes.ts` | Vote order maths; takes any `GameData` (a `GameState` or a `GameView`) |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
@@ -70,11 +71,21 @@ seats nobody has claimed (in-person games). Names come from accounts: `setMember
 `system`-only, the host's way to apply a changed display name (even mid-game); nobody in the game
 can rename anyone.
 
+### Avatars
+
+A member's `avatar` (#150, `avatars.ts`) is `{ src, still }`: two URLs on the site's own origin
+(a built-in `/static/avatars/<id>.svg`, or an upload `/avatars/<key>.webp` and its first frame
+`/avatars/<key>-still.webp`), or absent for none. Like names they come from accounts: the host
+passes one with `addMember` and applies changes with `setMemberAvatar` (`system` only, day or
+night). It lives on the member, so it reaches exactly the views the member does: never a
+spectator's to players (covered by the leak tests). Show `still` to viewers who prefer reduced
+motion (`src/components/AvatarImage.vue`).
+
 ### Slices
 
 | Slice | Commands |
 | --- | --- |
-| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName` |
+| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar` |
 | `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters` |

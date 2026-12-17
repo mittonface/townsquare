@@ -6,6 +6,7 @@
  * can be persisted, sent over the network and deep-compared in tests.
  */
 
+import type { Avatar } from "./avatars.ts";
 import type { CameraCommand } from "./slices/cameras.ts";
 import type { ChatCommand } from "./slices/chat.ts";
 import type { ConversationCommand } from "./slices/conversations.ts";
@@ -46,6 +47,12 @@ export interface Member {
   kind: MemberKind;
   name: string;
   connected: boolean;
+  /**
+   * The account's avatar (#150, engine/avatars.ts), set by the host; absent
+   * when the account has none. Seen by whoever may see the member, so a
+   * spectator's never reaches players.
+   */
+  avatar?: Avatar;
 }
 
 /** Who is issuing a command. `system` is the host (timers, connections). */

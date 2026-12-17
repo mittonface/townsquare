@@ -9,6 +9,7 @@ exports[`GET /api/me/export > has the account, its sessions and its games (snaps
     "id": "<alice id>",
     "updatedAt": "<now>",
   },
+  "avatar": null,
   "chatMessages": [
     {
       "channel": "public",
@@ -37,7 +38,7 @@ exports[`GET /api/me/export > has the account, its sessions and its games (snaps
       "text": "I am the chef",
     },
   ],
-  "exportVersion": 2,
+  "exportVersion": 3,
   "games": [
     {
       "editionId": "tb",
