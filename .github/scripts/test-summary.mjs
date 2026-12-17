@@ -3,6 +3,9 @@
  * Build a Markdown test summary for a PR comment / job summary.
  *
  * Usage: node .github/scripts/test-summary.mjs <reportsDir>
+ *        node .github/scripts/test-summary.mjs --check <reportsDir>
+ *          exits 1 if the reports show a failed test or unhandled error,
+ *          even if a job's exit code was lost
  *
  * Reads (all optional, missing files are reported as "no results"):
  *   <reportsDir>/vitest.json               Vitest JSON reporter output
@@ -127,6 +130,25 @@ export function summarizePlaywright(report) {
     durationMs: s.duration || 0,
     failures,
   };
+}
+
+/**
+ * What the reports themselves say failed, whatever the jobs' exit codes:
+ * a list of reasons, empty when nothing did.
+ */
+export function reportFailures({ vitest, playwright, unhandled }) {
+  const reasons = [];
+  if (vitest?.numFailedTests > 0)
+    reasons.push(`Vitest: ${vitest.numFailedTests} failed tests`);
+  if (vitest?.numFailedTestSuites > 0)
+    reasons.push(`Vitest: ${vitest.numFailedTestSuites} failed test files`);
+  if (unhandled) reasons.push(`Vitest: ${unhandled.count} unhandled errors`);
+  const p = summarizePlaywright(playwright);
+  if (p && (p.failed > 0 || p.failures.length > 0))
+    reasons.push(
+      `Playwright: ${Math.max(p.failed, p.failures.length)} failed tests`,
+    );
+  return reasons;
 }
 
 // istanbul writes pct: "Unknown" when a metric has nothing to measure
@@ -268,13 +290,23 @@ const isMain =
   process.argv[1] &&
   import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (isMain) {
-  const dir = process.argv[2] || "reports";
+  const args = process.argv.slice(2);
+  const check = args.includes("--check");
+  const dir = args.find((a) => a !== "--check") || "reports";
+  const reports = {
+    vitest: readJson(join(dir, "vitest.json")),
+    playwright: readJson(join(dir, "playwright.json")),
+    unhandled: summarizeUnhandled(readText(join(dir, "vitest.log"))),
+  };
+  if (check) {
+    const reasons = reportFailures(reports);
+    for (const r of reasons) console.error(`::error::${r}`);
+    process.exit(reasons.length ? 1 : 0);
+  }
   process.stdout.write(
     buildSummary({
-      vitest: readJson(join(dir, "vitest.json")),
+      ...reports,
       coverage: readJson(join(dir, "coverage-summary.json")),
-      playwright: readJson(join(dir, "playwright.json")),
-      unhandled: summarizeUnhandled(readText(join(dir, "vitest.log"))),
       results: {
         lint: process.env.LINT_RESULT,
         unit: process.env.UNIT_RESULT,

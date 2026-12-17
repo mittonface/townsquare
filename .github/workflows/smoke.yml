@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# bash -eo pipefail: with no shell given, `cmd | tee log` ends with tee's
+# exit code and a failing cmd passes
+defaults:
+  run:
+    shell: bash
+
 jobs:
   smoke:
     runs-on: ubuntu-latest
