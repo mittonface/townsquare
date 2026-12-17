@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { apply, checkInvariants, view } from "../../engine/index.ts";
+import {
+  apply,
+  checkInvariants,
+  view,
+  viewToSend,
+} from "../../engine/index.ts";
 import type { Command, GameState, GameView } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
 import { as, seatedGame, SYSTEM } from "./fixtures.ts";
@@ -85,6 +90,11 @@ const outsideOwnPartitions = (v: GameView) =>
 
 function checkView(state: GameState, viewer: string) {
   const v = view(state, viewer);
+  // the server's no-copy view (#158) is the same view, field for field, and
+  // building it changes nothing in the state
+  const before = JSON.stringify(state);
+  expect(JSON.stringify(viewToSend(state, viewer))).toBe(JSON.stringify(v));
+  expect(JSON.stringify(state)).toBe(before);
   const member = state.members[viewer];
   const kind = member?.kind ?? "spectator";
   if (kind === "storyteller") return; // storytellers may see everything but notebooks

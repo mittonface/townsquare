@@ -76,8 +76,10 @@ export function apply(
   draft.version += 1;
   // listener ids of spectators who moved or left are retired (engine/voice.ts)
   syncListeners(draft);
-  // chat never names someone who left the game, or a spectator to players
-  settleChat(draft);
+  // chat never names someone who left the game, or a spectator to players:
+  // only a change of who is a member, or of their kind, can change that, so
+  // every message isn't walked on every command (#158)
+  if (membershipChanged(state, draft)) settleChat(draft);
   // a camera switch names only current players
   settleCameras(draft);
   // whatever the command, the voice layer hears when anyone moves
@@ -86,4 +88,15 @@ export function apply(
     effects.push({ type: "conversationsChanged", locations: where });
   }
   return { ok: true, state: draft, effects };
+}
+
+/** Did a member join, leave or change kind between `before` and `after`? */
+function membershipChanged(before: GameState, after: GameState): boolean {
+  const ids = Object.keys(after.members);
+  if (ids.length !== Object.keys(before.members).length) return true;
+  return ids.some(
+    (id) =>
+      !Object.hasOwn(before.members, id) ||
+      before.members[id].kind !== after.members[id].kind,
+  );
 }
