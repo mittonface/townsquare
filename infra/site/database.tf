@@ -1,5 +1,11 @@
 # RDS Postgres 17 (ADR 0002): one small Graviton instance in the private
 # subnets, reachable only from the game server's security group.
+#
+# Power (infra/README.md): idle stops it (the Power workflow; Terraform
+# can't), off deletes it after a final snapshot, and on restores it from the
+# latest such snapshot under the same identifier, so its address, and the
+# DATABASE_URL secret, stay the same. The subnet and parameter groups, the
+# log group and the secrets stay in every mode.
 
 resource "aws_db_subnet_group" "main" {
   name       = local.name
@@ -29,10 +35,17 @@ resource "random_password" "db" {
 }
 
 resource "aws_db_instance" "main" {
-  identifier     = local.name
-  engine         = "postgres"
-  engine_version = "17"
+  count = local.db_enabled ? 1 : 0
+
+  identifier = local.name
+  engine     = "postgres"
+  # A restore keeps the snapshot's version: "17" would make the provider ask
+  # RDS to modify the version straight after.
+  engine_version = var.db_restore_snapshot_identifier == "" ? "17" : null
   instance_class = var.db_instance_class
+
+  # Only when it is created (power coming back on): ignored afterwards
+  snapshot_identifier = var.db_restore_snapshot_identifier == "" ? null : var.db_restore_snapshot_identifier
 
   db_name  = "townsquare"
   username = "townsquare"
@@ -64,13 +77,18 @@ resource "aws_db_instance" "main" {
   allow_major_version_upgrade     = false
   enabled_cloudwatch_logs_exports = ["postgresql"]
 
-  deletion_protection       = var.deletion_protection
+  # Deleting always snapshots first. Switching off names the snapshot (a
+  # new one each time) and lifts the protection in an apply of its own:
+  # deletion uses these values as they are in the state.
+  deletion_protection       = var.deletion_protection && !local.releasing
   skip_final_snapshot       = false
-  final_snapshot_identifier = "${local.name}-final"
+  final_snapshot_identifier = local.releasing ? var.db_final_snapshot_identifier : "${local.name}-final"
 
-  # the minor version moves with auto_minor_version_upgrade
   lifecycle {
-    ignore_changes = [engine_version]
+    # the minor version moves with auto_minor_version_upgrade, and the
+    # snapshot only matters when the instance is created: a later change of
+    # either must never replace the database
+    ignore_changes = [engine_version, snapshot_identifier]
   }
 
   depends_on = [aws_cloudwatch_log_group.db]
@@ -92,9 +110,15 @@ resource "aws_secretsmanager_secret" "database_url" {
   recovery_window_in_days = 7
 }
 
+# Only while the database exists. Power off drops this version from the
+# state, but it stays the secret's current value (Secrets Manager can't
+# remove AWSCURRENT), and the restored instance has the same address and
+# password, so it keeps working; power on writes the same value back.
 resource "aws_secretsmanager_secret_version" "database_url" {
+  count = local.db_enabled ? 1 : 0
+
   secret_id     = aws_secretsmanager_secret.database_url.id
-  secret_string = "postgres://${aws_db_instance.main.username}:${random_password.db.result}@${aws_db_instance.main.address}:${aws_db_instance.main.port}/${aws_db_instance.main.db_name}?sslmode=verify-full"
+  secret_string = "postgres://${aws_db_instance.main[0].username}:${random_password.db.result}@${aws_db_instance.main[0].address}:${aws_db_instance.main[0].port}/${aws_db_instance.main[0].db_name}?sslmode=verify-full"
 }
 
 resource "random_password" "metrics_token" {

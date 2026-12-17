@@ -39,6 +39,23 @@ variable "db_backup_retention_days" { type = number }
 variable "log_retention_days" { type = number }
 variable "deletion_protection" { type = bool }
 variable "cloudfront_price_class" { type = string }
+variable "power" { type = string }
+variable "db_final_snapshot_identifier" { type = string }
+variable "db_restore_snapshot_identifier" { type = string }
+variable "server_task_definition" { type = string }
+
+# Power modes (infra/README.md): what runs in each.
+locals {
+  # the game server has tasks
+  server_running = var.power == "on"
+  # the ALB, its listener, rule and target group (and the play-origin record)
+  alb_enabled = var.power != "off"
+  # the database exists (stopped while idle, by the Power workflow)
+  db_enabled = var.power != "off"
+  # Switching off is under way: the database's final snapshot is named, and
+  # the database and ALB lose their deletion protection so they can go.
+  releasing = var.db_final_snapshot_identifier != ""
+}
 
 variable "app_certificate_arn" {
   description = "The issued us-east-1 certificate for domain_name (CloudFront)."
@@ -72,8 +89,13 @@ output "cloudfront_domain_name" {
   value = aws_cloudfront_distribution.main.domain_name
 }
 
+# null while power is off (no ALB)
 output "alb_dns_name" {
-  value = aws_lb.main.dns_name
+  value = one(aws_lb.main[*].dns_name)
+}
+
+output "db_instance_identifier" {
+  value = local.name
 }
 
 output "ecr_repository" {
@@ -89,7 +111,8 @@ output "ecs_cluster" {
 }
 
 output "ecs_service" {
-  value = aws_ecs_service.server.name
+  # a fixed name: the service doesn't exist while power is off
+  value = local.server_service
 }
 
 output "ecs_task_family" {

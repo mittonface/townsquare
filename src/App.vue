@@ -53,6 +53,8 @@ import {
 } from "./game";
 import { dialog } from "./utils/dialog";
 import { useUiStore } from "./stores/ui";
+import { useAccountStore } from "./stores/account.ts";
+import { OFFLINE_TEXT } from "./account/api.ts";
 import { version } from "../package.json";
 import TownSquare from "./components/TownSquare";
 import TownInfo from "./components/TownInfo";
@@ -80,6 +82,7 @@ export const SESSION_ERRORS = {
   not_storyteller:
     "This session already has a storyteller. Join it as a player instead.",
   invalid_session: "That isn't a session name: use 1 to 10 letters or digits.",
+  server_offline: OFFLINE_TEXT,
   accounts_unavailable:
     "Live games are unavailable: this server has no accounts.",
 };
@@ -114,6 +117,14 @@ export default {
         if (error && SESSION_ERRORS[error]) {
           dialog.toast(SESSION_ERRORS[error], { type: "error" });
         }
+      },
+    );
+    // the game server going offline: say so once, when it happens
+    const account = useAccountStore();
+    watch(
+      () => account.offline,
+      (offline, was) => {
+        if (offline && !was) dialog.toast(OFFLINE_TEXT, { type: "info" });
       },
     );
     return {

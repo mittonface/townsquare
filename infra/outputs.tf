@@ -26,19 +26,31 @@ output "certificate_status" {
 }
 
 output "dns_records" {
-  description = "The site's CNAMEs, once it exists. Without Cloudflare automation, add them at the DNS provider."
-  value = local.site_enabled ? {
-    (var.domain_name) = {
-      type  = "CNAME"
-      value = module.site[0].cloudfront_domain_name
-      why   = "the site (CloudFront)"
-    }
-    (var.origin_domain_name) = {
-      type  = "CNAME"
-      value = module.site[0].alb_dns_name
-      why   = "CloudFront's origin (the ALB, which admits only CloudFront)"
-    }
-  } : null
+  description = "The site's CNAMEs, once it exists. Without Cloudflare automation, add them at the DNS provider. No play-origin while power is off (no ALB)."
+  value = local.site_enabled ? merge(
+    {
+      (var.domain_name) = {
+        type  = "CNAME"
+        value = module.site[0].cloudfront_domain_name
+        why   = "the site (CloudFront)"
+      }
+    },
+    var.power == "off" ? {} : {
+      (var.origin_domain_name) = {
+        type  = "CNAME"
+        value = module.site[0].alb_dns_name
+        why   = "CloudFront's origin (the ALB, which admits only CloudFront)"
+      }
+    },
+  ) : null
+}
+
+output "power" {
+  description = "The power mode applied (on, idle or off; the Power workflow sets it) and the database it stops, deletes or restores."
+  value = {
+    mode                   = var.power
+    db_instance_identifier = local.site_enabled ? module.site[0].db_instance_identifier : null
+  }
 }
 
 output "deploy" {

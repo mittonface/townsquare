@@ -134,6 +134,32 @@ export function createAccountApi(
   };
 }
 
+/**
+ * Whether the game server is switched off or not answering (power modes),
+ * as opposed to up and refusing this request. The rule:
+ * - "network" (no answer) and "offline" (idle: 503 JSON) are down;
+ * - "busy" and "accounts_unavailable" are 503s the server itself sends, so
+ *   it is up;
+ * - 502/503/504 are down (a proxy or load balancer answered);
+ * - any other 5xx is down only when the body wasn't the API's JSON (code
+ *   "http_<status>": a proxy's page); a JSON 500 "internal" means it is up;
+ * - 4xx (401 included) means it is up.
+ */
+export function isServerDown(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.code === "network" || error.code === "offline") return true;
+  if (error.code === "busy" || error.code === "accounts_unavailable") {
+    return false;
+  }
+  if (error.status === 502 || error.status === 503 || error.status === 504) {
+    return true;
+  }
+  return error.status >= 500 && error.code === "http_" + error.status;
+}
+
+export const OFFLINE_TEXT =
+  "Live games are offline right now; the offline grimoire still works.";
+
 /** "45 seconds", "2 minutes": how long to wait, rounded up. */
 export function waitText(seconds: number): string {
   if (seconds < 60) {
@@ -156,6 +182,8 @@ export function describeError(
     return "Something went wrong. Please try again.";
   }
   switch (error.code) {
+    case "offline":
+      return OFFLINE_TEXT;
     case "network":
       return "Couldn't reach the server. Check your connection and try again.";
     case "invalid_credentials":
@@ -186,6 +214,7 @@ export function describeError(
       // characters", "This password is too common", ...)
       return error.message.endsWith(".") ? error.message : error.message + ".";
     default:
+      if (isServerDown(error)) return OFFLINE_TEXT;
       return "Something went wrong. Please try again.";
   }
 }
