@@ -2,7 +2,7 @@
 # "Voice (LiveKit)"). Only with livekit_enabled.
 #
 #   browser --WSS 443--> livekit.<domain> --+
-#   browser --TURN/TLS 443--> turn.<domain> -+-> Elastic IP -> one t4g instance
+#   browser --TURN/TLS 443--> turn.<domain> -+-> Elastic IP -> one instance
 #   browser --UDP 7882 / TCP 7881 (media)----+   (ECS, EC2 launch type, host
 #                                                 network): Caddy + LiveKit
 #   LiveKit --POST /livekit/webhook--> CloudFront -> ALB -> game server
