@@ -24,7 +24,19 @@ async function get(request, path, headers = {}) {
 
 /** The inline <script> bodies of an HTML page (the ones CSP must allow). */
 function inlineScripts(html) {
-  return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  // A plain scan, not a regex: tag names are case-insensitive in HTML.
+  const bodies = [];
+  const lower = html.toLowerCase();
+  let at = 0;
+  for (;;) {
+    const open = lower.indexOf("<script>", at);
+    if (open === -1) return bodies;
+    const start = open + "<script>".length;
+    const close = lower.indexOf("</script", start);
+    if (close === -1) return bodies;
+    bodies.push(html.slice(start, close));
+    at = close + 1;
+  }
 }
 
 function sha256(text) {

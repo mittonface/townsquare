@@ -485,6 +485,20 @@ describe("RemoteGameClient: dispose", () => {
   });
 });
 
+describe("RemoteGameClient: server error frames", () => {
+  it("logs server text as arguments, never as the format string", () => {
+    client();
+    welcome();
+    const hostile = "no %s %d %o";
+    net.latest.receive({ t: "error", code: "x%s" as never, message: hostile });
+    expect(console.warn).toHaveBeenCalledWith(
+      "Live session error:",
+      "x%s",
+      hostile,
+    );
+  });
+});
+
 describe("RemoteGameClient: voice tokens", () => {
   it("reports whether the server has voice, from the welcome", () => {
     const c = client();
@@ -529,6 +543,28 @@ describe("RemoteGameClient: voice tokens", () => {
     welcome();
     const pending = c.voiceToken();
     const [request] = net.latest.sentOf("voiceToken");
+    net.latest.receive({
+      t: "voiceToken",
+      id: request.id as number,
+      ok: false,
+      error: "voice_disabled",
+    });
+    expect(await pending).toEqual({ ok: false, error: "voice_disabled" });
+  });
+
+  it("ignores voice answers whose id is not one it is waiting for", async () => {
+    const c = client();
+    welcome();
+    const pending = c.voiceToken();
+    const [request] = net.latest.sentOf("voiceToken");
+    for (const id of ["constructor", "__proto__", "toString", 9999, -1]) {
+      net.latest.receive({
+        t: "voiceToken",
+        id,
+        ok: false,
+        error: "x" as never,
+      });
+    }
     net.latest.receive({
       t: "voiceToken",
       id: request.id as number,

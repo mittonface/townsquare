@@ -291,10 +291,14 @@ export class RemoteGameClient implements GameClient {
   }
 
   #finishVoice(id: number, result: VoiceTokenResult) {
-    const resolve = this.#voicePending.get(id);
-    if (!resolve) return;
-    this.#voicePending.delete(id);
-    resolve(result);
+    // Find the waiter by scanning our own entries rather than indexing with
+    // the server-supplied id, so a hostile id can only ever miss.
+    for (const [key, resolve] of this.#voicePending) {
+      if (key !== id) continue;
+      this.#voicePending.delete(key);
+      resolve(result);
+      return;
+    }
   }
 
   dispose(): void {
@@ -487,7 +491,8 @@ export class RemoteGameClient implements GameClient {
       case "error":
         this.#lastError = message.code;
         if (message.code !== ERROR_CODES.BAD_MESSAGE) {
-          console.warn(`Live session error: ${message.code}`, message.message);
+          // Server text goes in as arguments, never in the format string.
+          console.warn("Live session error:", message.code, message.message);
         }
         break;
     }
