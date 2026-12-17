@@ -56,12 +56,22 @@ export type ConnectionStatus =
   /** Disposed, or ended by a fatal error. Won't reconnect. */
   | "closed";
 
+/** How many recent pongs the clock offset is chosen from. */
+const CLOCK_SAMPLES = 6;
+
 export interface ConnectionState {
   status: ConnectionStatus;
   /** The member we joined as, from `welcome` (kind may differ from `as` on a resume). */
   member: Member | null;
   /** Round-trip time of the last ping, in ms. */
   ping: number | null;
+  /**
+   * The server's clock minus ours, in ms (0 until the first pong): add it to
+   * `Date.now()` for the server's time, to count down the storytellers'
+   * timer (#245) as everyone else does. From the pongs' `now`, using the
+   * recent one with the shortest round trip.
+   */
+  clockOffset: number;
   /**
    * An error code from engine/protocol.ts ERROR_CODES. Fatal ones
    * (signed_out, not_storyteller, account_deleted, session_ended) come with status
@@ -187,6 +197,7 @@ export class RemoteGameClient implements GameClient {
     status: "connecting",
     member: null,
     ping: null,
+    clockOffset: 0,
     error: null,
     attempts: 0,
     voice: false,
@@ -209,6 +220,8 @@ export class RemoteGameClient implements GameClient {
   #nextCommandId = 1;
   #pingTimer: ReturnType<typeof setInterval> | null = null;
   #pingSentAt: number | null = null;
+  /** Recent clock samples from pongs, newest last (see `clockOffset`). */
+  #clockSamples: { rtt: number; offset: number }[] = [];
   #retryTimer: ReturnType<typeof setTimeout> | null = null;
   #lastError: string | null = null;
   #disposed = false;
@@ -485,8 +498,13 @@ export class RemoteGameClient implements GameClient {
         break;
       case "pong":
         if (this.#pingSentAt !== null) {
-          this.#update({ ping: this.#now() - this.#pingSentAt });
+          const received = this.#now();
+          const rtt = received - this.#pingSentAt;
           this.#pingSentAt = null;
+          this.#update({
+            ping: rtt,
+            ...this.#clockSample(message, rtt, received),
+          });
         }
         break;
       case "error":
@@ -545,6 +563,27 @@ export class RemoteGameClient implements GameClient {
     } catch {
       // a close event follows
     }
+  }
+
+  /**
+   * The offset to the server's clock from a pong: the server answered about
+   * half a round trip ago. The sample with the shortest round trip among the
+   * last few is the most accurate.
+   */
+  #clockSample(
+    message: { now?: unknown },
+    rtt: number,
+    received: number,
+  ): Partial<ConnectionState> {
+    if (typeof message.now !== "number" || !Number.isFinite(message.now)) {
+      return {};
+    }
+    const offset = Math.round(message.now + rtt / 2 - received);
+    this.#clockSamples = [...this.#clockSamples, { rtt, offset }].slice(
+      -CLOCK_SAMPLES,
+    );
+    const best = this.#clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a));
+    return { clockOffset: best.offset };
   }
 
   #stopTimers() {
