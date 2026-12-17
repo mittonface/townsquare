@@ -115,9 +115,9 @@ describe("chat: public", () => {
 
   it("drops bidi overrides and isolates and zero-width characters", () => {
     const hidden = [
-      ...["‪", "‫", "‬", "‭", "‮"],
-      ...["⁦", "⁧", "⁨", "⁩"],
-      ...["​", "‌", "‍", "⁠", "﻿"],
+      ...["\u202A", "\u202B", "\u202C", "\u202D", "\u202E"],
+      ...["\u2066", "\u2067", "\u2068", "\u2069"],
+      ...["\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF"],
     ];
     for (const char of hidden) {
       expect(
@@ -125,7 +125,11 @@ describe("chat: public", () => {
         char.codePointAt(0)!.toString(16),
       ).toBe("ab");
     }
-    const s = must(seatedGame(), as("p1"), send("public", "﻿ pay ‮gnp.exe‬ ​"));
+    const s = must(
+      seatedGame(),
+      as("p1"),
+      send("public", "\uFEFF pay \u202Egnp.exe\u202C \u200B"),
+    );
     expect(texts(s, "public")).toEqual(["pay gnp.exe"]);
     // nothing but invisible characters is empty
     refuse(seatedGame(), as("p1"), send("public", hidden.join("")));

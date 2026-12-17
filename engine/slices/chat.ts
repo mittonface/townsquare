@@ -69,7 +69,7 @@ export const cleanChatText = (text: string): string =>
     .replace(/\r\n?/g, "\n")
     .replace(
       // eslint-disable-next-line no-control-regex
-      /[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‍⁠‪-‮⁦-⁩﻿]/g,
+      /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200D\u2060\u202A-\u202E\u2066-\u2069\uFEFF]/g,
       "",
     )
     .trim();
