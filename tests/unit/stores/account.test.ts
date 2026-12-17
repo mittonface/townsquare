@@ -5,6 +5,7 @@ import {
   ApiError,
   createAccountApi,
   describeError,
+  isServerDown,
   waitText,
   type Fetch,
 } from "@/account/api";
@@ -383,5 +384,90 @@ describe("describeError", () => {
     expect(waitText(0.2)).toBe("1 second");
     expect(waitText(60)).toBe("1 minute");
     expect(waitText(61)).toBe("2 minutes");
+  });
+});
+
+describe("isServerDown", () => {
+  const e = (status: number, code: string) => new ApiError(status, code, "x");
+  it("counts no answer, idle, and proxy errors as down", () => {
+    expect(isServerDown(e(0, "network"))).toBe(true);
+    expect(isServerDown(e(503, "offline"))).toBe(true);
+    expect(isServerDown(e(502, "http_502"))).toBe(true);
+    expect(isServerDown(e(504, "http_504"))).toBe(true);
+    expect(isServerDown(e(503, "http_503"))).toBe(true);
+    expect(isServerDown(e(500, "http_500"))).toBe(true);
+  });
+  it("counts answers from a live server as up", () => {
+    expect(isServerDown(e(503, "busy"))).toBe(false);
+    expect(isServerDown(e(503, "accounts_unavailable"))).toBe(false);
+    expect(isServerDown(e(500, "internal"))).toBe(false);
+    expect(isServerDown(e(401, "not_logged_in"))).toBe(false);
+    expect(isServerDown(e(429, "too_many_attempts"))).toBe(false);
+    expect(isServerDown(new Error("x"))).toBe(false);
+  });
+  it("describes it", () => {
+    expect(describeError(e(503, "offline"))).toContain("offline right now");
+    expect(describeError(e(502, "http_502"))).toContain("offline right now");
+  });
+});
+
+describe("useAccountStore: offline", () => {
+  it("load sets offline when the server is down, clears it when it answers", async () => {
+    const store = fresh({ offline: true });
+    await store.load();
+    expect(store).toMatchObject({ offline: true, signedIn: false });
+    api.offline = false;
+    await store.load();
+    expect(store.offline).toBe(false);
+  });
+
+  it("keeps a signed-in account while the check fails", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    api.offline = true;
+    await store.load();
+    expect(store).toMatchObject({ offline: true, signedIn: true });
+  });
+
+  it("stillSignedIn stays true while down, and tracks the flag", async () => {
+    const store = fresh({ offline: true });
+    expect(await store.stillSignedIn()).toBe(true);
+    expect(store.offline).toBe(true);
+    api.offline = false;
+    expect(await store.stillSignedIn()).toBe(false); // 401: signed out
+    expect(store.offline).toBe(false);
+  });
+
+  it("a 401 or busy answer is not offline", async () => {
+    const store = fresh();
+    api.failNext("me", new ApiError(503, "busy", "busy", 5));
+    await store.load();
+    expect(store.offline).toBe(false);
+  });
+
+  it("ensureSignedIn resolves false while still offline, opens the form after recovery", async () => {
+    const store = fresh({ offline: true });
+    await store.load();
+    expect(await store.ensureSignedIn("host")).toBe(false);
+    expect(store.signInReason).toBeNull();
+    api.offline = false;
+    const done = store.ensureSignedIn("host");
+    await vi.waitFor(() => expect(store.signInReason).toBe("host"));
+    expect(store.offline).toBe(false);
+    store.cancelSignIn();
+    expect(await done).toBe(false);
+  });
+
+  it("a share link leaves with server_offline", async () => {
+    const store = fresh({ offline: true });
+    const s = {
+      pendingFromUrl: vi.fn(() => ({ sessionId: "abc", role: "player" })),
+      resumeFromUrl: vi.fn(async () => {}),
+      leave: vi.fn(async () => {}),
+    };
+    await resumeFromShareLink(store, s as never);
+    expect(s.leave).toHaveBeenCalledWith("server_offline");
+    expect(s.resumeFromUrl).not.toHaveBeenCalled();
+    expect(store.signInReason).toBeNull();
   });
 });

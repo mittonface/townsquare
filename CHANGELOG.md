@@ -1,6 +1,8 @@
 # Release Notes
 
 ### Unreleased
+- When live games are offline (the game server is switched off between game nights), the app says "Live games are offline right now; the offline grimoire still works" instead of offering sign-in or hosting, and a live game keeps retrying until the server is back. The offline grimoire works as always
+- Operators can switch production's backend between on, idle and off from the new Power workflow to save money between game nights; deploys keep the chosen mode (infra/README.md, "Power modes")
 - Co-storytellers: a storyteller can invite a player (from their seat's menu) or a spectator (the new Storytellers tab) to be a co-storyteller; they accept or decline in the app, and a player who accepts leaves their seat. The Storytellers tab lists the storytellers, with "Remove" for the others and "Step down" for yourself. If no storyteller is connected for 5 minutes (`STORYTELLER_GRACE_MS`), anyone in the session can claim the role; the first claim wins and everyone is told who claimed it
 - The offline grimoire has "End Game: Good/Evil Wins" and "New Game" in the Grimoire menu too, and the result shows in the town info. Nothing is recorded, as there is no server
 - Storytellers can end a live game from the menu (End Game: Good or Evil Wins) and everyone sees the result; "New Game" then starts the next one. The server records each finished game (players, characters, votes) in its database; nothing about it is shown to players yet

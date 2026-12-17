@@ -20,13 +20,19 @@ export const ALICE: Account = {
 export interface FakeApi extends AccountApi {
   /** The signed-in account (what the cookie would say), or null. */
   current: Account | null;
+  /** While true every call fails like the idle server (503 "offline"). */
+  offline: boolean;
   /** Make the next call of `method` fail with this error. */
   failNext(method: keyof AccountApi, error: ApiError): void;
 }
 
 /** A fake API, installed for stores created from now on. */
 export function fakeAccountApi(
-  options: { signedIn?: Account | null; unavailable?: boolean } = {},
+  options: {
+    signedIn?: Account | null;
+    unavailable?: boolean;
+    offline?: boolean;
+  } = {},
 ): FakeApi {
   const passwords = new Map<string, string>([[ALICE.email, "a long password"]]);
   const accounts = new Map<string, Account>([[ALICE.email, ALICE]]);
@@ -35,6 +41,9 @@ export function fakeAccountApi(
     new ApiError(503, "accounts_unavailable", "Accounts unavailable");
 
   const step = (method: string) => {
+    if (api.offline) {
+      throw new ApiError(503, "offline", "Live games are offline right now");
+    }
     if (options.unavailable) throw unavailable();
     const error = failures.get(method);
     if (error) {
@@ -45,6 +54,7 @@ export function fakeAccountApi(
 
   const api: FakeApi = {
     current: options.signedIn ?? null,
+    offline: options.offline ?? false,
     failNext(method, error) {
       failures.set(method, error);
     },

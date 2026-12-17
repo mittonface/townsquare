@@ -300,6 +300,21 @@ describe("AccountModal: your data", () => {
   });
 });
 
+describe("AccountModal: server offline", () => {
+  it("shows the offline notice instead of the form", async () => {
+    const { wrapper, account } = mountModal();
+    api.offline = true;
+    void account.ensureSignedIn("host");
+    await flushPromises();
+    await account.load();
+    account.openAccount();
+    await flushPromises();
+    expect(account.offline).toBe(true);
+    expect(field(wrapper, "offline").text()).toContain("offline right now");
+    expect(field(wrapper, "sign-in-form").exists()).toBe(false);
+  });
+});
+
 describe("AccountModal: no accounts on the server", () => {
   it("says live games are unavailable when the server answers 503", async () => {
     const { wrapper, account } = mountModal();

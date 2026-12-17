@@ -325,6 +325,22 @@ describe("Menu: accounts gate live games", () => {
     );
   });
 
+  it("says live games are offline while the server is down", async () => {
+    const prompt = vi.spyOn(dialog, "prompt");
+    const { wrapper, account } = mountMenu({ signedIn: false });
+    fakeAccountApi({ offline: true });
+    await account.load();
+    wrapper.vm.tab = "session";
+    await nextTick();
+    expect(wrapper.text()).toContain("Live games are offline right now");
+    expect(item(wrapper, "Host (Storyteller)")).toBeUndefined();
+    expect(await wrapper.vm.signInFor("host")).toBe(false);
+    expect(prompt).not.toHaveBeenCalled();
+    expect(dialogs.toasts.map((t) => t.message)).toContain(
+      "Live games are offline right now; the offline grimoire still works.",
+    );
+  });
+
   it("shows who is signed in, and signs out", async () => {
     const { wrapper, account } = mountMenu();
     wrapper.vm.tab = "session";

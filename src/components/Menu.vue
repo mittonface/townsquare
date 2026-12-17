@@ -174,6 +174,13 @@
                 Live games are unavailable: this server has no accounts.
               </small>
             </li>
+            <li
+              v-else-if="account.offline"
+              class="unavailable"
+              data-test="offline"
+            >
+              <small>{{ offlineText }}</small>
+            </li>
             <template v-else>
               <li @click="hostSession">Host (Storyteller)<em>[H]</em></li>
               <li @click="joinSession">Join (Player)<em>[J]</em></li>
@@ -369,7 +376,7 @@ import {
 import { useAccountStore } from "../stores/account.ts";
 import { useUiStore } from "../stores/ui";
 import { generateSessionId } from "../utils/sessionId";
-import { describeError } from "../account/api.ts";
+import { describeError, OFFLINE_TEXT } from "../account/api.ts";
 import StorytellerList from "./StorytellerList.vue";
 
 const MAX_SEATS = 20;
@@ -408,6 +415,7 @@ export default {
     isStoryteller() {
       return isStoryteller(this.view);
     },
+    offlineText: () => OFFLINE_TEXT,
     isLive() {
       return !!this.live.sessionId;
     },
@@ -458,6 +466,11 @@ export default {
      */
     async signInFor(reason) {
       if (this.account.signedIn) return true;
+      if (this.account.offline) await this.account.load();
+      if (this.account.offline) {
+        this.$dialog.toast(OFFLINE_TEXT, { type: "error" });
+        return false;
+      }
       if (!this.account.available) {
         this.$dialog.toast(
           "Live games are unavailable: this server has no accounts.",
