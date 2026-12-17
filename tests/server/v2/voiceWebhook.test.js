@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { seatedGame, startV2Server } from "./helpers";
+import { drain, seatedGame, startV2Server } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { createVoice } = require("../../../server/voice/index.js");
@@ -79,7 +79,7 @@ describe("the voice webhook", () => {
     rooms.removeParticipant.mockClear();
     const res = await webhook("othertask", "someone");
     expect(res.status).toBe(200);
-    await new Promise((r) => setTimeout(r, 50));
+    await drain();
     expect(rooms.removeParticipant).not.toHaveBeenCalledWith(
       "othertask",
       "someone",
@@ -90,7 +90,7 @@ describe("the voice webhook", () => {
     rooms.removeParticipant.mockClear();
     const res = await webhook("hook", game.a.me.id);
     expect(res.status).toBe(200);
-    await new Promise((r) => setTimeout(r, 50));
+    await drain();
     expect(rooms.removeParticipant).not.toHaveBeenCalledWith(
       "hook",
       game.a.me.id,

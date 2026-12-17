@@ -2,11 +2,15 @@
 // Everything here is pure, so it can be tested without a server.
 const fs = require("fs");
 const path = require("path");
+const { MAX_NAME } = require("../../engine/core.ts");
 
 const EMAIL_MAX = 254;
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
-const DISPLAY_NAME_MAX = 40;
+// characters (code points) in a display name: the engine's limit on member
+// names, which a display name becomes in live games (the hub's memberName;
+// the engine counts UTF-16 units)
+const DISPLAY_NAME_MAX = MAX_NAME;
 
 // x@y.z: no whitespace, exactly one "@", a dot in the domain
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/u;

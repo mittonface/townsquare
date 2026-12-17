@@ -4,7 +4,7 @@
 // changes. LiveKit is replaced by a fake RoomService; tokens are real JWTs.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
-import { delay, seatedGame, startV2Server } from "./helpers";
+import { drain, seatedGame, startV2Server } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { createVoice } = require("../../../server/voice/index.js");
@@ -160,7 +160,7 @@ describe("voice on", () => {
     const { st, a, b, spec } = game;
     const tokens = [];
     for (const c of [st, a, b, spec]) tokens.push((await voiceToken(c)).token);
-    await delay(50);
+    await Promise.all([st, a, b, spec].map((c) => c.settled()));
     for (const c of [st, a, b, spec]) {
       const mine = c.raw
         .map((text) => JSON.parse(text))
@@ -287,7 +287,7 @@ describe("voice on", () => {
     rooms.removeParticipant.mockClear();
     await a.must({ type: "raiseHand", seat: game.seats[0], raised: true });
     await game.st.must({ type: "setPhase", time: "night" });
-    await delay(20);
+    await drain();
     expect(rooms.removeParticipant).not.toHaveBeenCalled();
   });
 });
