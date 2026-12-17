@@ -10,7 +10,7 @@ import { silentLogger } from "../helpers";
 const require = createRequire(import.meta.url);
 const { createHub } = require("../../../server/v2.js");
 const { createMemoryStore } = require("../../../server/sessions.js");
-const { CLOSE_CODES } = require("../../../engine/protocol.ts");
+const { CLOSE_CODES, ERROR_CODES } = require("../../../engine/protocol.ts");
 
 /** A socket the hub can talk to, whose send buffer a test can fill. */
 function fakeSocket() {
@@ -43,9 +43,10 @@ describe("broadcasting views (#158)", () => {
   let counted;
   let n = 0;
 
-  function start() {
+  function start(limits) {
     counted = { terminated: 0, refused: 0 };
     hub = createHub({
+      limits,
       store: createMemoryStore(),
       sessionTtl: 10 * 60 * 1000,
       startupGrace: 0,
@@ -160,6 +161,30 @@ describe("broadcasting views (#158)", () => {
     expect(views(st).at(-1).view.public.seatsById[seats[1]].pronouns).toBe(
       "xe/xem",
     );
+  });
+
+  it("lets a session have only so many spectators", async () => {
+    start({ spectators: 2 });
+    const st = await join("full", "storyteller", "st");
+    await join("full", "spectator", "s1");
+    const s2 = await join("full", "spectator", "s2");
+    const s3 = await join("full", "spectator", "s3");
+    expect(s3.sent[0]).toMatchObject({
+      t: "error",
+      code: ERROR_CODES.SESSION_FULL,
+    });
+    expect(s3.closedWith).toBe(CLOSE_CODES.SESSION_FULL);
+    // a spectator already in the game comes back, and players still join
+    s2.readyState = 3;
+    hub.disconnect(s2);
+    const again = await join("full", "spectator", "s2");
+    expect(views(again)).toHaveLength(1);
+    const player = await join("full", "player", "p1");
+    expect(views(player)).toHaveLength(1);
+    const spectators = views(st)
+      .at(-1)
+      .view.members.filter((m) => m.kind === "spectator");
+    expect(spectators.map((m) => m.id).sort()).toEqual(["s1", "s2"]);
   });
 
   it("refuses an account's sixth socket as rate limited", async () => {

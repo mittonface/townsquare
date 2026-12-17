@@ -1,0 +1,1 @@
+- A live game takes at most 50 spectators; one more is told the game has as many spectators as it can take, while spectators already in it come back as usual (#158)

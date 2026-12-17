@@ -166,6 +166,7 @@ describe("one message per problem (#167)", () => {
       "nobody was connected",
     );
     expect(sessionErrorText("something_new")).toContain("something_new");
+    expect(sessionErrorText("session_full")).toContain("spectators");
   });
 
   it("toasts once when an open game ends, and not while on the landing page", async () => {

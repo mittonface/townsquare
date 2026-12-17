@@ -52,6 +52,9 @@ const SESSION_ERRORS: Record<string, { join: string; left?: string }> = {
     join: "Live games are unavailable: this server has no accounts.",
   },
   server_offline: { join: OFFLINE_TEXT },
+  session_full: {
+    join: "That game has as many spectators as it can take. Try again later, or ask the storyteller to seat you as a player.",
+  },
 };
 
 /**

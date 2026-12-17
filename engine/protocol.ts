@@ -116,6 +116,11 @@ export const ERROR_CODES = {
    * the same answer; its name doesn't start a new game.
    */
   SESSION_ENDED: "session_ended",
+  /**
+   * A new spectator joined a session that has as many as it allows (#158).
+   * Fatal: the client says so; spectators already in it come back as usual.
+   */
+  SESSION_FULL: "session_full",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -129,7 +134,7 @@ export type VoiceTokenError = "voice_disabled" | "not_joined" | "unavailable";
 /**
  * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
  * not reconnect automatically after SIGNED_OUT, NOT_STORYTELLER,
- * ACCOUNT_DELETED or SESSION_ENDED. An upgrade
+ * ACCOUNT_DELETED, SESSION_ENDED or SESSION_FULL. An upgrade
  * without a valid session cookie never opens: it is refused with HTTP 401
  * (503 when the server has no accounts database).
  */
@@ -140,6 +145,7 @@ export const CLOSE_CODES = {
   NOT_STORYTELLER: 4005,
   ACCOUNT_DELETED: 4006,
   SESSION_ENDED: 4007,
+  SESSION_FULL: 4008,
 } as const;
 
 // ------------------------------------------------------------------ parsing
