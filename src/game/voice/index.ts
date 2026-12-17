@@ -26,6 +26,8 @@ import type { GameClient } from "../client.ts";
 import type { Session } from "../session.ts";
 import {
   VoiceClient,
+  type CameraLike,
+  type MediaTrackLike,
   type MicrophoneLike,
   type RoomLike,
   type VoiceDeps,
@@ -34,6 +36,7 @@ import {
 
 export {
   VoiceClient,
+  type MediaTrackLike,
   type VoiceDeps,
   type VoiceState,
   type VoiceStatus,
@@ -42,17 +45,41 @@ export {
 /** LiveKit's browser SDK, loaded on demand. */
 const livekit = () => import("livekit-client");
 
-/** The real LiveKit room and microphone. */
-export const livekitDeps: Pick<VoiceDeps, "createRoom" | "createMicrophone"> = {
+/** The real LiveKit room, microphone and camera. */
+export const livekitDeps: Pick<
+  VoiceDeps,
+  "createRoom" | "createMicrophone" | "createCamera" | "cameraOptions"
+> = {
   async createRoom() {
     const { Room } = await livekit();
-    // audio only: no adaptive video, and published tracks are stopped
-    // when we leave
+    // cameras (#129): we take each camera's simulcast layer ourselves
+    // (VoiceClient: low for the cards, high in the focus view), not with
+    // adaptiveStream, whose visibility check could leave a card on screen
+    // paused for good; dynacast stops encoding layers nobody takes.
+    // Published tracks are stopped when we leave.
     return new Room({
       adaptiveStream: false,
-      dynacast: false,
+      dynacast: true,
       stopLocalTrackOnUnpublish: true,
     }) as unknown as RoomLike;
+  },
+  async createCamera() {
+    const { createLocalVideoTrack, VideoPresets } = await livekit();
+    return (await createLocalVideoTrack({
+      resolution: VideoPresets.h540.resolution,
+      facingMode: "user",
+    })) as unknown as CameraLike;
+  },
+  async cameraOptions() {
+    const { VideoPresets } = await livekit();
+    // VP8 simulcast: 180p (about 120 kbps at 15 fps) for the cards by the
+    // tokens, 360p, and 540p for the focus view
+    return {
+      videoCodec: "vp8",
+      simulcast: true,
+      videoEncoding: VideoPresets.h540.encoding,
+      videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
+    };
   },
   async createMicrophone() {
     const { createLocalAudioTrack } = await livekit();
@@ -108,6 +135,35 @@ export interface Voice {
   setMuted(muted: boolean): Promise<void>;
   /** Silence everyone else for you only (and mute your mic), or undo it. */
   setDeafened(deafened: boolean): Promise<void>;
+  /**
+   * Turn your camera on or off (#129). Remembered for this browser tab, so
+   * it survives reloads and reconnects; it shows whenever the game allows.
+   */
+  setCamera(on: boolean): Promise<void>;
+  /** The people the focus view shows large: their cameras at high quality. */
+  setFocused(identities: string[]): void;
+  /** The cameras to show by identity (yours included while it's on). */
+  readonly videos: ComputedRef<Readonly<Record<string, MediaTrackLike>>>;
+}
+
+/** Where the camera choice is kept: this tab only (sessionStorage). */
+export const CAMERA_KEY = "townsquare.camera";
+
+function rememberedCamera(): boolean {
+  try {
+    return sessionStorage.getItem(CAMERA_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function rememberCamera(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(CAMERA_KEY, "on");
+    else sessionStorage.removeItem(CAMERA_KEY);
+  } catch {
+    // private mode or storage blocked: just not remembered
+  }
 }
 
 /**
@@ -125,6 +181,7 @@ export function createVoice(
     ...livekitDeps,
     ...deps,
   });
+  if (rememberedCamera()) void client.setCamera(true);
   const available = computed(() => {
     const s = session.state.value;
     return s.mode === "remote" && s.connected && s.voice;
@@ -186,6 +243,7 @@ export function createVoice(
     },
   );
   const speaking = computed(() => new Set(client.state.value.speaking));
+  const videos = computed(() => client.state.value.videos);
   return {
     available,
     state: client.state,
@@ -199,6 +257,12 @@ export function createVoice(
     leave: () => client.leave(),
     setMuted: (muted) => client.setMuted(muted),
     setDeafened: (deafened) => client.setDeafened(deafened),
+    setCamera: (on) => {
+      rememberCamera(on);
+      return client.setCamera(on);
+    },
+    setFocused: (ids) => client.setFocused(ids),
+    videos,
     stop() {
       stopView();
       stopAuto();
@@ -225,6 +289,12 @@ const OFF_STATE = computed<VoiceState>(() => ({
   canPublish: false,
   speaking: [],
   error: null,
+  cameraWanted: false,
+  cameraOn: false,
+  canPublishVideo: false,
+  cameraError: null,
+  videos: {},
+  mutedMics: [],
 }));
 
 const appVoice: Voice = {
@@ -236,6 +306,9 @@ const appVoice: Voice = {
   leave: () => current.value?.leave(),
   setMuted: (muted) => current.value?.setMuted(muted) ?? Promise.resolve(),
   setDeafened: (d) => current.value?.setDeafened(d) ?? Promise.resolve(),
+  setCamera: (on) => current.value?.setCamera(on) ?? Promise.resolve(),
+  setFocused: (ids) => current.value?.setFocused(ids),
+  videos: computed(() => current.value?.videos.value ?? {}),
 };
 
 /** The app's voice chat. Safe anywhere; off until `configureVoice()`. */

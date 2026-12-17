@@ -6,7 +6,10 @@
 // engine/voice.ts): LiveKit refuses any subscriber a speaker didn't allow.
 // The server only decides who gets into the room and what they may do there:
 //
-// - storytellers and players: publish their microphone, nothing else;
+// - storytellers and players: publish their microphone, and their camera
+//   while engine/voice.ts says they may (mayPublishCamera, #129): the
+//   camera source is granted or taken away as the game changes
+//   (setCameraAllowed), which also ends a camera already published;
 // - spectators: hidden from everyone else in the room, can't publish, and
 //   join under an opaque listener id, never their account.
 //
@@ -61,11 +64,17 @@ function voiceConfig(env) {
 /** "wss://lk.example.com" -> "https://lk.example.com", for the API. */
 const apiUrl = (url) => url.replace(/^ws/i, "http");
 
+/** What a speaker may publish: the microphone, and the camera if allowed. */
+const sourcesFor = (canPublishVideo) =>
+  canPublishVideo
+    ? [TrackSource.MICROPHONE, TrackSource.CAMERA]
+    : [TrackSource.MICROPHONE];
+
 /**
  * The grant for a member of `room`.
- * @param {{room: string, canPublish: boolean}} options
+ * @param {{room: string, canPublish: boolean, canPublishVideo?: boolean}} options
  */
-function grantFor({ room, canPublish }) {
+function grantFor({ room, canPublish, canPublishVideo = false }) {
   const base = {
     room,
     roomJoin: true,
@@ -77,17 +86,35 @@ function grantFor({ room, canPublish }) {
     ? {
         ...base,
         canPublish: true,
-        canPublishSources: [TrackSource.MICROPHONE],
+        canPublishSources: sourcesFor(canPublishVideo),
       }
     : { ...base, canPublish: false, hidden: true };
 }
+
+/**
+ * A speaker's whole permission in the room, for updateParticipant: LiveKit
+ * replaces the permission, so every field is given, the same as the token's
+ * grant (grantFor).
+ */
+const speakerPermission = (canPublishVideo) => ({
+  canSubscribe: true,
+  canPublish: true,
+  canPublishData: false,
+  canUpdateMetadata: false,
+  hidden: false,
+  canPublishSources: sourcesFor(canPublishVideo),
+});
+
+/** Is `source` (a webhook's or ParticipantInfo's TrackSource) the camera? */
+const isCamera = (source) =>
+  source === TrackSource.CAMERA || source === "CAMERA";
 
 /**
  * @param {object} options
  * @param {string} options.url the ws(s):// URL clients connect to
  * @param {string} options.apiKey
  * @param {string} options.apiSecret
- * @param {Pick<RoomServiceClient, "removeParticipant" | "listParticipants" | "listRooms">} [options.roomService]
+ * @param {Pick<RoomServiceClient, "removeParticipant" | "listParticipants" | "listRooms" | "updateParticipant">} [options.roomService]
  *   injected in tests
  * @param {number} [options.ttlSeconds]
  */
@@ -111,16 +138,37 @@ function createVoice({
     /**
      * A token to join `room` as `identity`. No display name: clients name
      * speakers from their own view, and listeners have none.
-     * @param {{room: string, identity: string, canPublish: boolean}} member
+     * @param {{room: string, identity: string, canPublish: boolean, canPublishVideo?: boolean}} member
      * @returns {Promise<string>} the JWT
      */
-    mintToken({ room, identity, canPublish }) {
+    mintToken({ room, identity, canPublish, canPublishVideo = false }) {
       const token = new AccessToken(apiKey, apiSecret, {
         identity,
         ttl: ttlSeconds,
       });
-      token.addGrant(grantFor({ room, canPublish }));
+      token.addGrant(grantFor({ room, canPublish, canPublishVideo }));
       return token.toJwt();
+    },
+
+    /**
+     * Grant or take away a speaker's camera (#129). Taking it away makes
+     * LiveKit unpublish a camera they already publish, and refuse it until
+     * it's granted again; their microphone is untouched. Resolves false if
+     * they aren't in the room.
+     * @param {string} room
+     * @param {string} identity a storyteller's or player's
+     * @param {boolean} allowed
+     */
+    async setCameraAllowed(room, identity, allowed) {
+      try {
+        await rooms.updateParticipant(room, identity, {
+          permission: speakerPermission(allowed),
+        });
+        return true;
+      } catch (error) {
+        if (notFound(error)) return false;
+        throw error;
+      }
     },
 
     /**
@@ -144,11 +192,16 @@ function createVoice({
       return (await rooms.listRooms()).map((r) => r.name);
     },
 
-    /** Who is in `room` now, hidden participants included. */
+    /**
+     * Who is in `room` now, hidden participants included: whether each may
+     * publish a camera, and whether they do.
+     */
     async listParticipants(room) {
       try {
         return (await rooms.listParticipants(room)).map((p) => ({
           identity: p.identity,
+          cameraAllowed: (p.permission?.canPublishSources ?? []).some(isCamera),
+          camera: (p.tracks ?? []).some((t) => isCamera(t.source)),
         }));
       } catch (error) {
         if (notFound(error)) return [];
@@ -172,4 +225,10 @@ function createVoice({
   };
 }
 
-module.exports = { TOKEN_TTL_SECONDS, createVoice, grantFor, voiceConfig };
+module.exports = {
+  TOKEN_TTL_SECONDS,
+  createVoice,
+  grantFor,
+  isCamera,
+  voiceConfig,
+};

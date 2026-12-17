@@ -231,6 +231,20 @@
                   ]"
               /></em>
             </li>
+            <li
+              v-if="isStoryteller && voiceAvailable"
+              data-test="cameras-allowed"
+              @click="setCamerasOff"
+            >
+              Cameras
+              <em
+                ><font-awesome-icon
+                  :icon="[
+                    'fas',
+                    view.public.cameras.off ? 'square' : 'check-square',
+                  ]"
+              /></em>
+            </li>
             <template v-if="isStoryteller">
               <template v-if="!view.public.result">
                 <li data-test="end-game-good" @click="endGame('good')">
@@ -405,6 +419,7 @@ import { generateSessionId } from "../utils/sessionId";
 import { describeError, OFFLINE_TEXT } from "../account/api.ts";
 import StorytellerList from "./StorytellerList.vue";
 import VoiceToggles from "./VoiceToggles.vue";
+import { useVoice } from "../game/voice";
 
 const MAX_SEATS = 20;
 
@@ -428,6 +443,7 @@ export default {
       view: game.view,
       ui: useUiStore(),
       account: useAccountStore(),
+      voiceAvailable: useVoice().available,
       session,
       live: session.state, // the live session: id, ping, reconnecting
       send: (command) => sendOrToast(game, command),
@@ -703,6 +719,14 @@ export default {
       // nightfall also clears the marked seat
       await this.send({ type: "setPhase", time: night ? "night" : "day" });
     },
+    /** Every camera in the game off, or on again (#129). */
+    async setCamerasOff() {
+      if (!this.isStoryteller) return;
+      await this.send({
+        type: "setCamerasOff",
+        off: !this.view.public.cameras.off,
+      });
+    },
     async setTwoVotes() {
       if (!this.isStoryteller) return;
       const enabled = !this.view.public.settings.twoVotesEnabled;
@@ -797,8 +821,14 @@ export default {
   &.open {
     transform: rotate(0deg);
   }
+  // closed, the turned-away list still has a box down the right edge: let
+  // clicks through it (to the text chat panel there), but not the cog's
+  &:not(.open) {
+    pointer-events: none;
+  }
 
   > svg {
+    pointer-events: auto;
     cursor: pointer;
     background: rgba(0, 0, 0, 0.5);
     border: 3px solid black;

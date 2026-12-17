@@ -43,6 +43,7 @@ beforeEach(() => {
     url: "ws://lk",
     mintToken: vi.fn(async ({ identity }) => `jwt-${identity}`),
     removeParticipant: vi.fn(async () => true),
+    setCameraAllowed: vi.fn(async () => true),
     rooms: {},
     listRooms: vi.fn(async () => Object.keys(voice.rooms)),
     listParticipants: vi.fn(async (room) =>

@@ -208,6 +208,24 @@ then runs the smoke suite (`tests/smoke`) against the live site (or
 `SMOKE_BASE_URL`). It registers and deletes two throwaway accounts per run.
 **Actions → Smoke test → Run workflow** still runs it by hand.
 
+With `SMOKE_ENABLED` on, a deploy also runs the **Voice smoke test** job when
+power is `on` and LiveKit is running (it is skipped otherwise). It logs in to
+the game server as a dedicated smoke-test account, hosts a throwaway live game,
+asks for a voice token as the app does, and connects to LiveKit's signalling
+(`wss://livekit.ottawaplaysbotc.com`) with it, waiting for LiveKit's join
+answer ([`voice-smoke.mjs`](../.github/scripts/voice-smoke.mjs)). If any step
+fails, the job fails and the run's summary says which. To set it up:
+
+1. Register an account for it in the app (any email you control, a long random
+   password, display name "Smoke test"). It is never deleted: each run leaves
+   one tiny stored game behind.
+2. Add two **repository secrets** (Settings → Secrets and variables →
+   Actions): **`SMOKE_EMAIL`** and **`SMOKE_PASSWORD`** for that account.
+   Without them the job only warns ("skipped") and the deploy stays green.
+
+Run it locally with `SMOKE_BASE_URL=... SMOKE_EMAIL=... SMOKE_PASSWORD=...
+node .github/scripts/voice-smoke.mjs`.
+
 ## Cloudflare DNS (optional)
 
 If `ottawaplaysbotc.com` is on Cloudflare, Terraform can manage every record
@@ -284,7 +302,8 @@ with the token, not through AWS.
    immutable and never deleted, `index.html` last with `no-cache`) and
    invalidate CloudFront.
 5. **`smoke`** (if `SMOKE_ENABLED` is `true` and power is `on`, after the
-   server and the app).
+   server and the app), and **`voice-smoke`** (the same, and LiveKit running,
+   after the server and the LiveKit job: [step 8](#8-check-and-turn-on-the-smoke-tests)).
 
 One deploy (or [Power](#power-modes) switch) runs at a time, and a running
 one is never cancelled (concurrency group `deploy-production`).
@@ -514,7 +533,7 @@ browser --WSS 443------------> livekit.ottawaplaysbotc.com --+
 browser --TURN/TLS 443-------> turn.ottawaplaysbotc.com -----+--> Elastic IP
 browser --UDP 7882, TCP 7881 (media) -------------------------+    |
                                                                    v
-          one t4g.small (ECS, EC2 launch type, host network, public subnet)
+          one c7g.large (ECS, EC2 launch type, host network, public subnet)
             Caddy (layer4): 443 by SNI -> LiveKit 7880 / TURN 5349
                             80 -> Let's Encrypt HTTP-01
             LiveKit: 7881/tcp, 7882/udp
@@ -723,19 +742,23 @@ With voice (`livekit_enabled = true`), LiveKit adds:
 
 | Item | `on` | `idle` / `off` |
 | --- | --- | --- |
-| EC2 t4g.small (USD 0.0184/hour) | ~13.45 | – (destroyed) |
+| EC2 c7g.large (USD 0.0725/hour) | ~52.90 | – (destroyed) |
 | Its 30 GiB gp3 root volume | ~2.65 | – (destroyed) |
 | Elastic IP (public IPv4, billed attached or not) | ~3.65 | ~3.65 |
 | Certificate volume, 1 GiB gp3 | ~0.09 | ~0.09 |
 | Secrets Manager (1 secret) | ~0.40 | ~0.40 |
 | CloudWatch Logs | cents | – |
-| **LiveKit total** | **~USD 20** | **~USD 4.15** |
+| **LiveKit total** | **~USD 60** | **~USD 4.15** |
 
 Plus data out, USD 0.09/GB after the first 100 GB a month (shared with the
 account): audio is about 40 kbit/s per stream a listener receives, so a
 3-hour game of 15 players hearing about 10 others each is roughly 10 GB
-(~USD 1). The instance is burstable with unlimited credits: a sustained
-high CPU would cost a little more instead of throttling audio.
+(~USD 1). Cameras (#129) cost far more: about 15–20 GB an hour (~USD 1.50)
+for 15 players watching each other's small tiles, about 54 GB an hour if
+everyone took the large layer. The instance is a c7g.large (2 vCPUs, not
+burstable): the video load check in `spikes/livekit/RESULTS.md` put 15
+cameras at 0.65 to 3 Graviton vCPUs, beyond a t4g.small's 0.4 vCPU
+baseline. For voice only, `livekit_instance_type = "t4g.small"` is enough.
 
 Phase 1 (certificates only) costs nothing. CloudFront's free tier (1 TB and
 10 million requests a month) covers this app. The largest items are fixed:

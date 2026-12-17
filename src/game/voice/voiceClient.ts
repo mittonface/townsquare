@@ -10,6 +10,14 @@
  *   and subscribe to those speakers' microphones only, unsubscribing the
  *   moment someone leaves the list.
  *
+ * Cameras (#129) work the same way with their own lists: `viewers` may
+ * take our camera and we subscribe to the cameras of `seeing`. Permissions
+ * are per track (trackPermissions): a hearer gets our microphone's sid, a
+ * viewer our camera's, and a track we just published is allowed to nobody
+ * until the next call names its sid. We publish the camera only while
+ * they want it and `canPublishVideo` holds (the server enforces that with
+ * our grant), with simulcast, so small tiles take a low layer.
+ *
  * Spectators get a listen-only token under an opaque listener id: they
  * never publish. The microphone is only asked for when someone who may
  * speak joins (or first unmutes), never before.
@@ -42,7 +50,10 @@ export const EVENTS = {
   TrackPublished: "trackPublished",
   TrackSubscribed: "trackSubscribed",
   TrackUnsubscribed: "trackUnsubscribed",
+  TrackMuted: "trackMuted",
+  TrackUnmuted: "trackUnmuted",
   ActiveSpeakersChanged: "activeSpeakersChanged",
+  LocalTrackUnpublished: "localTrackUnpublished",
   Reconnecting: "reconnecting",
   Reconnected: "reconnected",
   Disconnected: "disconnected",
@@ -63,6 +74,12 @@ export const REMOVED_WAIT_MS = 3000;
 
 export interface PublicationLike {
   readonly kind: string; // "audio" | "video"
+  /** "microphone", "camera", …; cameras are the only video we take. */
+  readonly source?: string;
+  /** The publisher muted it. */
+  readonly isMuted?: boolean;
+  /** Which simulcast layer to take: 0 low, 1 medium, 2 high (VideoQuality). */
+  setVideoQuality?(quality: number): void;
   setSubscribed(subscribed: boolean): void;
 }
 
@@ -71,9 +88,10 @@ export interface ParticipantLike {
   readonly trackPublications: Map<string, PublicationLike>;
 }
 
+/** A track we can show or play: LiveKit's attach and detach. */
 export interface MediaTrackLike {
-  attach(): HTMLMediaElement;
-  detach(): HTMLMediaElement[];
+  attach(element?: HTMLMediaElement): HTMLMediaElement;
+  detach(element?: HTMLMediaElement): HTMLMediaElement[];
 }
 
 export interface MicrophoneLike {
@@ -83,14 +101,32 @@ export interface MicrophoneLike {
   stop(): void;
 }
 
+/** Our camera: a local track we publish and can show ourselves. */
+export type CameraLike = MicrophoneLike & MediaTrackLike;
+
+/**
+ * Who may subscribe to which of our tracks (livekit-client's
+ * ParticipantTrackPermission). `allowedTrackSids` is always given: LiveKit
+ * reads a missing one as "every track".
+ */
+export interface TrackPermission {
+  participantIdentity: string;
+  allowAll: false;
+  allowedTrackSids: string[];
+}
+
 export interface RoomLike {
   readonly remoteParticipants: Map<string, ParticipantLike>;
   readonly localParticipant: {
     setTrackSubscriptionPermissions(
       allParticipantsAllowed: boolean,
-      permissions: { participantIdentity: string; allowAll: boolean }[],
+      permissions: TrackPermission[],
     ): void;
-    publishTrack(track: MicrophoneLike, options: object): Promise<unknown>;
+    publishTrack(
+      track: MicrophoneLike,
+      options: object,
+    ): Promise<{ trackSid?: string } | undefined | void>;
+    unpublishTrack(track: MicrophoneLike, stop?: boolean): Promise<unknown>;
   };
   connect(url: string, token: string, options: object): Promise<void>;
   disconnect(): Promise<void>;
@@ -108,6 +144,10 @@ export interface VoiceDeps {
   createRoom(): Promise<RoomLike> | RoomLike;
   /** The microphone, asking the browser's permission. */
   createMicrophone(): Promise<MicrophoneLike>;
+  /** The camera, asking the browser's permission (#129). */
+  createCamera?(): Promise<CameraLike>;
+  /** publishTrack options for the camera (simulcast layers, codec). */
+  cameraOptions?(): Promise<object> | object;
   /** Where to put the <audio> elements of the speakers we hear. */
   audioContainer?: () => HTMLElement;
   /** Delay before rejoining after attempt `n` (0-based). */
@@ -146,6 +186,21 @@ export interface VoiceState {
    * "unavailable", …; null when fine.
    */
   error: string | null;
+  /** They want their camera on (kept across rejoins and night). */
+  cameraWanted: boolean;
+  /** Our camera is published now. */
+  cameraOn: boolean;
+  /** We may publish a camera now (view.voice.canPublishVideo). */
+  canPublishVideo: boolean;
+  /** Why the camera failed: "camera_denied" or "camera_unavailable". */
+  cameraError: string | null;
+  /**
+   * The cameras to show, by identity: those we subscribe to (never anyone
+   * outside `view.voice.seeing`), and our own while it's published.
+   */
+  videos: Readonly<Record<string, MediaTrackLike>>;
+  /** Identities we hear whose microphone is muted, for the video captions. */
+  mutedMics: string[];
 }
 
 const OFF: VoiceState = Object.freeze({
@@ -155,7 +210,52 @@ const OFF: VoiceState = Object.freeze({
   canPublish: false,
   speaking: [],
   error: null,
+  cameraWanted: false,
+  cameraOn: false,
+  canPublishVideo: false,
+  cameraError: null,
+  videos: {},
+  mutedMics: [],
 });
+
+/**
+ * Our tracks' subscription permissions (#129): each identity in our
+ * `hearers` may take our microphone, each in our `viewers` our camera, and
+ * nothing else. A track we haven't published (no sid yet) is allowed to
+ * nobody, so a new track starts hidden until the next call names it.
+ */
+export function trackPermissions(
+  voice: Pick<VoiceView, "hearers" | "viewers">,
+  sids: { microphone?: string | null; camera?: string | null },
+): TrackPermission[] {
+  const hear = new Set(voice.hearers);
+  const view = new Set(voice.viewers);
+  return [...new Set([...hear, ...view])].sort().map((identity) => ({
+    participantIdentity: identity,
+    allowAll: false,
+    allowedTrackSids: [
+      ...(hear.has(identity) && sids.microphone ? [sids.microphone] : []),
+      ...(view.has(identity) && sids.camera ? [sids.camera] : []),
+    ],
+  }));
+}
+
+/** Is this remote publication a camera? (No other video is taken.) */
+const isCamera = (p: PublicationLike) =>
+  p.kind === "video" && p.source === "camera";
+
+/** Retries of a camera LiveKit refused (the grant may be on its way). */
+export const MAX_CAMERA_RETRIES = 5;
+export const CAMERA_RETRY_MS = 1000;
+
+/**
+ * livekit-client's VideoQuality. Cameras are taken at LOW (the 180p layer,
+ * enough for the cards by the tokens) unless the focus view shows them
+ * large (setFocused), which takes HIGH. We choose the layer ourselves
+ * rather than with adaptiveStream: its visibility check left some cards
+ * paused for good although they were on screen (#142).
+ */
+export const VIDEO_QUALITY = { LOW: 0, HIGH: 2 } as const;
 
 /** How many times we rejoin in a row before giving up. */
 export const MAX_REJOINS = 5;
@@ -193,6 +293,19 @@ export class VoiceClient {
   /** Deafening muted a live microphone, which undeafening unmutes again. */
   #mutedByDeafen = false;
   readonly #audio = new Set<HTMLMediaElement>();
+  /** Our published microphone's track sid (for its permissions). */
+  #micSid: string | null = null;
+  /** Our camera, while it's published (or being published). */
+  #camera: CameraLike | null = null;
+  #cameraSid: string | null = null;
+  /** They want the camera on. */
+  #wantCamera = false;
+  /** A camera publish is under way. */
+  #cameraBusy = false;
+  /** Failed camera publishes in a row (#retryCameraLater). */
+  #cameraRetries = 0;
+  /** Identities the focus view shows large: their cameras at HIGH. */
+  #focused = new Set<string>();
 
   constructor(deps: VoiceDeps) {
     this.#deps = deps;
@@ -222,7 +335,51 @@ export class VoiceClient {
       void this.#join();
       return;
     }
-    if (previous !== voice) this.#applyLists();
+    if (previous !== voice) {
+      if (voice.canPublishVideo && !previous?.canPublishVideo) {
+        this.#cameraRetries = 0;
+      }
+      this.#applyLists();
+      void this.#syncCamera();
+    }
+  }
+
+  /**
+   * The people the focus view shows large (#129): their cameras are taken
+   * at the high layer, everyone else's at the low one.
+   */
+  setFocused(identities: string[]): void {
+    const next = new Set(identities);
+    const changed = [...new Set([...next, ...this.#focused])].filter(
+      (id) => next.has(id) !== this.#focused.has(id),
+    );
+    this.#focused = next;
+    const room = this.#room;
+    if (!room) return;
+    for (const id of changed) {
+      const participant = room.remoteParticipants.get(id);
+      for (const publication of participant?.trackPublications.values() ?? []) {
+        if (isCamera(publication)) this.#setQuality(id, publication);
+      }
+    }
+  }
+
+  #setQuality(identity: string, publication: PublicationLike) {
+    publication.setVideoQuality?.(
+      this.#focused.has(identity) ? VIDEO_QUALITY.HIGH : VIDEO_QUALITY.LOW,
+    );
+  }
+
+  /**
+   * Turn our camera on or off (#129). On asks for the camera the first
+   * time, and publishes it whenever the game allows (by day, or at night in
+   * a storyteller conversation); otherwise it waits, wanted, until then.
+   */
+  async setCamera(on: boolean): Promise<void> {
+    this.#wantCamera = on;
+    this.#cameraRetries = 0;
+    this.#set({ cameraWanted: on, cameraError: null });
+    await this.#syncCamera();
   }
 
   /**
@@ -256,6 +413,7 @@ export class VoiceClient {
     this.#state.value = {
       ...OFF,
       deafened: this.#deafened,
+      cameraWanted: this.#wantCamera,
       error: this.#state.value.error,
     };
   }
@@ -335,6 +493,7 @@ export class VoiceClient {
     this.#set({
       status: this.#rejoins ? "reconnecting" : "connecting",
       canPublish: voice.canPublish,
+      canPublishVideo: voice.canPublishVideo,
       muted: !this.#useMic || this.#wantMuted,
       speaking: [],
       error: null,
@@ -403,6 +562,8 @@ export class VoiceClient {
     } else {
       this.#set({ muted: true });
     }
+    // and the camera, if they had it on
+    await this.#syncCamera();
   }
 
   /** Publish our microphone (asking for it if needed). */
@@ -419,10 +580,14 @@ export class VoiceClient {
     // are certainly ahead of the track (signalling is in order)
     this.#applyLists();
     try {
-      await room.localParticipant.publishTrack(this.#mic, {
+      const publication = await room.localParticipant.publishTrack(this.#mic, {
         source: "microphone",
         name: "microphone",
       });
+      if (this.#room !== room) return false;
+      // it went out allowed to nobody: now name it for our hearers
+      this.#micSid = publication?.trackSid ?? null;
+      this.#applyLists();
       return true;
     } catch (e) {
       console.warn("Couldn't publish the microphone", e);
@@ -431,33 +596,176 @@ export class VoiceClient {
     }
   }
 
-  /** Tell LiveKit who may hear us, and (un)subscribe whom we hear. */
+  /**
+   * Publish or unpublish our camera to match what they want and what the
+   * game allows (`canPublishVideo`). The server takes the camera out of our
+   * grant whenever it isn't allowed, so this is the polite half: it stops
+   * the camera itself rather than have LiveKit cut it off.
+   */
+  async #syncCamera(): Promise<void> {
+    const room = this.#room;
+    const allowed =
+      !!this.#voice?.canPublishVideo &&
+      !!this.#joinedAs?.canPublish &&
+      this.#state.value.status === "on";
+    this.#set({ canPublishVideo: !!this.#voice?.canPublishVideo });
+    if (!room || !this.#wantCamera || !allowed) {
+      if (this.#camera) await this.#stopCamera();
+      return;
+    }
+    if (this.#camera || this.#cameraBusy || !this.#deps.createCamera) return;
+    this.#cameraBusy = true;
+    const generation = this.#generation;
+    let camera: CameraLike | null = null;
+    try {
+      try {
+        camera = await this.#deps.createCamera();
+      } catch (e) {
+        console.warn("No camera", e);
+        this.#wantCamera = false;
+        this.#set({ cameraWanted: false, cameraError: "camera_denied" });
+        return;
+      }
+      if (generation !== this.#generation || this.#room !== room) {
+        camera.stop();
+        return;
+      }
+      this.#camera = camera;
+      // permissions first: the camera goes out allowed to nobody
+      this.#cameraSid = null;
+      this.#applyLists();
+      const options = (await this.#deps.cameraOptions?.()) ?? {};
+      if (this.#camera !== camera) return;
+      const publication = await room.localParticipant.publishTrack(camera, {
+        ...options,
+        source: "camera",
+        name: "camera",
+      });
+      if (this.#camera !== camera) return;
+      this.#cameraSid = publication?.trackSid ?? null;
+      this.#cameraRetries = 0;
+      this.#applyLists();
+      this.#set({
+        cameraOn: true,
+        cameraError: null,
+        videos: { ...this.#state.value.videos, [this.#ownIdentity()]: camera },
+      });
+    } catch (e) {
+      console.warn("Couldn't publish the camera", e);
+      if (this.#camera === camera) {
+        this.#camera = null;
+        camera?.stop();
+      }
+      this.#set({ cameraError: "camera_unavailable" });
+      this.#retryCameraLater(generation);
+    } finally {
+      this.#cameraBusy = false;
+    }
+    // they turned it off, or night fell, while it was starting
+    const still =
+      this.#wantCamera && !!this.#voice?.canPublishVideo && this.#room === room;
+    if (this.#camera && !still) await this.#stopCamera();
+  }
+
+  /**
+   * LiveKit refused the camera: most likely the view saying we may publish
+   * it arrived before the server's grant reached LiveKit. Try again a few
+   * times, a second apart, while it's still wanted and allowed.
+   */
+  #retryCameraLater(generation: number) {
+    if (this.#cameraRetries >= MAX_CAMERA_RETRIES) return;
+    this.#cameraRetries++;
+    setTimeout(() => {
+      if (generation !== this.#generation) return;
+      void this.#syncCamera();
+    }, CAMERA_RETRY_MS);
+  }
+
+  /** Unpublish and stop our camera. */
+  async #stopCamera(): Promise<void> {
+    const camera = this.#camera;
+    const room = this.#room;
+    this.#camera = null;
+    this.#cameraSid = null;
+    if (!camera) return;
+    const videos = { ...this.#state.value.videos };
+    delete videos[this.#ownIdentity()];
+    this.#set({ cameraOn: false, videos });
+    this.#applyLists();
+    try {
+      await room?.localParticipant.unpublishTrack(camera, true);
+    } catch (e) {
+      console.warn("Couldn't unpublish the camera", e);
+    }
+    camera.stop();
+  }
+
+  #ownIdentity() {
+    return this.#joinedAs?.identity ?? "";
+  }
+
+  #setMicMuted(identity: string, muted: boolean) {
+    const list = this.#state.value.mutedMics;
+    if (list.includes(identity) === muted) return;
+    this.#set({
+      mutedMics: muted
+        ? [...list, identity]
+        : list.filter((id) => id !== identity),
+    });
+  }
+
+  /**
+   * Tell LiveKit who may take which of our tracks (hearers our microphone,
+   * viewers our camera), and (un)subscribe whom we hear and see.
+   */
   #applyLists() {
     const room = this.#room;
     const voice = this.#voice;
     if (!room || !voice) return;
     room.localParticipant.setTrackSubscriptionPermissions(
       false,
-      voice.hearers.map((identity) => ({
-        participantIdentity: identity,
-        allowAll: true,
-      })),
+      trackPermissions(voice, {
+        microphone: this.#micSid,
+        camera: this.#cameraSid,
+      }),
     );
     for (const participant of room.remoteParticipants.values()) {
       this.#subscribe(participant);
     }
     this.#filterSpeaking();
+    this.#filterVideos();
   }
 
   #subscribe(participant: ParticipantLike) {
     const hear = this.#mayHear(participant.identity);
+    const see = this.#maySee(participant.identity);
     for (const publication of participant.trackPublications.values()) {
       if (publication.kind === "audio") publication.setSubscribed(hear);
+      else if (isCamera(publication)) {
+        if (see) this.#setQuality(participant.identity, publication);
+        publication.setSubscribed(see);
+      }
     }
   }
 
   #mayHear(identity: string) {
     return !!this.#voice?.hearing.includes(identity);
+  }
+
+  #maySee(identity: string) {
+    return !!this.#voice?.seeing.includes(identity);
+  }
+
+  /** Drop cameras we may no longer see, without waiting for LiveKit. */
+  #filterVideos() {
+    const me = this.#ownIdentity();
+    const videos = this.#state.value.videos;
+    const kept = Object.fromEntries(
+      Object.entries(videos).filter(([id]) => id === me || this.#maySee(id)),
+    );
+    if (Object.keys(kept).length !== Object.keys(videos).length) {
+      this.#set({ videos: kept });
+    }
   }
 
   #applyDeafened() {
@@ -482,8 +790,13 @@ export class VoiceClient {
     room.on(
       EVENTS.TrackPublished,
       (publication: PublicationLike, p: ParticipantLike) => {
-        if (live() && publication.kind === "audio") {
+        if (!live()) return;
+        if (publication.kind === "audio") {
           publication.setSubscribed(this.#mayHear(p.identity));
+        } else if (isCamera(publication)) {
+          const see = this.#maySee(p.identity);
+          if (see) this.#setQuality(p.identity, publication);
+          publication.setSubscribed(see);
         }
       },
     );
@@ -494,23 +807,63 @@ export class VoiceClient {
         publication: PublicationLike,
         p: ParticipantLike,
       ) => {
-        if (!live() || publication.kind !== "audio") return;
+        if (!live()) return;
+        if (isCamera(publication)) {
+          if (!this.#maySee(p.identity)) {
+            publication.setSubscribed(false);
+            return;
+          }
+          // the UI attaches it where it shows that person
+          this.#set({
+            videos: { ...this.#state.value.videos, [p.identity]: track },
+          });
+          return;
+        }
+        if (publication.kind !== "audio") return;
         if (!this.#mayHear(p.identity)) {
           publication.setSubscribed(false);
           return;
         }
+        this.#setMicMuted(p.identity, !!publication.isMuted);
         const element = track.attach();
         element.muted = this.#deafened;
         this.#audio.add(element);
         (this.#deps.audioContainer?.() ?? document.body).appendChild(element);
       },
     );
-    room.on(EVENTS.TrackUnsubscribed, (track: MediaTrackLike) => {
-      for (const element of track.detach()) {
-        this.#audio.delete(element);
-        element.remove();
-      }
-    });
+    room.on(
+      EVENTS.TrackUnsubscribed,
+      (
+        track: MediaTrackLike,
+        publication?: PublicationLike,
+        p?: ParticipantLike,
+      ) => {
+        if (publication && isCamera(publication)) {
+          track.detach();
+          const videos = { ...this.#state.value.videos };
+          if (p && videos[p.identity] === track) {
+            delete videos[p.identity];
+            if (live()) this.#set({ videos });
+          }
+          return;
+        }
+        for (const element of track.detach()) {
+          this.#audio.delete(element);
+          element.remove();
+        }
+        if (p && live()) this.#setMicMuted(p.identity, false);
+      },
+    );
+    for (const [event, muted] of [
+      [EVENTS.TrackMuted, true],
+      [EVENTS.TrackUnmuted, false],
+    ] as const) {
+      room.on(event, (publication: PublicationLike, p?: ParticipantLike) => {
+        if (!live() || !p || publication.kind !== "audio") return;
+        if (p.identity === this.#ownIdentity()) return;
+        this.#setMicMuted(p.identity, muted && this.#mayHear(p.identity));
+      });
+    }
     room.on(
       EVENTS.ActiveSpeakersChanged,
       (speakers: { identity: string }[]) => {
@@ -525,17 +878,41 @@ export class VoiceClient {
         });
       },
     );
+    // the server took the camera away (its grant): LiveKit unpublished it
+    room.on(
+      EVENTS.LocalTrackUnpublished,
+      (publication: { track?: unknown; trackSid?: string }) => {
+        if (!live() || !this.#camera) return;
+        if (
+          publication.track !== this.#camera &&
+          publication.trackSid !== this.#cameraSid
+        ) {
+          return;
+        }
+        const camera = this.#camera;
+        this.#camera = null;
+        this.#cameraSid = null;
+        camera.stop();
+        const videos = { ...this.#state.value.videos };
+        delete videos[this.#ownIdentity()];
+        this.#set({ cameraOn: false, videos });
+        this.#applyLists();
+        void this.#syncCamera();
+      },
+    );
     room.on(EVENTS.Reconnecting, () => {
       if (!live()) return;
       // a fully re-joined participant allows everyone until we resend the
-      // list: say nothing until then
+      // list: say and show nothing until then
       void this.#mic?.mute();
+      void this.#camera?.mute();
       this.#set({ status: "reconnecting", speaking: [] });
     });
     room.on(EVENTS.Reconnected, () => {
       if (!live()) return;
       this.#applyLists();
       if (!this.#wantMuted) void this.#mic?.unmute();
+      void this.#camera?.unmute();
       this.#set({ status: "on" });
     });
     room.on(EVENTS.Disconnected, (reason?: number) => {
@@ -603,8 +980,16 @@ export class VoiceClient {
     this.#joinedAs = null;
     this.#mic?.stop();
     this.#mic = null;
+    this.#micSid = null;
+    this.#camera?.stop();
+    this.#camera = null;
+    this.#cameraSid = null;
     for (const element of this.#audio) element.remove();
     this.#audio.clear();
+    const { cameraOn, videos, mutedMics } = this.#state.value;
+    if (cameraOn || Object.keys(videos).length || mutedMics.length) {
+      this.#set({ cameraOn: false, videos: {}, mutedMics: [] });
+    }
     if (room) {
       room.removeAllListeners();
       void room.disconnect().catch(() => {});

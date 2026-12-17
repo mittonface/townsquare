@@ -9,8 +9,12 @@ import {
   MAX_REJOINS,
   REMOVED_WAIT_MS,
   VoiceClient,
+  CAMERA_RETRY_MS,
+  VIDEO_QUALITY,
+  trackPermissions,
   type MicrophoneLike,
   type RoomLike,
+  type TrackPermission,
   type VoiceDeps,
 } from "@/game/voice/voiceClient";
 import type { VoiceTokenResult } from "@/game/remoteClient";
@@ -20,16 +24,21 @@ type Log = string[];
 class FakePublication {
   subscribed: boolean | null = null;
   readonly kind: string;
+  readonly source?: string;
   readonly log: Log;
   readonly owner: string;
-  constructor(kind: string, log: Log, owner: string) {
+  constructor(kind: string, log: Log, owner: string, source?: string) {
     this.kind = kind;
     this.log = log;
     this.owner = owner;
+    this.source = source;
   }
   setSubscribed(value: boolean) {
     this.subscribed = value;
-    this.log.push(`${value ? "subscribe" : "unsubscribe"} ${this.owner}`);
+    const what = this.kind === "video" ? " camera" : "";
+    this.log.push(
+      `${value ? "subscribe" : "unsubscribe"} ${this.owner}${what}`,
+    );
   }
 }
 
@@ -68,8 +77,11 @@ class FakeRoom implements RoomLike {
   connectedWith: { url: string; token: string; options: object } | null = null;
   disconnected = false;
   permissions: string[][] = [];
+  trackPermissions: TrackPermission[][] = [];
   published: MicrophoneLike[] = [];
   failConnect = false;
+  /** Sources whose publishTrack fails (LiveKit refusing a source). */
+  failPublish = new Set<string>();
   readonly localParticipant;
   readonly log: Log;
 
@@ -78,19 +90,43 @@ class FakeRoom implements RoomLike {
     this.localParticipant = {
       setTrackSubscriptionPermissions: (
         all: boolean,
-        list: { participantIdentity: string; allowAll: boolean }[],
+        list: TrackPermission[],
       ) => {
         expect(all).toBe(false);
-        for (const p of list) expect(p.allowAll).toBe(true);
+        for (const p of list) {
+          // per track, always with a list (a missing one means every track)
+          expect(p.allowAll).toBe(false);
+          expect(Array.isArray(p.allowedTrackSids)).toBe(true);
+        }
         const ids = list.map((p) => p.participantIdentity);
         this.permissions.push(ids);
+        this.trackPermissions.push(list);
         log.push(`allow [${ids.join(",")}]`);
       },
-      publishTrack: async (track: MicrophoneLike) => {
+      publishTrack: async (
+        track: MicrophoneLike,
+        options: { source?: string },
+      ) => {
+        if (this.failPublish.has(options.source ?? "")) {
+          throw new Error("not allowed");
+        }
         this.published.push(track);
-        log.push("publish");
+        log.push(options.source === "camera" ? "publish camera" : "publish");
+        return { trackSid: `TR_own_${options.source}` };
+      },
+      unpublishTrack: async (track: MicrophoneLike) => {
+        this.published = this.published.filter((t) => t !== track);
+        log.push("unpublish");
       },
     };
+  }
+
+  /** The sids each identity may take, from the latest permissions. */
+  allowed(): Record<string, string[]> {
+    const last = this.trackPermissions.at(-1) ?? [];
+    return Object.fromEntries(
+      last.map((p) => [p.participantIdentity, p.allowedTrackSids]),
+    );
   }
 
   /** Someone already in the room when we join. */
@@ -138,11 +174,28 @@ class FakeMic implements MicrophoneLike {
   }
 }
 
+class FakeCamera extends FakeMic {
+  elements: HTMLMediaElement[] = [];
+  attach() {
+    const el = document.createElement("video");
+    this.elements.push(el);
+    return el;
+  }
+  detach() {
+    const out = this.elements;
+    this.elements = [];
+    return out;
+  }
+}
+
 const player = (over: Partial<VoiceView> = {}): VoiceView => ({
   identity: "p1",
   canPublish: true,
   hearers: ["listener:1", "p2", "st"],
   hearing: ["p2", "st"],
+  canPublishVideo: false,
+  viewers: [],
+  seeing: [],
   ...over,
 });
 
@@ -151,12 +204,17 @@ const spectator = (over: Partial<VoiceView> = {}): VoiceView => ({
   canPublish: false,
   hearers: [],
   hearing: ["p1", "p2", "st"],
+  canPublishVideo: false,
+  viewers: [],
+  seeing: [],
   ...over,
 });
 
 let log: Log;
 let rooms: FakeRoom[];
 let mics: FakeMic[];
+let cameras: FakeCamera[];
+let cameraError: Error | null;
 let container: HTMLElement;
 let tokens: VoiceTokenResult[];
 let micError: Error | null;
@@ -199,6 +257,14 @@ function setup(initial: VoiceView | null, deps: Partial<VoiceDeps> = {}) {
       mics.push(mic);
       return mic;
     },
+    createCamera: async () => {
+      log.push("camera");
+      if (cameraError) throw cameraError;
+      const camera = new FakeCamera();
+      cameras.push(camera);
+      return camera;
+    },
+    cameraOptions: () => ({ simulcast: true }),
     audioContainer: () => container,
     retryDelayMs: () => 1000,
     ...deps,
@@ -219,6 +285,8 @@ beforeEach(() => {
   log = [];
   rooms = [];
   mics = [];
+  cameras = [];
+  cameraError = null;
   tokens = [];
   micError = null;
   container = document.createElement("div");
@@ -724,5 +792,255 @@ describe("reconnects and leaving", () => {
     await joining;
     expect(rooms).toEqual([]);
     expect(client.state.value.status).toBe("off");
+  });
+});
+
+describe("track permissions (#129)", () => {
+  it("gives hearers the microphone, viewers the camera, and a track without a sid to nobody", () => {
+    const voice = { hearers: ["a", "b"], viewers: ["b", "c"] };
+    expect(
+      trackPermissions(voice, { microphone: "TR_m", camera: "TR_c" }),
+    ).toEqual([
+      { participantIdentity: "a", allowAll: false, allowedTrackSids: ["TR_m"] },
+      {
+        participantIdentity: "b",
+        allowAll: false,
+        allowedTrackSids: ["TR_m", "TR_c"],
+      },
+      { participantIdentity: "c", allowAll: false, allowedTrackSids: ["TR_c"] },
+    ]);
+    expect(trackPermissions(voice, { microphone: null, camera: null })).toEqual(
+      ["a", "b", "c"].map((id) => ({
+        participantIdentity: id,
+        allowAll: false,
+        allowedTrackSids: [],
+      })),
+    );
+  });
+
+  it("publishes the microphone allowed to nobody, then names it for the hearers", async () => {
+    const { client } = setup(player());
+    await client.join();
+    const r = room();
+    const publishAt = log.indexOf("publish");
+    // the list in force when it went out named no track
+    expect(r.trackPermissions[0].every((p) => !p.allowedTrackSids.length)).toBe(
+      true,
+    );
+    expect(log.slice(publishAt + 1)).toContain("allow [listener:1,p2,st]");
+    expect(r.allowed()).toEqual({
+      "listener:1": ["TR_own_microphone"],
+      p2: ["TR_own_microphone"],
+      st: ["TR_own_microphone"],
+    });
+  });
+});
+
+describe("the camera (#129)", () => {
+  /** By day: p1 may publish a camera, seen by everyone, and sees p2 and st. */
+  const day = (over: Partial<VoiceView> = {}) =>
+    player({
+      canPublishVideo: true,
+      viewers: ["listener:1", "p2", "p3", "st"],
+      seeing: ["p2", "p3", "st"],
+      ...over,
+    });
+  /** Night outside a storyteller conversation: no camera at all. */
+  const night = () =>
+    player({ canPublishVideo: false, viewers: [], seeing: [] });
+
+  it("is off until asked; turning it on publishes it, hidden until its sid goes to the viewers", async () => {
+    const { client } = setup(day());
+    await client.join();
+    expect(log).not.toContain("camera");
+    await client.setCamera(true);
+    const r = room();
+    const at = log.indexOf("publish camera");
+    expect(at).toBeGreaterThan(-1);
+    // just before it went out, no camera sid was allowed to anyone
+    const before = r.trackPermissions[r.trackPermissions.length - 2];
+    expect(before.flatMap((p) => p.allowedTrackSids)).not.toContain(
+      "TR_own_camera",
+    );
+    expect(r.allowed()).toEqual({
+      "listener:1": ["TR_own_microphone", "TR_own_camera"],
+      p2: ["TR_own_microphone", "TR_own_camera"],
+      p3: ["TR_own_camera"], // sees us, can't hear us
+      st: ["TR_own_microphone", "TR_own_camera"],
+    });
+    expect(client.state.value).toMatchObject({
+      cameraWanted: true,
+      cameraOn: true,
+      canPublishVideo: true,
+    });
+    // we see ourselves
+    expect(client.state.value.videos.p1).toBe(cameras[0]);
+  });
+
+  it("turned on before joining, it starts with voice", async () => {
+    const { client } = setup(day());
+    await client.setCamera(true);
+    expect(log).toEqual([]);
+    await client.join();
+    expect(log).toContain("publish camera");
+  });
+
+  it("stops at night and comes back by day, still wanted", async () => {
+    const { client, view } = setup(day());
+    await client.join();
+    await client.setCamera(true);
+    view(night());
+    await vi.waitFor(() => expect(log).toContain("unpublish"));
+    expect(cameras[0].stopped).toBe(true);
+    expect(client.state.value).toMatchObject({
+      cameraWanted: true,
+      cameraOn: false,
+      canPublishVideo: false,
+    });
+    expect(client.state.value.videos).toEqual({});
+    expect(room().allowed()).toEqual({
+      "listener:1": ["TR_own_microphone"],
+      p2: ["TR_own_microphone"],
+      st: ["TR_own_microphone"],
+    });
+    view(day());
+    await vi.waitFor(() => expect(cameras).toHaveLength(2));
+    await vi.waitFor(() => expect(client.state.value.cameraOn).toBe(true));
+  });
+
+  it("subscribes only to the cameras we may see, and lets the UI show them", async () => {
+    const { client, view } = setup(day({ seeing: ["p2"] }));
+    await client.join();
+    const r = room();
+    const p2 = r.remoteParticipants.get("p2")!;
+    const p3 = r.remoteParticipants.get("p3")!;
+    const cam2 = new FakePublication("video", log, "p2", "camera");
+    const cam3 = new FakePublication("video", log, "p3", "camera");
+    r.emit(EVENTS.TrackPublished, cam2, p2);
+    r.emit(EVENTS.TrackPublished, cam3, p3);
+    expect(cam2.subscribed).toBe(true);
+    expect(cam3.subscribed).toBe(false);
+    // a screen share or anything else isn't taken
+    const other = new FakePublication("video", log, "p2", "screen_share");
+    r.emit(EVENTS.TrackPublished, other, p2);
+    expect(other.subscribed).toBeNull();
+    const track = new FakeTrack();
+    r.emit(EVENTS.TrackSubscribed, track, cam2, p2);
+    expect(client.state.value.videos.p2).toBe(track);
+    // a forced subscription to someone we may not see is dropped
+    r.emit(EVENTS.TrackSubscribed, new FakeTrack(), cam3, p3);
+    expect(cam3.subscribed).toBe(false);
+    expect(client.state.value.videos.p3).toBeUndefined();
+    // night: p2's camera goes at once, before LiveKit says so
+    p2.trackPublications.set("TR_cam", cam2);
+    view(night());
+    expect(cam2.subscribed).toBe(false);
+    expect(client.state.value.videos).toEqual({});
+    r.emit(EVENTS.TrackUnsubscribed, track, cam2, p2);
+    expect(client.state.value.videos).toEqual({});
+  });
+
+  it("a refused camera is no longer wanted; a refused publish says so", async () => {
+    cameraError = new Error("NotAllowedError");
+    const { client } = setup(day());
+    await client.join();
+    await client.setCamera(true);
+    expect(client.state.value).toMatchObject({
+      cameraWanted: false,
+      cameraOn: false,
+      cameraError: "camera_denied",
+    });
+    cameraError = null;
+    room().failPublish.add("camera");
+    await client.setCamera(true);
+    expect(cameras[0].stopped).toBe(true);
+    expect(client.state.value).toMatchObject({
+      cameraOn: false,
+      cameraError: "camera_unavailable",
+    });
+  });
+
+  it("a camera refused while the grant is on its way is tried again", async () => {
+    vi.useFakeTimers();
+    const { client } = setup(day());
+    await client.join();
+    room().failPublish.add("camera");
+    await client.setCamera(true);
+    expect(client.state.value.cameraOn).toBe(false);
+    room().failPublish.clear();
+    await vi.advanceTimersByTimeAsync(CAMERA_RETRY_MS);
+    expect(client.state.value).toMatchObject({
+      cameraOn: true,
+      cameraError: null,
+    });
+  });
+
+  it("a camera the server unpublished is let go, and published again once allowed", async () => {
+    const { client, view } = setup(day());
+    await client.join();
+    await client.setCamera(true);
+    const first = cameras[0];
+    // LiveKit took it away (the grant) before the view said so
+    room().failPublish.add("camera");
+    room().emit(EVENTS.LocalTrackUnpublished, { track: first });
+    expect(first.stopped).toBe(true);
+    view(night());
+    await vi.waitFor(() =>
+      expect(client.state.value).toMatchObject({ cameraOn: false }),
+    );
+    room().failPublish.clear();
+    view(day());
+    await vi.waitFor(() => expect(client.state.value.cameraOn).toBe(true));
+    expect(client.state.value.videos.p1).not.toBe(first);
+  });
+
+  it("takes cameras at the low layer, and the focus view's people at the high one", async () => {
+    const { client } = setup(day({ seeing: ["p2", "p3"] }));
+    await client.join();
+    const r = room();
+    const quality: Record<string, number> = {};
+    const camera = (id: string) => {
+      const p = r.remoteParticipants.get(id)!;
+      const cam = Object.assign(
+        new FakePublication("video", log, id, "camera"),
+        {
+          setVideoQuality: (q: number) => (quality[id] = q),
+        },
+      );
+      p.trackPublications.set(`TR_cam_${id}`, cam);
+      r.emit(EVENTS.TrackPublished, cam, p);
+    };
+    camera("p2");
+    camera("p3");
+    expect(quality).toEqual({ p2: VIDEO_QUALITY.LOW, p3: VIDEO_QUALITY.LOW });
+    client.setFocused(["p1", "p2"]);
+    expect(quality).toEqual({ p2: VIDEO_QUALITY.HIGH, p3: VIDEO_QUALITY.LOW });
+    client.setFocused([]);
+    expect(quality).toEqual({ p2: VIDEO_QUALITY.LOW, p3: VIDEO_QUALITY.LOW });
+  });
+
+  it("a spectator never publishes one", async () => {
+    const { client } = setup(spectator({ seeing: ["p1", "p2", "st"] }));
+    await client.join();
+    await client.setCamera(true);
+    expect(log).not.toContain("camera");
+    expect(room().published).toEqual([]);
+  });
+
+  it("is hidden while reconnecting and back after, and stopped on leaving", async () => {
+    const { client } = setup(day());
+    await client.join();
+    await client.setCamera(true);
+    room().emit(EVENTS.Reconnecting);
+    expect(cameras[0].isMuted).toBe(true);
+    room().emit(EVENTS.Reconnected);
+    expect(cameras[0].isMuted).toBe(false);
+    client.leave();
+    expect(cameras[0].stopped).toBe(true);
+    expect(client.state.value).toMatchObject({
+      cameraOn: false,
+      cameraWanted: true,
+      videos: {},
+    });
   });
 });

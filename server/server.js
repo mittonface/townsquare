@@ -11,7 +11,7 @@ const { createPool } = require("./db");
 const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
-const { createVoice } = require("./voice");
+const { createVoice, isCamera } = require("./voice");
 
 /** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
 const VOICE_WEBHOOK_PATH = "/livekit/webhook";
@@ -439,7 +439,8 @@ async function createServer(options = {}) {
   /**
    * LiveKit's webhook (POST, signed with our API key and secret): a
    * participant who joins a voice room is checked against the game at once
-   * (hub.voiceParticipantJoined). Anything unsigned or badly signed: 401.
+   * (hub.voiceParticipantJoined), and so is a camera someone publishes
+   * (hub.voiceTrackPublished, #129). Anything unsigned or badly signed: 401.
    */
   function voiceWebhook(req, res) {
     if (req.method !== "POST") {
@@ -464,11 +465,23 @@ async function createServer(options = {}) {
       const body = Buffer.concat(chunks).toString("utf8");
       hubVoice.receiveWebhook(body, req.headers.authorization).then(
         (event) => {
+          const room = event.room?.name;
+          const identity = event.participant?.identity;
           if (event.event === "participant_joined") {
-            hub.voiceParticipantJoined(
-              event.room?.name,
-              event.participant?.identity,
-            );
+            const permission = event.participant?.permission;
+            hub.voiceParticipantJoined(room, identity, {
+              // unknown (undefined) if the event doesn't say
+              cameraAllowed: permission
+                ? (permission.canPublishSources ?? []).some(isCamera)
+                : undefined,
+              camera: (event.participant?.tracks ?? []).some((t) =>
+                isCamera(t.source),
+              ),
+            });
+          } else if (event.event === "track_published") {
+            hub.voiceTrackPublished(room, identity, {
+              camera: isCamera(event.track?.source),
+            });
           }
           res.statusCode = 200;
           res.end();

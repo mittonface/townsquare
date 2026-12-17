@@ -33,6 +33,7 @@ export function createGame(editionId = "tb"): GameState {
         secretVote: false,
         twoVotesEnabled: false,
       },
+      cameras: { off: false, blocked: [] },
     },
     ballots: { votes: {} },
     grimoire: {

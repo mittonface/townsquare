@@ -173,7 +173,7 @@ describe("voice: identities", () => {
     expect(s.members.st.kind).toBe("spectator");
     expect(voiceIdentity(s, "st")).toBeNull();
     expect(voice(s, "p2").hearers).toEqual(before.filter((id) => id !== "st"));
-    expect(voice(s, "st")).toEqual({
+    expect(voice(s, "st")).toMatchObject({
       identity: null,
       canPublish: false,
       hearers: [],
@@ -230,13 +230,13 @@ describe("voice: identities", () => {
 describe("voice: who hears whom", () => {
   it("in the town square, everyone hears every storyteller and player, and speakers allow the listener", () => {
     const s = listen(seatedGame(), "spec", L1);
-    expect(voice(s, "st")).toEqual({
+    expect(voice(s, "st")).toMatchObject({
       identity: "st",
       canPublish: true,
       hearers: [L1, "p1", "p2", "p3"],
       hearing: ["p1", "p2", "p3"],
     });
-    expect(voice(s, "spec")).toEqual({
+    expect(voice(s, "spec")).toMatchObject({
       identity: L1,
       canPublish: false,
       hearers: [],

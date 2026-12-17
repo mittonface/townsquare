@@ -265,3 +265,207 @@ the server mints tokens in `server/voice/` and the engine computes allow lists i
 - `allowLists`: inverts "who hears whom" into per-publisher allow lists.
 - `applySubscriptions`: the `UpdateSubscriptions` diff, now optional.
 - `hearingFromConversations`: builds "who hears whom" from conversations.
+
+## Video (#129)
+
+Run on 2026-12-17 with the same versions and machine as above (Apple M3
+Max; Docker Desktop VM with 14 vCPUs, arm64). LiveKit v1.14.1 ran on ports
+17880-17882 (`docker-compose.video.yml`, `livekit.video.yaml`,
+`log_level: info`). Each page publishes Chromium's fake camera (which works,
+unlike fake audio) and the Web Audio tone.
+
+- **Scripts:** `video.mjs` (permissions and backstop) and `video-load.mjs`
+  (load), with `video-harness.mjs` and `video-page.html`. The commands to run
+  them are at the top of each script.
+- **Raw logs:** `results/video*.log` and `results/video*.json`.
+
+**Gotcha:** livekit-client 2.24 uses `singlePeerConnection` by default. A
+client sends and receives on the "publisher" peer connection, and
+`pcManager.subscriber` is undefined, so read stats from both.
+
+### V1: per-track permissions work, and new tracks start hidden
+
+alice called `setTrackSubscriptionPermissions(false, [{participantIdentity,
+allowAll: false, allowedTrackSids: [...]}])`. Every subscriber was also a
+modified client: it called `setSubscribed(true)` on every publication and
+sent a raw `UpdateSubscription` for every track SID. The evidence is the
+`inbound-rtp` bytes each subscriber received over 3 s.
+
+| Check | Result |
+| ----- | ------ |
+| `allowAll: false, allowedTrackSids: []` lets nobody subscribe, listed or not | PASS: 0 bytes to anyone |
+| Each attacking subscriber gets only what alice allowed: bob the mic, carol the camera, dave both, erin nothing | PASS: bob 37 kB audio, 0 video; carol 0 audio, 214 kB video; dave both; erin nothing |
+| A camera published *after* permissions that name only the mic SID is hidden from everyone, even under attack | PASS: 0 video bytes to all four |
+
+- **SIDs exist only after publishing.** The pattern:
+  1. Before publishing, set the list with `allowedTrackSids: []` (or the
+     SIDs you already have).
+  2. Publish and read `pub.trackSid`.
+  3. Send the list again with the new SID.
+
+  The new track stays invisible until step 3. This fails closed, which is
+  exactly "the camera starts hidden", and granting it costs one more
+  permission message.
+- **A republished camera gets a new SID.** After the backstop below, for
+  example, the allow lists have to be rebuilt.
+- **Latency:** 10 grant/revoke cycles of carol's camera, on localhost.
+
+  | Event | p50 | p95 |
+  | ----- | --- | --- |
+  | grant → `TrackSubscribed` | 51 ms | 61 ms |
+  | grant → first decoded frame | 109 ms | 129 ms |
+  | revoke → video packets stop | 210 ms | 222 ms |
+  | revoke → `TrackUnsubscribed` | 245 ms | 251 ms |
+  | (for comparison: mic grant → audible) | 170 ms | |
+
+- **The first frame is always the 320 px layer.** The SFU starts on the
+  lowest simulcast layer and moves up to 960 px within about a second.
+
+### V2: for the night backstop, use `updateParticipant`, not `mutePublishedTrack`
+
+**(a) `mutePublishedTrack(room, identity, cameraSid, true)` is only a
+request.**
+
+- An honest client mutes the camera (`TrackMuted` locally, 0 video bytes
+  forwarded). It can call `pub.unmute()` straight away, and the viewer gets
+  video again.
+- A modified client that ignores the request keeps sending, and **the SFU
+  keeps forwarding**: the viewer received 178 kB of video in 2 s.
+- The API call returned `muted: true`, but 500 ms later `getParticipant`
+  showed the track as `muted: false`. The server only passes the request
+  on; the publisher's own mute state decides.
+
+**(b) `updateParticipant(room, identity, {permission: {...}})` with
+`canPublishSources: [MICROPHONE]` is enforced by the server.**
+
+| Check | Result |
+| ----- | ------ |
+| The camera is unpublished at once | API call 6 ms; viewer's `TrackUnpublished` at +6 ms; the server lists only the mic |
+| The client is told | `ParticipantPermissionsChanged`, then `LocalTrackUnpublished` at +7 ms; the SDK stops the camera |
+| The mic survives | Same SID, still flowing. The largest gap between audio packets was 61 ms, against 62 ms with nothing changing (stats polled every 10 ms), so no gap |
+| The honest SDK tries to republish the camera | Refused: `PublishTrackError: insufficient permissions` |
+| A modified client (SDK check bypassed) tries to republish | Refused by the server: the publish times out, the server still lists only the mic, and the viewer gets 0 video |
+| The server restores `[MICROPHONE, CAMERA]` | The client republishes (with a new SID); the viewer's first frame arrives 644 ms after the restore call |
+
+- **Pitfall: always send the whole permission.**
+  - `livekit-server-sdk` 2.20.2 builds `new ParticipantPermission(permission)`,
+    and the server replaces the participant's whole permission with it.
+    Fields left out become `false`.
+  - Sending only `{canPublishSources: [MICROPHONE]}` set `canPublish: false`
+    and `canSubscribe: false`. The server unpublished **the mic as well**,
+    and the player could no longer hear anyone.
+  - Always send `{canPublish: true, canSubscribe: true, canPublishData:
+    false, canPublishSources: [...]}`, plus `hidden` and any other fields,
+    matching the token.
+- **Signature:** `updateParticipant(room, identity, options)`, with
+  `options = {metadata?, permission?, name?, attributes?}`. The older
+  positional form `(room, identity, metadata, permission, name)` still
+  works.
+- **Not tested: reconnects.** A reconnect or token refresh brings back the
+  *token's* grant, which may include the camera at night. Either mint
+  tokens per phase, or re-apply the permission on `participant_joined`.
+
+### V3: load with 15 cameras, everyone seeing everyone
+
+`video-load.mjs` puts 15 participants in one room, spread over 3 headless
+Chromium instances, one browser context each.
+
+- **Each publishes:** the tone, and a fake camera at h540: 960×540 at about
+  20 fps, VP8 simulcast with the SDK's default 320 px and 640 px layers.
+  Measured upload: 1.05 Mbps per client.
+- **Each subscribes** to the other 14: 210 video and 210 audio
+  subscriptions, with `adaptiveStream` off.
+- **Measurement:** 60 s per phase, after 10 s to settle. "CPU" is the
+  container's cgroup CPU time divided by wall time, in M3 Max cores. The
+  network figures are the container's eth0.
+
+| Phase | LiveKit CPU | rx | tx | rx pkt/s | tx pkt/s | Video down per client |
+| ----- | ----------- | -- | -- | -------- | -------- | --------------------- |
+| Audio only (15 tones, nobody silent) | 0.49 cores | 2.0 Mbps | 26.7 Mbps | 817 | 10,562 | – |
+| **All high** (every tile at 960 px, the default with `adaptiveStream` off) | **1.01 cores** | 18.1 Mbps | **120.7 Mbps** | 3,094 | 21,768 | 5.8 Mbps |
+| **All low** (`setVideoQuality(LOW)`, 320 px) | **0.71 cores** | 15.4 Mbps | **57.1 Mbps** | 2,830 | 15,064 | 1.8 Mbps |
+| All low, dynacast on | 0.69 cores | 4.9 Mbps | 60.3 Mbps | 1,481 | 15,289 | 2.0 Mbps |
+
+- **The browsers weren't the bottleneck.** Every client decoded every
+  camera, at 253 to 269 frames/s (14 × about 19). No encoder reported a
+  quality limitation. Chromium used 3 to 7 cores in total.
+- **`docker stats` samples** agreed: 68-134 % in the high phase, 68-77 % in
+  the low phase.
+- **Cost of video alone** (each phase minus audio only):
+  - all high: +0.52 cores, +94 Mbps;
+  - all low: +0.22 cores, +30 Mbps.
+- **Dynacast** cut ingress by two thirds, because publishers pause the
+  layers nobody watches, but it didn't reduce CPU. CPU tracks outgoing
+  packets.
+- **The audio phase is a worst case:** 15 continuous tones, each about
+  100 kbps on the wire and never silent. Real speech has DTX (silence
+  suppression) and few people talking at once, so it costs a fraction of
+  this.
+- **Excluded:** the "all high" phase with dynacast on was unstable.
+  Chromium hit 9 cores and receivers were spread over all three layers. It
+  is in the log but not in the table.
+- **Caveat:** other agents' work was running on the same machine (load
+  average 11-28).
+
+**Does a t4g.small cope?**
+
+- A t4g.small has 2 Graviton2 vCPUs. It is burstable, with a **20 %
+  baseline per vCPU, so 0.4 vCPU sustained**.
+- Terraform sets no `credit_specification`, so it runs in *unlimited* mode.
+  Above the baseline it isn't throttled; it pays about USD 0.04 per
+  vCPU-hour of surplus instead.
+- An M3 Max core is roughly 2-3× a Graviton2 core, so the table scales the
+  measurements by 2-3×.
+
+| Scenario (15 players) | M3 cores | ≈ Graviton2 vCPUs | On a t4g.small (2 vCPUs) |
+| --------------------- | -------- | ----------------- | ------------------------ |
+| All low, with realistic speech (about 1/5 of the tone phase) | ~0.32 | 0.65-1.0 | Fits; 1.5-2.5× the baseline (surplus credits, cents per hour) |
+| All low, with worst-case audio | 0.71 | 1.4-2.1 | At or over the limit |
+| All high (every tile at 960 px) | 1.01 | 2.0-3.0 | **Doesn't fit** |
+
+- **A t4g.small copes only under two conditions,** and even then it has no
+  headroom for audio peaks or TURN relaying:
+  - The client defaults to the low layer for a grid of 15 small tiles
+    (`adaptiveStream: true` with small video elements, or
+    `setVideoQuality(LOW)`), and asks for the high layer only for one
+    enlarged tile.
+  - `dynacast` is on.
+- **Proposal:** `livekit_instance_type = "c7g.large"` when video ships.
+  - It has 2 Graviton3 vCPUs, isn't burstable, and is about 25-30 % faster
+    per core.
+  - It costs about USD 0.07/hour, against 0.018 for the t4g.small. The
+    instance only runs during games, so the difference is small.
+- **Keep the low-layer default either way:** "all high" needs about 2-2.5
+  Graviton3 vCPUs.
+- **Before committing:** confirm with one run on real EC2 (validation plan
+  item 5).
+
+**Bandwidth costs more than the instance.** Instance bandwidth (up to
+5 Gbps burst) is no problem, but AWS charges USD 0.09/GB for egress:
+
+| Scenario | Egress | Data per hour | Cost per hour |
+| -------- | ------ | ------------- | ------------- |
+| All high | 121 Mbps | 54 GB | ~USD 4.9 |
+| All low | ~30 Mbps of video, plus speech | ~15-20 GB | ~USD 1.5 |
+
+The low-layer default matters as much for cost as for CPU.
+
+### Video recommendation
+
+1. **Privacy: per-track allow lists.**
+   - Hearers get `{allowAll: false, allowedTrackSids: [micSid]}`.
+   - Viewers get the camera SID.
+   - Send the list before publishing, and again whenever a new SID
+     appears, so new tracks start hidden.
+2. **Night backstop: `updateParticipant`.**
+   - At night, everyone except storytellers gets the full permission with
+     `canPublishSources: [MICROPHONE]`. At dawn, it goes back to
+     `[MICROPHONE, CAMERA]`.
+   - It unpublishes cameras in under 10 ms, keeps the mic with no gap, and
+     refuses republishing, even from a modified client.
+   - `mutePublishedTrack` is not a backstop: a modified client keeps being
+     forwarded.
+3. **Client defaults:** the low layer for the grid, `dynacast: true`, and
+   the high layer only on demand.
+4. **Instance:** c7g.large when video ships. A t4g.small only covers a
+   low-layer grid, with nothing to spare.

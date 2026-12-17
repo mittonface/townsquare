@@ -2,6 +2,7 @@ import fc from "fast-check";
 import type { Actor, Command } from "../../../engine/index.ts";
 import { SYSTEM, as } from "../fixtures.ts";
 import { PLAYERS, type Weighted } from "./shared.ts";
+import * as cameras from "./cameras.ts";
 import * as chat from "./chat.ts";
 import * as conversations from "./conversations.ts";
 import * as endgame from "./endgame.ts";
@@ -45,6 +46,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...game.arbitraries,
   ...conversations.arbitraries,
   ...chat.arbitraries,
+  ...cameras.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */

@@ -221,6 +221,8 @@ function checkVoice(state: GameState, viewer: string, v: GameView) {
     expect(voice.identity).toBe(own?.id ?? null);
     expect(voice.canPublish).toBe(false);
     expect(voice.hearers).toEqual([]);
+    expect(voice.canPublishVideo).toBe(false);
+    expect(voice.viewers).toEqual([]);
   } else {
     expect(voice.identity).toBe(viewer);
     expect(voice.canPublish).toBe(true);
@@ -229,12 +231,66 @@ function checkVoice(state: GameState, viewer: string, v: GameView) {
   for (const id of voice.hearers) {
     expect(visible.has(id) || listenersHere.has(id), id).toBe(true);
   }
-  // other listener ids only ever in the allow list
+  checkVideo(state, viewer, voice, visible, listenersHere);
+  // other listener ids only ever in the allow lists
   const others = state.voiceListeners
     .map((e) => e.id)
     .filter((id) => id !== voice.identity);
-  const rest = [...stringsIn({ ...v, voice: { ...voice, hearers: [] } })];
+  const rest = [
+    ...stringsIn({ ...v, voice: { ...voice, hearers: [], viewers: [] } }),
+  ];
   for (const id of others) expect(rest, id).not.toContain(id);
+}
+
+/**
+ * Cameras (#129): by day anyone may watch anyone's camera, so the lists
+ * name only people the view lists, and listener ids. At night nobody sees
+ * or is seen, except people in the same private conversation with a
+ * storyteller in it (worked out here from the state, not from voice.ts).
+ * Switched-off cameras are published by nobody and seen by nobody.
+ */
+function checkVideo(
+  state: GameState,
+  viewer: string,
+  voice: NonNullable<GameView["voice"]>,
+  visible: Set<string>,
+  listenersHere: Set<string>,
+) {
+  const allListeners = new Set(state.voiceListeners.map((e) => e.id));
+  for (const id of voice.seeing) expect(visible.has(id), id).toBe(true);
+  for (const id of voice.viewers) {
+    expect(visible.has(id) || allListeners.has(id), id).toBe(true);
+  }
+  if (!voice.canPublishVideo) expect(voice.viewers).toEqual([]);
+  const { off, blocked } = state.public.cameras;
+  if (off) {
+    expect(voice.canPublishVideo).toBe(false);
+    expect(voice.seeing).toEqual([]);
+  }
+  if (blocked.includes(viewer)) expect(voice.canPublishVideo).toBe(false);
+  for (const id of blocked) expect(voice.seeing).not.toContain(id);
+  if (state.public.phase.time !== "night") return;
+  const here = locationOf(state, viewer);
+  const conversation =
+    here !== null && Object.hasOwn(state.conversations.byId, here)
+      ? state.conversations.byId[here]
+      : null;
+  const withST = conversation?.members.some(
+    (m) => state.members[m]?.kind === "storyteller",
+  );
+  if (!conversation || !withST) {
+    expect(voice.canPublishVideo, "camera at night").toBe(false);
+    expect(voice.seeing, "seeing at night").toEqual([]);
+    return;
+  }
+  for (const id of voice.seeing) {
+    expect(conversation.members, id).toContain(id);
+  }
+  for (const id of voice.viewers) {
+    expect(conversation.members.includes(id) || listenersHere.has(id), id).toBe(
+      true,
+    );
+  }
 }
 
 describe("views never leak", () => {
@@ -436,10 +492,14 @@ describe("views never leak", () => {
       room: 0,
       // a spectator in a room: hidden from players
       hiddenInRoom: 0,
+      // the storytellers' camera switches (#129); night video in a
+      // storyteller conversation is too rare here: tests/engine/video.test.ts
+      cameraBlocked: 0,
+      camerasOff: 0,
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
-      { numRuns: 300, seed: 1 },
+      { numRuns: 800, seed: 1 },
     );
     for (const steps of samples) {
       const state = run(steps);
@@ -453,6 +513,8 @@ describe("views never leak", () => {
       }
       if (talk.length && state.public.phase.time === "night") seen.night++;
       if (state.conversations.invites.length) seen.invite++;
+      if (state.public.cameras.blocked.length) seen.cameraBlocked++;
+      if (state.public.cameras.off) seen.camerasOff++;
       // invites into a conversation already going on (inviteToConversation)
       if (
         state.conversations.invites.some(
