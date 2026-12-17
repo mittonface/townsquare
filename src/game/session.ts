@@ -4,9 +4,9 @@
  *
  * The app provides one SwitchableGameClient to every component. Hosting or
  * joining makes a RemoteGameClient the active client; leaving switches back
- * to the offline grimoire (the LocalGameClient), which is kept, saved, the
- * whole time. main.js sets this up with `configureSession()`; components call
- * `useSession()`.
+ * to a placeholder (an empty game that refuses commands, shown behind the
+ * landing page). main.js sets this up with `configureSession()`; components
+ * call `useSession()`.
  *
  * Live games need an account (ADR 0002): the browser's session cookie goes
  * with the WebSocket upgrade, and the server joins us as that account, with
@@ -15,7 +15,6 @@
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import { type GameView } from "../../engine/index.ts";
 import type { GameClient } from "./client.ts";
-import { STORAGE_KEY, type StorageLike } from "./localClient.ts";
 import {
   RemoteGameClient,
   type RemoteGameClientOptions,
@@ -23,10 +22,16 @@ import {
 } from "./remoteClient.ts";
 import type { SwitchableGameClient } from "./switchableClient.ts";
 
+/** The part of the Storage API the session uses (localStorage, or a fake in tests). */
+export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Where the offline grimoire (removed) saved its game; dropped on load. */
+const OLD_GAME_KEY = "townsquare.game.v1";
+
 export type SessionRole = "storyteller" | "player" | "spectator";
 
 export interface SessionState {
-  /** "local": the offline grimoire. "remote": connected (or connecting) to a live game. */
+  /** "local": no live game (the landing page). "remote": connected (or connecting) to a live game. */
   mode: "local" | "remote";
   /** The session id while remote, else null. */
   sessionId: string | null;
@@ -63,7 +68,7 @@ export interface Session {
     as?: Exclude<SessionRole, "storyteller">,
   ): Promise<void>;
   /**
-   * Leave the live game and return to the local grimoire. `error` is kept
+   * Leave the live game and return to the landing page. `error` is kept
    * in the state (e.g. "signed_out" when the account signed out).
    */
   leave(error?: string): Promise<void>;
@@ -110,7 +115,7 @@ export interface LocationLike {
 export interface SessionOptions {
   /** The client provided to components. */
   game: SwitchableGameClient;
-  /** The offline grimoire to return to. */
+  /** What to show when no live game is open (a placeholder client). */
   local: GameClient;
   /**
    * The server's WebSocket base URL, e.g. "ws://localhost:8080/" (the page's
@@ -167,7 +172,7 @@ export function createSession(options: SessionOptions): Session {
   // a new live game always starts blank: the offline grimoire is gone from
   // the app, so a game saved by an older version is dropped, not carried over
   try {
-    storage?.removeItem(STORAGE_KEY);
+    storage?.removeItem(OLD_GAME_KEY);
   } catch {
     // nothing to clean up
   }
@@ -225,7 +230,7 @@ export function createSession(options: SessionOptions): Session {
     }
   }
 
-  /** Drop the remote client (if any) and show the local grimoire. */
+  /** Drop the remote client (if any) and show the placeholder. */
   function close(error: string | null) {
     stopWatching?.();
     stopWatching = null;

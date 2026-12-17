@@ -7,7 +7,7 @@ import {
   SESSION_ID_ALPHABET,
   SESSION_ID_LENGTH,
 } from "@/utils/sessionId";
-import Menu from "@/components/Menu.vue";
+import Landing from "@/components/Landing.vue";
 import { dialog } from "@/utils/dialog";
 
 describe("generateSessionId (#5)", () => {
@@ -56,10 +56,10 @@ describe("generateSessionId (#5)", () => {
     const prompt = vi
       .spyOn(dialog, "prompt")
       .mockImplementation(async (message, defaultValue) => defaultValue);
-    const { wrapper } = mountWithGame(Menu);
+    const { wrapper } = mountWithGame(Landing);
     signIn(); // hosting needs an account
-    // the live session (unconfigured in tests) rejects; that only shows a toast
-    await wrapper.vm.hostSession();
+    // the live session (unconfigured in tests) rejects; that only shows an error
+    await wrapper.vm.host();
     const offered = prompt.mock.calls[0][1];
     expect(offered).toMatch(/^[a-z2-9]{10}$/);
   });

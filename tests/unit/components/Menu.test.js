@@ -42,8 +42,17 @@ const localSession = () => ({
   error: null,
 });
 
+/** The menu only shows in a live game (the landing page is shown otherwise). */
+const hosting = () => ({
+  ...localSession(),
+  mode: "remote",
+  sessionId: "mygame",
+  role: "storyteller",
+  connected: true,
+});
+
 beforeEach(() => {
-  live.state = ref(localSession());
+  live.state = ref(hosting());
   live.host = vi.fn().mockResolvedValue(undefined);
   live.join = vi.fn().mockResolvedValue(undefined);
   live.leave = vi.fn().mockResolvedValue(undefined);
@@ -149,22 +158,6 @@ describe("Menu: grimoire tab", () => {
 });
 
 describe("Menu: players tab", () => {
-  it("adds a named seat", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue("Eve");
-    const { wrapper, client } = mountMenu();
-    await clickItem(wrapper, "players", "Add");
-    expect(pub(client).seats).toHaveLength(5);
-    const last = pub(client).seats.at(-1);
-    expect(pub(client).seatsById[last].label).toBe("Eve");
-  });
-
-  it("adds nothing when the name prompt is cancelled", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue(null);
-    const { wrapper, client } = mountMenu();
-    await clickItem(wrapper, "players", "Add");
-    expect(pub(client).seats).toHaveLength(4);
-  });
-
   it("adds and removes empty seats with the stepper, without names", async () => {
     const prompt = vi.spyOn(dialog, "prompt");
     const { wrapper, client } = mountMenu();
@@ -197,20 +190,22 @@ describe("Menu: players tab", () => {
     expect(dialogs.toasts).toEqual([]);
   });
 
-  it("adds an empty seat with no name prompt in a live game", async () => {
-    live.state = ref({
-      ...localSession(),
-      mode: "remote",
-      sessionId: "mygame",
-      role: "storyteller",
-      connected: true,
-    });
+  it("adds an empty seat with no name prompt on [A]", async () => {
     const prompt = vi.spyOn(dialog, "prompt");
-    const { wrapper, client } = mountMenu();
+    fakeAccountApi({ signedIn: ALICE });
+    const { wrapper: app, client } = mountWithGame(App, {
+      state: seatedGame(),
+      mount: {
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    signIn();
+    const wrapper = app.findComponent(Menu);
     wrapper.vm.tab = "players";
     await nextTick();
     expect(item(wrapper, "Add Named Seat")).toBeUndefined();
-    await wrapper.vm.addPlayer();
+    await app.find("#app").trigger("keyup", { key: "a" });
+    await new Promise((r) => setTimeout(r));
     expect(prompt).not.toHaveBeenCalled();
     expect(pub(client).seats).toHaveLength(5);
     expect(pub(client).seatsById.s5.label).toBe("");
@@ -318,178 +313,22 @@ describe("Menu: characters tab", () => {
   });
 });
 
-describe("Menu: accounts gate live games", () => {
-  it("asks a signed-out storyteller to sign in before hosting, then hosts", async () => {
-    const prompt = vi.spyOn(dialog, "prompt").mockResolvedValue("mygame");
-    live.shareUrl.mockReturnValue("https://x.test/#mygame");
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: vi.fn().mockResolvedValue(undefined) },
-    });
-    const { wrapper, account } = mountMenu({ signedIn: false });
-    const hosting = wrapper.vm.hostSession();
-    await nextTick();
-    expect(account.signInReason).toBe("host");
-    expect(prompt).not.toHaveBeenCalled();
-    await account.login({ email: ALICE.email, password: "a long password" });
-    await hosting;
-    expect(live.host).toHaveBeenCalledWith("mygame");
-  });
-
-  it("doesn't host or join when the sign-in form is closed", async () => {
-    const prompt = vi.spyOn(dialog, "prompt").mockResolvedValue("mygame");
-    const { wrapper, account } = mountMenu({ signedIn: false });
-    const hosting = wrapper.vm.hostSession();
-    await nextTick();
-    account.cancelSignIn();
-    await hosting;
-    const joining = wrapper.vm.joinSession();
-    await nextTick();
-    expect(account.signInReason).toBe("join");
-    account.cancelSignIn();
-    await joining;
-    expect(prompt).not.toHaveBeenCalled();
-    expect(live.host).not.toHaveBeenCalled();
-    expect(live.join).not.toHaveBeenCalled();
-  });
-
-  it("asks a signed-out player to sign in before joining, then joins", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue("abc");
-    const { wrapper, account } = mountMenu({ signedIn: false });
-    const joining = wrapper.vm.joinSession();
-    await nextTick();
-    expect(account.signInReason).toBe("join");
-    await account.register({
-      email: "pat@example.com",
-      password: "a long password",
-      displayName: "Pat",
-    });
-    await joining;
-    expect(live.join).toHaveBeenCalledWith("abc");
-  });
-
-  it("says live games are unavailable on a server without accounts", async () => {
-    const prompt = vi.spyOn(dialog, "prompt");
-    const { wrapper, account } = mountMenu({ signedIn: false });
-    account.available = false;
-    wrapper.vm.tab = "session";
-    await nextTick();
-    expect(wrapper.text()).toContain("Live games are unavailable");
-    expect(item(wrapper, "Host (Storyteller)")).toBeUndefined();
-    await wrapper.vm.hostSession();
-    expect(prompt).not.toHaveBeenCalled();
-    expect(dialogs.toasts.map((t) => t.message)).toContain(
-      "Live games are unavailable: this server has no accounts.",
-    );
-  });
-
-  it("says live games are offline while the server is down", async () => {
-    const prompt = vi.spyOn(dialog, "prompt");
-    const { wrapper, account } = mountMenu({ signedIn: false });
-    fakeAccountApi({ offline: true });
-    await account.load();
-    wrapper.vm.tab = "session";
-    await nextTick();
-    expect(wrapper.text()).toContain("Live games are offline right now");
-    expect(item(wrapper, "Host (Storyteller)")).toBeUndefined();
-    expect(await wrapper.vm.signInFor("host")).toBe(false);
-    expect(prompt).not.toHaveBeenCalled();
-    expect(dialogs.toasts.map((t) => t.message)).toContain(
-      "Live games are offline right now. Try again in a little while.",
-    );
-  });
-
-  it("shows who is signed in, and signs out", async () => {
+describe("Menu: the account", () => {
+  it("shows who is signed in; signing out leaves the game with signed_out", async () => {
     const { wrapper, account } = mountMenu();
     wrapper.vm.tab = "session";
     await nextTick();
     expect(item(wrapper, "Signed in as").text()).toContain("Alice");
     await clickItem(wrapper, "session", "Sign Out");
     expect(account.signedIn).toBe(false);
-    expect(dialogs.toasts.map((t) => t.message)).toContain("Signed out");
-    expect(item(wrapper, "Sign In / Register")).toBeTruthy();
-  });
-
-  it("signing out of a live game leaves it with signed_out", async () => {
-    live.state = ref({ ...localSession(), mode: "remote", sessionId: "abc" });
-    const { wrapper } = mountMenu();
-    await clickItem(wrapper, "session", "Sign Out");
     expect(live.leave).toHaveBeenCalledWith("signed_out");
   });
 });
 
 describe("Menu: session tab", () => {
-  it("hosts a session through useSession and copies the link", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue("mygame");
-    live.shareUrl.mockReturnValue("https://x.test/#mygame");
-    const write = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: write },
-    });
-    const { wrapper } = mountMenu();
-    await wrapper.vm.hostSession();
-    expect(live.host).toHaveBeenCalledWith("mygame");
-    expect(write).toHaveBeenCalledWith("https://x.test/#mygame");
-  });
-
-  it("does nothing when the host prompt is cancelled", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue(null);
-    const { wrapper } = mountMenu();
-    await wrapper.vm.hostSession();
-    expect(live.host).not.toHaveBeenCalled();
-  });
-
-  it("shows the contract's rejection when hosting fails", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue("mygame");
-    live.host.mockRejectedValue(new Error("not implemented"));
-    const { wrapper } = mountMenu();
-    await wrapper.vm.hostSession();
-    expect(dialogs.toasts.map((t) => t.message)).toContain("not implemented");
-  });
-
-  it("joins the session typed into the prompt and shows the town square", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue("MyGame");
-    const { wrapper, ui } = mountMenu();
-    await wrapper.vm.joinSession();
-    expect(live.join).toHaveBeenCalledWith("MyGame");
-    expect(ui.isPublic).toBe(false);
-  });
-
-  it("accepts a full session link and uses the part after #", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue(
-      "https://clocktower.live/#abc123",
-    );
-    const { wrapper } = mountMenu();
-    await wrapper.vm.joinSession();
-    expect(live.join).toHaveBeenCalledWith("abc123");
-  });
-
-  it("does nothing when the join prompt is cancelled (#10)", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue(null);
-    const { wrapper } = mountMenu();
-    await expect(wrapper.vm.joinSession()).resolves.toBeUndefined();
-    expect(live.join).not.toHaveBeenCalled();
-  });
-
-  it("shows a toast when joining is rejected", async () => {
-    vi.spyOn(dialog, "prompt").mockResolvedValue("abc");
-    live.join.mockRejectedValue(new Error("no such session"));
-    const { wrapper } = mountMenu();
-    await wrapper.vm.joinSession();
-    expect(dialogs.toasts.map((t) => t.message)).toContain("no such session");
-  });
-
   describe("while hosting", () => {
     beforeEach(() => {
-      live.state = ref({
-        ...localSession(),
-        mode: "remote",
-        sessionId: "mygame",
-        role: "storyteller",
-        connected: true,
-        ping: 42,
-      });
+      live.state = ref({ ...hosting(), ping: 42 });
     });
 
     it("renders the session id, ping and other players", async () => {
@@ -550,14 +389,6 @@ describe("Menu: session tab", () => {
       const { wrapper } = mountMenu();
       await clickItem(wrapper, "session", "Leave Session");
       expect(live.leave).not.toHaveBeenCalled();
-    });
-
-    it("joining while in a session offers to leave", async () => {
-      const confirm = vi.spyOn(dialog, "confirm").mockResolvedValue(true);
-      const { wrapper } = mountMenu();
-      await wrapper.vm.joinSession();
-      expect(confirm).toHaveBeenCalled();
-      expect(live.leave).toHaveBeenCalled();
     });
 
     it("toggles the secret vote and voting twice", async () => {
@@ -690,12 +521,7 @@ describe("Menu: help tab", () => {
 });
 
 describe("Menu: ending a game", () => {
-  const liveGame = () => {
-    live.state = ref({ ...localSession(), mode: "live", sessionId: "abc" });
-  };
-
   it("ends the game for the side picked, after a confirmation", async () => {
-    liveGame();
     const { wrapper, client } = mountMenu();
     const confirm = vi.spyOn(dialog, "confirm").mockResolvedValue(true);
     await clickItem(wrapper, "session", "End Game: Evil Wins");
@@ -706,7 +532,6 @@ describe("Menu: ending a game", () => {
   });
 
   it("does nothing when the confirmation is declined", async () => {
-    liveGame();
     const { wrapper, client } = mountMenu();
     vi.spyOn(dialog, "confirm").mockResolvedValue(false);
     await clickItem(wrapper, "session", "End Game: Good Wins");
@@ -714,7 +539,6 @@ describe("Menu: ending a game", () => {
   });
 
   it("starts a new game after the result, clearing it", async () => {
-    liveGame();
     const { wrapper, client } = mountMenu();
     vi.spyOn(dialog, "confirm").mockResolvedValue(true);
     await clickItem(wrapper, "session", "End Game: Good Wins");
@@ -723,55 +547,11 @@ describe("Menu: ending a game", () => {
     expect(item(wrapper, "End Game: Good Wins")).toBeTruthy();
   });
 
-  it("is offered in the session tab only while live", async () => {
-    liveGame();
+  it("is offered in the session tab, not the grimoire tab", async () => {
     const { wrapper } = mountMenu();
     wrapper.vm.tab = "grimoire";
     await nextTick();
     expect(item(wrapper, "End Game")).toBeUndefined();
-  });
-});
-
-describe("Menu: ending a game in the offline grimoire", () => {
-  it("is offered in the grimoire tab, not the live session tab", async () => {
-    const { wrapper } = mountMenu();
-    wrapper.vm.tab = "grimoire";
-    await nextTick();
-    expect(item(wrapper, "End Game: Good Wins")).toBeTruthy();
-    expect(item(wrapper, "End Game: Evil Wins")).toBeTruthy();
-    expect(item(wrapper, "New Game")).toBeUndefined();
-    wrapper.vm.tab = "session";
-    await nextTick();
-    expect(item(wrapper, "End Game")).toBeUndefined();
-  });
-
-  it("ends the game for the side picked, after a confirmation", async () => {
-    const { wrapper, client } = mountMenu();
-    const confirm = vi.spyOn(dialog, "confirm").mockResolvedValue(true);
-    await clickItem(wrapper, "grimoire", "End Game: Evil Wins");
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Evil"));
-    expect(confirm).toHaveBeenCalledWith(
-      expect.not.stringContaining("recorded"),
-    );
-    expect(pub(client).result).toEqual({ winner: "evil" });
-    expect(item(wrapper, "End Game: Good Wins")).toBeUndefined();
-    expect(item(wrapper, "New Game")).toBeTruthy();
-  });
-
-  it("does nothing when the confirmation is declined", async () => {
-    const { wrapper, client } = mountMenu();
-    vi.spyOn(dialog, "confirm").mockResolvedValue(false);
-    await clickItem(wrapper, "grimoire", "End Game: Good Wins");
-    expect(pub(client).result).toBeNull();
-  });
-
-  it("starts a new game after the result, clearing it", async () => {
-    const { wrapper, client } = mountMenu();
-    vi.spyOn(dialog, "confirm").mockResolvedValue(true);
-    await clickItem(wrapper, "grimoire", "End Game: Good Wins");
-    await clickItem(wrapper, "grimoire", "New Game");
-    expect(pub(client).result).toBeNull();
-    expect(item(wrapper, "End Game: Good Wins")).toBeTruthy();
   });
 
   it("shows the result in the town info, and clears it for a new game", async () => {
@@ -784,10 +564,10 @@ describe("Menu: ending a game in the offline grimoire", () => {
     });
     expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
     const menu = wrapper.findComponent(Menu);
-    await clickItem(menu, "grimoire", "End Game: Evil Wins");
+    await clickItem(menu, "session", "End Game: Evil Wins");
     const result = wrapper.find('[data-test="game-result"]');
     expect(result.text()).toContain("Evil wins");
-    await clickItem(menu, "grimoire", "New Game");
+    await clickItem(menu, "session", "New Game");
     expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
   });
 });
