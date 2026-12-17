@@ -157,7 +157,8 @@ describe("voice: who hears whom", () => {
   });
 
   it("a join request grants nothing; approval does", () => {
-    let [s, c] = whisper(seatedGame());
+    const [first, c] = whisper(seatedGame());
+    let s = first;
     s = must(s, as("p3"), { type: "requestToJoin", conversation: c });
     expect(voice(s, "p1").hearers).not.toContain("p3");
     expect(voice(s, "p3").hearing).toEqual([]);
@@ -171,7 +172,8 @@ describe("voice: who hears whom", () => {
   });
 
   it("a spectator who enters a conversation is allowed by its speakers and leaves the square's lists", () => {
-    let [s, c] = whisper(seatedGame());
+    const [first, c] = whisper(seatedGame());
+    let s = first;
     s = must(s, as("spec"), { type: "enterConversation", conversation: c });
     expect(voice(s, "p1").hearers).toEqual(["listener:1", "p2", "st"]);
     expect(voice(s, "spec").hearing).toEqual(["p1", "p2", "st"]);
