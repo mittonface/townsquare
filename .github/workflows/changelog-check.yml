@@ -28,15 +28,24 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
+          # Dependency bumps (.github/dependabot.yml): one that changes
+          # something visible gets its entry in a pull request of our own
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            echo "Opened by Dependabot: skipped."
+            exit 0
+          fi
           if echo "$LABELS" | jq -e 'index("no changelog")' >/dev/null; then
             echo "Labelled 'no changelog': skipped."
             exit 0
           fi
           files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
             --jq '.[] | select(.status != "removed") | .filename')
-          if echo "$files" | grep -E '^(CHANGELOG\.md|changes/[^/]+\.md)$' \
-              | grep -qv '^changes/README\.md$'; then
+          # no grep -q at the end: it can exit before the first grep has
+          # written everything, and pipefail then fails the test (SC2337)
+          if grep -E '^(CHANGELOG\.md|changes/[^/]+\.md)$' <<<"$files" \
+              | grep -v '^changes/README\.md$' >/dev/null; then
             echo "Changelog entry found."
             exit 0
           fi
