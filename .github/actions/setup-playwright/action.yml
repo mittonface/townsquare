@@ -1,0 +1,28 @@
+name: Set up Playwright Chromium
+description: >-
+  Installs Chromium for Playwright, caching the browser download
+  (~/.cache/ms-playwright) keyed on the locked @playwright/test version. On a
+  cache hit only the system libraries are installed.
+runs:
+  using: composite
+  steps:
+    - name: Playwright version
+      id: version
+      shell: bash
+      run: |
+        v=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+        echo "version=$v" >> "$GITHUB_OUTPUT"
+    - name: Cache browsers
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.version.outputs.version }}
+    - name: Download Chromium and system libraries
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx playwright install --with-deps chromium
+    - name: System libraries only
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: npx playwright install-deps chromium

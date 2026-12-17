@@ -100,7 +100,7 @@ jobs:
           path: src/assets/icons
           key: icons-${{ hashFiles('assets.lock.json') }}
       - run: npm run fetch-assets
-      - run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/setup-playwright
       # a LiveKit dev server for tests/e2e/voice.spec.js: the release binary
       # from GitHub (not the Docker image: pulls fail here). The sha256 is the
       # one in the v1.14.1 release's own checksums.txt
