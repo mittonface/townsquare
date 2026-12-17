@@ -52,6 +52,12 @@ env:
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
 
+# bash -eo pipefail: with no shell given, `cmd | tee log` ends with tee's
+# exit code and a failing cmd passes
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # "Run workflow" picks the default branch (develop), where every job below
   # is skipped: fail loudly instead of silently doing nothing.
@@ -333,11 +339,11 @@ jobs:
           fi
           terraform plan -input=false -no-color -lock-timeout=10m "${targets[@]}" -out=release.tfplan \
             | tee "$RUNNER_TEMP/release-plan.log"
-          # in-place updates only
-          if terraform show -json release.tfplan | jq -e '
+          # in-place updates only (and refuse a plan that can't be read)
+          if ! terraform show -json release.tfplan | jq -e '
               [.resource_changes[]? | select(any(.change.actions[]; . == "create" or . == "delete"))]
-              | length > 0' >/dev/null; then
-            echo "::error::Refusing the release plan: it would create or delete resources."
+              | length == 0' >/dev/null; then
+            echo "::error::Refusing the release plan: it would create or delete resources (or could not be read)."
             exit 1
           fi
           terraform apply -input=false -no-color -lock-timeout=10m release.tfplan
@@ -375,7 +381,7 @@ jobs:
             echo '<details><summary>Full plan</summary>'
             echo
             echo '```'
-            sed -n '/^Terraform will perform\|^Terraform used the selected\|^No changes\./,$p' "$RUNNER_TEMP/plan.log" | head -c 60000
+            sed -n '/^Terraform will perform\|^Terraform used the selected\|^No changes\./,$p' "$RUNNER_TEMP/plan.log" | head -c 60000 || true # SIGPIPE on a long plan
             echo '```'
             echo
             echo '</details>'
