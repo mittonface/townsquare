@@ -128,6 +128,11 @@ export interface VoiceState {
   status: VoiceStatus;
   /** Our microphone is muted (or we haven't one yet). */
   muted: boolean;
+  /**
+   * We silenced everyone else, for us only (deafened). Kept across leaving
+   * and rejoining within the session. Nothing others hear changes.
+   */
+  deafened: boolean;
   /** We may speak (from view.voice); false for spectators. */
   canPublish: boolean;
   /**
@@ -146,6 +151,7 @@ export interface VoiceState {
 const OFF: VoiceState = Object.freeze({
   status: "off",
   muted: true,
+  deafened: false,
   canPublish: false,
   speaking: [],
   error: null,
@@ -182,6 +188,10 @@ export class VoiceClient {
   #useMic = false;
   /** They muted themselves (kept across rejoins). */
   #wantMuted = false;
+  /** Deafened: remote audio is silenced locally (kept across rejoins). */
+  #deafened = false;
+  /** Deafening muted a live microphone, which undeafening unmutes again. */
+  #mutedByDeafen = false;
   readonly #audio = new Set<HTMLMediaElement>();
 
   constructor(deps: VoiceDeps) {
@@ -226,7 +236,9 @@ export class VoiceClient {
     this.#rejoins = 0;
     this.#role = this.#voice.canPublish;
     this.#useMic = this.#voice.canPublish;
-    this.#wantMuted = false;
+    // deafened people start with the microphone muted too
+    this.#wantMuted = this.#deafened;
+    this.#mutedByDeafen = this.#deafened;
     this.#set({ error: null });
     await this.#join();
   }
@@ -241,7 +253,11 @@ export class VoiceClient {
     this.#role = null;
     this.#lastIdentity = null;
     this.#joining = false;
-    this.#state.value = { ...OFF, error: this.#state.value.error };
+    this.#state.value = {
+      ...OFF,
+      deafened: this.#deafened,
+      error: this.#state.value.error,
+    };
   }
 
   /** Mute or unmute; unmuting the first time asks for the microphone. */
@@ -249,6 +265,7 @@ export class VoiceClient {
     const room = this.#room;
     if (!room || !this.#joinedAs?.canPublish) return;
     this.#wantMuted = muted;
+    this.#mutedByDeafen = false;
     if (muted) {
       await this.#mic?.mute();
       this.#set({ muted: true });
@@ -262,6 +279,30 @@ export class VoiceClient {
     }
     await this.#mic?.unmute();
     this.#set({ muted: false, error: null });
+  }
+
+  /**
+   * Silence everyone else for us only (deafen), or hear them again. Never
+   * changes what others hear. Deafening also mutes the microphone, which
+   * can then be unmuted on its own; undeafening unmutes it again unless
+   * the person has chosen since.
+   */
+  async setDeafened(deafened: boolean): Promise<void> {
+    if (deafened === this.#deafened) return;
+    this.#deafened = deafened;
+    this.#applyDeafened();
+    this.#set({ deafened });
+    const speaker = this.#joinedAs?.canPublish ?? this.#voice?.canPublish;
+    if (!speaker) return;
+    if (deafened) {
+      this.#mutedByDeafen = !this.#wantMuted;
+      this.#wantMuted = true;
+      if (this.#room) await this.#mic?.mute();
+      this.#set({ muted: true });
+    } else if (this.#mutedByDeafen) {
+      this.#mutedByDeafen = false;
+      await this.setMuted(false);
+    }
   }
 
   /** Stop everything; the client can't be used afterwards. */
@@ -419,6 +460,10 @@ export class VoiceClient {
     return !!this.#voice?.hearing.includes(identity);
   }
 
+  #applyDeafened() {
+    for (const element of this.#audio) element.muted = this.#deafened;
+  }
+
   #filterSpeaking() {
     const me = this.#joinedAs?.identity;
     const speaking = this.#state.value.speaking.filter(
@@ -455,6 +500,7 @@ export class VoiceClient {
           return;
         }
         const element = track.attach();
+        element.muted = this.#deafened;
         this.#audio.add(element);
         (this.#deps.audioContainer?.() ?? document.body).appendChild(element);
       },

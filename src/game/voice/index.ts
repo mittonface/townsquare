@@ -60,6 +60,8 @@ export interface Voice {
   join(): Promise<void>;
   leave(): void;
   setMuted(muted: boolean): Promise<void>;
+  /** Silence everyone else for you only (and mute your mic), or undo it. */
+  setDeafened(deafened: boolean): Promise<void>;
 }
 
 /**
@@ -102,6 +104,7 @@ export function createVoice(
     join: () => client.join(),
     leave: () => client.leave(),
     setMuted: (muted) => client.setMuted(muted),
+    setDeafened: (deafened) => client.setDeafened(deafened),
     stop() {
       stopView();
       stopSession();
@@ -122,6 +125,7 @@ export function configureVoice(game: GameClient, session: Session): Voice {
 const OFF_STATE = computed<VoiceState>(() => ({
   status: "off",
   muted: true,
+  deafened: false,
   canPublish: false,
   speaking: [],
   error: null,
@@ -134,6 +138,7 @@ const appVoice: Voice = {
   join: () => current.value?.join() ?? Promise.resolve(),
   leave: () => current.value?.leave(),
   setMuted: (muted) => current.value?.setMuted(muted) ?? Promise.resolve(),
+  setDeafened: (d) => current.value?.setDeafened(d) ?? Promise.resolve(),
 };
 
 /** The app's voice chat. Safe anywhere; off until `configureVoice()`. */

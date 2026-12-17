@@ -22,22 +22,8 @@
     </button>
 
     <template v-else>
-      <button
-        v-if="state.canPublish"
-        type="button"
-        class="voice-button"
-        data-test="voice-mute"
-        :aria-pressed="state.muted"
-        :title="state.muted ? 'Unmute' : 'Mute'"
-        :disabled="status !== 'on'"
-        @click="setMuted(!state.muted)"
-      >
-        <font-awesome-icon
-          :icon="state.muted ? 'microphone-slash' : 'microphone'"
-        />
-      </button>
       <span
-        v-else
+        v-if="!state.canPublish"
         class="voice-button listening"
         title="Listening (spectators can't speak)"
       >
@@ -139,9 +125,6 @@ export default {
     leave() {
       this.voice.leave();
     },
-    setMuted(muted) {
-      return this.voice.setMuted(muted);
-    },
   },
 };
 </script>
@@ -186,10 +169,6 @@ export default {
   &.listening {
     cursor: default;
   }
-}
-
-.on:not(.muted) .voice-button[data-test="voice-mute"] {
-  background: rgba(31, 101, 255, 0.7);
 }
 
 .voice-place {
