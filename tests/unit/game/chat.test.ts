@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { reactive } from "vue";
 import { view } from "../../../engine/index.ts";
-import { LocalGameClient } from "../../helpers/localClient.ts";
 import {
   canPostIn,
   chatThreads,
   messageTo,
-  neighbourDmsBySeatedPlayer,
   neighbourTargets,
-  useChat,
+  chatPanelThreads,
   lastReadKey,
+  markThreadRead,
   type LastRead,
 } from "@/game/chat";
 import { as, must, seatedGame } from "../../helpers/game.ts";
@@ -54,11 +53,6 @@ describe("chat helpers", () => {
     const v = view(seatedGame(), "p1");
     expect(neighbourTargets(v)).toEqual(["p2"]);
     expect(neighbourTargets(v, "p2")).toEqual(["p1", "p3"]);
-    expect(neighbourDmsBySeatedPlayer(v)).toEqual({
-      p1: ["p2"],
-      p2: ["p1", "p3"],
-      p3: ["p2"],
-    });
     expect(neighbourTargets(view(seatedGame(), "st"))).toEqual([]);
   });
 
@@ -87,66 +81,47 @@ describe("chat helpers", () => {
   });
 });
 
-describe("useChat", () => {
-  it("tracks unread messages and sends through the engine", async () => {
-    const client = new LocalGameClient({
-      storage: null,
-      state: chatted(),
-      me: "p1",
-    });
-    const chat = useChat(client);
-    expect(chat.threads.value.map((t) => [t.id, t.unread])).toEqual([
+// the panel's one thread model (#169): chatPanelThreads, with last-read
+// positions kept in the UI store by markThreadRead
+describe("unread messages", () => {
+  it("counts others' messages after the last read, never your own", () => {
+    const lastRead: LastRead = {};
+    const v = view(chatted(), "p1");
+    const unread = () =>
+      chatPanelThreads(v, lastRead)
+        .filter((t) => t.messages.length)
+        .map((t) => [t.id, t.unread]);
+    expect(unread()).toEqual([
       ["public", 1],
       ["dm:p1:p2", 1],
     ]);
-    expect(chat.unreadTotal.value).toBe(2);
-    chat.markRead("public");
-    expect(chat.unreadTotal.value).toBe(1);
-
-    expect(await chat.send("neighbour", "back", "p2")).toEqual({ ok: true });
-    // your own messages are never unread
-    expect(chat.threads.value[1]).toMatchObject({ unread: 1, canPost: true });
-    expect(
-      await chat.sendTo({ channel: "storyteller", players: [] }, "hi"),
-    ).toEqual({ ok: true });
-    expect(chat.threads.value.map((t) => t.id)).toContain("st:p1");
-
-    const refused = await chat.send("spectators", "let me in");
-    expect(refused.ok).toBe(false);
-    expect(chat.neighbours.value).toEqual(["p2"]);
-    client.dispose();
+    markThreadRead(v, lastRead, "public");
+    expect(unread()).toEqual([
+      ["public", 0],
+      ["dm:p1:p2", 1],
+    ]);
+    // a thread the viewer can't read changes nothing
+    markThreadRead(v, lastRead, "spectators");
+    expect(Object.keys(lastRead)).toEqual([lastReadKey(1, "public")]);
   });
 
-  it("keeps last-read positions per game, so a new game's messages are unread", async () => {
+  it("keeps last-read positions per game, so a new game's messages are unread", () => {
     let s = seatedGame();
     for (const text of ["1", "2", "3"]) {
       s = must(s, as("p2"), { type: "sendMessage", channel: "public", text });
     }
-    const st = new LocalGameClient({ storage: null, state: s, me: "st" });
     const lastRead: LastRead = reactive({});
-    const chat = useChat(st, lastRead);
-    chat.markRead("public");
-    expect(chat.unreadTotal.value).toBe(0);
+    markThreadRead(view(s, "st"), lastRead, "public");
     expect(lastRead).toEqual({ [lastReadKey(1, "public")]: 3 });
-
     // the next game: public starts again at n = 1
-    expect((await st.send({ type: "resetGame" })).ok).toBe(true);
-    expect(st.view.value.gameNumber).toBe(2);
-    expect(await chat.send("public", "new game")).toEqual({ ok: true });
-    const other = useChat(
-      new LocalGameClient({
-        storage: null,
-        state: must(must(s, as("st"), { type: "resetGame" }), as("p2"), {
-          type: "sendMessage",
-          channel: "public",
-          text: "hi",
-        }),
-        me: "st",
-      }),
-      lastRead,
-    );
+    s = must(s, as("st"), { type: "resetGame" });
+    s = must(s, as("p2"), {
+      type: "sendMessage",
+      channel: "public",
+      text: "hi",
+    });
+    const next = chatPanelThreads(view(s, "st"), lastRead);
     // game 1's position (3) doesn't hide game 2's first message
-    expect(other.unreadTotal.value).toBe(1);
-    st.dispose();
+    expect(next.find((t) => t.id === "public")?.unread).toBe(1);
   });
 });

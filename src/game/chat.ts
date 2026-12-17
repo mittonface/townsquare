@@ -8,7 +8,6 @@
  * Message text is plain text: render it with `{{ }}` or `textContent`, never
  * `v-html`.
  */
-import { computed, reactive, type ComputedRef } from "vue";
 import {
   chatNeighbours,
   neighbourThreadId,
@@ -22,7 +21,6 @@ import type {
   GameView,
   MemberId,
 } from "../../engine/index.ts";
-import type { GameClient, SendResult } from "./client.ts";
 
 export {
   MAX_CHAT_TEXT,
@@ -66,21 +64,6 @@ export const neighbourTargets = (
   view: GameView,
   member: MemberId | null = view.me?.id ?? null,
 ): MemberId[] => (member ? chatNeighbours(view.public, member) : []);
-
-/**
- * For every seated player, the neighbours they may message now. For a
- * storyteller's overview; seats are public, so any viewer can ask.
- */
-export function neighbourDmsBySeatedPlayer(
-  view: GameView,
-): Record<MemberId, MemberId[]> {
-  const out: Record<MemberId, MemberId[]> = {};
-  for (const seat of view.public.seats) {
-    const occupant = view.public.seatsById[seat]?.occupant;
-    if (occupant) out[occupant] = chatNeighbours(view.public, occupant);
-  }
-  return out;
-}
 
 /** Who a thread is with, from the viewer's side (see ChatThreadSummary.with). */
 export function threadWith(view: GameView, thread: ChatThread): MemberId[] {
@@ -261,75 +244,16 @@ export function chatPanelThreads(
     }));
 }
 
-export interface Chat {
-  /** The viewer's threads, in panel order, with unread counts. */
-  threads: ComputedRef<ChatThreadSummary[]>;
-  /** Unread messages across every thread. */
-  unreadTotal: ComputedRef<number>;
-  /** The players the viewer may message as a neighbour now. */
-  neighbours: ComputedRef<MemberId[]>;
-  /** For every seated player, the neighbours they may message now. */
-  neighbourDms: ComputedRef<Record<MemberId, MemberId[]>>;
-  /** Mark a thread read up to its newest message. */
-  markRead(thread: ChatThreadId): void;
-  /** Send to a channel; `to` as the engine's sendMessage. Never throws. */
-  send(channel: ChatChannel, text: string, to?: MemberId): Promise<SendResult>;
-  /**
-   * Send to a neighbour or storyteller thread that doesn't exist yet, or any
-   * thread: the recipient is worked out from the thread.
-   */
-  sendTo(
-    thread: Pick<ChatThread, "channel" | "players">,
-    text: string,
-  ): Promise<SendResult>;
-}
-
 /**
- * Chat for a component: reactive over `client.view`. Last-read positions are
- * kept in memory, per game and thread; pass `lastRead` to keep them
- * elsewhere, e.g. a Pinia store.
+ * Mark `thread` read up to its newest message, in `lastRead` (the UI
+ * store's, so it survives the panel closing).
  */
-export function useChat(
-  client: GameClient,
-  lastRead: LastRead = reactive({}),
-): Chat {
-  const view = computed(() => client.view.value);
-  const threads = computed(() =>
-    chatThreads(view.value).map((thread) => ({
-      id: thread.id,
-      channel: thread.channel,
-      with: threadWith(view.value, thread),
-      messages: thread.messages,
-      unread: unreadCount(
-        thread,
-        view.value.me?.id ?? null,
-        lastRead[lastReadKey(view.value.gameNumber, thread.id)] ?? 0,
-      ),
-      canPost: canPostIn(view.value, thread),
-    })),
-  );
-  return {
-    threads,
-    unreadTotal: computed(() =>
-      threads.value.reduce((sum, t) => sum + t.unread, 0),
-    ),
-    neighbours: computed(() => neighbourTargets(view.value)),
-    neighbourDms: computed(() => neighbourDmsBySeatedPlayer(view.value)),
-    markRead(id) {
-      const thread = view.value.chat?.[id];
-      if (!thread) return;
-      lastRead[lastReadKey(view.value.gameNumber, id)] = thread.next - 1;
-    },
-    send(channel, text, to) {
-      return client.send({
-        type: "sendMessage",
-        channel,
-        ...(to === undefined ? {} : { to }),
-        text,
-      });
-    },
-    sendTo(thread, text) {
-      return client.send(messageTo(view.value, thread, text));
-    },
-  };
+export function markThreadRead(
+  view: GameView,
+  lastRead: LastRead,
+  thread: ChatThreadId,
+): void {
+  const found = view.chat?.[thread];
+  if (!found) return;
+  lastRead[lastReadKey(view.gameNumber, thread)] = found.next - 1;
 }
