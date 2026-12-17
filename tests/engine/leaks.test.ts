@@ -157,13 +157,14 @@ function checkVoice(state: GameState, viewer: string, v: GameView) {
     v.members.filter((m) => m.kind !== "spectator").map((m) => m.id),
   );
   const here = locationOf(state, viewer);
+  const own = state.voiceListeners.find((e) => e.member === viewer);
   const listenersHere = new Set(
-    Object.entries(state.voiceListeners)
-      .filter(([m]) => m !== viewer && locationOf(state, m) === here)
-      .map(([, id]) => id),
+    state.voiceListeners
+      .filter((e) => e.at === here && e.member !== viewer)
+      .map((e) => e.id),
   );
   if (member.kind === "spectator") {
-    expect(voice.identity).toBe(state.voiceListeners[viewer]);
+    expect(voice.identity).toBe(own?.id ?? null);
     expect(voice.canPublish).toBe(false);
     expect(voice.hearers).toEqual([]);
   } else {
@@ -175,9 +176,9 @@ function checkVoice(state: GameState, viewer: string, v: GameView) {
     expect(visible.has(id) || listenersHere.has(id), id).toBe(true);
   }
   // other listener ids only ever in the allow list
-  const others = Object.values(state.voiceListeners).filter(
-    (id) => id !== voice.identity,
-  );
+  const others = state.voiceListeners
+    .map((e) => e.id)
+    .filter((id) => id !== voice.identity);
   const rest = [...stringsIn({ ...v, voice: { ...voice, hearers: [] } })];
   for (const id of others) expect(rest, id).not.toContain(id);
 }

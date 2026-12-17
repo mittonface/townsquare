@@ -11,44 +11,75 @@
  * Identities in the room:
  * - storytellers and players: their member id, which every view already
  *   holds;
- * - spectators: an opaque listener id (`listener:<n>`) that names nobody.
- *   Speakers must allow it for spectators to listen, so a player's client
- *   can see that an unnamed listener is in their conversation (accepted in
- *   ADR 0001 section 7), never who.
+ * - spectators: an opaque listener id (`listener:<random>`, chosen by the
+ *   host) that names nobody. Speakers must allow it for spectators to
+ *   listen, so a player's client can see that an unnamed listener is in
+ *   their conversation (accepted in ADR 0001 section 7), never who.
+ *
+ * Listener ids must not be linkable to a named member (ADR 0001 section 7):
+ * - A spectator has none until they join voice (`assignListener`, which
+ *   the host issues when they ask for a token), so becoming a spectator
+ *   never makes one appear.
+ * - Every move gives them a new one: the old id is retired where it was,
+ *   and they ask for a new one, so an id can't be followed between places.
+ * - A retired id (moved, removed, or no longer a spectator) stays where it
+ *   was, owned by nobody, until an update in which no named member appears
+ *   or disappears. So a promoted spectator's id never vanishes in the
+ *   update that names them.
  *
  * Pure, like the rest of the engine.
  */
 import { locationOf } from "./state.ts";
-import type { GameState, MemberId, VoiceView } from "./types.ts";
+import type { GameState, MemberId, VoiceListener, VoiceView } from "./types.ts";
 
 /** Not a valid member id (engine/core.ts ID_PATTERN), so never one. */
 export const LISTENER_PREFIX = "listener:";
 
+/** A well-formed listener id: the prefix and 8 to 64 id characters. */
+export const LISTENER_PATTERN = /^listener:[A-Za-z0-9_-]{8,64}$/;
+
+/** Storytellers and players: the members everyone can name. */
+const named = (state: GameState) =>
+  Object.values(state.members)
+    .filter((m) => m.kind !== "spectator")
+    .map((m) => m.id)
+    .sort()
+    .join(",");
+
 /**
- * Give every spectator a listener id, and drop the ids of members who are no
- * longer spectators (or gone). A member who becomes a spectator again gets a
- * new id. Mutates `draft`; `apply` runs it after every command.
+ * Keep listener ids in step with the command just applied to `draft`
+ * (`before` is the state it was applied to). Ids of members who moved, left
+ * or stopped being spectators are retired (owner null, kept where they
+ * were); retired ids from earlier updates are dropped, but only in an
+ * update that names nobody new and drops nobody named. Mutates `draft`;
+ * `apply` runs it after every command.
  */
-export function syncListeners(draft: GameState): void {
-  const ids = draft.voiceListeners;
-  for (const member of Object.keys(ids)) {
-    if (
-      !Object.hasOwn(draft.members, member) ||
-      draft.members[member].kind !== "spectator"
-    ) {
-      delete ids[member];
+export function syncListeners(draft: GameState, before: GameState): void {
+  const quiet = named(draft) === named(before);
+  const kept: VoiceListener[] = [];
+  for (const entry of draft.voiceListeners) {
+    // retired before this command: gone once nothing named changes
+    if (entry.member === null) {
+      if (!quiet) kept.push(entry);
+      continue;
     }
+    const member = entry.member;
+    const stillHere =
+      Object.hasOwn(draft.members, member) &&
+      draft.members[member].kind === "spectator" &&
+      locationOf(draft, member) === entry.at;
+    kept.push(stillHere ? entry : { ...entry, member: null });
   }
-  for (const member of Object.values(draft.members)) {
-    if (member.kind === "spectator" && !Object.hasOwn(ids, member.id)) {
-      ids[member.id] = `${LISTENER_PREFIX}${draft.nextListener++}`;
-    }
-  }
+  draft.voiceListeners = kept;
 }
+
+const entryOf = (state: GameState, member: MemberId) =>
+  state.voiceListeners.find((e) => e.member === member);
 
 /**
  * A member's identity in the session's voice room: their member id, or a
- * spectator's opaque listener id. Null for someone who isn't a member.
+ * spectator's listener id (null until they join voice, and again after
+ * each move). Null for someone who isn't a member.
  */
 export function voiceIdentity(
   state: GameState,
@@ -56,43 +87,44 @@ export function voiceIdentity(
 ): string | null {
   if (!Object.hasOwn(state.members, member)) return null;
   if (state.members[member].kind !== "spectator") return member;
-  return Object.hasOwn(state.voiceListeners, member)
-    ? state.voiceListeners[member]
-    : null;
+  return entryOf(state, member)?.id ?? null;
 }
 
 /**
- * What `viewer`'s voice client needs: its identity, whether it may speak,
- * who may hear it and whom it should hear. Everyone in the same place (the
- * town square, or the same private conversation) hears every storyteller
- * and player there; spectators are heard by nobody. Null for a viewer who
- * isn't a member.
+ * What `viewer`'s voice client needs: its identity (null for a spectator
+ * who must ask for one), whether it may speak, who may hear it and whom it
+ * should hear. Everyone in the same place (the town square, or the same
+ * private conversation) hears every storyteller and player there, and is
+ * heard by the listener ids there; spectators are heard by nobody. Null for
+ * a viewer who isn't a member.
  *
- * A player's lists name only storytellers and players (whom their view
- * already lists) and the listener ids of spectators in the same place.
+ * A player's lists name only people their view already lists, plus the
+ * listener ids in the same place.
  */
 export function voiceFor(
   state: GameState,
   viewer: MemberId | null,
 ): VoiceView | null {
-  if (viewer === null) return null;
-  const identity = voiceIdentity(state, viewer);
-  if (identity === null) return null;
+  if (viewer === null || !Object.hasOwn(state.members, viewer)) return null;
   const me = state.members[viewer];
   const here = locationOf(state, viewer);
-  const together = Object.values(state.members).filter(
-    (m) => m.id !== viewer && locationOf(state, m.id) === here,
-  );
+  const speakers = Object.values(state.members)
+    .filter(
+      (m) =>
+        m.id !== viewer &&
+        m.kind !== "spectator" &&
+        locationOf(state, m.id) === here,
+    )
+    .map((m) => m.id);
   const canPublish = me.kind !== "spectator";
-  const hearers = canPublish
-    ? together
-        .map((m) => voiceIdentity(state, m.id))
-        .filter((id): id is string => id !== null)
-        .sort()
-    : [];
-  const hearing = together
-    .filter((m) => m.kind !== "spectator")
-    .map((m) => m.id)
-    .sort();
-  return { identity, canPublish, hearers, hearing };
+  const identity = voiceIdentity(state, viewer);
+  const listeners = state.voiceListeners
+    .filter((e) => e.at === here && e.id !== identity)
+    .map((e) => e.id);
+  return {
+    identity,
+    canPublish,
+    hearers: canPublish ? [...speakers, ...listeners].sort() : [],
+    hearing: [...speakers].sort(),
+  };
 }

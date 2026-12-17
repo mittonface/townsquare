@@ -1,5 +1,4 @@
 import type { GameState } from "./types.ts";
-import { syncListeners } from "./voice.ts";
 
 type Loose = Record<string, unknown>;
 const isObject = (v: unknown): v is Loose =>
@@ -26,9 +25,9 @@ export function normalizeState(saved: GameState): GameState {
     joinRequests: Array.isArray(talk.joinRequests) ? talk.joinRequests : [],
   };
   if (!isObject(state.spectatorLocations)) state.spectatorLocations = {};
-  // voice (#38): spectators saved before it get their listener ids now
-  if (!isObject(state.voiceListeners)) state.voiceListeners = {};
-  if (typeof state.nextListener !== "number") state.nextListener = 1;
+  // voice (#38): nobody has a listener id yet (or the old format: start over)
+  if (!Array.isArray(state.voiceListeners)) state.voiceListeners = [];
+  delete state.nextListener;
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;
@@ -40,6 +39,5 @@ export function normalizeState(saved: GameState): GameState {
       }
     }
   }
-  syncListeners(state as unknown as GameState);
   return state as unknown as GameState;
 }

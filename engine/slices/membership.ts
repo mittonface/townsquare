@@ -9,7 +9,9 @@ import {
   type Slice,
 } from "../core.ts";
 import type { Member, MemberId } from "../types.ts";
-import { boolean, literal, object } from "../validate.ts";
+import { boolean, literal, object, string } from "../validate.ts";
+import { locationOf } from "../state.ts";
+import { LISTENER_PATTERN } from "../voice.ts";
 import { settleConversations } from "./conversations.ts";
 
 /** Issued by the host when people connect. */
@@ -21,7 +23,10 @@ export type MembershipCommand =
   | { type: "setMemberName"; member: MemberId; name: string }
   // the host removes someone from the game: account deletion, or a member
   // taken out of a live game
-  | { type: "removeMember"; member: MemberId };
+  | { type: "removeMember"; member: MemberId }
+  // a spectator joins voice: the host picks a random listener id for where
+  // they are now (engine/voice.ts)
+  | { type: "assignListener"; member: MemberId; listener: string };
 
 const cleanName = (name: string) => {
   const n = name.trim();
@@ -72,6 +77,31 @@ export const membershipSlice: Slice<MembershipCommand> = {
         (r) => r.from !== member && r.to !== member,
       );
       settleConversations(draft);
+    },
+  },
+
+  assignListener: {
+    validate: command("assignListener", {
+      member: validId,
+      listener: string({ min: 1, max: 80, pattern: LISTENER_PATTERN }),
+    }),
+    allowed: system,
+    apply({ draft, command: { member, listener } }) {
+      requireMember(draft, member);
+      if (draft.members[member].kind !== "spectator") {
+        reject("only spectators get a listener id");
+      }
+      if (draft.voiceListeners.some((e) => e.member === member)) {
+        reject("already has a listener id");
+      }
+      if (draft.voiceListeners.some((e) => e.id === listener)) {
+        reject("listener id in use");
+      }
+      draft.voiceListeners.push({
+        id: listener,
+        member,
+        at: locationOf(draft, member),
+      });
     },
   },
 

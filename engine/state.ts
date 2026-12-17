@@ -48,8 +48,7 @@ export function createGame(editionId = "tb"): GameState {
     requests: [],
     conversations: { byId: {}, invites: [], joinRequests: [] },
     spectatorLocations: {},
-    voiceListeners: {},
-    nextListener: 1,
+    voiceListeners: [],
   };
 }
 

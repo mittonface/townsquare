@@ -11,6 +11,10 @@ export const rows: MatrixRows<MembershipCommand> = {
     ["system"],
   ],
   removeMember: [{ type: "removeMember", member: "p1" }, ["system"]],
+  assignListener: [
+    { type: "assignListener", member: "spec", listener: "listener:abcdefgh" },
+    ["system"],
+  ],
   setConnected: [
     { type: "setConnected", member: "p1", connected: false },
     ["system"],

@@ -121,8 +121,12 @@ viewer's `voice`: their room `identity`, `canPublish`, `hearers` (the allow list
 passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to subscribe to).
 
 - Storytellers and players are their member id. Spectators are an opaque **listener id**
-  (`listener:<n>`, in `voiceListeners`, never sent to anyone as such) that `apply` assigns after
-  every command to whoever is a spectator, and drops when they stop being one.
+  (`listener:<random>`, in `voiceListeners`, never sent to anyone as such): the host assigns one
+  with `assignListener` when the spectator joins voice. A move, leaving the game or a role
+  change **retires** it (owner null; still allowed where it was), so the next one is new and an
+  id never follows anyone between places. Retired ids are dropped only in an update in which no
+  storyteller or player appears or disappears, so an id never changes together with a named
+  member (ADR 0001 section 7).
 - A player's lists name only people their view already lists, plus the listener ids of
   spectators in the same place: a player can tell an unnamed listener is there, never who
   (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.

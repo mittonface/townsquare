@@ -83,7 +83,8 @@ describe("permission matrix", () => {
  * Voice by role, in the same fixture: st and p2 talk privately (c6), p1's
  * invite is pending and p3 asked to join, so p1, p3 and the spectator are
  * in the town square. Who may hear each actor (`hearers`, their allow list)
- * and whom they hear; spectators are only ever an opaque listener id.
+ * and whom they hear. The spectator hasn't joined voice, so has no listener
+ * id yet and is in nobody's list.
  */
 describe("voice matrix", () => {
   const expected: Record<ActorName, ReturnType<typeof voiceFor>> = {
@@ -97,7 +98,7 @@ describe("voice matrix", () => {
     ownSeatPlayer: {
       identity: "p1",
       canPublish: true,
-      hearers: ["listener:1", "p3"],
+      hearers: ["p3"],
       hearing: ["p3"],
     },
     otherPlayer: {
@@ -107,7 +108,8 @@ describe("voice matrix", () => {
       hearing: ["st"],
     },
     spectator: {
-      identity: "listener:1",
+      // no listener id until they join voice
+      identity: null,
       canPublish: false,
       hearers: [],
       hearing: ["p1", "p3"],

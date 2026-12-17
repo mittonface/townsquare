@@ -72,8 +72,8 @@ export function apply(
     throw e;
   }
   draft.version += 1;
-  // spectators (new, or members who became one) get an opaque voice identity
-  syncListeners(draft);
+  // listener ids of spectators who moved or left are retired (engine/voice.ts)
+  syncListeners(draft, state);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

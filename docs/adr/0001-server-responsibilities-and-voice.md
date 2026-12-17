@@ -227,6 +227,14 @@ Decided on 2026-12-16. The control plane enforces all of these; clients only dis
 inspecting their own browser could infer that an unnamed listener is permitted. Players never learn
 *who*, and this is a trust-based game, so we accept it.
 
+To keep listener ids from being linked to anyone (#38 review), a spectator gets a random listener id
+only when they join voice, a new one every time they move, and a role change to or from spectator
+ends that person's voice until they join again by hand. A retired id disappears only in an update in
+which no named member appears or disappears. **Also accepted: timing correlation.** A player who
+watches their allow list can still notice a listener appear shortly after someone stepped down, or
+disappear shortly after a spectator was promoted, and guess they are the same person. Nothing in the
+data links them; the delay is the person's own.
+
 Implications for the control plane:
 - Conversations are part of the engine state: an id, a member list, pending invites and join
   requests.
