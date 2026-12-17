@@ -1,5 +1,11 @@
 <template>
-  <li :style="zoom">
+  <li
+    :style="placementStyle"
+    :class="[
+      'inward-' + placement.inward,
+      placement.labelAbove ? 'label-above' : 'label-below',
+    ]"
+  >
     <div
       ref="player"
       class="player"
@@ -24,184 +30,209 @@
         'alignment-' + token.alignment,
       ]"
     >
-      <div class="shroud" @click="toggleStatus()"></div>
-      <div class="life" @click="toggleStatus()"></div>
-
-      <div
-        class="night-order first"
-        v-if="nightNumbers.first && ui.isNightOrder && isStoryteller"
-      >
-        <em>{{ nightNumbers.first }}</em>
-        <span class="description" v-if="role.firstNightReminder">
-          <span v-html="formatNightReminder(role.firstNightReminder)" />
-        </span>
-      </div>
-      <div
-        class="night-order other"
-        v-if="nightNumbers.other && ui.isNightOrder && isStoryteller"
-      >
-        <em>{{ nightNumbers.other }}</em>
-        <span class="description" v-if="role.otherNightReminder">
-          <span v-html="formatNightReminder(role.otherNightReminder)" />
-        </span>
-      </div>
-
-      <Token
-        :role="role"
-        :alignmentIndex="
-          role.team === 'traveller' && ui.isPublic ? 0 : token.alignment
-        "
-        @set-role="$emit('trigger', ['openRoleModal'])"
-      />
-
-      <!-- Claimed seat icon -->
-      <font-awesome-icon
-        icon="chair"
-        v-if="seatState.occupant"
-        class="seat"
-        :class="{
-          highlight: isRolesDistributed,
-          disconnected: !isConnected,
-        }"
-        :title="seatTitle"
-      />
-      <!-- An empty seat a player can take with one click -->
-      <font-awesome-icon
-        icon="chair"
-        v-else-if="canClaim"
-        class="claim"
-        data-test="claim-seat"
-        title="Sit here"
-        @click="claimSeat"
-      />
-
-      <!-- Away in a private chat (yours, or another) -->
-      <font-awesome-icon
-        icon="comment-dots"
-        v-if="chat"
-        class="in-chat"
-        data-test="seat-in-chat"
-        :class="{ 'with-me': chat === myChat }"
-        :title="chatTitle"
-      />
-
-      <!-- Their camera (#129), on a card above the token while it's on -->
+      <!-- The portrait card (#148): their camera, or a placeholder -->
       <VideoTile
-        v-if="hasVideo"
-        class="seat-video"
-        :class="{ below: isCardBelow }"
+        class="seat-card"
         :identity="seatState.occupant"
-        :name="displayName"
+        :caption="false"
         :speaking="isSpeaking"
-        :mic-muted="isMicMuted"
         :mirror="isMine"
-      />
-
-      <!-- Invite mode: what you can do with this player from here. Each
-           action is a button in this row: the speech bubbles invite to
-           voice, the envelope opens a text DM (#112) where one is allowed. -->
-      <div
-        v-if="isInvitable || (ui.isInviting && dmThread)"
-        class="invite-overlay"
-        data-test="seat-invite"
-        data-invite-keep
+        :data-seat-card="seatState.occupant ? 'taken' : 'empty'"
       >
-        <button
-          v-if="isInvitable"
-          type="button"
-          class="invite-action"
-          data-test="seat-invite-voice"
-          :title="'Invite ' + displayName + ' to a private voice chat'"
-          :aria-label="'Invite ' + displayName + ' to a private voice chat'"
-          @click.stop="inviteToChat"
+        <template #placeholder>
+          <!-- an empty seat: the chair, which a player clicks to sit -->
+          <button
+            v-if="!seatState.occupant && canClaim"
+            type="button"
+            class="card-art chair claim"
+            data-test="claim-seat"
+            title="Sit here"
+            aria-label="Sit here"
+            @click="claimSeat"
+          >
+            <font-awesome-icon icon="chair" />
+          </button>
+          <span v-else-if="!seatState.occupant" class="card-art chair">
+            <font-awesome-icon icon="chair" />
+          </span>
+          <!-- a taken seat without a camera (off, or hidden at night): their
+               avatar (#150), by default their initial; never the chair -->
+          <AvatarImage
+            v-else
+            class="card-art avatar"
+            :avatar="occupant?.avatar"
+            :name="displayName"
+          />
+        </template>
+        <!-- Invite mode: what you can do with this player from here. Each
+             action is a button in this row: the speech bubbles invite to
+             voice, the envelope opens a text DM (#112) where one is allowed. -->
+        <div
+          v-if="isInvitable || (ui.isInviting && dmThread)"
+          class="invite-overlay"
+          data-test="seat-invite"
+          data-invite-keep
         >
-          <font-awesome-icon icon="comments" />
-        </button>
-        <button
-          v-if="dmThread"
-          type="button"
-          class="invite-action"
-          data-test="seat-message"
-          :title="'Message ' + displayName"
-          :aria-label="'Message ' + displayName"
-          @click.stop="openDm"
+          <button
+            v-if="isInvitable"
+            type="button"
+            class="invite-action"
+            data-test="seat-invite-voice"
+            :title="'Invite ' + displayName + ' to a private voice chat'"
+            :aria-label="'Invite ' + displayName + ' to a private voice chat'"
+            @click.stop="inviteToChat"
+          >
+            <font-awesome-icon icon="comments" />
+          </button>
+          <button
+            v-if="dmThread"
+            type="button"
+            class="invite-action"
+            data-test="seat-message"
+            :title="'Message ' + displayName"
+            :aria-label="'Message ' + displayName"
+            @click.stop="openDm"
+          >
+            <font-awesome-icon icon="envelope" />
+          </button>
+        </div>
+      </VideoTile>
+
+      <!-- the character token, overlapping the card on its inner side -->
+      <div class="token-spot">
+        <div class="shroud" @click="toggleStatus()"></div>
+        <div class="life" @click="toggleStatus()"></div>
+
+        <div
+          class="night-order first"
+          v-if="nightNumbers.first && ui.isNightOrder && isStoryteller"
         >
-          <font-awesome-icon icon="envelope" />
-        </button>
-      </div>
+          <em>{{ nightNumbers.first }}</em>
+          <span class="description" v-if="role.firstNightReminder">
+            <span v-html="formatNightReminder(role.firstNightReminder)" />
+          </span>
+        </div>
+        <div
+          class="night-order other"
+          v-if="nightNumbers.other && ui.isNightOrder && isStoryteller"
+        >
+          <em>{{ nightNumbers.other }}</em>
+          <span class="description" v-if="role.otherNightReminder">
+            <span v-html="formatNightReminder(role.otherNightReminder)" />
+          </span>
+        </div>
 
-      <!-- Ghost vote icon -->
-      <font-awesome-icon
-        icon="vote-yea"
-        class="has-vote"
-        v-if="seatState.isDead && !seatState.ghostVoteUsed"
-        @click="setGhostVoteUsed(true)"
-        title="Ghost vote"
-      />
+        <Token
+          :role="role"
+          :alignmentIndex="
+            role.team === 'traveller' && ui.isPublic ? 0 : token.alignment
+          "
+          @set-role="$emit('trigger', ['openRoleModal'])"
+        />
 
-      <!-- Two votes icon -->
-      <font-awesome-icon
-        icon="sign-language"
-        class="two-votes"
-        v-if="seatState.hasTwoVotes"
-        @click="setTwoVotes(false)"
-        title="Has two votes"
-      />
+        <!-- Claimed seat icon -->
+        <font-awesome-icon
+          icon="chair"
+          v-if="seatState.occupant"
+          class="seat"
+          :class="{
+            highlight: isRolesDistributed,
+            disconnected: !isConnected,
+          }"
+          :title="seatTitle"
+        />
+        <!-- Away in a private chat (yours, or another) -->
+        <font-awesome-icon
+          icon="comment-dots"
+          v-if="chat"
+          class="in-chat"
+          data-test="seat-in-chat"
+          :class="{ 'with-me': chat === myChat }"
+          :title="chatTitle"
+        />
 
-      <!-- Overlay icons -->
-      <div class="overlay">
-        <font-awesome-icon icon="hand-paper" class="hand" />
+        <!-- Ghost vote icon -->
         <font-awesome-icon
-          icon="hand-paper"
-          class="vote first-vote"
-          @click="vote()"
+          icon="vote-yea"
+          class="has-vote"
+          v-if="seatState.isDead && !seatState.ghostVoteUsed"
+          @click="setGhostVoteUsed(true)"
+          title="Ghost vote"
         />
-        <font-awesome-icon
-          icon="hand-paper"
-          class="vote second-vote"
-          @click="vote()"
-        />
-        <font-awesome-icon icon="times" class="vote" @click="vote()" />
-        <font-awesome-icon icon="question" class="vote" @click="vote()" />
-        <font-awesome-icon
-          icon="times-circle"
-          class="cancel"
-          title="Cancel"
-          @click="cancel()"
-        />
-        <font-awesome-icon
-          icon="exchange-alt"
-          class="swap"
-          @click="swapPlayer(seat)"
-          title="Swap seats with this player"
-        />
-        <font-awesome-icon
-          icon="redo-alt"
-          class="move"
-          @click="movePlayer(seat)"
-          title="Move player to this seat"
-        />
-        <font-awesome-icon
-          icon="hand-point-right"
-          class="nominate"
-          @click="nominatePlayer(seat)"
-          title="Nominate this player"
-        />
-      </div>
 
-      <!-- On block icon -->
-      <div class="marked">
-        <font-awesome-icon icon="skull" />
+        <!-- Two votes icon -->
+        <font-awesome-icon
+          icon="sign-language"
+          class="two-votes"
+          v-if="seatState.hasTwoVotes"
+          @click="setTwoVotes(false)"
+          title="Has two votes"
+        />
+
+        <!-- Overlay icons -->
+        <div class="overlay">
+          <font-awesome-icon icon="hand-paper" class="hand" />
+          <font-awesome-icon
+            icon="hand-paper"
+            class="vote first-vote"
+            @click="vote()"
+          />
+          <font-awesome-icon
+            icon="hand-paper"
+            class="vote second-vote"
+            @click="vote()"
+          />
+          <font-awesome-icon icon="times" class="vote" @click="vote()" />
+          <font-awesome-icon icon="question" class="vote" @click="vote()" />
+          <font-awesome-icon
+            icon="times-circle"
+            class="cancel"
+            title="Cancel"
+            @click="cancel()"
+          />
+          <font-awesome-icon
+            icon="exchange-alt"
+            class="swap"
+            @click="swapPlayer(seat)"
+            title="Swap seats with this player"
+          />
+          <font-awesome-icon
+            icon="redo-alt"
+            class="move"
+            @click="movePlayer(seat)"
+            title="Move player to this seat"
+          />
+          <font-awesome-icon
+            icon="hand-point-right"
+            class="nominate"
+            @click="nominatePlayer(seat)"
+            title="Nominate this player"
+          />
+        </div>
+
+        <!-- On block icon -->
+        <div class="marked">
+          <font-awesome-icon icon="skull" />
+        </div>
       </div>
       <div
         class="name"
         @click="isMenuOpen = !isMenuOpen"
         :class="{ active: isMenuOpen, unnamed: !name }"
       >
-        <span>{{ displayName }}</span>
+        <span class="label-name">{{ label }}</span>
         <span class="pronouns" v-if="seatState.pronouns">{{
           seatState.pronouns
         }}</span>
+        <span v-else-if="canClaim" class="pronouns hint">Click to claim</span>
+        <!-- beside the name, outside its text -->
+        <font-awesome-icon
+          v-if="isMicMuted"
+          icon="microphone-slash"
+          class="mic-off"
+          data-test="seat-mic-off"
+          aria-label="Microphone muted"
+        />
       </div>
 
       <transition name="fold">
@@ -325,23 +356,27 @@
       </transition>
     </div>
 
-    <div
-      class="reminder"
-      :key="index + ' ' + reminder.id + ' ' + reminder.name"
-      v-for="(reminder, index) in reminders"
-      :class="[{ custom: reminder.imageAlt === 'custom' }, reminder.id]"
-      @click="removeReminder(index)"
-    >
-      <span
-        class="icon"
-        :style="{ backgroundImage: cssUrl(getImage(reminder, 0, ui)) }"
-      ></span>
-      <span class="text">{{ reminder.name }}</span>
+    <div class="reminders">
+      <div
+        class="reminder"
+        :key="index + ' ' + reminder.id + ' ' + reminder.name"
+        v-for="(reminder, index) in reminders"
+        :class="[{ custom: reminder.imageAlt === 'custom' }, reminder.id]"
+        @click="removeReminder(index)"
+      >
+        <span
+          class="icon"
+          :style="{ backgroundImage: cssUrl(getImage(reminder, 0, ui)) }"
+        ></span>
+        <span class="text">{{ reminder.name }}</span>
+      </div>
+      <div
+        class="reminder add"
+        @click="$emit('trigger', ['openReminderModal'])"
+      >
+        <span class="icon"></span>
+      </div>
     </div>
-    <div class="reminder add" @click="$emit('trigger', ['openReminderModal'])">
-      <span class="icon"></span>
-    </div>
-    <div class="reminderHoverTarget"></div>
   </li>
 </template>
 
@@ -351,6 +386,7 @@ import cssUrl from "../utils/cssUrl";
 import { getImage } from "../utils/roleImage";
 import Token from "./Token";
 import VideoTile from "./VideoTile.vue";
+import AvatarImage from "./AvatarImage.vue";
 import {
   chatOf,
   dmThreadWith,
@@ -376,9 +412,11 @@ import {
 } from "../game";
 import { useUiStore } from "../stores/ui";
 import { useVoice } from "../game/voice";
+import { cardSize, seatPlacement } from "../utils/seatLayout";
 
 export default {
   components: {
+    AvatarImage,
     Token,
     VideoTile,
   },
@@ -389,7 +427,6 @@ export default {
       view: game.view,
       ui: useUiStore(),
       speaking: useVoice().speaking,
-      videos: useVoice().videos,
       voiceState: useVoice().state,
       voiceAvailable: useVoice().available,
       send: (command) => sendOrToast(game, command),
@@ -436,24 +473,23 @@ export default {
       const id = this.seatState.occupant;
       return !!id && this.speaking.has(id);
     },
-    /** The occupant's camera is on and we may see it (#129). */
-    hasVideo() {
-      const id = this.seatState.occupant;
-      return !!id && !!this.videos[id];
-    },
     /** A storyteller turned this player's camera off. */
     isCameraBlocked() {
       const id = this.seatState.occupant;
       return !!id && this.view.public.cameras.blocked.includes(id);
     },
-    /**
-     * Seats near the top of the circle show their camera card below the
-     * name instead of above the token, which would leave the screen.
-     */
-    isCardBelow() {
+    /** Where this seat sits on the ellipse, and its token on its card. */
+    placement() {
       const seats = this.view.public.seats;
-      const angle = (seats.indexOf(this.seat) / seats.length) * 360;
-      return angle <= 45 || angle >= 315;
+      return seatPlacement(seats.indexOf(this.seat), seats.length);
+    },
+    /**
+     * The label: the name, or for an unnamed empty seat its number ("Seat
+     * 3"; a player sees "Click to claim" under it).
+     */
+    label() {
+      if (this.name || this.seatState.occupant) return this.displayName;
+      return `Seat ${this.view.public.seats.indexOf(this.seat) + 1}`;
     },
     isMicMuted() {
       const id = this.seatState.occupant;
@@ -543,18 +579,21 @@ export default {
         ? "Your reserved seat. Click 'Claim seat' to reconnect"
         : "Seat reserved for " + name;
     },
-    zoom() {
+    /**
+     * The seat's place (#148): its card's centre on the ellipse, as CSS
+     * variables the stylesheet turns into a position, and the card's size.
+     */
+    placementStyle() {
       const unit = window.innerWidth > window.innerHeight ? "vh" : "vw";
-      const seats = this.view.public.seats.length;
-      if (seats < 7) {
-        return { width: 18 + this.ui.zoom + unit };
-      } else if (seats <= 10) {
-        return { width: 16 + this.ui.zoom + unit };
-      } else if (seats <= 15) {
-        return { width: 14 + this.ui.zoom + unit };
-      } else {
-        return { width: 12 + this.ui.zoom + unit };
-      }
+      const size = cardSize(this.view.public.seats.length) + this.ui.zoom;
+      const p = this.placement;
+      return {
+        "--card": `${Math.max(size, 4)}${unit}`,
+        "--x": p.x,
+        "--y": p.y,
+        "--token-x": p.tokenX,
+        "--token-y": p.tokenY,
+      };
     },
   },
   data() {
@@ -761,14 +800,43 @@ export default {
   transform: perspective(200px) rotateY(90deg);
 }
 
-/***** Player token *****/
-.circle .player {
-  margin-bottom: 10px;
+/***** Seat card (#148) *****/
+// The seat is an upright square card (.player), with the character token
+// (.token-spot) overlapping it on the side facing the centre: the li's
+// --token-x / --token-y (-1..1, from the card's centre) say where.
+$token: 58%;
 
+.circle .player {
   &:before {
     content: " ";
     display: block;
     padding-top: 100%;
+  }
+
+  > .seat-card {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+    border-radius: 12%;
+    border: 3px solid rgba(255, 255, 255, 0.35);
+    background: linear-gradient(160deg, #2b2b33, #121216);
+    box-shadow: 0 0 10px black;
+    font-size: clamp(9px, 1.2vmin, 14px);
+    z-index: 1;
+  }
+
+  > .token-spot {
+    position: absolute;
+    width: $token;
+    left: calc((1 + var(--token-x)) * 50% - #{$token} / 2);
+    top: calc((1 + var(--token-y)) * 50% - #{$token} / 2);
+    z-index: 2;
+
+    &:before {
+      content: " ";
+      display: block;
+      padding-top: 100%;
+    }
   }
 
   .shroud {
@@ -1143,40 +1211,70 @@ li.move:not(.from) .player .overlay svg.move {
   }
 }
 
-/****** Camera card (#129) ******/
-.player .seat-video {
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  width: 110%;
-  margin-bottom: 4px;
-  transform: translateX(-50%);
-  z-index: 5;
-  pointer-events: none;
-  font-size: clamp(8px, 0.9vmin, 13px);
+/****** The card's placeholders ******/
+.seat-card .card-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: rgba(255, 255, 255, 0.45);
+}
 
-  &.below {
-    bottom: auto;
-    top: 100%;
-    margin: 4px 0 0;
+// an empty seat: the chair (a button for a player who can sit there)
+.seat-card .chair {
+  font-size: 2.6em;
+  background: radial-gradient(circle at 50% 40%, #3a3328, #15130f 75%);
+}
+.seat-card button.chair {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: color 200ms;
+
+  &:hover,
+  &:focus-visible {
+    color: $townsfolk;
   }
+}
+.circle .player > .seat-card[data-seat-card="empty"] {
+  border-style: dashed;
+}
+
+// a taken seat without a camera: their avatar (AvatarImage fills the card,
+// its default being their initial)
+.seat-card .avatar {
+  font-size: 2.4em;
+}
+
+.player.you > .seat-card {
+  border-color: $townsfolk;
+}
+.circle .player.speaking > .seat-card {
+  border-color: #6dd36d;
+  box-shadow: 0 0 12px #6dd36d;
+}
+.player.dead > .seat-card {
+  filter: grayscale(0.85) brightness(0.7);
 }
 
 /****** Picking seats for a private chat ******/
 .player .invite-overlay {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
+  inset: 0;
   z-index: 30;
   display: flex;
-  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.35);
 }
 .player .invite-action {
   border: 2px solid white;
   border-radius: 50%;
-  width: 2em;
-  height: 2em;
+  width: 2.4em;
+  height: 2.4em;
+  font-size: 1.2em;
   background: rgba(0, 0, 0, 0.7);
   color: white;
   cursor: pointer;
@@ -1261,46 +1359,47 @@ li.move:not(.from) .player .overlay svg.move {
   color: $townsfolk;
 }
 
-/* "Sit here" on an empty seat, for players */
-.player .claim {
-  position: absolute;
-  left: 2px;
-  margin-top: -15%;
-  color: #fff;
-  opacity: 0.5;
-  filter: drop-shadow(0 0 3px black);
-  cursor: pointer;
-  z-index: 2;
-  transition: all 200ms;
-
-  &:hover {
-    opacity: 1;
-    color: $townsfolk;
-    transform: scale(1.2);
-  }
-}
-
 /***** Player name *****/
+// in a dark box above the card for seats in the top half, below it
+// elsewhere (the li's label-above / label-below)
 .player > .name {
-  right: 10%;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   justify-content: center;
-  font-size: 120%;
+  // scaled with the card, so 15 to 20 seats keep their labels apart
+  font-size: clamp(11px, calc(var(--card) * 0.16), 22px);
   line-height: 120%;
   cursor: pointer;
   white-space: nowrap;
-  width: 120%;
-  background: rgba(0, 0, 0, 0.5);
-  border: 3px solid black;
-  border-radius: 10px;
-  top: 5px;
+  min-width: 90%;
+  max-width: 150%;
+  background: rgba(0, 0, 0, 0.65);
+  border: 2px solid black;
+  border-radius: 8px;
   box-shadow: 0 0 5px black;
-  padding: 0 4px;
+  padding: 0 6px;
+  z-index: 3;
 
-  svg {
-    top: 3px;
-    margin-right: 2px;
+  .label-above & {
+    bottom: calc(100% + 3px);
+  }
+  .label-below & {
+    top: calc(100% + 3px);
+  }
+
+  &:has(.mic-off) {
+    padding-right: 1.3em;
+  }
+  .mic-off {
+    position: absolute;
+    right: 0.35em;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 75%;
+    color: #ff6b6b;
   }
 
   span {
@@ -1330,6 +1429,9 @@ li.move:not(.from) .player .overlay svg.move {
 /* the placeholder of a seat nobody has claimed or labelled */
 .player > .name.unnamed span:first-child {
   font-style: italic;
+  opacity: 0.8;
+}
+.player > .name .hint {
   opacity: 0.7;
 }
 
@@ -1403,18 +1505,63 @@ li.move:not(.from) .player .overlay svg.move {
   background: linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, gray 100%);
 }
 
-/***** Reminder token *****/
+/***** Reminder tokens *****/
+// A box next to the token on the side facing the centre (the li's
+// inward-* class), growing further in as reminders are added.
+.circle > li > .reminders {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: $token;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+
+  // the token's centre on the card, as for .token-spot
+  --cx: calc((1 + var(--token-x)) * 50%);
+  --cy: calc((1 + var(--token-y)) * 50%);
+}
+.circle > li.inward-bottom > .reminders {
+  top: calc(var(--cy) + #{$token} / 2);
+  left: calc(var(--cx) - #{$token} / 2);
+  justify-content: center;
+}
+.circle > li.inward-top > .reminders {
+  bottom: calc(100% - var(--cy) + #{$token} / 2);
+  left: calc(var(--cx) - #{$token} / 2);
+  justify-content: center;
+  flex-wrap: wrap-reverse;
+}
+.circle > li.inward-right > .reminders {
+  left: calc(var(--cx) + #{$token} / 2);
+  top: calc(var(--cy) - #{$token} / 2);
+  flex-direction: column;
+  height: $token * 1.6;
+  align-content: flex-start;
+}
+.circle > li.inward-left > .reminders {
+  right: calc(100% - var(--cx) + #{$token} / 2);
+  top: calc(var(--cy) - #{$token} / 2);
+  flex-direction: column;
+  height: $token * 1.6;
+  align-content: flex-end;
+  flex-wrap: wrap-reverse;
+}
+
 .circle .reminder {
   background: url("../assets/reminder.webp") center center;
   background-size: 100%;
-  width: 50%;
+  width: 44%;
   height: 0;
-  padding-bottom: 50%;
+  padding-bottom: 44%;
   box-sizing: content-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 5px 0 0 -25%;
+  margin: 0;
   border-radius: 50%;
   border: 3px solid black;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
@@ -1462,7 +1609,6 @@ li.move:not(.from) .player .overlay svg.move {
 
   &.add {
     opacity: 0;
-    top: 30px;
 
     &:after {
       display: none;
@@ -1501,21 +1647,9 @@ li.move:not(.from) .player .overlay svg.move {
   }
 }
 
-.circle .reminderHoverTarget {
-  opacity: 0;
-  width: calc(50% + 8px);
-  padding-top: calc(50% + 38px);
-  margin-top: calc(-25% - 33px);
-  margin-left: calc(-25% - 3.5px);
-  border-radius: 0 0 999px 999px;
-  pointer-events: auto;
-  transform: none !important;
-  z-index: -1;
-}
-
-.circle li:hover .reminder.add {
+.circle li:hover .reminder.add,
+.circle .reminder.add:focus-visible {
   opacity: 1;
-  top: 0;
 }
 
 .circle li:hover .reminder.add:before {

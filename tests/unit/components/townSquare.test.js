@@ -73,7 +73,7 @@ describe("TownSquare: the storyteller's grimoire", () => {
       "Bob",
       "Cara",
       "Dan",
-      "Empty seat",
+      "Seat 5",
     ]);
     expect(wrapper.findAll(".player > .name")[4].classes()).toContain(
       "unnamed",
@@ -309,7 +309,10 @@ describe("TownSquare: a player's view", () => {
   it("sits in an empty, unnamed seat with one click and shows their name", async () => {
     const state = must(seatedGame(), st, { type: "addSeat" }); // s5
     const { wrapper, client } = mountWithGame(TownSquare, { state, me: "p1" });
-    expect(seatEl(wrapper, "s5").find("div.name").text()).toBe("Empty seat");
+    // an unnamed empty seat shows its number, and players are told to click
+    expect(seatEl(wrapper, "s5").find("div.name").text()).toBe(
+      "Seat 5Click to claim",
+    );
     // only empty seats offer it
     expect(seatEl(wrapper, "s2").find("[data-test=claim-seat]").exists()).toBe(
       false,
@@ -422,7 +425,7 @@ describe("Player: seat status (storyteller)", () => {
     });
     const { wrapper, client } = mountSeat(state);
     await wrapper.find(".has-vote").trigger("click");
-    await wrapper.find(".player > .two-votes").trigger("click");
+    await wrapper.find(".player .token-spot > .two-votes").trigger("click");
     await flush();
     expect(client.view.value.public.seatsById.s1).toMatchObject({
       ghostVoteUsed: true,
