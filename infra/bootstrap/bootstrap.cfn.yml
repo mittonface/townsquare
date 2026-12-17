@@ -66,8 +66,9 @@ Conditions:
 Resources:
   # --- Terraform state ---------------------------------------------------------
 
-  # The state holds the database password and other secrets: private,
-  # encrypted, TLS only, versioned. Kept if the stack is deleted.
+  # The state holds the origin-verify header (the other secrets are
+  # write-only, never in it: infra/site/database.tf): private, encrypted, TLS
+  # only, versioned. Kept if the stack is deleted.
   StateBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -255,7 +256,8 @@ Resources:
 
   # terraform plan for pull requests. Same-repository pull requests only
   # (fork PRs get no OIDC token); anyone who can push a branch can run code
-  # with it, so it can read, never write.
+  # with it, so it can read, never write, and not even read what a plan
+  # doesn't need (secret values, other buckets' objects, logs).
   PlanRole:
     Type: AWS::IAM::Role
     Properties:
@@ -284,26 +286,54 @@ Resources:
             Version: "2012-10-17"
             Statement:
               # ReadOnlyAccess already reads the state; stated so it can't
-              # silently go away
+              # silently go away. No write at all, not even the lock file:
+              # plans run with -lock=false (.github/workflows/infra-plan.yml),
+              # so a pull request can't delete a deploy's lock or leave one
+              # behind.
               - Sid: ReadState
                 Effect: Allow
                 Action: ["s3:GetObject", "s3:ListBucket"]
                 Resource:
                   - !GetAtt StateBucket.Arn
                   - !Sub ${StateBucket.Arn}/*
-              # S3 native locking (use_lockfile): plan writes and removes
-              # <key>.tflock, and nothing else
-              - Sid: StateLockFileOnly
+              # Refreshing a write-only aws_secretsmanager_secret_version
+              # lists the secret's versions instead of reading its value.
+              # ReadOnlyAccess grants this too; stated for the same reason.
+              - Sid: ListStackSecretVersions
                 Effect: Allow
-                Action: ["s3:PutObject", "s3:DeleteObject"]
-                Resource: !Sub ${StateBucket.Arn}/*.tflock
-              # Refreshing aws_secretsmanager_secret_version reads the value
-              # (GetSecretValue), which ReadOnlyAccess doesn't grant. Only the
-              # stack's own secrets; their values are in the state anyway.
-              - Sid: RefreshStackSecrets
-                Effect: Allow
-                Action: secretsmanager:GetSecretValue
+                Action: ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds"]
                 Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:townsquare-production/*
+              # What ReadOnlyAccess would otherwise read that a plan never
+              # needs: secret values (the state holds none: #170), objects
+              # in any bucket but the state and power mode (the avatars
+              # bucket, the app bucket, old state versions), and logs.
+              - Sid: NoSecretValues
+                Effect: Deny
+                Action: ["secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue"]
+                Resource: "*"
+              - Sid: NoObjectsButState
+                Effect: Deny
+                Action: ["s3:GetObject", "s3:GetObjectTorrent"]
+                NotResource:
+                  - !Sub ${StateBucket.Arn}/townsquare/production.tfstate
+                  - !Sub ${StateBucket.Arn}/townsquare/production.power.json
+              - Sid: NoOldObjectVersions
+                Effect: Deny
+                Action: ["s3:GetObjectVersion", "s3:GetObjectVersionTorrent", "s3:ListBucketVersions"]
+                Resource: "*"
+              - Sid: NoLogContents
+                Effect: Deny
+                Action:
+                  - logs:FilterLogEvents
+                  - logs:GetLogEvents
+                  - logs:GetLogRecord
+                  - logs:GetQueryResults
+                  - logs:StartLiveTail
+                  - logs:StartQuery
+                  - logs:Unmask
+                  - rds:DownloadCompleteDBLogFile
+                  - rds:DownloadDBLogFilePortion
+                Resource: "*"
       Tags:
         - { Key: Project, Value: townsquare }
 

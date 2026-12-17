@@ -3,9 +3,16 @@
 #
 # Power (infra/README.md): idle stops it (the Power workflow; Terraform
 # can't), off deletes it after a final snapshot, and on restores it from the
-# latest such snapshot under the same identifier, so its address, and the
-# DATABASE_URL secret, stay the same. The subnet and parameter groups, the
-# log group and the secrets stay in every mode.
+# latest such snapshot under the same identifier, so its address stays the
+# same. The subnet and parameter groups, the log group and the secrets stay
+# in every mode.
+#
+# No secret is in the Terraform state (#170): the passwords are ephemeral
+# (generated for one run, stored nowhere) and reach RDS and Secrets Manager
+# through write-only arguments, which are sent only when the resource is
+# created or its *_version changes. So each value is written once, then left
+# alone. The plan role (bootstrap stack) can read the state, but not Secrets
+# Manager. infra/README.md, "Security model".
 
 resource "aws_db_subnet_group" "main" {
   name       = local.name
@@ -16,10 +23,14 @@ resource "aws_db_parameter_group" "main" {
   name   = "${local.name}-postgres17"
   family = "postgres17"
 
-  # the default on 17 already; stated so nobody turns it off
+  # The default on 17 already; stated so nobody turns it off. A static
+  # parameter: AWS doesn't record the default as user-set, and the provider
+  # reads it back as pending-reboot, so "immediate" (the provider's default)
+  # showed a change in every plan (#171). No effect on the database.
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 
   parameter {
@@ -28,8 +39,20 @@ resource "aws_db_parameter_group" "main" {
   }
 }
 
-# Letters and digits only, so it can sit in DATABASE_URL unescaped.
-resource "random_password" "db" {
+locals {
+  # Bump to set a new database password: one apply writes it to RDS and to
+  # DATABASE_URL, and the deploy's roll picks it up. Also the fix if the two
+  # ever disagree (an apply that failed between the two writes; the server
+  # then logs "password authentication failed").
+  db_password_version = 1
+}
+
+# A new value on every run, stored nowhere: RDS and DATABASE_URL take it only
+# when they are written (created, or db_password_version changed), in the
+# same apply. Power coming back on is such a write: the restored instance and
+# DATABASE_URL get a fresh password together. Letters and digits only, so it
+# can sit in DATABASE_URL unescaped.
+ephemeral "random_password" "db" {
   length  = 40
   special = false
 }
@@ -49,7 +72,10 @@ resource "aws_db_instance" "main" {
 
   db_name  = "townsquare"
   username = "townsquare"
-  password = random_password.db.result
+  # write-only: never in the state or the plan. Sent when the instance is
+  # created (a restore from a snapshot then sets it) or the version changes.
+  password_wo         = ephemeral.random_password.db.result
+  password_wo_version = local.db_password_version
 
   allocated_storage     = var.db_allocated_storage
   max_allocated_storage = var.db_max_allocated_storage
@@ -112,16 +138,26 @@ resource "aws_secretsmanager_secret" "database_url" {
 
 # Only while the database exists. Power off drops this version from the
 # state, but it stays the secret's current value (Secrets Manager can't
-# remove AWSCURRENT), and the restored instance has the same address and
-# password, so it keeps working; power on writes the same value back.
+# remove AWSCURRENT), which matches the snapshot. Power on creates the
+# instance and this version again in one apply, with one new password.
+#
+# It comes after the database in the graph (it needs the address), so if
+# setting the password fails, this isn't written: the old password and the
+# old DATABASE_URL stay, and still agree.
 resource "aws_secretsmanager_secret_version" "database_url" {
   count = local.db_enabled ? 1 : 0
 
-  secret_id     = aws_secretsmanager_secret.database_url.id
-  secret_string = "postgres://${aws_db_instance.main[0].username}:${random_password.db.result}@${aws_db_instance.main[0].address}:${aws_db_instance.main[0].port}/${aws_db_instance.main[0].db_name}?sslmode=verify-full"
+  secret_id                = aws_secretsmanager_secret.database_url.id
+  secret_string_wo         = "postgres://${aws_db_instance.main[0].username}:${ephemeral.random_password.db.result}@${aws_db_instance.main[0].address}:${aws_db_instance.main[0].port}/${aws_db_instance.main[0].db_name}?sslmode=verify-full"
+  secret_string_wo_version = local.db_password_version
 }
 
-resource "random_password" "metrics_token" {
+locals {
+  # bump to issue a new METRICS_TOKEN (the deploy's roll picks it up)
+  metrics_token_version = 1
+}
+
+ephemeral "random_password" "metrics_token" {
   length  = 48
   special = false
 }
@@ -133,6 +169,7 @@ resource "aws_secretsmanager_secret" "metrics_token" {
 }
 
 resource "aws_secretsmanager_secret_version" "metrics_token" {
-  secret_id     = aws_secretsmanager_secret.metrics_token.id
-  secret_string = random_password.metrics_token.result
+  secret_id                = aws_secretsmanager_secret.metrics_token.id
+  secret_string_wo         = ephemeral.random_password.metrics_token.result
+  secret_string_wo_version = local.metrics_token_version
 }
