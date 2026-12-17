@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  CloudFront shows this page (with status 502 or 504) when it can't reach the
+  game server: power is off (infra/README.md, "Power modes"). Static, no
+  scripts: the site's Content-Security-Policy allows inline styles only.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>The town square is closed</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      color: #eee;
+      font-family: "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
+      text-align: center;
+    }
+    main { max-width: 32rem; padding: 2rem 1.5rem; }
+    h1 { font-size: 1.8rem; margin: 0 0 1rem; color: #fff; }
+    p { line-height: 1.5; margin: 0 0 1rem; }
+    a {
+      display: inline-block;
+      margin-top: 0.5rem;
+      padding: 0.6rem 1.2rem;
+      border: 1px solid #c00;
+      border-radius: 0.4rem;
+      background: #400;
+      color: #fff;
+      text-decoration: none;
+    }
+    a:hover, a:focus { background: #600; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>The town square is closed</h1>
+    <p>Live games are offline right now. Come back on game night: games in progress are saved and pick up where they left off.</p>
+    <p>The offline grimoire still works.</p>
+    <a href="/">Open the grimoire</a>
+  </main>
+</body>
+</html>

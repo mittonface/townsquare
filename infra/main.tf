@@ -42,6 +42,10 @@ module "site" {
   deletion_protection        = var.deletion_protection
   cloudfront_price_class     = var.cloudfront_price_class
 
+  power                          = var.power
+  db_final_snapshot_identifier   = var.db_final_snapshot_identifier
+  db_restore_snapshot_identifier = var.db_restore_snapshot_identifier
+
   app_certificate_arn      = aws_acm_certificate_validation.app[0].certificate_arn
   origin_certificate_arn   = aws_acm_certificate_validation.origin[0].certificate_arn
   github_oidc_provider_arn = local.github_oidc_provider_arn

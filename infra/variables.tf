@@ -57,6 +57,59 @@ variable "site_enabled" {
   default     = false
 }
 
+variable "power" {
+  description = <<-EOT
+    on: everything runs. idle: the game server scales to 0 and the database
+    is stopped (by the Power workflow; Terraform can't stop RDS), the ALB
+    stays. off: idle, and the ALB, its DNS record and the database are
+    destroyed, the database after a final snapshot (db_final_snapshot_identifier).
+    CloudFront, S3, ECR, secrets, certificates, the VPC and logs stay in every
+    mode. Never set here: the Power workflow stores it, and every workflow
+    passes it as TF_VAR_power (infra/README.md, "Power modes").
+  EOT
+  type        = string
+  default     = "on"
+  nullable    = false
+
+  validation {
+    condition     = contains(["on", "idle", "off"], var.power)
+    error_message = "power is on, idle or off."
+  }
+}
+
+variable "db_final_snapshot_identifier" {
+  description = <<-EOT
+    Set by the Power workflow to switch off: the name of the database's final
+    snapshot (townsquare-production-power-off-<UTC time>). While set, the
+    database and the ALB lose their deletion protection, so power = "off"
+    can delete them. Required with power = "off".
+  EOT
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.power != "off" || var.db_final_snapshot_identifier != ""
+    error_message = "power = \"off\" deletes the database: set db_final_snapshot_identifier so it is snapshotted first (the Power workflow does)."
+  }
+
+  validation {
+    condition     = var.db_final_snapshot_identifier == "" || (can(regex("^[A-Za-z][A-Za-z0-9-]{0,254}$", var.db_final_snapshot_identifier)) && !strcontains(var.db_final_snapshot_identifier, "--") && !endswith(var.db_final_snapshot_identifier, "-"))
+    error_message = "A snapshot identifier starts with a letter and has only letters, digits and single hyphens, not at the end."
+  }
+}
+
+variable "db_restore_snapshot_identifier" {
+  description = <<-EOT
+    The snapshot a newly created database is restored from: the latest
+    power-off snapshot, when power comes back on (the workflows look it up).
+    Ignored while the database exists, so it never replaces it.
+  EOT
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
 variable "cloudflare_zone_id" {
   description = "Cloudflare zone ID of the domain. Set (from the CLOUDFLARE_ZONE_ID repository variable) to create every DNS record with Terraform; empty: add them by hand."
   type        = string

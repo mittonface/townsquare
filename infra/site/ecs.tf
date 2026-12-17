@@ -204,8 +204,9 @@ resource "aws_ecs_service" "server" {
   name            = "server"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.server.arn
-  desired_count   = var.server_desired_count
-  launch_type     = "FARGATE"
+  # 0 unless power is on (infra/README.md, "Power modes")
+  desired_count = local.server_running ? var.server_desired_count : 0
+  launch_type   = "FARGATE"
 
   enable_execute_command = true
   propagate_tags         = "SERVICE"
@@ -220,6 +221,7 @@ resource "aws_ecs_service" "server" {
   }
 
   # migrations run on start; give them time before health checks count
+  # (unused while power is off: no load balancer, no health checks)
   health_check_grace_period_seconds = 60
 
   network_configuration {
@@ -228,10 +230,17 @@ resource "aws_ecs_service" "server" {
     assign_public_ip = true # no NAT gateway: see network.tf
   }
 
-  load_balancer {
-    target_group_arn = aws_lb_target_group.server.arn
-    container_name   = local.server_container
-    container_port   = local.server_port
+  # Power off destroys the target group: the service stays (at 0 tasks, on
+  # the revision the last deploy registered) and gets it back, in place,
+  # when power comes on. Kept rather than recreated, because a new service
+  # would start on Terraform's own revision, whose image doesn't exist.
+  dynamic "load_balancer" {
+    for_each = local.alb_enabled ? [1] : []
+    content {
+      target_group_arn = aws_lb_target_group.server[0].arn
+      container_name   = local.server_container
+      container_port   = local.server_port
+    }
   }
 
   # the deploy workflow registers revisions with new images
@@ -239,5 +248,7 @@ resource "aws_ecs_service" "server" {
     ignore_changes = [task_definition]
   }
 
-  depends_on = [aws_lb_listener_rule.from_cloudfront]
+  # power on: tasks start once the database (restored, if it was off) and
+  # the listener rule exist
+  depends_on = [aws_lb_listener_rule.from_cloudfront, aws_db_instance.main]
 }

@@ -43,11 +43,15 @@ mock_provider "random" {}
 mock_provider "cloudflare" {}
 
 # Hermetic: file-level values beat TF_VAR_* from the environment (CI sets the
-# Cloudflare ones), so no run depends on where it executes. Runs override them.
+# Cloudflare and power ones), so no run depends on where it executes. Runs
+# override them.
 variables {
-  site_enabled         = false
-  cloudflare_zone_id   = ""
-  cloudflare_api_token = ""
+  site_enabled                   = false
+  cloudflare_zone_id             = ""
+  cloudflare_api_token           = ""
+  power                          = "on"
+  db_final_snapshot_identifier   = ""
+  db_restore_snapshot_identifier = ""
 }
 
 run "phase_1_only_certificates" {
