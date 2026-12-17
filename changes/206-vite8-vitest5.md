@@ -1,0 +1,1 @@
+- Development: the app builds with Vite 8 and its tests run on Vitest 5 (with coverage), which also clears the Dependabot security alerts for Vitest's mock server and worker pool (dev-only). No change for players (#206)
