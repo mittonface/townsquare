@@ -26,7 +26,7 @@ output "certificate_status" {
 }
 
 output "dns_records" {
-  description = "The site's CNAMEs, once it exists. Without Cloudflare automation, add them at the DNS provider. No play-origin while power is off (no ALB)."
+  description = "The site's CNAMEs, once it exists. Without Cloudflare automation, add them at the DNS provider. No play-origin unless power is on (no ALB)."
   value = local.site_enabled ? merge(
     {
       (var.domain_name) = {
@@ -35,7 +35,7 @@ output "dns_records" {
         why   = "the site (CloudFront)"
       }
     },
-    var.power == "off" ? {} : {
+    var.power != "on" ? {} : {
       (var.origin_domain_name) = {
         type  = "CNAME"
         value = module.site[0].alb_dns_name
