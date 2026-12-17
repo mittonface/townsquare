@@ -12,7 +12,7 @@
       </p>
 
       <!-- signed out: only sign in or register -->
-      <div v-else-if="!account.signedIn" data-test="account">
+      <div v-else-if="!account.account" data-test="account">
         <SignInForm :reason="account.signInReason" />
       </div>
 

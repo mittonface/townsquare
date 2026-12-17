@@ -3,7 +3,10 @@
  * night sheet markers). Vite resolves these globs at build time; each value is
  * the final, hashed URL of the file.
  */
-const urls = (modules, prefix) =>
+const urls = (
+  modules: Record<string, string>,
+  prefix: string,
+): Record<string, string> =>
   Object.fromEntries(
     Object.entries(modules).map(([path, url]) => [
       path.slice(prefix.length),
@@ -38,10 +41,14 @@ const nightMarkers = urls(
   "../assets/",
 );
 
-const warned = new Set();
+const warned = new Set<string>();
 // Webpack's require() threw on a missing file; a glob lookup just misses, so
 // say which file is missing instead of rendering url(undefined) silently.
-const lookup = (table, key, kind) => {
+const lookup = (
+  table: Record<string, string>,
+  key: string,
+  kind: string,
+): string | undefined => {
   const url = table[key];
   if (url === undefined && !warned.has(kind + key)) {
     warned.add(kind + key);
@@ -51,11 +58,12 @@ const lookup = (table, key, kind) => {
 };
 
 /** @param path e.g. "official/tb/imp_e.webp" */
-export const iconUrl = (path) => lookup(icons, path, "icon");
+export const iconUrl = (path: string) => lookup(icons, path, "icon");
 
 /** @param id edition id, e.g. "tb" or "custom" */
-export const editionUrl = (id) => lookup(editions, `${id}.webp`, "edition");
+export const editionUrl = (id: string) =>
+  lookup(editions, `${id}.webp`, "edition");
 
 /** @param id "dusk", "dawn", "minioninfo" or "demoninfo" */
-export const nightMarkerUrl = (id) =>
+export const nightMarkerUrl = (id: string) =>
   lookup(nightMarkers, `${id}.webp`, "night sheet");

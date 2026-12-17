@@ -120,7 +120,7 @@ import {
   useGame,
 } from "../../game";
 import { useUiStore } from "../../stores/ui";
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 
 export default {
   components: {

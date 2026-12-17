@@ -221,7 +221,7 @@ export default {
   watch: {
     readMark: {
       handler(mark) {
-        if (mark === null) return;
+        if (mark === null || !this.current) return;
         markThreadRead(this.view, this.lastRead, this.current.id);
         this.$nextTick(() => this.scrollToEnd());
       },
@@ -283,13 +283,15 @@ export default {
     /** Focus the composer (or the panel, read-only): LeftDock on opening. */
     focus() {
       this.$nextTick(() => {
-        const target = this.$refs.input ?? this.$refs.panel;
+        const target = /** @type {HTMLElement | undefined} */ (
+          this.$refs.input ?? this.$refs.panel
+        );
         target?.focus({ preventScroll: true });
         this.scrollToEnd();
       });
     },
     scrollToEnd() {
-      const list = this.$refs.messages;
+      const list = /** @type {HTMLElement | undefined} */ (this.$refs.messages);
       if (list) list.scrollTop = list.scrollHeight;
     },
     /**
@@ -302,8 +304,8 @@ export default {
       this.submit();
     },
     async submit() {
-      if (!this.canSend) return;
       const thread = this.current;
+      if (!this.canSend || !thread) return;
       this.sending = true;
       try {
         const ok = await sendOrToast(
@@ -316,10 +318,15 @@ export default {
         }
       } finally {
         this.sending = false;
-        this.$nextTick(() => this.$refs.input?.focus({ preventScroll: true }));
+        this.$nextTick(() =>
+          /** @type {HTMLElement | undefined} */ (this.$refs.input)?.focus({
+            preventScroll: true,
+          }),
+        );
       }
     },
     async remove(message) {
+      if (!this.current) return;
       const thread = this.current.id;
       const sure = await dialog.confirm(
         "Remove this message? Everyone who can read the thread sees that it was removed.",

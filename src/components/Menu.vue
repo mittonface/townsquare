@@ -231,7 +231,7 @@
           <li class="headline">
             {{ !isStoryteller ? "Playing" : "Hosting" }}
           </li>
-          <li v-if="account.signedIn" class="account">
+          <li v-if="account.account" class="account">
             <button
               type="button"
               class="item"
