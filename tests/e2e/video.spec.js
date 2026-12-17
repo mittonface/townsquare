@@ -154,6 +154,15 @@ test("cameras: cards by day wherever people are, only a storyteller's chat at ni
   await startChat(alice, ["Bob"]);
   await answerChatInvite(bob);
   await expect.poll(() => camerasReceived(cara), { timeout: 20_000 }).toBe(3);
+  // they see each other large in the centre; Cara, in the square, doesn't
+  for (const page of [alice, bob]) {
+    const focus = page.locator('[data-test="focus-view"]');
+    await expect(focus).toHaveAttribute("data-place", "chat");
+    await expect(
+      focus.locator('[data-test="video-tile"][data-live="true"]'),
+    ).toHaveCount(2, { timeout: 20_000 });
+  }
+  await expect(cara.locator('[data-test="focus-view"]')).toHaveCount(0);
 
   // night falls; Alice and Bob's chat (players only) ends. Nobody receives
   // any camera
@@ -185,6 +194,11 @@ test("cameras: cards by day wherever people are, only a storyteller's chat at ni
   await expect.poll(() => camerasReceived(st), { timeout: 20_000 }).toBe(1);
   await expect.poll(() => camerasReceived(cara), { timeout: 20_000 }).toBe(1);
   await expect.poll(() => camerasReceived(alice), { timeout: 10_000 }).toBe(0);
+  await expect(
+    cara.locator(
+      '[data-test="focus-view"] [data-test="video-tile"][data-live="true"]',
+    ),
+  ).toHaveCount(2);
 
   // daybreak: everyone again; Alice reloads and her camera comes back
   await shortcut(st, "s");

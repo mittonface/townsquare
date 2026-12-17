@@ -27,6 +27,7 @@
     </transition>
     <TownSquare></TownSquare>
     <StorytellerBar />
+    <FocusView />
     <Menu ref="menu"></Menu>
     <EditionModal />
     <NpcModal />
@@ -83,6 +84,7 @@ import AccountModal from "@/components/modals/AccountModal";
 import StorytellerNotices from "@/components/StorytellerNotices.vue";
 import VoiceControls from "@/components/VoiceControls.vue";
 import StorytellerBar from "@/components/StorytellerBar.vue";
+import FocusView from "@/components/FocusView.vue";
 import SidePanel from "@/components/SidePanel.vue";
 import TextChatPanel from "@/components/TextChatPanel.vue";
 
@@ -121,6 +123,7 @@ export default {
     RolesModal,
     Gradients,
     StorytellerBar,
+    FocusView,
   },
   setup() {
     const game = useGame();
