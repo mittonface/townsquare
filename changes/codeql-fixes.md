@@ -1,1 +1,0 @@
-- Code scanning (CodeQL) alerts are fixed at the cause: the live-session error log keeps server text out of the format string, the voice-token reply is matched to its waiter without indexing by the server-supplied id, and the CSP and smoke tests read inline scripts without case-sensitive regexes
