@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cardSize, seatPlacement } from "@/utils/seatLayout";
+import { cardFit, cardSize, seatPlacement } from "@/utils/seatLayout";
 
-describe("seat placement on the ellipse", () => {
+describe("seat placement on the circle", () => {
   it("puts the first seat at the top with its token below the card and its label above", () => {
     expect(seatPlacement(0, 8)).toEqual({
       x: 0,
@@ -51,6 +51,8 @@ describe("seat placement on the ellipse", () => {
       for (let i = 0; i < count; i++) {
         const p = seatPlacement(i, count);
         expect(Math.max(Math.abs(p.tokenX), Math.abs(p.tokenY))).toBe(1);
+        // a true circle: every seat the same distance from the centre, so
+        // the x and y radii are equal (never an oval)
         expect(Math.hypot(p.x, p.y)).toBeCloseTo(1, 2);
       }
     }
@@ -60,5 +62,13 @@ describe("seat placement on the ellipse", () => {
     const sizes = [5, 8, 12, 15, 20].map(cardSize);
     expect([...sizes].sort((a, b) => b - a)).toEqual(sizes);
     expect(cardSize(20)).toBeGreaterThan(8);
+  });
+
+  it("lets cards grow less as seats are added, so neighbours keep clear", () => {
+    const fits = [5, 8, 12, 15, 20].map(cardFit);
+    expect([...fits].sort((a, b) => b - a)).toEqual(fits);
+    // adjacent square cards on the diagonal: 20 seats on a circle of radius
+    // R have centres 2R sin(pi/20) apart, so a card of fit * R fits
+    expect(cardFit(20) * Math.SQRT1_2).toBeLessThan(2 * Math.sin(Math.PI / 20));
   });
 });

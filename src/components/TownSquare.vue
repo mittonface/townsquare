@@ -186,27 +186,39 @@ export default {
   align-items: center;
   align-content: center;
   justify-content: center;
+  // the space between the edge tabs: the circle below is sized from it
+  container-type: size;
 }
 
 .circle {
   padding: 0;
-  width: 100%;
-  height: 100%;
+  // always a true circle (never an oval): a square as big as the smaller
+  // of the space's width and height, centred in it
+  --side: min(100cqw, 100cqh);
+  position: relative;
+  flex: none;
+  width: var(--side);
+  height: var(--side);
   list-style: none;
   margin: 0;
 
-  @media (orientation: portrait) {
-    height: 100vw;
-  }
-
-  // Seats (#148): upright square cards on an ellipse that fills the town
+  // Seats (#148): upright square cards on a circle that fills the town
   // square, their centres at --x / --y (-1..1, set by Player.vue), kept
-  // far enough in for the card and its name label
+  // far enough in for the card and its name label (the same inset all
+  // round, so the radius is equal in x and y)
   > li {
+    // the card is the size asked for (--card-want), or smaller where the
+    // circle is too small for its neighbours to keep clear (--fit)
+    --inset: 36px;
+    --card: min(
+      var(--card-want),
+      calc(var(--fit) * (50cqmin - var(--inset)) / (1 + var(--fit) / 2))
+    );
+    --reach: calc(50% - var(--card) / 2 - var(--inset));
     position: absolute;
     width: var(--card);
-    left: calc(50% + var(--x) * (50% - var(--card) / 2 - 8px));
-    top: calc(50% + var(--y) * (50% - var(--card) / 2 - 2.2em));
+    left: calc(50% + var(--x) * var(--reach));
+    top: calc(50% + var(--y) * var(--reach));
     transform: translate(-50%, -50%);
     pointer-events: none;
 
