@@ -40,6 +40,22 @@ the per-IP registration limit. One scenario registers through the sign-in
 form instead. The app reaches the server through `vite preview`'s proxy,
 on one origin as in production.
 
+## Voice end-to-end test
+
+`tests/e2e/voice.spec.js` needs a LiveKit server and is skipped without
+`E2E_LIVEKIT_URL`. CI runs the LiveKit release binary in `--dev` mode
+(`.github/workflows/test.yml`). Locally:
+
+```shell
+docker run --rm -p 7880:7880 -p 7881:7881 -p 7882:7882/udp \
+  livekit/livekit-server:v1.14.1 --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+E2E_LIVEKIT_URL=ws://127.0.0.1:7880 npx playwright test voice
+```
+
+`E2E_LIVEKIT_API_KEY` and `E2E_LIVEKIT_API_SECRET` default to the dev
+server's `devkey` and `secret`. Each page's microphone is a Web Audio tone,
+because Chromium's fake capture device hangs for audio in headless macOS.
+
 ## Known bugs
 
 Bugs that are tracked but not yet fixed are written as tests of the **correct**
