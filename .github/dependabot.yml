@@ -21,6 +21,11 @@ updates:
     # let a new release age a few days before proposing it
     cooldown:
       default-days: 5
+    ignore:
+      # pinned ~3.2.5 on purpose (9da96a7): newer releases reformat existing
+      # files, 166 warnings in #196. Bump it by hand with a reformat commit
+      # when few pull requests are open.
+      - dependency-name: prettier
     groups:
       fontawesome:
         patterns: ["@fortawesome/*"]
@@ -33,7 +38,6 @@ updates:
           - "eslint-*"
           - "@typescript-eslint/*"
           - "@vue/eslint-config-*"
-          - "prettier"
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: npm
