@@ -181,15 +181,14 @@ async function closeMenu(page) {
 }
 
 /**
- * Storyteller: host a live session on `sessionId` from the menu's Live
- * Session tab. Resolves with the share link the app copied to the clipboard.
+ * Storyteller: host a live session on `sessionId` with the landing page's
+ * "Host a new game" button (where a signed-in person starts). Resolves with
+ * the share link the app copied to the clipboard.
  */
 async function hostSession(page, sessionId) {
-  const menu = await openMenu(page, "broadcast-tower");
-  await menu.locator("li", { hasText: "Host (Storyteller)" }).click();
+  await page.locator('[data-test="host-button"]').click();
   await answerDialog(page, sessionId);
   await expectConnected(page, { storyteller: true });
-  await closeMenu(page);
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toMatch(new RegExp(`#${sessionId}$`));
   return link;

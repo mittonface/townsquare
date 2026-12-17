@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import App from "@/App.vue";
 import TextChatPanel from "@/components/TextChatPanel.vue";
 import Player from "@/components/Player.vue";
@@ -10,6 +10,13 @@ import {
   seatedGame,
   SYSTEM,
 } from "../../helpers/game.ts";
+
+// the app opens on the landing page unless a live game is open; these tests
+// drive the game itself
+vi.mock("@/game/landing.ts", async (importOriginal) => ({
+  ...(await importOriginal()),
+  showsLanding: () => false,
+}));
 
 // seatedGame(): storyteller "st", players p1 Alice (s1), p2 Bob (s2), p3 Cara
 // (s3), s4 an empty seat labelled Dan; spectator "spec". Alice's neighbours
