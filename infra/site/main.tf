@@ -50,10 +50,11 @@ variable "livekit_instance_type" { type = string }
 
 # Power modes (infra/README.md): what runs in each.
 locals {
-  # the game server has tasks
-  server_running = var.power == "on"
-  # the ALB, its listener, rule and target group (and the play-origin record)
-  alb_enabled = var.power != "off"
+  # The ALB, its listener, rule and target group, the ECS service (and the
+  # play-origin record): only while the server runs. Idle and off have no
+  # origin, so CloudFront shows closed.html (#172: the ALB and its two public
+  # addresses cost about USD 27/month just to answer 503 while idle).
+  alb_enabled = var.power == "on"
   # the database exists (stopped while idle, by the Power workflow)
   db_enabled = var.power != "off"
   # Switching off is under way: the database's final snapshot is named, and
@@ -102,7 +103,7 @@ output "cloudfront_domain_name" {
   value = aws_cloudfront_distribution.main.domain_name
 }
 
-# null while power is off (no ALB)
+# null unless power is on (no ALB)
 output "alb_dns_name" {
   value = one(aws_lb.main[*].dns_name)
 }
@@ -124,7 +125,7 @@ output "ecs_cluster" {
 }
 
 output "ecs_service" {
-  # a fixed name: the service doesn't exist while power is off
+  # a fixed name: the service exists only while power is on
   value = local.server_service
 }
 

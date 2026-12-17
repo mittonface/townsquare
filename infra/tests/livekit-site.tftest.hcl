@@ -66,7 +66,7 @@ variables {
   livekit_enabled                = true
   livekit_domain_name            = "livekit.ottawaplaysbotc.com"
   turn_domain_name               = "turn.ottawaplaysbotc.com"
-  livekit_instance_type          = "t4g.small"
+  livekit_instance_type          = "c7g.large"
 }
 
 run "disabled_creates_nothing" {
@@ -152,8 +152,8 @@ run "on_runs_livekit" {
   }
 
   assert {
-    condition     = aws_instance.livekit[0].instance_type == "t4g.small" && aws_instance.livekit[0].ami == "ami-0123456789abcdef0" && aws_instance.livekit[0].metadata_options[0].http_tokens == "required"
-    error_message = "One t4g.small from the ECS-optimised AMI (SSM parameter), IMDSv2 only, no SSH key."
+    condition     = aws_instance.livekit[0].instance_type == "c7g.large" && aws_instance.livekit[0].ami == "ami-0123456789abcdef0" && aws_instance.livekit[0].metadata_options[0].http_tokens == "required"
+    error_message = "One instance of livekit_instance_type (c7g.large) from the ECS-optimised AMI (SSM parameter), IMDSv2 only, no SSH key."
   }
 
   assert {

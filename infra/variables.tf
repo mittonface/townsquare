@@ -59,10 +59,10 @@ variable "site_enabled" {
 
 variable "power" {
   description = <<-EOT
-    on: everything runs. idle: the game server scales to 0 and the database
-    is stopped (by the Power workflow; Terraform can't stop RDS), the ALB
-    stays. off: idle, and the ECS service, the ALB, its DNS record and the database are
-    destroyed, the database after a final snapshot (db_final_snapshot_identifier).
+    on: everything runs. idle: the ECS service, the ALB and its DNS record
+    are destroyed, and the database is stopped (by the Power workflow;
+    Terraform can't stop RDS). off: idle, and the database is destroyed,
+    after a final snapshot (db_final_snapshot_identifier).
     CloudFront, S3, ECR, secrets, certificates, the VPC and logs stay in every
     mode. With livekit_enabled, LiveKit's instance and ECS service exist only
     while on; its Elastic IP, certificate volume, secret and DNS records stay. Never set here: the Power workflow stores it, and every workflow

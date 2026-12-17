@@ -115,7 +115,9 @@ run "on_runs_everything" {
   }
 }
 
-run "idle_stops_the_server_keeps_the_alb" {
+# #172: idle has no ALB (about USD 27/month with its two public addresses),
+# like off; CloudFront shows closed.html. Only the database stays, stopped.
+run "idle_stops_the_server_and_the_alb" {
   command = plan
 
   module {
@@ -127,18 +129,23 @@ run "idle_stops_the_server_keeps_the_alb" {
   }
 
   assert {
-    condition     = aws_ecs_service.server[0].desired_count == 0
-    error_message = "idle: the service stays, with no tasks."
+    condition     = length(aws_ecs_service.server) == 0
+    error_message = "idle: no ECS service (it goes with the ALB, as in off)."
   }
 
   assert {
-    condition     = length(aws_lb.main) == 1 && length(aws_lb_target_group.server) == 1 && length(aws_ecs_service.server) == 1 && length(aws_ecs_service.server[0].load_balancer) == 1
-    error_message = "idle keeps the ALB and target group."
+    condition     = length(aws_lb.main) == 0 && length(aws_lb_listener.https) == 0 && length(aws_lb_listener_rule.from_cloudfront) == 0 && length(aws_lb_target_group.server) == 0
+    error_message = "idle: no ALB, listener, rule or target group."
   }
 
   assert {
-    condition     = aws_lb_listener_rule.from_cloudfront[0].action[0].type == "fixed-response" && aws_lb_listener_rule.from_cloudfront[0].action[0].fixed_response[0].status_code == "503" && jsondecode(aws_lb_listener_rule.from_cloudfront[0].action[0].fixed_response[0].message_body).error == "offline"
-    error_message = "idle: the ALB answers 503 {\"error\":\"offline\"}, which the app reads."
+    condition     = output.alb_dns_name == null
+    error_message = "idle: no ALB address (and so no play-origin record)."
+  }
+
+  assert {
+    condition     = toset([for r in aws_cloudfront_distribution.main.custom_error_response : r.error_code]) == toset([502, 504]) && alltrue([for r in aws_cloudfront_distribution.main.custom_error_response : r.response_page_path == "/closed.html"])
+    error_message = "idle: CloudFront can't reach the origin and shows /closed.html, as in off."
   }
 
   assert {
@@ -147,13 +154,25 @@ run "idle_stops_the_server_keeps_the_alb" {
   }
 
   assert {
+    condition     = length(aws_secretsmanager_secret_version.database_url) == 1
+    error_message = "idle: DATABASE_URL keeps its value."
+  }
+
+  assert {
     condition     = aws_cloudfront_distribution.main.enabled && aws_s3_bucket.app.force_destroy
     error_message = "The app is served in every mode."
   }
+
+  assert {
+    condition     = aws_ecs_task_definition.server.family == "townsquare-production-server" && aws_ecr_repository.server.name == "townsquare-server"
+    error_message = "idle keeps the task definition and the image repository (power on registers a revision and creates the service)."
+  }
 }
 
-# The Power workflow's first apply when switching off: the current mode, plus
-# the snapshot name, so the deletion has what it needs in the state.
+# The Power workflow's first apply when switching off: the `on`
+# configuration (where both the database and the ALB exist), targeted at
+# them, plus the snapshot name, so the deletion has what it needs in the
+# state.
 run "releasing_lifts_deletion_protection" {
   command = plan
 
@@ -162,7 +181,7 @@ run "releasing_lifts_deletion_protection" {
   }
 
   variables {
-    power                        = "idle"
+    power                        = "on"
     db_final_snapshot_identifier = "townsquare-production-power-off-20261216-153000"
   }
 
