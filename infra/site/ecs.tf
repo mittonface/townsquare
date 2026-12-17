@@ -238,11 +238,11 @@ resource "aws_ecs_task_definition" "server" {
   ]
 }
 
-# Power off destroys the service with the ALB (an in-place removal of its
-# only load balancer isn't reliable); power on creates it again, on the
-# revision the Power workflow registers with the current image
-# (server_task_definition), never on Terraform's own, whose image doesn't
-# exist. idle keeps it, at 0 tasks.
+# Power idle and off destroy the service with the ALB (an in-place removal of
+# its only load balancer isn't reliable; the Power workflow scales it to 0
+# first); power on creates it again, on the revision the Power workflow
+# registers with the current image (server_task_definition), never on
+# Terraform's own, whose image doesn't exist.
 resource "aws_ecs_service" "server" {
   count = local.alb_enabled ? 1 : 0
 
@@ -251,8 +251,8 @@ resource "aws_ecs_service" "server" {
   # only when created: the deploy workflow registers revisions with new
   # images afterwards (ignore_changes below)
   task_definition = var.server_task_definition != "" ? var.server_task_definition : aws_ecs_task_definition.server.arn
-  # 0 unless power is on (infra/README.md, "Power modes")
-  desired_count = local.server_running ? var.server_desired_count : 0
+  # the service exists only while power is on (infra/README.md, "Power modes")
+  desired_count = var.server_desired_count
   launch_type   = "FARGATE"
 
   enable_execute_command = true
