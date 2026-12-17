@@ -287,7 +287,12 @@ resource "aws_ecs_service" "server" {
     ignore_changes = [task_definition]
   }
 
-  # power on: tasks start once the database (restored, if it was off) and
-  # the listener rule exist
-  depends_on = [aws_lb_listener_rule.from_cloudfront, aws_db_instance.main]
+  # power on: tasks start once the database (restored, if it was off), its
+  # DATABASE_URL (a restore sets a new password: database.tf) and the
+  # listener rule exist
+  depends_on = [
+    aws_lb_listener_rule.from_cloudfront,
+    aws_db_instance.main,
+    aws_secretsmanager_secret_version.database_url,
+  ]
 }
