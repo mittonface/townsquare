@@ -199,11 +199,15 @@ export default {
     height: 100vw;
   }
 
+  // Seats (#148): upright square cards on an ellipse that fills the town
+  // square, their centres at --x / --y (-1..1, set by Player.vue), kept
+  // far enough in for the card and its name label
   > li {
     position: absolute;
-    left: 50%;
-    height: 50%;
-    transform-origin: 0 100%;
+    width: var(--card);
+    left: calc(50% + var(--x) * (50% - var(--card) / 2 - 8px));
+    top: calc(50% + var(--y) * (50% - var(--card) / 2 - 2.2em));
+    transform: translate(-50%, -50%);
     pointer-events: none;
 
     &:hover {
@@ -217,13 +221,7 @@ export default {
     }
 
     > .player {
-      margin-left: -50%;
       width: 100%;
-      pointer-events: all;
-    }
-    > .reminder {
-      margin-left: calc(-25% - 2.5px);
-      width: 50%;
       pointer-events: all;
     }
   }
@@ -233,10 +231,10 @@ export default {
   $angle: math.div(360, $item-count);
   $rot: 0;
 
-  // rotation and tooltip placement
+  // stacking and tooltip placement (the seats themselves are placed by
+  // their --x / --y)
   @for $i from 1 through $item-count {
     &:nth-child(#{$i}) {
-      transform: rotate($rot * 1deg);
       @if $i - 1 <= math.div($item-count, 2) {
         // first half of players
         z-index: $item-count - $i + 1;
@@ -282,10 +280,6 @@ export default {
         z-index: $i - 1;
       }
 
-      > * {
-        transform: rotate($rot * -1deg);
-      }
-
       // animation cascade
       .life,
       .token,
@@ -294,19 +288,6 @@ export default {
       .seat {
         animation-delay: ($i - 1) * 50ms;
         transition-delay: ($i - 1) * 50ms;
-      }
-
-      // move reminders closer to the sides of the circle
-      $q: math.div($item-count, 4);
-      $x: $i - 1;
-      @if $x < $q or ($x >= math.div($item-count, 2) and $x < $q * 3) {
-        .player {
-          margin-bottom: -10% + 20% * (1 - math.div($x % $q, $q));
-        }
-      } @else {
-        .player {
-          margin-bottom: -10% + 20% * math.div($x % $q, $q);
-        }
       }
     }
     $rot: $rot + $angle;

@@ -295,7 +295,7 @@ async function claimSeat(page, name) {
 
 /** Text of the character name shown on a seat's token ("" if none). */
 async function roleName(seatLocator) {
-  const token = seatLocator.locator(".player > .token");
+  const token = seatLocator.locator(".player .token-spot > .token");
   if (!(await token.locator(".icon").count())) return "";
   return (await token.locator("svg.name text").textContent()).trim();
 }
