@@ -14,91 +14,10 @@ import { resumeFromShareLink, useAccountStore } from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
 import DialogPlugin from "./utils/dialog";
 import { library } from "@fortawesome/fontawesome-svg-core";
-import { fas } from "@fortawesome/free-solid-svg-icons";
-import { fab } from "@fortawesome/free-brands-svg-icons";
+import { icons } from "./utils/icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 
-const faIcons = [
-  "AddressCard",
-  "BookOpen",
-  "BookDead",
-  "BroadcastTower",
-  "Chair",
-  "Check",
-  "CheckSquare",
-  "CloudMoon",
-  "Cog",
-  "CommentDots",
-  "CompressAlt",
-  "Comments",
-  "Copy",
-  "Clipboard",
-  "Dice",
-  "DoorOpen",
-  "Envelope",
-  "Dragon",
-  "ExchangeAlt",
-  "ExclamationTriangle",
-  "ExpandAlt",
-  "ExternalLinkAlt",
-  "FileCode",
-  "FileUpload",
-  "HandPaper",
-  "HandPointRight",
-  "Headphones",
-  "Heartbeat",
-  "HourglassHalf",
-  "Image",
-  "Link",
-  "Mask",
-  "Microphone",
-  "MicrophoneSlash",
-  "Video",
-  "VideoSlash",
-  "MinusCircle",
-  "Moon",
-  "PaperPlane",
-  "PeopleArrows",
-  "PhoneSlash",
-  "PlusCircle",
-  "Question",
-  "Random",
-  "RedoAlt",
-  "Search",
-  "SearchMinus",
-  "SearchPlus",
-  "Seedling",
-  "SignInAlt",
-  "SignOutAlt",
-  "SignLanguage",
-  "Skull",
-  "Square",
-  "Sun",
-  "TheaterMasks",
-  "Times",
-  "TimesCircle",
-  "Tools",
-  "TrashAlt",
-  "Undo",
-  "User",
-  "UserEdit",
-  "UserFriends",
-  "UserPlus",
-  "Users",
-  "VenusMars",
-  "VolumeUp",
-  "VolumeMute",
-  "VoteYea",
-  "Wifi",
-  "WindowMaximize",
-  "WindowMinimize",
-  "YinYang",
-];
-const fabIcons = ["Github", "Discord"];
-library.add(
-  ...faIcons.map((i) => fas["fa" + i]),
-  ...fabIcons.map((i) => fab["fa" + i]),
-);
+library.add(...icons);
 
 const pinia = createPinia();
 const ui = useUiStore(pinia);
