@@ -6,7 +6,7 @@
       <b>Virtual Town Square and Grimoire</b> for Blood on the Clocktower!
       Please add more players through the
       <span class="button" @click="ui.toggleMenu()">
-        <font-awesome-icon icon="cog" /> Menu
+        <font-awesome-icon icon="gear" /> Menu
       </span>
       on the top right or by pressing <b>[A]</b>.<br />
       <div class="footer">

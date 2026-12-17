@@ -40,7 +40,7 @@
           <small v-if="member.kind === 'spectator'">(spectator)</small>
         </span>
         <em v-if="invited(member)"><small>Invited</small></em>
-        <em v-else><font-awesome-icon icon="user-friends" /></em>
+        <em v-else><font-awesome-icon icon="user-group" /></em>
       </li>
     </template>
   </template>

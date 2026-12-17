@@ -42,7 +42,13 @@
           :aria-label="expanded ? 'Show names only' : 'Show the full text'"
           @click="layout.toggleExpanded(open)"
         >
-          <font-awesome-icon :icon="expanded ? 'compress-alt' : 'expand-alt'" />
+          <font-awesome-icon
+            :icon="
+              expanded
+                ? 'down-left-and-up-right-to-center'
+                : 'up-right-and-down-left-from-center'
+            "
+          />
         </button>
         <button
           type="button"
@@ -52,7 +58,7 @@
           :aria-label="'Close ' + RIGHT_TITLES[open]"
           @click="close"
         >
-          <font-awesome-icon icon="times" />
+          <font-awesome-icon icon="xmark" />
         </button>
       </header>
       <div class="frame-content">

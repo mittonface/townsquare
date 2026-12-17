@@ -31,7 +31,7 @@
         @pointerdown.stop
         @click="$emit('dock')"
       >
-        <font-awesome-icon icon="sign-in-alt" flip="horizontal" />
+        <font-awesome-icon icon="right-to-bracket" flip="horizontal" />
       </button>
       <button
         type="button"
@@ -42,7 +42,7 @@
         @pointerdown.stop
         @click="$emit('close')"
       >
-        <font-awesome-icon icon="times" />
+        <font-awesome-icon icon="xmark" />
       </button>
     </header>
     <div class="window-body">

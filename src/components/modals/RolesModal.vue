@@ -24,24 +24,24 @@
       >
         <Token :role="role" />
         <font-awesome-icon
-          icon="exclamation-triangle"
+          icon="triangle-exclamation"
           v-if="role.setup || isDisabled(role)"
         />
         <div class="buttons" v-if="allowMultiple">
           <font-awesome-icon
-            icon="minus-circle"
+            icon="circle-minus"
             @click.stop="selection[role.id] = Math.max(0, count(role) - 1)"
           />
           <span>{{ count(role) > 1 ? "x" + count(role) : "" }}</span>
           <font-awesome-icon
-            icon="plus-circle"
+            icon="circle-plus"
             @click.stop="selection[role.id] = count(role) + 1"
           />
         </div>
       </li>
     </ul>
     <label class="multiple" :class="{ checked: allowMultiple }">
-      <font-awesome-icon :icon="allowMultiple ? 'check-square' : 'square'" />
+      <font-awesome-icon :icon="allowMultiple ? 'square-check' : 'square'" />
       <input type="checkbox" name="allow-multiple" v-model="allowMultiple" />
       Allow duplicate characters
     </label>
@@ -54,7 +54,7 @@
           :class="{ disabled: !canAssign }"
         >
           <font-awesome-icon
-            :icon="isGardenerOrTorActive ? 'theater-masks' : 'search'"
+            :icon="isGardenerOrTorActive ? 'masks-theater' : 'magnifying-glass'"
           />
           <template v-if="isGardenerOrTorActive">
             Assign {{ selectedRoles }} characters randomly
@@ -71,12 +71,12 @@
           Pass out {{ selectedRoles }} characters randomly
         </div>
         <div class="button shuffle" @click="selectRandomRoles">
-          <font-awesome-icon icon="random" />
+          <font-awesome-icon icon="shuffle" />
           Shuffle characters
         </div>
       </div>
       <div class="illegal warning" v-if="isIllegalTokenSelected">
-        <font-awesome-icon icon="exclamation-triangle" />
+        <font-awesome-icon icon="triangle-exclamation" />
         <span>
           Warning: there are characters selected cannot be sent to players! You
           will not be able to distribute characters until these characters are
@@ -84,7 +84,7 @@
         </span>
       </div>
       <div class="setup warning" v-if="hasSelectedSetupRoles">
-        <font-awesome-icon icon="exclamation-triangle" />
+        <font-awesome-icon icon="triangle-exclamation" />
         <span>
           Warning: there are characters selected that modify the game setup! The
           randomizer does not account for these characters.
@@ -281,7 +281,7 @@ ul.tokens {
       .token {
         filter: grayscale(1);
       }
-      .fa-exclamation-triangle {
+      .fa-triangle-exclamation {
         color: gold;
       }
     }
@@ -290,7 +290,7 @@ ul.tokens {
       .buttons {
         display: flex;
       }
-      .fa-exclamation-triangle {
+      .fa-triangle-exclamation {
         display: block;
       }
     }
@@ -323,7 +323,7 @@ ul.tokens {
       transform: scale(1.2);
       z-index: 10;
     }
-    .fa-exclamation-triangle {
+    .fa-triangle-exclamation {
       position: absolute;
       color: red;
       filter: drop-shadow(0 0 3px black) drop-shadow(0 0 3px black);

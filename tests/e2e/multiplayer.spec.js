@@ -187,7 +187,7 @@ test("a nomination and vote are seen consistently by all clients", async ({
   // is recorded on the server, which no client ever hears about)
   await shortcut(st, "v");
   await expect(st.getByRole("dialog")).toHaveCount(0);
-  const menu = await openMenu(st, "broadcast-tower");
+  const menu = await openMenu(st, "tower-broadcast");
   await menu.getByText("End Game: Good Wins").click();
   await answerDialog(st, true);
   for (const page of everyone) {
@@ -359,7 +359,7 @@ test("signing out disconnects from the live game", async ({ browser }) => {
   await expect(sessionIndicator(st)).toHaveText("3");
 
   // Bob signs out from the menu
-  const menu = await openMenu(bob, "broadcast-tower");
+  const menu = await openMenu(bob, "tower-broadcast");
   await menu.locator('[data-test="sign-out-menu"]').click();
 
   // he is back on the landing page's sign in form, told why
