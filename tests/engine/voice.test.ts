@@ -379,6 +379,26 @@ const voiceSteps: fc.Arbitrary<Step> = fc.oneof(
     ),
     weight: 3,
   },
+  {
+    // what widens or narrows who sees a camera (#161): the scope of the
+    // camera lists changes without anyone moving
+    arbitrary: fc.constantFrom<Step>(
+      [as("st"), { type: "setPhase", time: "day" }],
+      [as("st"), { type: "setPhase", time: "night" }],
+      [as("st"), { type: "setCamerasOff", off: true }],
+      [as("st"), { type: "setCamerasOff", off: false }],
+      [as("st"), { type: "setCameraBlocked", member: "p1", blocked: true }],
+      [as("st"), { type: "setCameraBlocked", member: "p1", blocked: false }],
+      [as("spec"), { type: "leaveConversation" }],
+      (s: GameState): Resolved => {
+        const c = Object.keys(s.conversations.byId)[0];
+        return c
+          ? [as("spec"), { type: "enterConversation", conversation: c }]
+          : null;
+      },
+    ),
+    weight: 3,
+  },
   { arbitrary: fc.tuple(actorArb, commandArb), weight: 1 },
 );
 
@@ -398,11 +418,18 @@ function states(steps: Step[]): GameState[] {
   return out;
 }
 
-/** The listener ids (not member ids) in a viewer's allow list. */
-const listenersIn = (s: GameState, viewer: string) =>
-  (voiceFor(s, viewer)?.hearers ?? []).filter((id) =>
-    id.startsWith("listener:"),
+/**
+ * Every listener id anywhere in a viewer's view (their microphone's
+ * `hearers`, their camera's `viewers`, and anything else that might ever
+ * carry one), but not their own identity.
+ */
+const listenersIn = (s: GameState, viewer: string) => {
+  const own = voiceIdentity(s, viewer);
+  const found = JSON.stringify(view(s, viewer)).match(
+    /listener:[A-Za-z0-9_-]+/g,
   );
+  return [...new Set(found ?? [])].filter((id) => id !== own).sort();
+};
 
 describe("voice: properties", () => {
   it("for any command sequence, allow lists and hearing lists agree and follow locations", () => {
@@ -483,10 +510,11 @@ describe("voice: properties", () => {
    * the same update in which another sees one appear, they can link the
    * two: the spectator who left one place is the one who arrived in the
    * other. So no update may both drop and add listener ids, in the state
-   * or in the lists of any observers who stayed put.
+   * or in the views of any observers who stayed put: their microphone's
+   * allow list and their camera's (#161), whose scope changes with the
+   * phase and the camera settings without anyone moving.
    */
   it("colluding observers never see one listener id vanish as another appears", () => {
-    let linkable = 0;
     // updates that add an id while a retired one is waiting: the case
     // that must not also drop it
     let pressure = 0;
@@ -518,7 +546,10 @@ describe("voice: properties", () => {
               for (const id of was) if (!now.has(id)) vanished.add(id);
               for (const id of now) if (!was.has(id)) appeared.add(id);
             }
-            if (vanished.size && appeared.size) linkable++;
+            expect(
+              vanished.size && appeared.size,
+              `${[...vanished]} vanished as ${[...appeared]} appeared`,
+            ).toBeFalsy();
             if (added.length && prev.voiceListeners.some((e) => !e.member)) {
               pressure++;
             }
@@ -527,7 +558,6 @@ describe("voice: properties", () => {
       ),
       { numRuns: 400 },
     );
-    expect(linkable).toBe(0);
     expect(pressure).toBeGreaterThan(10);
   });
 
