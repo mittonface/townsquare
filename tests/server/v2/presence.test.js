@@ -1,8 +1,9 @@
-// Presence, reconnecting, session expiry and the SessionStore seam.
+// Presence, reconnecting and the SessionStore seam. Closing a session
+// nobody is connected to: autoClose.test.js.
 import { afterEach, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import { testAccounts } from "../helpers.js";
-import { delay, seatedGame, startV2Server } from "./helpers";
+import { seatedGame, startV2Server } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { createMemoryStore } = require("../../../server/sessions.js");
@@ -60,38 +61,6 @@ describe("disconnecting and reconnecting", () => {
     });
     const v = await st.viewAt(version + 1);
     expect(connected(v, a.member.id)).toBe(true);
-  });
-});
-
-describe("session expiry", () => {
-  it("deletes a session after the TTL with nobody connected", async () => {
-    const srv = await start({ sessionTtl: 100 });
-    const st = await srv.join("game", "storyteller");
-    await st.must({ type: "setPhase", time: "night" });
-    await st.close();
-    await delay(250);
-
-    const late = await srv.connect("game");
-    late.send({ t: "join", as: "player" });
-    expect(await late.next()).toMatchObject({ code: "no_session" });
-
-    // a new storyteller can start the name again, with a new game
-    const fresh = await srv.join("game", "storyteller");
-    expect(fresh.view.public.phase.time).toBe("day");
-  });
-
-  it("keeps a session someone rejoins within the TTL", async () => {
-    const srv = await start({ sessionTtl: 200 });
-    const st = await srv.join("game", "storyteller");
-    await st.must({ type: "setPhase", time: "night" });
-    await st.close();
-    await delay(50);
-    const back = await srv.join("game", "storyteller", { account: st.member });
-    await delay(300);
-    expect(back.ws.readyState).toBe(back.ws.OPEN);
-    expect(back.view.public.phase.time).toBe("night");
-    const p = await srv.join("game", "player");
-    expect(p.me.kind).toBe("player");
   });
 });
 

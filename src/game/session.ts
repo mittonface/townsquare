@@ -41,7 +41,8 @@ export interface SessionState {
    * The last error, cleared on the next host or join. Fatal ones end the
    * session (back to local): "signed_out" (the account signed out, here or
    * by a password change elsewhere), "account_deleted" (the account was
-   * deleted), "not_storyteller" and "invalid_session"
+   * deleted), "not_storyteller", "session_ended" (closed after nobody was
+   * connected for the server's SESSION_TTL) and "invalid_session"
    * (a malformed id). "no_session" (nobody is hosting that id yet) is shown
    * while retrying, and cleared on joining.
    */

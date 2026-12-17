@@ -28,14 +28,18 @@ const DEFAULTS = {
   maxPayload: 1024 * 1024,
   rateLimit: { burst: 100, perSecond: 10 },
   shutdownTimeout: 10 * 1000,
-  sessionTtl: 24 * 60 * 60 * 1000,
+  sessionTtl: 10 * 60 * 1000,
   storytellerGrace: 5 * 60 * 1000,
   sweepInterval: 60 * 60 * 1000,
+  sessionSweepInterval: 30 * 1000,
+  startupGrace: 2 * 60 * 1000,
+  endedSessionMemory: 7 * 24 * 60 * 60 * 1000,
 };
 
 /**
  * Application close codes (engine/protocol.ts CLOSE_CODES). The client stops
- * on SIGNED_OUT, NOT_STORYTELLER and ACCOUNT_DELETED and shows the reason; it reconnects on
+ * on SIGNED_OUT, NOT_STORYTELLER, ACCOUNT_DELETED and SESSION_ENDED and
+ * shows the reason; it reconnects on
  * anything else except 1000 (a normal close). 4001 was the old relay's
  * duplicate host and is not reused.
  */
@@ -45,6 +49,7 @@ const CLOSE_CODES = {
   NO_SESSION: 4004,
   NOT_STORYTELLER: 4005,
   ACCOUNT_DELETED: 4006,
+  SESSION_ENDED: 4007,
 };
 
 function noop() {}
@@ -75,8 +80,17 @@ function isAuthorized(header, token) {
  *   /metrics to requests with "Authorization: Bearer <token>"; off if unset
  * @param {object} [options.logger] { debug, info, warn, error }, each
  *   (msg, fields); defaults to JSON lines on stdout at level "info"
- * @param {number} [options.sessionTtl=86400000] ms a session is kept with
- *   nobody connected
+ * @param {number} [options.sessionTtl=600000] ms with nobody at all
+ *   connected after which a live session closes for good (#145)
+ * @param {number} [options.sessionSweepInterval=30000] ms between checks
+ *   for sessions to close
+ * @param {number} [options.startupGrace=120000] ms after start during which
+ *   no session closes, so clients can reconnect after a restart
+ * @param {number} [options.endedSessionMemory=604800000] ms a closed
+ *   session's name keeps answering "session ended" before it can be used
+ *   again
+ * @param {() => number} [options.now] **tests only**: the clock for
+ *   closing sessions (and the hub's other timestamps)
  * @param {number} [options.storytellerGrace=300000] ms with no storyteller
  *   connected before anyone in the session may claim the role
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
@@ -89,8 +103,8 @@ function isAuthorized(header, token) {
  *   database history writer (server/history/writer.js)
  * @param {import("./sessions").SessionStore} [options.store] where sessions
  *   are saved; overrides databaseUrl. In memory if neither is set
- * @param {number} [options.sweepInterval=3600000] ms between deletions of
- *   expired sessions from the store
+ * @param {number} [options.sweepInterval=3600000] ms between sweeps of
+ *   expired auth sessions, login throttling and old ended session names
  * @param {object} [options.accounts] options for the accounts API
  *   (server/accounts/api.js): `now`, `hasher`, `argon2`, `limits`,
  *   `insecureCookies`, `trustProxy`, `maxBodyBytes`. The API needs
@@ -107,7 +121,9 @@ function isAuthorized(header, token) {
  *   voice room's participants against the games
  * @param {number} [options.voiceStartupGrace=120000] **tests only**: ms
  *   after start during which the sweep and webhook remove nobody
- * @returns {Promise<{port: number, close: () => Promise<void>}>}
+ * @returns {Promise<{port: number, close: () => Promise<void>,
+ *   sweepSessions: () => Promise<void>}>} `sweepSessions` runs one check for
+ *   sessions to close now (it also runs every `sessionSweepInterval`)
  */
 async function createServer(options = {}) {
   const {
@@ -121,6 +137,9 @@ async function createServer(options = {}) {
     sessionTtl,
     storytellerGrace,
     sweepInterval,
+    sessionSweepInterval,
+    startupGrace,
+    endedSessionMemory,
   } = {
     ...DEFAULTS,
     ...Object.fromEntries(
@@ -128,6 +147,7 @@ async function createServer(options = {}) {
     ),
   };
   const logger = options.logger || createLogger();
+  const now = options.now ?? Date.now;
 
   // the database (migrated first), if any; the session store: given,
   // Postgres or in memory
@@ -141,7 +161,7 @@ async function createServer(options = {}) {
       await pool.end();
       throw error;
     }
-    store ??= createPostgresStore(pool);
+    store ??= createPostgresStore(pool, { now });
   }
   logger.info("session store", {
     store: options.store ? "custom" : pool ? "postgres" : "memory",
@@ -280,7 +300,9 @@ async function createServer(options = {}) {
     : null;
   const hub = createHub({
     store,
+    now,
     sessionTtl,
+    startupGrace,
     storytellerGrace,
     timers: options.timers,
     // LiveKit tokens (#38); none without LIVEKIT_* (config.js)
@@ -421,20 +443,28 @@ async function createServer(options = {}) {
     });
   }, pingInterval);
 
-  // delete sessions that expired while no server held them in memory, and
-  // expired auth sessions and stale login throttling
+  // expired auth sessions, stale login throttling, and the names of
+  // sessions that closed long enough ago to be used again
   const sweep = setInterval(() => {
     accounts.sweep().catch((error) => {
       logger.error("sweeping accounts failed", { error });
     });
-    store.deleteExpired?.().then(
-      (removed) => {
-        if (removed) logger.info("expired sessions deleted", { removed });
+    store.forgetEnded?.(now() - endedSessionMemory).then(
+      (forgotten) => {
+        if (forgotten) logger.info("ended sessions forgotten", { forgotten });
       },
-      (error) => logger.error("deleting expired sessions failed", { error }),
+      (error) => logger.error("forgetting ended sessions failed", { error }),
     );
   }, sweepInterval);
   sweep.unref();
+
+  // close sessions nobody has been connected to for sessionTtl (#145)
+  const sweepSessions = () =>
+    hub.sweepSessions().catch((error) => {
+      logger.error("sweeping sessions failed", { error });
+    });
+  const sessionSweep = setInterval(sweepSessions, sessionSweepInterval);
+  sessionSweep.unref();
 
   /**
    * LiveKit's webhook (POST, signed with our API key and secret): a
@@ -577,6 +607,7 @@ async function createServer(options = {}) {
     shuttingDown = true;
     clearInterval(interval);
     clearInterval(sweep);
+    clearInterval(sessionSweep);
     clearInterval(voiceSweep);
     hub.close();
     accountEvents?.close();
@@ -605,7 +636,7 @@ async function createServer(options = {}) {
     return closing;
   }
 
-  return { port: server.address().port, close };
+  return { port: server.address().port, close, sweepSessions };
 }
 
 module.exports = { createServer, createTokenBucket, CLOSE_CODES };
