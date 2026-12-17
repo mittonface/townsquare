@@ -36,8 +36,8 @@
 // One person's camera (#129): their LiveKit video track, attached to a muted
 // <video> (the sound plays through voice), with a caption bar (name, and a
 // muted-microphone sign). Without a camera it shows a placeholder, or
-// nothing when the parent hides empty tiles. adaptiveStream sizes the
-// subscription to this element, so a small tile takes the low layer.
+// nothing when the parent hides empty tiles. The voice client picks the
+// layer: low for cards, high in the focus view (VoiceClient.setFocused).
 import { useVoice } from "../game/voice";
 
 export default {

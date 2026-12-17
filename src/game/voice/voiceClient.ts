@@ -78,6 +78,8 @@ export interface PublicationLike {
   readonly source?: string;
   /** The publisher muted it. */
   readonly isMuted?: boolean;
+  /** Which simulcast layer to take: 0 low, 1 medium, 2 high (VideoQuality). */
+  setVideoQuality?(quality: number): void;
   setSubscribed(subscribed: boolean): void;
 }
 
@@ -246,6 +248,15 @@ const isCamera = (p: PublicationLike) =>
 export const MAX_CAMERA_RETRIES = 5;
 export const CAMERA_RETRY_MS = 1000;
 
+/**
+ * livekit-client's VideoQuality. Cameras are taken at LOW (the 180p layer,
+ * enough for the cards by the tokens) unless the focus view shows them
+ * large (setFocused), which takes HIGH. We choose the layer ourselves
+ * rather than with adaptiveStream: its visibility check left some cards
+ * paused for good although they were on screen (#142).
+ */
+export const VIDEO_QUALITY = { LOW: 0, HIGH: 2 } as const;
+
 /** How many times we rejoin in a row before giving up. */
 export const MAX_REJOINS = 5;
 
@@ -293,6 +304,8 @@ export class VoiceClient {
   #cameraBusy = false;
   /** Failed camera publishes in a row (#retryCameraLater). */
   #cameraRetries = 0;
+  /** Identities the focus view shows large: their cameras at HIGH. */
+  #focused = new Set<string>();
 
   constructor(deps: VoiceDeps) {
     this.#deps = deps;
@@ -329,6 +342,32 @@ export class VoiceClient {
       this.#applyLists();
       void this.#syncCamera();
     }
+  }
+
+  /**
+   * The people the focus view shows large (#129): their cameras are taken
+   * at the high layer, everyone else's at the low one.
+   */
+  setFocused(identities: string[]): void {
+    const next = new Set(identities);
+    const changed = [...new Set([...next, ...this.#focused])].filter(
+      (id) => next.has(id) !== this.#focused.has(id),
+    );
+    this.#focused = next;
+    const room = this.#room;
+    if (!room) return;
+    for (const id of changed) {
+      const participant = room.remoteParticipants.get(id);
+      for (const publication of participant?.trackPublications.values() ?? []) {
+        if (isCamera(publication)) this.#setQuality(id, publication);
+      }
+    }
+  }
+
+  #setQuality(identity: string, publication: PublicationLike) {
+    publication.setVideoQuality?.(
+      this.#focused.has(identity) ? VIDEO_QUALITY.HIGH : VIDEO_QUALITY.LOW,
+    );
   }
 
   /**
@@ -702,7 +741,10 @@ export class VoiceClient {
     const see = this.#maySee(participant.identity);
     for (const publication of participant.trackPublications.values()) {
       if (publication.kind === "audio") publication.setSubscribed(hear);
-      else if (isCamera(publication)) publication.setSubscribed(see);
+      else if (isCamera(publication)) {
+        if (see) this.#setQuality(participant.identity, publication);
+        publication.setSubscribed(see);
+      }
     }
   }
 
@@ -752,7 +794,9 @@ export class VoiceClient {
         if (publication.kind === "audio") {
           publication.setSubscribed(this.#mayHear(p.identity));
         } else if (isCamera(publication)) {
-          publication.setSubscribed(this.#maySee(p.identity));
+          const see = this.#maySee(p.identity);
+          if (see) this.#setQuality(p.identity, publication);
+          publication.setSubscribed(see);
         }
       },
     );

@@ -72,6 +72,7 @@ export default {
       available: voice.available,
       speaking: voice.speaking,
       voiceState: voice.state,
+      setFocused: voice.setFocused,
     };
   },
   computed: {
@@ -106,6 +107,18 @@ export default {
         };
       });
     },
+  },
+  watch: {
+    // the people shown large take their camera's high layer
+    people: {
+      handler(people) {
+        this.setFocused(people.map((p) => p.id));
+      },
+      immediate: true,
+    },
+  },
+  beforeUnmount() {
+    this.setFocused([]);
   },
   methods: {
     seatOf(member) {
