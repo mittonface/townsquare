@@ -62,16 +62,23 @@ function uniqueSessionId() {
  * Uncaught page errors are recorded in `page.pageErrors`, and every text
  * frame the page receives on a WebSocket in `page.wsFrames`. `permissions`
  * are granted to the context on top of the clipboard, and `initScript` runs
- * before the page's own scripts (e.g. a fake microphone).
+ * before the page's own scripts (e.g. a fake microphone). `viewport` overrides the
+ * window size (e.g. a phone's).
  */
 async function openPerson(
   browser,
   url = "/",
-  { name = "Storyteller", permissions = [], initScript = null } = {},
+  {
+    name = "Storyteller",
+    permissions = [],
+    initScript = null,
+    viewport = null,
+  } = {},
 ) {
   // hosting copies the player link to the clipboard
   const context = await browser.newContext({
     permissions: ["clipboard-read", "clipboard-write", ...permissions],
+    ...(viewport ? { viewport } : {}),
   });
   if (initScript) await context.addInitScript(initScript);
   const account = name === null ? null : await createAccount(context, name);

@@ -177,7 +177,7 @@ export const conversationSlice: Slice<ConversationCommand> = {
       if (invitees.length === 0) reject("invite someone");
       for (const id of invitees) {
         if (id === me) reject("you can't invite yourself");
-        if (!isSpeaker(draft, id)) reject(`can't invite ${id}`);
+        if (!isSpeaker(draft, id)) reject("can't invite them");
       }
       const id = `c${draft.nextId++}`;
       draft.conversations.byId[id] = { id, members: [], createdBy: me };
@@ -214,7 +214,7 @@ export const conversationSlice: Slice<ConversationCommand> = {
       if (invitees.length === 0) reject("invite someone");
       for (const id of invitees) {
         if (id === me) reject("you can't invite yourself");
-        if (!isSpeaker(draft, id)) reject(`can't invite ${id}`);
+        if (!isSpeaker(draft, id)) reject("can't invite them");
         if (c.members.includes(id)) reject("they're already there");
         if (talk.invites.some((i) => i.conversation === c.id && i.to === id)) {
           reject("already invited");

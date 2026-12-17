@@ -125,3 +125,45 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   // the storyteller still can
   await expect(stPanel.locator('[data-test="chat-start"]')).toBeVisible();
 });
+
+test("on a phone held upright the panel covers no seat, and Escape closes it", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob", "Cara", "Dan", "Eve", "Fay", "Gus"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  await claimSeat(alice, "Alice");
+  const bob = await joinByLink(browser, link, "Bob", {
+    viewport: { width: 390, height: 844 },
+  });
+  await claimSeat(bob, "Bob");
+  await startChat(alice, ["Bob"]);
+  await answerChatInvite(bob);
+  // the panel and the folded bluffs keep clear of every seat
+  await expect(bob.locator("#townsquare > .bluffs")).toHaveClass(/closed/);
+  await expect
+    .poll(() =>
+      bob.evaluate(() => {
+        const box = (el) => el.getBoundingClientRect();
+        const hit = (a, b) =>
+          a.left < b.right &&
+          b.left < a.right &&
+          a.top < b.bottom &&
+          b.top < a.bottom;
+        const others = [
+          box(document.querySelector('[data-test="side-panel"]')),
+          box(document.querySelector("#townsquare > .bluffs")),
+        ];
+        return [
+          ...document.querySelectorAll("#townsquare .circle > li .player"),
+        ].filter((seat) => others.some((o) => hit(box(seat), o))).length;
+      }),
+    )
+    .toBe(0);
+  // Escape closes it, focus returns to its button, the bluffs come back
+  await bob.keyboard.press("Escape");
+  await expect(bob.locator('[data-test="side-panel"]')).toHaveCount(0);
+  await expect(bob.locator('[data-test="panel-toggle"]')).toBeFocused();
+  await expect(bob.locator("#townsquare > .bluffs")).not.toHaveClass(/closed/);
+});

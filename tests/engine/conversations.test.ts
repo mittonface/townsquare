@@ -191,6 +191,23 @@ describe("inviting more people", () => {
     refused(s, ...more("p1", "c99", "st"));
   });
 
+  it("a player can't tell a spectator from nobody by inviting them", () => {
+    const s = p1AndP2();
+    const error = (command: Command) => {
+      const result = apply(s, as("p1"), command);
+      expect(result.ok).toBe(false);
+      return result.ok ? "" : result.error;
+    };
+    for (const kind of ["inviteToConversation", "startConversation"] as const) {
+      const invite = (id: string): Command =>
+        kind === "startConversation"
+          ? { type: kind, with: [id] }
+          : { type: kind, conversation: "c5", with: [id] };
+      expect(error(invite("spec"))).toBe(error(invite("nobody")));
+      expect(error(invite("spec"))).not.toMatch(/spec/);
+    }
+  });
+
   it("shows the invite to the invitee and the conversation, nobody else", () => {
     const s = run(p1AndP2(), more("p1", "c5", "p3"));
     const invites = (viewer: string) =>

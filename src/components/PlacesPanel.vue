@@ -18,6 +18,7 @@
           type="button"
           class="button townsfolk"
           data-test="chat-invite-accept"
+          :disabled="busy"
           @click="respondToInvite(invite, true)"
         >
           Accept
@@ -26,6 +27,7 @@
           type="button"
           class="button"
           data-test="chat-invite-decline"
+          :disabled="busy"
           @click="respondToInvite(invite, false)"
         >
           Decline
@@ -48,6 +50,7 @@
           type="button"
           class="button townsfolk"
           data-test="join-request-approve"
+          :disabled="busy"
           @click="respondToJoinRequest(request, true)"
         >
           Let in
@@ -56,6 +59,7 @@
           type="button"
           class="button"
           data-test="join-request-deny"
+          :disabled="busy"
           @click="respondToJoinRequest(request, false)"
         >
           Deny
@@ -93,6 +97,7 @@
           class="button townsfolk"
           :class="{ disabled: !picker.selected.length }"
           data-test="chat-picker-confirm"
+          :disabled="busy"
           @click="confirmPick"
         >
           {{ picker.conversation ? "Invite" : "Start chat" }}
@@ -170,6 +175,7 @@
               type="button"
               class="button"
               data-test="chat-leave"
+              :disabled="busy"
               @click="leave"
             >
               <font-awesome-icon icon="sign-out-alt" /> Back to the square
@@ -181,6 +187,7 @@
               type="button"
               class="button"
               data-test="chat-invite-more"
+              :disabled="busy"
               @click="startPicking(place.id)"
             >
               <font-awesome-icon icon="user-plus" /> Invite
@@ -192,6 +199,7 @@
               type="button"
               class="button"
               data-test="chat-enter"
+              :disabled="busy"
               @click="enter(place.id)"
             >
               <font-awesome-icon icon="door-open" />
@@ -214,6 +222,7 @@
               type="button"
               class="button"
               data-test="chat-request"
+              :disabled="busy"
               @click="requestToJoin(place.id)"
             >
               <font-awesome-icon icon="door-open" /> Ask to join
@@ -229,6 +238,7 @@
         type="button"
         class="button townsfolk"
         data-test="chat-start"
+        :disabled="busy"
         @click="startPicking(null)"
       >
         <font-awesome-icon icon="comment-dots" /> Start private chat
@@ -314,7 +324,22 @@ export default {
       }
     },
   },
+  data() {
+    return {
+      // a command in flight: the buttons wait, so a double click sends once
+      busy: false,
+    };
+  },
   methods: {
+    async run(command) {
+      if (this.busy) return false;
+      this.busy = true;
+      try {
+        return await this.send(command);
+      } finally {
+        this.busy = false;
+      }
+    },
     canEnter(id) {
       return canEnter(this.view, id);
     },
@@ -353,36 +378,41 @@ export default {
     },
     async confirmPick() {
       const picker = this.ui.chatPicker;
-      if (!picker?.selected.length) return;
-      const ok = await this.send(
+      if (!picker) return;
+      // someone picked may have left, or joined the chat, meanwhile
+      const still = new Set(this.candidates.map((m) => m.id));
+      const selected = picker.selected.filter((id) => still.has(id));
+      picker.selected = selected;
+      if (!selected.length) return;
+      const ok = await this.run(
         picker.conversation
           ? {
               type: "inviteToConversation",
               conversation: picker.conversation,
-              with: picker.selected,
+              with: selected,
             }
-          : { type: "startConversation", with: picker.selected },
+          : { type: "startConversation", with: selected },
       );
       if (ok) this.ui.chatPicker = null;
     },
     respondToInvite(invite, accept) {
-      return this.send({ type: "respondToInvite", invite: invite.id, accept });
+      return this.run({ type: "respondToInvite", invite: invite.id, accept });
     },
     respondToJoinRequest(request, accept) {
-      return this.send({
+      return this.run({
         type: "respondToJoinRequest",
         request: request.id,
         accept,
       });
     },
     requestToJoin(conversation) {
-      return this.send({ type: "requestToJoin", conversation });
+      return this.run({ type: "requestToJoin", conversation });
     },
     enter(conversation) {
-      return this.send({ type: "enterConversation", conversation });
+      return this.run({ type: "enterConversation", conversation });
     },
     leave() {
-      return this.send({ type: "leaveConversation" });
+      return this.run({ type: "leaveConversation" });
     },
   },
 };
@@ -390,6 +420,12 @@ export default {
 
 <style scoped lang="scss">
 @import "../vars.scss";
+
+.button:disabled {
+  color: gray;
+  cursor: default;
+  opacity: 0.75;
+}
 
 .places {
   display: flex;

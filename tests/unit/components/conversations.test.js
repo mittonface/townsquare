@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import PlacesPanel from "@/components/PlacesPanel.vue";
 import SidePanel from "@/components/SidePanel.vue";
 import Player from "@/components/Player.vue";
@@ -215,6 +215,63 @@ describe("PlacesPanel", () => {
       "only the storyteller starts private chats",
     );
   });
+
+  it("sends one command per click: buttons wait while one is in flight", async () => {
+    const state = run(seatedGame(), [
+      "p1",
+      { type: "startConversation", with: ["p2"] },
+    ]);
+    const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p2" });
+    const real = client.send.bind(client);
+    let release;
+    const send = vi.spyOn(client, "send").mockImplementation(
+      (command) =>
+        new Promise((resolve) => {
+          release = () => resolve(real(command));
+        }),
+    );
+    const accept = wrapper.find('[data-test="chat-invite-accept"]');
+    await accept.trigger("click");
+    await accept.trigger("click");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(accept.attributes("disabled")).toBeDefined();
+    expect(
+      wrapper.find('[data-test="chat-invite-decline"]').attributes("disabled"),
+    ).toBeDefined();
+    release();
+    await flush();
+    expect(client.view.value.conversations.byId.c5.members).toEqual([
+      "p1",
+      "p2",
+    ]);
+    expect(
+      wrapper.find('[data-test="chat-leave"]').attributes("disabled"),
+    ).toBe(undefined);
+  });
+
+  it("drops picked people who are no longer candidates before sending", async () => {
+    const { wrapper, client, ui } = mountWithGame(PlacesPanel, {
+      state: aliceAndBob(),
+      me: "p1",
+    });
+    await click(wrapper, '[data-test="chat-invite-more"]');
+    // Cara was picked, then got invited by Bob meanwhile; st is still free
+    ui.chatPicker.selected = ["p3", "st"];
+    client.act(as("p2"), {
+      type: "inviteToConversation",
+      conversation: "c5",
+      with: ["p3"],
+    });
+    await flush();
+    await click(wrapper, '[data-test="chat-picker-confirm"]');
+    expect(
+      client.view.value.conversations.invites.map((i) => [i.from, i.to]),
+    ).toEqual([
+      ["p2", "p3"],
+      ["p1", "st"],
+    ]);
+    expect(ui.chatPicker).toBeNull();
+  });
 });
 
 describe("SidePanel", () => {
@@ -234,6 +291,25 @@ describe("SidePanel", () => {
     await click(wrapper, '[data-test="panel-toggle"]');
     expect(wrapper.find('[data-test="panel-tab-places"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="chat-invite"]').exists()).toBe(true);
+  });
+
+  it("moves focus into the panel, and Escape closes it and focuses the button", async () => {
+    const { wrapper, ui } = mountWithGame(SidePanel, {
+      state: aliceAndBob(),
+      me: "p1",
+      mount: { attachTo: document.body },
+    });
+    await click(wrapper, '[data-test="panel-toggle"]');
+    expect(document.activeElement).toBe(
+      wrapper.find('[data-test="panel-tab-places"]').element,
+    );
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flush();
+    expect(ui.isPanelOpen).toBe(false);
+    expect(wrapper.find('[data-test="side-panel"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(
+      wrapper.find('[data-test="panel-toggle"]').element,
+    );
   });
 
   it("toasts new invites and join requests", async () => {

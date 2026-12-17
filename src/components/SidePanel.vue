@@ -2,6 +2,7 @@
   <div v-if="available" class="side-panel-root">
     <button
       type="button"
+      ref="toggle"
       class="panel-toggle"
       data-test="panel-toggle"
       :class="{ open: ui.isPanelOpen, away: here !== null }"
@@ -29,6 +30,8 @@
         class="side-panel"
         data-test="side-panel"
         aria-label="Voice and places"
+        ref="panel"
+        tabindex="-1"
       >
         <!-- one tab for now; text chat (#112) adds channels next to it -->
         <nav class="tabs" role="tablist">
@@ -50,7 +53,7 @@
             class="close"
             title="Close"
             data-test="panel-close"
-            @click="ui.togglePanel(false)"
+            @click="close"
           >
             <font-awesome-icon icon="times" />
           </button>
@@ -116,6 +119,16 @@ export default {
     },
   },
   watch: {
+    // opening moves focus into the panel (its first tab)
+    "ui.isPanelOpen"(open) {
+      if (!open) return;
+      this.$nextTick(() => {
+        const panel = this.$refs.panel;
+        (panel?.querySelector("[role=tab]") ?? panel)?.focus({
+          preventScroll: true,
+        });
+      });
+    },
     view(after, before) {
       if (!before || !this.available) return;
       this.announce(before, after);
@@ -127,7 +140,24 @@ export default {
       }
     },
   },
+  mounted() {
+    window.addEventListener("keydown", this.onKeydown);
+  },
+  beforeUnmount() {
+    window.removeEventListener("keydown", this.onKeydown);
+  },
   methods: {
+    /** Escape closes the open panel (unless an in-app dialog takes it). */
+    onKeydown(event) {
+      if (event.key !== "Escape" || !this.ui.isPanelOpen) return;
+      if (document.querySelector('[data-test="dialog"]')) return;
+      this.close();
+    },
+    /** Close the panel (Escape, or its close button) and focus its button again. */
+    close() {
+      this.ui.togglePanel(false);
+      this.$nextTick(() => this.$refs.toggle?.focus({ preventScroll: true }));
+    },
     /** Toasts for what changed between two views. */
     announce(before, after) {
       const nightfall = endedAtNightfall(before, after);
@@ -259,6 +289,10 @@ export default {
     width: auto;
     height: $panel-height;
   }
+}
+
+.side-panel:focus {
+  outline: none;
 }
 
 .tabs {
