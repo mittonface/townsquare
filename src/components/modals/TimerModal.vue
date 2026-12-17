@@ -103,7 +103,14 @@ export default {
     };
   },
   data() {
-    return { minutes: 2, seconds: 0, now: Date.now(), tick: null };
+    return {
+      minutes: 2,
+      seconds: 0,
+      now: Date.now(),
+      tick: /** @type {ReturnType<typeof setInterval> | undefined} */ (
+        undefined
+      ),
+    };
   },
   computed: {
     isStoryteller() {
@@ -130,7 +137,7 @@ export default {
       immediate: true,
       handler(open) {
         clearInterval(this.tick);
-        this.tick = null;
+        this.tick = undefined;
         if (open) {
           this.now = Date.now();
           this.tick = setInterval(() => (this.now = Date.now()), 500);

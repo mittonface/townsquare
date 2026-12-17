@@ -71,13 +71,14 @@ export default {
   data() {
     return {
       now: Date.now(),
-      tick: null,
+      tick: /** @type {ReturnType<typeof setInterval> | null} */ (null),
       /** The timer (its end) this browser saw running, so it rings once. */
-      watching: null,
+      watching: /** @type {number | null} */ (null),
       chimed: false,
     };
   },
   computed: {
+    /** @returns {import("../../engine/index.ts").Timer | null} */
     timer() {
       return this.view.public.timer ?? null;
     },
@@ -117,17 +118,18 @@ export default {
     status: {
       immediate: true,
       handler(status) {
-        if (status.kind === "running") this.watching = this.timer.endsAt;
+        const endsAt = this.timer?.endsAt ?? null;
+        if (status.kind === "running") this.watching = endsAt;
         else if (status.kind === "up") {
           // ring only for a timer we saw counting down: not for one that
           // ended before we joined or reconnected
-          if (this.watching === this.timer.endsAt) {
+          if (this.watching === endsAt) {
             this.watching = null;
             this.chimed = !this.ui.isMuted && playTimesUpSound();
           }
         } else {
           this.watching = null;
-          if (!this.timer || this.serverNow > this.timer.endsAt) this.stop();
+          if (endsAt === null || this.serverNow > endsAt) this.stop();
         }
       },
     },
