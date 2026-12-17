@@ -1,0 +1,1 @@
+- When everyone else leaves your private chat you stay in it, alone, until you leave (the leave icon or Backspace), and can invite people back; a chat ends only once nobody is in it (at nightfall player-only chats still end). The focus view now shows in a private chat or public room even when you're alone there, with just your own camera or avatar (#188)

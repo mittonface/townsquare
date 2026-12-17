@@ -126,7 +126,8 @@ open day and night) or one private conversation.
   square's audio (`voiceFor`). Spectators there listen only and are hidden from everyone but
   storytellers, as in private conversations. Nightfall closes the rooms: everyone in them
   returns to the town square, and `enterRoom` is refused until day.
-- **Ending:** a conversation needs two people, or one waiting on a pending invite. At night it
+- **Ending:** a conversation ends when nobody is left in it; someone left alone stays (and can
+  invite others, who can ask to join) until they leave (#188). At night it
   also needs a storyteller: nightfall ends player-only conversations (their members, spectators
   included, return to the town square) and drops join requests and players' invites; a
   storyteller's invites stand. Dead players have the same abilities as the living.

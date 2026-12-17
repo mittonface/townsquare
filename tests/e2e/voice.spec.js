@@ -205,9 +205,12 @@ test("players and the storyteller talk in the square; a private conversation is 
     timeout: 15_000,
   });
 
-  // back to the square: everyone again
+  // back to the square: everyone again (Bob, left alone, stays until he
+  // leaves too: #188)
   const alicePanel = await openPlaces(alice);
   await alicePanel.locator('[data-test="chat-leave"]').click();
+  const bobPanel = await openPlaces(bob);
+  await bobPanel.locator('[data-test="chat-leave"]').click();
   for (const page of [st, alice, bob]) {
     await expect.poll(() => playing(page)).toBe(2);
     await expect(page.locator('[data-test="voice-place"]')).toHaveText(

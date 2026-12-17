@@ -5,7 +5,7 @@ import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 
 // The focus view (#129): the people in your private chat large in the
 // centre, the town square dimmed behind; a public room as a grid of up to
-// six; nothing in the town square or alone.
+// six; just you when you're alone there (#188); nothing in the town square.
 
 vi.mock("@/game/voice/index.ts", async (original) => {
   const real = await original();
@@ -57,13 +57,19 @@ describe("the focus view", () => {
     expect(shown(other.wrapper)).toEqual([]);
   });
 
-  it("not while you wait alone for an invitee", () => {
+  it("shows just you while you're alone in a chat or a room (#188)", () => {
     const s = run(seatedGame(), [
       "p2",
       { type: "startConversation", with: ["p1"] },
     ]);
     const { wrapper } = mountWithGame(FocusView, { state: s, me: "p2" });
-    expect(shown(wrapper)).toEqual([]);
+    expect(shown(wrapper)).toEqual(["p2"]);
+    const room = run(seatedGame(), [
+      "p3",
+      { type: "enterRoom", room: "tower" },
+    ]);
+    const alone = mountWithGame(FocusView, { state: room, me: "p3" });
+    expect(shown(alone.wrapper)).toEqual(["p3"]);
   });
 
   it("a public room is a grid of at most six", () => {

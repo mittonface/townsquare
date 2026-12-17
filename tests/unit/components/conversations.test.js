@@ -185,7 +185,8 @@ describe("PlacesPanel", () => {
     );
     const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p2" });
     await click(wrapper, '[data-test="chat-invite-decline"]');
-    expect(client.view.value.conversations.byId.c5).toBeUndefined();
+    // Cara stays in her chat, alone (#188)
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p3"]);
     expect(rows(wrapper)).toEqual(["Alice 1"]);
   });
 
@@ -202,14 +203,15 @@ describe("PlacesPanel", () => {
     expect(wrapper.find("img").exists()).toBe(false);
   });
 
-  it("declining ends a chat nobody else was invited to", async () => {
+  it("declining leaves the inviter in their chat, alone (#188)", async () => {
     const state = run(seatedGame(), [
       "p1",
       { type: "startConversation", with: ["p2"] },
     ]);
     const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p2" });
     await click(wrapper, '[data-test="chat-invite-decline"]');
-    expect(client.view.value.conversations.byId).toEqual({});
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p1"]);
+    expect(client.view.value.conversations.invites).toEqual([]);
   });
 
   it("a player asks to join; any member lets them in", async () => {
@@ -252,8 +254,8 @@ describe("PlacesPanel", () => {
       me: "p1",
     });
     await click(wrapper, '[data-test="chat-leave"]');
-    // Bob was left alone, so the chat ended
-    expect(client.view.value.conversations.byId).toEqual({});
+    // Bob stays in it, alone, until he leaves too (#188)
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p2"]);
     expect(wrapper.find('[data-test="chat-leave"]').exists()).toBe(false);
   });
 

@@ -76,9 +76,11 @@ test("Enter, a bubble, the request, accept: both are in the private chat; Backsp
     ).toHaveText("Alice, Bob");
   }
 
-  // Backspace: Alice goes back to the town square (and Bob, left alone, too)
+  // Backspace: Alice goes back to the town square; Bob stays, alone (#188)
   await alice.locator("#app").press("Backspace");
   await expect(here(alicePanel)).toHaveText("You're in the town square");
+  await expect(here(bobPanel)).toHaveText("You're in Private chat 1");
+  await bob.locator("#app").press("Backspace");
   await expect(here(bobPanel)).toHaveText("You're in the town square");
   await expect(bobPanel.locator('[data-test="place-chat"]')).toHaveCount(0);
 });
