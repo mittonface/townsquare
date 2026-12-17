@@ -90,6 +90,8 @@ run "disabled_creates_nothing" {
       length(random_password.livekit_api_secret) == 0,
       length(aws_security_group.livekit) == 0,
       length(aws_vpc_security_group_ingress_rule.livekit) == 0,
+      length(aws_vpc_security_group_ingress_rule.livekit_relay) == 0,
+      length(aws_iam_role_policy.livekit_instance) == 0,
       length(aws_iam_role.livekit_instance) == 0,
       length(aws_iam_role.livekit_execution) == 0,
       length(aws_iam_instance_profile.livekit) == 0,
@@ -180,7 +182,37 @@ run "on_runs_livekit" {
     condition = toset([for r in aws_vpc_security_group_ingress_rule.livekit : "${r.from_port}/${r.ip_protocol}"]) == toset(["443/tcp", "80/tcp", "7881/tcp", "7882/udp"]) && alltrue([
       for r in aws_vpc_security_group_ingress_rule.livekit : r.from_port == r.to_port
     ])
-    error_message = "LiveKit admits 443/tcp, 80/tcp (ACME), 7881/tcp and 7882/udp, nothing else."
+    error_message = "LiveKit admits 443/tcp, 80/tcp (ACME), 7881/tcp and 7882/udp from anywhere, nothing else."
+  }
+
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.livekit_relay[0].ip_protocol == "udp" && aws_vpc_security_group_ingress_rule.livekit_relay[0].from_port == 30000 && aws_vpc_security_group_ingress_rule.livekit_relay[0].to_port == 30255
+    error_message = "The TURN relay range, 30000-30255/udp, is open (to the Elastic IP only: LiveKit's media hairpins through it)."
+  }
+
+  assert {
+    condition = alltrue([
+      for st in data.aws_iam_policy_document.livekit_instance[0].statement : alltrue([
+        for a in st.actions : startswith(a, "ecs:") || contains(["logs:CreateLogStream", "logs:PutLogEvents"], a)
+      ])
+    ])
+    error_message = "The instance role (reachable from the host-network containers) has only ECS agent actions and log writes: no ECR, no SSM."
+  }
+
+  assert {
+    condition = alltrue([
+      for st in data.aws_iam_policy_document.livekit_instance[0].statement :
+      st.sid == "EcsAgentDiscover" ? st.actions == toset(["ecs:DiscoverPollEndpoint"]) : !contains(st.actions, "ecs:DiscoverPollEndpoint")
+    ])
+    error_message = "Only ecs:DiscoverPollEndpoint (which has no resource type) is in the unscoped statement."
+  }
+
+  assert {
+    condition = one([for st in data.aws_iam_policy_document.livekit_instance[0].statement : st.resources if st.sid == "EcsAgent"]) == toset([
+      "arn:aws:ecs:ca-central-1:009960124252:cluster/townsquare-production",
+      "arn:aws:ecs:ca-central-1:009960124252:container-instance/townsquare-production/*",
+    ])
+    error_message = "The ECS agent's actions are scoped to this cluster and its container instances."
   }
 
   assert {

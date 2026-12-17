@@ -84,17 +84,6 @@ run "disabled_no_records_no_output" {
   }
 }
 
-# This pull request ships LiveKit switched off: merging and releasing it
-# changes nothing until a reviewed PR sets livekit_enabled = true.
-run "the_committed_value_is_off" {
-  command = plan
-
-  assert {
-    condition     = output.site_enabled && can(regex("(?m)^livekit_enabled = false$", file("terraform.tfvars")))
-    error_message = "terraform.tfvars sets livekit_enabled = false. (Update this test in the PR that turns LiveKit on.)"
-  }
-}
-
 run "on_records_and_output" {
   command = plan
 

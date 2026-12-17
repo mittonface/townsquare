@@ -38,6 +38,14 @@ locals {
   livekit_image = "livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c"
   caddy_image   = "livekit/caddyl4:v2.11.3@sha256:9dd090159a6042a907dbff0ce9dda27a21d2a559dc7b03b60a8e6b1b60b8348e"
 
+  # TURN relay ports (see aws_vpc_security_group_ingress_rule.livekit_relay).
+  # Every browser allocates a relay for each peer connection (LiveKit uses
+  # two, publish and subscribe) whether or not it ends up using it, and a
+  # reconnect leaves the old allocation until it expires (10 minutes). 256
+  # ports cover ~20 players and spectators with several reconnects each
+  # (20 x 2 x 4 = 160) with room to spare; LiveKit caps one user at 24.
+  turn_relay_ports = { start = 30000, end = 30255 }
+
   livekit_ports = {
     https     = { protocol = "tcp", port = 443, why = "WSS signalling and TURN/TLS (Caddy, by SNI)" }
     http      = { protocol = "tcp", port = 80, why = "Let's Encrypt HTTP-01 challenges (Caddy)" }
@@ -61,7 +69,7 @@ resource "aws_eip" "livekit" {
 resource "aws_ebs_volume" "livekit_data" {
   count = local.livekit_enabled ? 1 : 0
 
-  availability_zone = local.azs[0]
+  availability_zone = aws_subnet.public[0].availability_zone
   size              = 1
   type              = "gp3"
   encrypted         = true
@@ -134,14 +142,34 @@ resource "aws_vpc_security_group_ingress_rule" "livekit" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
+# TURN/TLS: a browser on an HTTPS-only network gets a relay port on the
+# Elastic IP, and LiveKit's SFU (on this same instance) sends that browser's
+# media to it. The SFU addresses the Elastic IP, so those packets leave
+# through the internet gateway and come back in with the Elastic IP as their
+# source (AWS hairpins an instance's traffic to its own public address
+# through the gateway, translating the source to that address). So the relay
+# range is open to the Elastic IP only: nobody else can send to a relay
+# port, which LiveKit would refuse anyway (only its own media ports may be
+# TURN peers on this host).
+resource "aws_vpc_security_group_ingress_rule" "livekit_relay" {
+  count = local.livekit_enabled ? 1 : 0
+
+  security_group_id = aws_security_group.livekit[0].id
+  description       = "TURN relay ports, from LiveKit itself (hairpin via the EIP)"
+  ip_protocol       = "udp"
+  from_port         = local.turn_relay_ports.start
+  to_port           = local.turn_relay_ports.end
+  cidr_ipv4         = "${aws_eip.livekit[0].public_ip}/32"
+}
+
 # Media goes back to each browser's own address and port (UDP and TCP), and
-# the instance reaches Docker Hub, ECS, SSM and Let's Encrypt.
+# the instance reaches Docker Hub, ECS and Let's Encrypt.
 # trivy:ignore:AVD-AWS-0104
 resource "aws_vpc_security_group_egress_rule" "livekit" {
   count = local.livekit_enabled ? 1 : 0
 
   security_group_id = aws_security_group.livekit[0].id
-  description       = "Media to browsers; images, ECS, SSM, ACME"
+  description       = "Media to browsers; images, ECS, ACME"
   ip_protocol       = "-1"
   cidr_ipv4         = "0.0.0.0/0"
 }
@@ -158,8 +186,13 @@ data "aws_iam_policy_document" "ec2_assume" {
   }
 }
 
-# The instance: register with ECS (and pull, log), and SSM Session Manager
-# for a shell without SSH (no key pair, no port 22).
+# The instance. Containers on the host network can reach the instance
+# metadata service (IMDSv2 is required, but a hop limit can't stop them), and
+# so this role: it gets only what the ECS agent and Docker's awslogs driver
+# need, on this cluster and this log group. No ECR (both images come from
+# Docker Hub), no SSM (no shell: see infra/README.md for the system log), no
+# ec2:DescribeTags or ecs:CreateCluster (unused: the cluster is named in
+# ecs.config, and instance tags aren't propagated).
 resource "aws_iam_role" "livekit_instance" {
   count = local.livekit_enabled ? 1 : 0
 
@@ -168,14 +201,54 @@ resource "aws_iam_role" "livekit_instance" {
   permissions_boundary = var.permissions_boundary_arn
 }
 
-resource "aws_iam_role_policy_attachment" "livekit_instance" {
-  for_each = local.livekit_enabled ? toset([
-    "service-role/AmazonEC2ContainerServiceforEC2Role",
-    "AmazonSSMManagedInstanceCore",
-  ]) : toset([])
+locals {
+  livekit_cluster_arn            = "arn:${data.aws_partition.current.partition}:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:cluster/${aws_ecs_cluster.main.name}"
+  livekit_container_instance_arn = "arn:${data.aws_partition.current.partition}:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:container-instance/${aws_ecs_cluster.main.name}/*"
+}
 
-  role       = aws_iam_role.livekit_instance[0].name
-  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/${each.value}"
+data "aws_iam_policy_document" "livekit_instance" {
+  count = local.livekit_enabled ? 1 : 0
+
+  # registering, and reporting task and container state, take the cluster;
+  # polling for work and telemetry take the container instance (only ones
+  # in this cluster)
+  statement {
+    sid = "EcsAgent"
+    actions = [
+      "ecs:DeregisterContainerInstance",
+      "ecs:Poll",
+      "ecs:RegisterContainerInstance",
+      "ecs:StartTelemetrySession",
+      "ecs:SubmitAttachmentStateChanges",
+      "ecs:SubmitContainerStateChange",
+      "ecs:SubmitTaskStateChange",
+      "ecs:UpdateContainerInstancesState",
+    ]
+    resources = [local.livekit_cluster_arn, local.livekit_container_instance_arn]
+  }
+
+  # finding the endpoint to poll has no resource type
+  statement {
+    sid       = "EcsAgentDiscover"
+    actions   = ["ecs:DiscoverPollEndpoint"]
+    resources = ["*"]
+  }
+
+  # on the EC2 launch type, Docker's awslogs driver writes with the
+  # instance's credentials, not the execution role's
+  statement {
+    sid       = "Logs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.livekit[0].arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "livekit_instance" {
+  count = local.livekit_enabled ? 1 : 0
+
+  name   = "ecs-agent"
+  role   = aws_iam_role.livekit_instance[0].id
+  policy = data.aws_iam_policy_document.livekit_instance[0].json
 }
 
 resource "aws_iam_instance_profile" "livekit" {
@@ -185,20 +258,15 @@ resource "aws_iam_instance_profile" "livekit" {
   role = aws_iam_role.livekit_instance[0].name
 }
 
-# ECS starting the task: logs and the secret
+# ECS starting the task: the ECS agent fetches the secret with this role
+# (its credentials come through the agent, not the instance role). Only the
+# LiveKit secret: no ECR, and logs go through the instance role.
 resource "aws_iam_role" "livekit_execution" {
   count = local.livekit_enabled ? 1 : 0
 
   name                 = "${local.name}-livekit-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = var.permissions_boundary_arn
-}
-
-resource "aws_iam_role_policy_attachment" "livekit_execution" {
-  count = local.livekit_enabled ? 1 : 0
-
-  role       = aws_iam_role.livekit_execution[0].name
-  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
 data "aws_iam_policy_document" "livekit_execution_secrets" {
@@ -233,11 +301,14 @@ locals {
       use_external_ip = false
     }
     turn = {
-      enabled      = true
-      domain       = var.turn_domain_name
-      tls_port     = 5349
-      udp_port     = 0
-      external_tls = true
+      enabled  = true
+      domain   = var.turn_domain_name
+      tls_port = 5349
+      udp_port = 0
+      # default 30000-40000; only these are open (from the Elastic IP)
+      relay_range_start = local.turn_relay_ports.start
+      relay_range_end   = local.turn_relay_ports.end
+      external_tls      = true
       # Caddy terminates TLS and sends a PROXY header: TURN then sees the
       # client's address, not 127.0.0.1 (which Firefox rejects)
       proxy_protocol               = true
@@ -406,8 +477,8 @@ resource "aws_instance" "livekit" {
     ignore_changes = [ami]
   }
 
-  # the ECS agent registers (and SSM connects) with these as soon as it boots
-  depends_on = [aws_iam_role_policy_attachment.livekit_instance]
+  # the ECS agent registers with this as soon as it boots
+  depends_on = [aws_iam_role_policy.livekit_instance]
 }
 
 resource "aws_eip_association" "livekit" {

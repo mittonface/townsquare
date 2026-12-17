@@ -118,24 +118,6 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: power-recheck-${{ github.run_id }}
 
-      # LiveKit has no instance outside power on (Terraform destroys it), and
-      # nothing here starts one. Report one that runs anyway.
-      - name: Check LiveKit is down
-        run: |
-          : > "$RUNNER_TEMP/power.txt"
-          GITHUB_OUTPUT="$RUNNER_TEMP/power.txt" .github/scripts/power-state.sh read --no-env
-          MODE=$(sed -n 's/^mode=//p' "$RUNNER_TEMP/power.txt")
-          running=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=$DB_INSTANCE-livekit" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
-            --query 'Reservations[].Instances[].InstanceId' --output text)
-          if [ "$MODE" != on ] && [ -n "$running" ]; then
-            msg="Power is $MODE, but a LiveKit instance exists ($running): it should have been destroyed. Run Power $MODE again."
-            echo "::warning title=LiveKit is not down::$msg"
-          else
-            msg="Power is $MODE; LiveKit instances: ${running:-none}."
-          fi
-          printf '### LiveKit\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
-
       # the mode and the database's status read right before acting
       - name: Stop the database if it was started
         run: |
@@ -152,6 +134,27 @@ jobs:
             msg="Power is $MODE and the database is $status: nothing to do."
           fi
           printf '### Daily power check\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+      # LiveKit has no instance outside power on (Terraform destroys it), and
+      # nothing here starts one. Report one that runs anyway. After the
+      # database step, and never fatal: it must not get in the way of that.
+      - name: Check LiveKit is down
+        if: always()
+        continue-on-error: true
+        run: |
+          : > "$RUNNER_TEMP/power.txt"
+          GITHUB_OUTPUT="$RUNNER_TEMP/power.txt" .github/scripts/power-state.sh read --no-env
+          MODE=$(sed -n 's/^mode=//p' "$RUNNER_TEMP/power.txt")
+          running=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=$DB_INSTANCE-livekit" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          if [ "$MODE" != on ] && [ -n "$running" ]; then
+            msg="Power is $MODE, but a LiveKit instance exists ($running): it should have been destroyed. Run Power $MODE again."
+            echo "::warning title=LiveKit is not down::$msg"
+          else
+            msg="Power is $MODE; LiveKit instances: ${running:-none}."
+          fi
+          printf '### LiveKit\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
 
   power:
     name: Power ${{ inputs.mode }}
@@ -469,10 +472,13 @@ jobs:
 
       # Voice: LiveKit was created by the apply; wait until it answers (a new
       # instance boots and pulls its images in a few minutes) before the
-      # game server rolls, so voice works once the server is back.
+      # game server rolls, so voice works once the server is back. Never
+      # blocking: if LiveKit doesn't come up, the server rolls anyway (voice
+      # shows "unavailable"), and the run fails at the very end.
       - name: "On: wait for LiveKit"
         id: livekit
         if: env.MODE == 'on'
+        continue-on-error: true
         working-directory: infra
         run: |
           terraform output -json livekit > "$RUNNER_TEMP/livekit.json"
@@ -504,6 +510,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           STORED: ${{ steps.store.outcome }}
           LIVEKIT_UP: ${{ steps.livekit.outputs.up }}
+          LIVEKIT_OUTCOME: ${{ steps.livekit.outcome }}
         run: |
           db=$(.github/scripts/power-state.sh db-status 2>/dev/null || echo unknown)
           {
@@ -514,8 +521,10 @@ jobs:
             echo "| Database | \`$db\` |"
             [ -n "$RESTORE" ] && echo "| Restored from | \`$RESTORE\` |"
             [ "$MODE" = off ] && [ -n "$SNAPSHOT" ] && echo "| Final snapshot | \`$SNAPSHOT\` |"
-            if [ "$MODE" = on ]; then
-              echo "| LiveKit (voice) | $([ "$LIVEKIT_UP" = true ] && echo up || echo "not running (off, or see the log)") |"
+            if [ "$MODE" = on ] && [ "$LIVEKIT_OUTCOME" = failure ]; then
+              echo "| LiveKit (voice) | **not up**: see the \"On: wait for LiveKit\" step |"
+            elif [ "$MODE" = on ]; then
+              echo "| LiveKit (voice) | $([ "$LIVEKIT_UP" = true ] && echo up || echo "off (livekit_enabled = false)") |"
             else
               echo "| LiveKit (voice) | down (instance and service destroyed; address, certificates and DNS kept) |"
             fi
@@ -534,4 +543,16 @@ jobs:
                 echo "> The switch failed before anything changed; the stored mode is still ${BEFORE:-on}. See the log."
               fi
             fi
+            if [ "$MODE" = on ] && [ "$LIVEKIT_OUTCOME" = failure ]; then
+              echo
+              echo "> [!WARNING]"
+              echo "> LiveKit didn't come up, so voice shows \"unavailable\"; the game server is running without it. See the \"On: wait for LiveKit\" step, then infra/README.md (\"First enable: what to expect and how to check\"). Running Power on again retries."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # last, after the server rolled: a LiveKit failure still fails the run
+      - name: "On: LiveKit didn't come up"
+        if: env.MODE == 'on' && steps.livekit.outcome == 'failure'
+        run: |
+          echo "::error title=LiveKit is not up::The game server is running, but LiveKit didn't answer: voice is unavailable. See the \"On: wait for LiveKit\" step."
+          exit 1

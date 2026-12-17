@@ -43,8 +43,12 @@ echo "$device $data_path ext4 defaults,nofail 0 2" >>/etc/fstab
 mount "$data_path" || no_volume "could not mount $device"
 mkdir -p "$data_path/caddy"
 
-# ECS starts after user data (cloud-final), so it sees this
+# ECS starts after user data (cloud-final), so it sees this.
+# prefer-cached: a restarting task reuses the image it has instead of
+# pulling again, so a crash loop can't use up Docker Hub's anonymous pull
+# limit and lock out the fix. Safe: the images are pinned by digest.
 cat >>/etc/ecs/ecs.config <<ECS
 ECS_CLUSTER=$cluster
 ECS_DISABLE_PRIVILEGED=true
+ECS_IMAGE_PULL_BEHAVIOR=prefer-cached
 ECS

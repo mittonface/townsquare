@@ -10,7 +10,8 @@
 site_enabled = true
 
 # Self-hosted LiveKit for voice chat (infra/README.md, "Voice (LiveKit)").
-# false: no LiveKit at all, and the app hides voice. true: the instance, its
-# Elastic IP, DNS records and secrets, and the game server gets LIVEKIT_*.
-# Turn it on in its own pull request, and check the release PR's plan.
-livekit_enabled = false
+# true: the instance (while power is on), its Elastic IP, certificates, DNS
+# records and secrets, and the game server gets LIVEKIT_*. false: no LiveKit
+# at all (its address and certificates are destroyed too), and the app hides
+# voice. Check the release PR's plan when changing it.
+livekit_enabled = true

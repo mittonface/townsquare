@@ -505,8 +505,9 @@ one-off task in the same security group.
 
 Voice chat (ADR 0001) runs on a self-hosted [LiveKit](https://livekit.io/)
 server, [`site/livekit.tf`](site/livekit.tf). It exists only with
-`livekit_enabled = true` in `terraform.tfvars` (default **false**: nothing
-is created, and the game server gets no `LIVEKIT_*`, so the app hides voice).
+`livekit_enabled = true` in `terraform.tfvars` (on in production). With
+`false` nothing of it exists, and the game server gets no `LIVEKIT_*`, so
+the app hides voice.
 
 ```
 browser --WSS 443------------> livekit.ottawaplaysbotc.com --+
@@ -546,9 +547,20 @@ game server --HTTPS (RoomService API)--> livekit.ottawaplaysbotc.com
 - **Headers.** With voice, the CSP's `connect-src` adds
   `wss://livekit.ottawaplaysbotc.com` and `Permissions-Policy` allows
   `microphone=(self)`; everything else is unchanged.
-- **Ports.** 443/tcp, 80/tcp (ACME), 7881/tcp, 7882/udp, from anywhere.
-  No SSH: use **Session Manager** (EC2 → the instance → Connect), which the
-  instance role allows.
+- **Ports.** 443/tcp, 80/tcp (ACME), 7881/tcp, 7882/udp, from anywhere;
+  and the TURN relay ports, 30000–30255/udp, from the Elastic IP only. A
+  browser behind TURN/TLS gets a relay port on the Elastic IP, and LiveKit
+  (on the same instance) sends its media there: AWS routes an instance's
+  packets to its own public address out through the internet gateway and
+  back in, with the Elastic IP as the source. 256 ports cover ~20 people
+  with two peer connections each and several reconnects (an old allocation
+  lasts 10 minutes); LiveKit's default range, 30000–40000, isn't open.
+- **No shell, a minimal role.** No SSH and no Session Manager. Containers
+  on the host network can reach the instance metadata service (IMDSv2 is
+  required, but that doesn't stop them), so the instance role has only what
+  the ECS agent needs on this cluster and `logs:PutLogEvents` on LiveKit's
+  log group: no ECR (both images come from Docker Hub), no SSM. The
+  execution role reads only the LiveKit secret.
 - **Deploys.** Terraform owns LiveKit's task definition, so the deploy's
   apply rolls it when its config or images change; the Deploy workflow's
   `livekit` job then waits until `https://livekit.ottawaplaysbotc.com/`
@@ -559,19 +571,23 @@ game server --HTTPS (RoomService API)--> livekit.ottawaplaysbotc.com
 - **Logs:** CloudWatch `/ecs/townsquare-production/livekit` (streams
   `livekit/...` and `caddy/...`).
 
-**Turning it on:** a pull request into `develop` setting
-`livekit_enabled = true` (and updating the `the_committed_value_is_off` test
-in `tests/livekit.tftest.hcl`), then a release to `main`. Check the release
-PR's plan: it should **only create** (the Elastic IP, volume, secret, roles,
-security group, task definition, log group, instance, service and the two
-DNS records) and **update in place** the response headers policy, the
-CloudFront distribution, the ALB rule, the server's execution role policy
-and the deploy role policy. The only replacement is the game server's task
-definition (a new revision with `LIVEKIT_*`, as with any change to its
-settings); nothing else may be destroyed or replaced. The deploy then waits
-for LiveKit, and the server rolls onto that revision. Without Cloudflare automation, add the two A
-records from the job summary (`dns_records`) as soon as the Elastic IP
-exists: Caddy retries the certificates until they resolve.
+**Switching it on or off:** a pull request setting `livekit_enabled`, then
+a release to `main`. Check the release PR's plan when switching it on: it
+should **only create** (the Elastic IP, volume, secret, roles and their
+policies, instance profile, security group and rules, task definition, log
+group, instance, its attachments, service and the two DNS records) and
+**update in place** the response headers policy, the CloudFront
+distribution, the ALB rule, the server's execution role policy and the
+deploy role policy. The only replacement is `aws_ecs_task_definition.server`:
+Terraform's own revision of the game server, a placeholder the service
+ignores, replaced because its container definitions gain `LIVEKIT_*`. The
+Deploy workflow's roll (`ecs-roll.sh`) copies the family's newest revision,
+which is that one, swaps in the image and rolls the service onto it, so the
+server runs with `LIVEKIT_*`. Nothing else may be destroyed or replaced.
+Switching it off destroys all of LiveKit, its Elastic IP and certificates
+included. Without Cloudflare automation, add the two A records from the job
+summary (`dns_records`) as soon as the Elastic IP exists: Caddy retries the
+certificates until they resolve.
 
 ### First enable: what to expect and how to check
 
@@ -602,11 +618,14 @@ until LiveKit answers, then works when pressed again.
 - **CloudWatch Logs `/ecs/townsquare-production/livekit`:** `caddy/...`
   streams (certificates, TLS) and `livekit/...` (server start, ports, the
   node IP it advertises, webhook errors).
-- **The instance itself:** EC2 → `townsquare-production-livekit` →
-  Connect → Session Manager. `sudo cat /var/log/cloud-init-output.log` shows
-  the user data (`livekit: ...; not starting ECS` means the volume wasn't
-  attached or mounted); `df -h /mnt/livekit-data`, `ls
-  /mnt/livekit-data/caddy/certificates`; `systemctl status ecs`.
+- **The instance's boot:** EC2 → `townsquare-production-livekit` →
+  Actions → Monitor and troubleshoot → **Get system log** (or `aws ec2
+  get-console-output --latest --instance-id ...`). It shows the user data's
+  output: `livekit: ...; not starting ECS` means the volume wasn't attached
+  or couldn't be mounted. There is no shell on the instance (no SSH or
+  Session Manager, on purpose); if one is ever needed, attach
+  `AmazonSSMManagedInstanceCore` to its role in a pull request, and remove
+  it afterwards.
 
 **When certificates fail:** Caddy logs `could not get certificate from
 issuer` or `challenge failed` with the reason, and HTTPS to either name
@@ -652,6 +671,15 @@ DNS is wrong.
      false })` call (`room.connect` in `src/game/voice/voiceClient.ts`),
      then reload. (The server only admits its own origin, so a local build
      can't simply be pointed at production.)
+
+   Then check the media really flows over the relay, in both directions: in
+   `chrome://webrtc-internals`, the selected pair's local candidate is
+   `relay` (`relayProtocol: tls`), with a relay port in 30000–30255; the
+   `inbound-rtp` audio stats' `bytesReceived` and `packetsReceived` keep
+   rising (you hear the other person) and so do `outbound-rtp`'s (they hear
+   you). If the pair connects but `inbound-rtp` stays at zero, LiveKit's
+   packets to the relay port are being dropped: check the security group's
+   relay rule names the Elastic IP.
 5. The webhook: the server's logs (CloudWatch, `/ecs/townsquare-production/server`)
    show no `401` for `/livekit/webhook`, and someone who isn't allowed in a
    room is removed at once, not after the 20 s sweep.

@@ -31,7 +31,7 @@ while :; do
     break
   fi
   if [ "$SECONDS" -ge "$deadline" ]; then
-    echo "::error::LiveKit's service did not settle in ${timeout}s. See its ECS service events, and the instance (EC2, townsquare-production-livekit; Session Manager)."
+    echo "::error::LiveKit's service did not settle in ${timeout}s. See its ECS service events, and the instance's system log (EC2, townsquare-production-livekit)."
     exit 1
   fi
   sleep 15
