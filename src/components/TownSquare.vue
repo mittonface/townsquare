@@ -198,10 +198,22 @@ export default {
     async removePlayer(seat) {
       if (!this.isStoryteller) return;
       const name = seatDisplayName(this.view, seat);
-      if (await this.$dialog.confirm(`Do you really want to remove ${name}?`)) {
+      // an occupied seat goes only with its player unseated, said explicitly
+      const occupied = !!this.view.public.seatsById[seat]?.occupant;
+      const question = occupied
+        ? `${name} is sitting in this seat. Unseat them and remove the seat? They stay in the game and can claim another seat.`
+        : `Do you really want to remove ${name}?`;
+      if (await this.$dialog.confirm(question)) {
         // the seat may have gone while the dialog was open
-        if (!this.view.public.seatsById[seat]) return;
-        await this.send({ type: "removeSeat", seat });
+        const now = this.view.public.seatsById[seat];
+        if (!now) return;
+        // someone sat down while the dialog was open: ask again
+        if (!occupied && now.occupant) return this.removePlayer(seat);
+        await this.send(
+          occupied
+            ? { type: "removeSeat", seat, unseat: true }
+            : { type: "removeSeat", seat },
+        );
       }
     },
     async swapPlayer(from, to) {

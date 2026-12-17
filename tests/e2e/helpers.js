@@ -237,13 +237,31 @@ async function reload(page, { storyteller }) {
   await expectConnected(page, { storyteller });
 }
 
-/** Storyteller: add players by name via the [A] shortcut. */
+/**
+ * Storyteller in a live game: add seats labelled `names`, so tests can find
+ * them by name. [A] adds an empty, unnamed seat; "Rename" labels it.
+ */
 async function addPlayers(page, names) {
   for (const name of names) {
+    const count = await seats(page).count();
     await shortcut(page, "a");
+    await expect(seats(page)).toHaveCount(count + 1);
+    const added = seats(page).last();
+    await added.locator(".player > div.name").click();
+    await added.locator("ul.menu li", { hasText: "Rename" }).click();
     await answerDialog(page, name);
     await expect(seat(page, name)).toHaveCount(1);
   }
+}
+
+/** Storyteller: the "- N +" seat stepper in the menu's Players tab. */
+async function seatStepper(page) {
+  const menu = await openMenu(page, "users");
+  return {
+    add: () => menu.locator('[data-test="add-seat"]').click(),
+    remove: () => menu.locator('[data-test="remove-seat"]').click(),
+    count: menu.locator('[data-test="seat-count"] .count'),
+  };
 }
 
 /** Open the seat's name menu and pick an entry by its text. */
@@ -323,6 +341,7 @@ module.exports = {
   joinByLink,
   reload,
   addPlayers,
+  seatStepper,
   seatMenu,
   claimSeat,
   roleName,

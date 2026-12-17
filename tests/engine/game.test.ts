@@ -198,7 +198,7 @@ describe("exportGame and importGame", () => {
 function createEmpty(): GameState {
   let s = seatedGame();
   for (const seat of [...s.public.seats]) {
-    s = must(s, st, { type: "removeSeat", seat });
+    s = must(s, st, { type: "removeSeat", seat, unseat: true });
   }
   return must(s, SYSTEM, {
     type: "addMember",

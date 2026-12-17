@@ -267,7 +267,7 @@ see [Gaps](#gaps).
 | action `players/randomize` | Menu | shuffle a copy of `public.seats` in the component, then `randomizeSeats { order }` |
 | action `players/clearRoles` | Menu | storyteller: `clearRoles`. Player clearing their own notes: `saveNotebook` with emptied `roles`/`reminders` |
 | `players/add(name)` | Menu ([A] in App is done) | `addSeat`, then `setSeatLabel { seat, label }` on the new last seat (gap: one command) |
-| `players/remove(index)` | TownSquare | `removeSeat { seat }` (rejected during a vote; no nomination fix-up needed) |
+| `players/remove(index)` | TownSquare | `removeSeat { seat, unseat? }` (rejected during a vote; an occupied seat needs `unseat: true`) |
 | `players/clear` | Menu | `clearSeats` (also clears the nomination; bluffs: see Gaps) |
 | `players/swap([a, b])` | TownSquare | `swapSeats { a, b }` (rejected during a vote) |
 | `players/move([from, to])` | TownSquare | `moveSeat { seat, toIndex }` (rejected during a vote) |

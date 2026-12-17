@@ -114,18 +114,34 @@ describe("TownSquare: the storyteller's grimoire", () => {
     expect(client.view.value.public.seats).toEqual(["s2", "s3", "s1", "s4"]);
   });
 
-  it("removes a seat after confirming", async () => {
+  it("removes an empty seat after confirming", async () => {
+    const { wrapper, client } = mountWithGame(TownSquare, {
+      state: seatedGame(),
+    });
+    await (await menuItem(wrapper, "s4", "remove-player")).trigger("click");
+    expect(dialogs.queue[0]).toMatchObject({
+      type: "confirm",
+      message: "Do you really want to remove Dan?",
+    });
+    settle(true);
+    await flush();
+    expect(client.view.value.public.seats).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("removes an occupied seat only by unseating its player, said explicitly", async () => {
     const { wrapper, client } = mountWithGame(TownSquare, {
       state: seatedGame(),
     });
     await (await menuItem(wrapper, "s2", "remove-player")).trigger("click");
-    expect(dialogs.queue[0]).toMatchObject({
-      type: "confirm",
-      message: "Do you really want to remove Bob?",
-    });
+    expect(dialogs.queue[0].type).toBe("confirm");
+    expect(dialogs.queue[0].message).toMatch(
+      /^Bob is sitting in this seat. Unseat them/,
+    );
     settle(true);
     await flush();
     expect(client.view.value.public.seats).toEqual(["s1", "s3", "s4"]);
+    // Bob is still in the game, unseated
+    expect(client.view.value.members.map((m) => m.id)).toContain("p2");
   });
 
   it("keeps the seat when removal is cancelled", async () => {
@@ -256,7 +272,7 @@ describe("TownSquare: a player's view", () => {
     expect(client.view.value).toBe(before);
   });
 
-  it("claims and vacates a seat", async () => {
+  it("claims and leaves a seat", async () => {
     const { wrapper, client } = mountWithGame(TownSquare, {
       state: seatedGame(),
       me: "p1",
@@ -268,10 +284,27 @@ describe("TownSquare: a player's view", () => {
     expect(client.view.value.public.seatsById.s4.occupant).toBe("p1");
     expect(client.view.value.public.seatsById.s1.occupant).toBeNull();
     const vacate = await menuItem(wrapper, "s4", "claim-seat");
-    expect(vacate.text()).toBe("Vacate Seat");
+    expect(vacate.text()).toBe("Leave Seat");
     await vacate.trigger("click");
     await flush();
     expect(client.view.value.public.seatsById.s4.occupant).toBeNull();
+  });
+
+  it("sits in an empty, unnamed seat with one click and shows their name", async () => {
+    const state = must(seatedGame(), st, { type: "addSeat" }); // s5
+    const { wrapper, client } = mountWithGame(TownSquare, { state, me: "p1" });
+    expect(seatEl(wrapper, "s5").find("div.name").text()).toBe("Empty seat");
+    // only empty seats offer it
+    expect(seatEl(wrapper, "s2").find("[data-test=claim-seat]").exists()).toBe(
+      false,
+    );
+    await seatEl(wrapper, "s5").find("[data-test=claim-seat]").trigger("click");
+    await flush();
+    expect(client.view.value.public.seatsById.s5.occupant).toBe("p1");
+    expect(seatEl(wrapper, "s5").find("div.name").text()).toBe("Alice");
+    expect(seatEl(wrapper, "s5").find("[data-test=claim-seat]").exists()).toBe(
+      false,
+    );
   });
 
   it("raises their own hand and edits their own pronouns", async () => {

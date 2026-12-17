@@ -63,6 +63,15 @@
         }"
         :title="seatTitle"
       />
+      <!-- An empty seat a player can take with one click -->
+      <font-awesome-icon
+        icon="chair"
+        v-else-if="canClaim"
+        class="claim"
+        data-test="claim-seat"
+        title="Sit here"
+        @click="claimSeat"
+      />
 
       <!-- Ghost vote icon -->
       <font-awesome-icon
@@ -232,7 +241,7 @@
           >
             <font-awesome-icon icon="chair" />
             <template v-if="!seatState.occupant"> Claim seat</template>
-            <template v-else-if="isMine"> Vacate Seat </template>
+            <template v-else-if="isMine"> Leave Seat </template>
             <template v-else> Seat Occupied</template>
           </li>
         </ul>
@@ -327,6 +336,10 @@ export default {
     },
     isConnected() {
       return !!this.occupant?.connected;
+    },
+    /** A player looking at a seat nobody sits in. */
+    canClaim() {
+      return this.view.me?.kind === "player" && !this.seatState.occupant;
     },
     token() {
       return seatToken(this.view, this.seat);
@@ -993,6 +1006,25 @@ li.move:not(.from) .player .overlay svg.move {
 
 .player.you .seat {
   color: $townsfolk;
+}
+
+/* "Sit here" on an empty seat, for players */
+.player .claim {
+  position: absolute;
+  left: 2px;
+  margin-top: -15%;
+  color: #fff;
+  opacity: 0.5;
+  filter: drop-shadow(0 0 3px black);
+  cursor: pointer;
+  z-index: 2;
+  transition: all 200ms;
+
+  &:hover {
+    opacity: 1;
+    color: $townsfolk;
+    transform: scale(1.2);
+  }
 }
 
 /***** Player name *****/
