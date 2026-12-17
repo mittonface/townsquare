@@ -533,7 +533,7 @@ browser --WSS 443------------> livekit.ottawaplaysbotc.com --+
 browser --TURN/TLS 443-------> turn.ottawaplaysbotc.com -----+--> Elastic IP
 browser --UDP 7882, TCP 7881 (media) -------------------------+    |
                                                                    v
-          one t4g.small (ECS, EC2 launch type, host network, public subnet)
+          one c7g.large (ECS, EC2 launch type, host network, public subnet)
             Caddy (layer4): 443 by SNI -> LiveKit 7880 / TURN 5349
                             80 -> Let's Encrypt HTTP-01
             LiveKit: 7881/tcp, 7882/udp
@@ -742,19 +742,23 @@ With voice (`livekit_enabled = true`), LiveKit adds:
 
 | Item | `on` | `idle` / `off` |
 | --- | --- | --- |
-| EC2 t4g.small (USD 0.0184/hour) | ~13.45 | – (destroyed) |
+| EC2 c7g.large (USD 0.0725/hour) | ~52.90 | – (destroyed) |
 | Its 30 GiB gp3 root volume | ~2.65 | – (destroyed) |
 | Elastic IP (public IPv4, billed attached or not) | ~3.65 | ~3.65 |
 | Certificate volume, 1 GiB gp3 | ~0.09 | ~0.09 |
 | Secrets Manager (1 secret) | ~0.40 | ~0.40 |
 | CloudWatch Logs | cents | – |
-| **LiveKit total** | **~USD 20** | **~USD 4.15** |
+| **LiveKit total** | **~USD 60** | **~USD 4.15** |
 
 Plus data out, USD 0.09/GB after the first 100 GB a month (shared with the
 account): audio is about 40 kbit/s per stream a listener receives, so a
 3-hour game of 15 players hearing about 10 others each is roughly 10 GB
-(~USD 1). The instance is burstable with unlimited credits: a sustained
-high CPU would cost a little more instead of throttling audio.
+(~USD 1). Cameras (#129) cost far more: about 15–20 GB an hour (~USD 1.50)
+for 15 players watching each other's small tiles, about 54 GB an hour if
+everyone took the large layer. The instance is a c7g.large (2 vCPUs, not
+burstable): the video load check in `spikes/livekit/RESULTS.md` put 15
+cameras at 0.65 to 3 Graviton vCPUs, beyond a t4g.small's 0.4 vCPU
+baseline. For voice only, `livekit_instance_type = "t4g.small"` is enough.
 
 Phase 1 (certificates only) costs nothing. CloudFront's free tier (1 TB and
 10 million requests a month) covers this app. The largest items are fixed:
