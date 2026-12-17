@@ -1,6 +1,8 @@
 terraform {
-  # 1.10: S3 native state locking (use_lockfile). OpenTofu 1.10+ works too.
-  required_version = ">= 1.10"
+  # 1.10: S3 native state locking (use_lockfile). 1.11: write-only arguments,
+  # which keep secrets out of the state (site/database.tf). The workflows pin
+  # 1.17.3.
+  required_version = ">= 1.11"
 
   required_providers {
     aws = {
@@ -8,8 +10,9 @@ terraform {
       version = "~> 6.0"
     }
     random = {
-      source  = "hashicorp/random"
-      version = "~> 3.6"
+      source = "hashicorp/random"
+      # 3.7: ephemeral random_password
+      version = "~> 3.7"
     }
     # Optional DNS automation (dns.tf). Configured, but unused, when
     # cloudflare_zone_id is empty.
