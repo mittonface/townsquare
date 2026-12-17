@@ -1502,6 +1502,19 @@ li.move:not(.from) .player .overlay svg.move {
   z-index: 3;
 }
 
+// while choosing a seat (to swap, move or nominate), the order number never
+// blocks the choice icon it can overlap on a small circle
+li.nominate .player .night-order,
+li.nominate .player .night-order em,
+li.swap .player .night-order,
+li.swap .player .night-order em,
+li.move .player .night-order,
+li.move .player .night-order em,
+li.from .player .night-order,
+li.from .player .night-order em {
+  pointer-events: none;
+}
+
 .player.dead .night-order em {
   color: #ddd;
   background: linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, gray 100%);
