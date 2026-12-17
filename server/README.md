@@ -152,7 +152,7 @@ Server to client:
 | Message | Meaning |
 | --- | --- |
 | `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
-| `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after every change to the session by anyone. |
+| `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
 | `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
 | `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
@@ -554,13 +554,15 @@ stays open. The server closes sockets with these codes:
 | 1001 | Server shutting down            | Reconnects                   |
 | 1009 | Message over `MAX_PAYLOAD`      | Reconnects                   |
 | 4002 | Signed out: the socket's auth session ended (logout, or a password change elsewhere) | Leaves, shows "signed out" |
-| 4003 | Rate limited                    | Reconnects after 3 seconds   |
+| 4003 | Rate limited, or the account already has 5 sockets open on this server (#158) | Reconnects after 3 seconds   |
 | 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
 | 4006 | The account was deleted         | Leaves, shows "account deleted" |
 | 4007 | The session has ended (closed after nobody was connected for `SESSION_TTL`) | Leaves, shows "this session has ended" |
 
-4001 (the relay's "channel already has a host") is no longer used.
+4001 (the relay's "channel already has a host") is no longer used. A socket
+with over 8 MB waiting to be sent (a client that stopped reading) is
+terminated (#158).
 
 ### Logs
 
@@ -823,6 +825,7 @@ over a channel you trust, and ask them to change it.
   instead of crashing the server, labelled `where`: `message`,
   `disconnect`, `timer`, `account`, `voice` or `shutdown`; each closes only the socket
   concerned with 1011, or drops the timer),
+  `connection_terminated_backlog` and `connection_refused_sockets` (#158),
   `background_job_duration_seconds` and `background_job_failures` (labelled
   `job`: `heartbeat`, `auth sessions`, `hourly sweep`, `session sweep`,
   `voice sweep`; server/scheduler.js runs them, never two runs of one job

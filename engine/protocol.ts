@@ -62,7 +62,11 @@ export type ServerMessage =
       me: Member;
       voice?: boolean;
     }
-  /** The receiver's own view, after joining and after every change. */
+  /**
+   * The receiver's own view, after joining and after every change that
+   * changes it (#158: not for a change it can't see; `version` alone
+   * doesn't count, so it may skip numbers).
+   */
   | { t: "view"; view: GameView }
   /** The outcome of one of the receiver's commands. */
   | { t: "result"; id: CommandId; ok: true }
