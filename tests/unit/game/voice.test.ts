@@ -435,6 +435,10 @@ describe("following the view", () => {
   it("shows as speaking only people it may hear, and itself", async () => {
     const { client, view } = setup(player());
     await client.join();
+    for (const id of ["p2", "p3"]) {
+      const p = room().remoteParticipants.get(id)!;
+      room().emit(EVENTS.TrackSubscribed, new FakeTrack(), p.audio, p);
+    }
     room().emit(EVENTS.ActiveSpeakersChanged, [
       { identity: "p2" },
       { identity: "p3" },
@@ -444,6 +448,27 @@ describe("following the view", () => {
     // p2 is no longer with us: no longer shown
     view(player({ hearers: ["st"], hearing: ["st"] }));
     expect(client.state.value.speaking).toEqual(["p1"]);
+  });
+
+  it("never shows as speaking someone in its lists whose microphone it doesn't receive (#164)", async () => {
+    // at night p3 is with the storyteller: in our lists, but their allow
+    // list leaves us out, so LiveKit never sends their track
+    const lists = ["p2", "p3", "st"];
+    const { client } = setup(player({ hearers: lists, hearing: lists }));
+    await client.join();
+    const p2 = room().remoteParticipants.get("p2")!;
+    const track = new FakeTrack();
+    room().emit(EVENTS.ActiveSpeakersChanged, [
+      { identity: "p2" },
+      { identity: "p3" },
+    ]);
+    expect(client.state.value.speaking).toEqual([]);
+    // p2 was already talking when their track arrives: shown at once
+    room().emit(EVENTS.TrackSubscribed, track, p2.audio, p2);
+    expect(client.state.value.speaking).toEqual(["p2"]);
+    // p2's track stops: no longer shown either
+    room().emit(EVENTS.TrackUnsubscribed, track, p2.audio, p2);
+    expect(client.state.value.speaking).toEqual([]);
   });
 
   it("a spectator without a listener id gets one with the token", async () => {
