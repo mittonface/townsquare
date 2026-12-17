@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   apply,
   chatNeighbours,
+  cleanChatText,
   checkInvariants,
   isAllowed,
   MAX_THREAD_MESSAGES,
@@ -110,6 +111,24 @@ describe("chat: public", () => {
       send("public", "<b>a</b>\r\nb\u0007\u0000 &amp;"),
     );
     expect(texts(s, "public")).toEqual(["<b>a</b>\nb &amp;"]);
+  });
+
+  it("drops bidi overrides and isolates and zero-width characters", () => {
+    const hidden = [
+      ...["‪", "‫", "‬", "‭", "‮"],
+      ...["⁦", "⁧", "⁨", "⁩"],
+      ...["​", "‌", "‍", "⁠", "﻿"],
+    ];
+    for (const char of hidden) {
+      expect(
+        cleanChatText(`a${char}b`),
+        char.codePointAt(0)!.toString(16),
+      ).toBe("ab");
+    }
+    const s = must(seatedGame(), as("p1"), send("public", "﻿ pay ‮gnp.exe‬ ​"));
+    expect(texts(s, "public")).toEqual(["pay gnp.exe"]);
+    // nothing but invisible characters is empty
+    refuse(seatedGame(), as("p1"), send("public", hidden.join("")));
   });
 });
 
@@ -375,7 +394,7 @@ describe("chat: history effects", () => {
 });
 
 describe("chat: membership changes", () => {
-  it("anonymises a removed member's messages and takes their DM out of the partner's view", () => {
+  it("drops a removed member's id (keeping their name) and takes their DM out of the partner's view", () => {
     let s = chain(seatedGame(), [
       [as("p1"), send("public", "bye")],
       [as("p1"), send("neighbour", "secret", "p2")],
@@ -384,12 +403,12 @@ describe("chat: membership changes", () => {
     s = must(s, SYSTEM, { type: "removeMember", member: "p1" });
     expect(s.chat.public.messages[0]).toMatchObject({
       from: null,
-      name: "",
+      name: "Alice",
       text: "bye",
     });
     expect(s.chat["dm:p1:p2"].messages[0]).toMatchObject({
       from: null,
-      name: "",
+      name: "Alice",
     });
     // storytellers keep it; the partner's view no longer names p1
     expect(view(s, "st").chat["dm:p1:p2"]).toBeDefined();

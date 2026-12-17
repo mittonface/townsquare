@@ -35,6 +35,7 @@ export function view(state: GameState, viewer: MemberId | null): GameView {
 
   return {
     version: state.version,
+    gameNumber: state.gameNumber,
     me: me && copy(me),
     // spectators are invisible to everyone except storytellers (and themselves)
     members: Object.values(state.members)

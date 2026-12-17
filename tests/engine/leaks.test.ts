@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { apply, checkInvariants, view } from "../../engine/index.ts";
 import type { Command, GameState, GameView } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { as, seatedGame } from "./fixtures.ts";
+import { as, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
@@ -333,6 +333,72 @@ describe("views never leak", () => {
       kind: "storyteller",
     });
     for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("a storyteller who stepped down, was removed as one, or left the game reads the same in chat", () => {
+    // the spectator becomes a co-storyteller and writes to everyone, then
+    // stops being one in three ways; players must not tell them apart
+    const chatted: Step[] = [
+      [as("st"), { type: "requestPromotion", member: "spec" }],
+      [as("spec"), { type: "respondToPromotion", request: "r5", accept: true }],
+      [as("spec"), { type: "sendMessage", channel: "public", text: "hi all" }],
+      [
+        as("spec"),
+        { type: "sendMessage", channel: "storyteller", to: "p2", text: "psst" },
+      ],
+      [as("p2"), { type: "sendMessage", channel: "storyteller", text: "ok" }],
+    ];
+    const endings: Step[] = [
+      [as("spec"), { type: "stepDown" }],
+      [as("st"), { type: "removeStoryteller", member: "spec" }],
+      [SYSTEM, { type: "removeMember", member: "spec" }],
+    ];
+    const states = endings.map((ending) => run([...chatted, ending]));
+    expect(states[0].members.spec.kind).toBe("spectator");
+    expect(states[1].members.spec.kind).toBe("spectator");
+    expect(states[2].members.spec).toBeUndefined();
+    for (const viewer of ["p1", "p2", "p3", "nobody"]) {
+      const [a, b, c] = states.map((s) => view(s, viewer).chat);
+      expect(b, viewer).toEqual(a);
+      expect(c, viewer).toEqual(a);
+    }
+    // attributed by name, without an id, whatever happened
+    expect(view(states[0], "p2").chat["st:p2"].messages[0]).toMatchObject({
+      from: null,
+      name: "Spectator",
+      kind: "storyteller",
+    });
+    for (const state of states) {
+      for (const viewer of MEMBERS) checkView(state, viewer);
+    }
+  });
+
+  it("a removed member's id, kept in thread keys, reaches no player or spectator", () => {
+    const state = run([
+      [as("p1"), { type: "sendMessage", channel: "public", text: "a" }],
+      [as("p1"), { type: "sendMessage", channel: "storyteller", text: "b" }],
+      [
+        as("p1"),
+        { type: "sendMessage", channel: "neighbour", to: "p2", text: "c" },
+      ],
+      [
+        as("st"),
+        { type: "sendMessage", channel: "storyteller", to: "p1", text: "d" },
+      ],
+      [SYSTEM, { type: "removeMember", member: "p1" }],
+    ]);
+    // the stored state and storytellers keep the keys (like vote history)
+    expect(Object.keys(state.chat)).toEqual(
+      expect.arrayContaining(["st:p1", "dm:p1:p2"]),
+    );
+    expect(Object.keys(view(state, "st").chat)).toContain("dm:p1:p2");
+    for (const viewer of ["p2", "p3", "spec", "nobody"]) {
+      const seen = [...stringsIn(view(state, viewer))];
+      expect(
+        seen.filter((s) => s.includes("p1")),
+        viewer,
+      ).toEqual([]);
+    }
   });
 
   it("for any command sequence, every non-storyteller view respects its partitions", () => {

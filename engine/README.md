@@ -137,12 +137,18 @@ are never revealed, not even at the end of the game. Voice conversations have no
   may read. Thread ids are derived from who is in them and message numbers (`n`) count per thread,
   so no id or count reveals another thread. A neighbour thread leaves a player's view when the
   other player leaves the game or becomes a spectator (storytellers keep it).
-- **Settling** (`settleChat`, run by `apply` after every command): a sender who left the game
-  (account deletion) loses their id and name; one who became a spectator loses their id outside
-  the spectator room, so players are never shown a spectator's id. Spectators in the room see each
-  other there, and only there (the leak test's one exception).
-- **Text:** plain text, never HTML: line breaks become `\n`, other control characters are
-  removed, then it's trimmed; 1 to `MAX_CHAT_TEXT` (500) characters (code points). Clients render
+- **Settling** (`settleChat`, run by `apply` after every command): a sender players can no longer
+  see (they left the game, were removed, or became a spectator) loses their id and keeps their
+  name: `{ from: null, name }`. The three cases look exactly alike to players, so nothing reveals
+  that someone became a hidden spectator (the leak test checks this). Only the spectator room keeps
+  a spectator's id; spectators in the room see each other there, and only there (the leak test's
+  one exception). History, not the live game, turns a deleted account into "Deleted player".
+- **Removed members' ids stay in thread keys** (`st:<id>`, `dm:<a>:<b>`), as they stay in the
+  vote history: only storytellers' views and the stored session hold them, because a player's view
+  drops a DM whose partner is gone and never holds another player's `st:` thread (tested).
+- **Text:** plain text, never HTML: line breaks become `\n`; other control characters, bidi
+  overrides and isolates (U+202A-202E, U+2066-2069) and zero-width characters (U+200B-200D,
+  U+2060, U+FEFF) are removed, then it's trimmed; 1 to `MAX_CHAT_TEXT` (500) characters (code points). Clients render
   it as text.
 - **Caps:** each thread keeps its newest `MAX_THREAD_MESSAGES` (200), oldest dropped first. The cap
   is per thread, not per game, so one thread's traffic never changes what another's readers see.

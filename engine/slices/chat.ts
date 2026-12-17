@@ -58,14 +58,20 @@ export const THREAD_PATTERN = new RegExp(
 );
 
 /**
- * Plain text as stored: line breaks as `\n`, other control characters
- * removed, trimmed. Never interpreted as HTML: clients render it as text.
+ * Plain text as stored: line breaks as `\n`; other control characters,
+ * bidi overrides and isolates (U+202A-202E, U+2066-2069) and zero-width
+ * characters (U+200B-200D, U+2060, U+FEFF) removed, so a message can't
+ * reorder or hide text, or pass for empty; then trimmed. Never interpreted
+ * as HTML: clients render it as text.
  */
 export const cleanChatText = (text: string): string =>
   text
     .replace(/\r\n?/g, "\n")
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "")
+    .replace(
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‍⁠‪-‮⁦-⁩﻿]/g,
+      "",
+    )
     .trim();
 
 /** Characters as people count them (code points, as Postgres' char_length). */
@@ -154,24 +160,25 @@ export function mayReadThread(
 
 /**
  * Keep sender ids honest after anything that changed who is who (apply.ts
- * runs it after every command). A sender who left the game (account
- * deletion) is anonymised everywhere: no id, no name. A sender who became a
- * spectator loses their id outside the spectator room, so players are never
- * shown a spectator's id; their name stays, as players saw it then.
+ * runs it after every command). A sender who is no longer someone players
+ * can see (they left the game, were removed, or became a spectator) loses
+ * their id, and only their id: the name stays, as it was when they wrote.
+ * The three cases look exactly alike, so a player can't tell that someone
+ * became a hidden spectator. Only the spectator room, which no player reads,
+ * keeps a spectator's id. (History, not the live game, turns a deleted
+ * account into "Deleted player": server/accounts/deletion.js.)
  */
 export function settleChat(state: GameState): void {
   for (const thread of Object.values(state.chat)) {
     for (const m of thread.messages) {
       if (m.from === null) continue;
-      if (!Object.hasOwn(state.members, m.from)) {
-        m.from = null;
-        m.name = "";
-      } else if (
-        thread.channel !== "spectators" &&
-        state.members[m.from].kind === "spectator"
-      ) {
-        m.from = null;
-      }
+      const kind = Object.hasOwn(state.members, m.from)
+        ? state.members[m.from].kind
+        : null;
+      const hidden =
+        kind === null ||
+        (kind === "spectator" && thread.channel !== "spectators");
+      if (hidden) m.from = null;
     }
   }
 }

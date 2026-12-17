@@ -306,11 +306,12 @@ export interface ChatMessage {
   /** Its number in its thread (1, 2, ...): per thread, so it counts nothing else. */
   n: number;
   /**
-   * Who sent it; null once they left the game (account deletion) or, outside
-   * the spectator room, became a spectator (players never learn spectators).
+   * Who sent it; null once players can no longer see them: they left the
+   * game, were removed, or (outside the spectator room) became a spectator.
+   * The cases look alike, so players never learn who became a spectator.
    */
   from: MemberId | null;
-  /** Their name when they sent it; "" once they left the game. */
+  /** Their name when they sent it; kept when `from` becomes null. */
   name: string;
   /** What they were when they sent it. */
   kind: MemberKind;
@@ -402,6 +403,8 @@ export interface GameView {
   voice: VoiceView | null;
   /** Only the chat threads this viewer may read (see chatFor in view.ts). */
   chat: Record<ChatThreadId, ChatThread>;
+  /** The game's number (1, then +1 per resetGame): public, e.g. to key unread state. */
+  gameNumber: number;
 }
 
 /**
