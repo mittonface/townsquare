@@ -16,8 +16,6 @@
  */
 import { shallowReadonly, shallowRef, type Ref } from "vue";
 import {
-  createGame,
-  view as viewOf,
   type Command,
   type GameView,
   type Member,
@@ -33,7 +31,7 @@ import {
 } from "../../engine/protocol.ts";
 import type { GameClient, SendResult } from "./client.ts";
 import { createAnalytics, type AnalyticsEffect } from "./analytics.ts";
-import { deepFreeze, playNotifySound } from "./localClient.ts";
+import { deepFreeze, emptyView, playNotifySound } from "./clientShared.ts";
 
 /** The part of the browser WebSocket the client uses (a fake in tests). */
 export interface SocketLike {
@@ -143,9 +141,6 @@ const FATAL_CLOSES: Record<number, string> = {
 };
 
 const FATAL_ERRORS: readonly string[] = Object.values(FATAL_CLOSES);
-
-/** The view shown before the first one arrives: an empty game, as a spectator. */
-const emptyView = (): GameView => deepFreeze(viewOf(createGame(), null));
 
 /** "ws://host:8001/" + "abc" -> "ws://host:8001/v2/abc" */
 export function sessionUrl(base: string, session: string): string {

@@ -6,7 +6,7 @@ import {
   STORAGE_KEY,
   freshLocalGame,
   isGameState,
-} from "@/game/localClient";
+} from "../../helpers/localClient.ts";
 import { COUNTDOWN_MS } from "../../../engine/slices/voting.ts";
 import {
   as,

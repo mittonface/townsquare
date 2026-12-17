@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { ALLOWED_ORIGIN } from "../helpers";
 import { delay, startV2Server } from "./helpers";
-import { LocalGameClient } from "@/game/localClient";
+import { LocalGameClient } from "../../helpers/localClient.ts";
 import { SwitchableGameClient } from "@/game/switchableClient";
-import { createSession } from "@/game/session";
+import { connectedPlayers, createSession } from "@/game/session";
 import { memoryStorage } from "../../helpers/game.ts";
 
 let srv;
@@ -143,7 +143,7 @@ describe("browser client against the /v2 server", () => {
     });
     expect(p.game.view.value.grimoire).toBeNull();
     await viewWhere(st, (v) => v.members.length === 2);
-    expect(st.session.state.value.playerCount).toBe(1);
+    expect(connectedPlayers(st.game.view.value)).toBe(1);
     expect(st.game.view.value.members.find((m) => m.kind === "player")).toEqual(
       { id: p.account.id, kind: "player", name: "Pat", connected: true },
     );
@@ -209,7 +209,7 @@ describe("browser client against the /v2 server", () => {
       expect(alice.session.state.value.reconnecting).toBe(true),
     );
     await viewWhere(st, (v) => !v.members.find((m) => m.id === me).connected);
-    expect(st.session.state.value.playerCount).toBe(1);
+    expect(connectedPlayers(st.game.view.value)).toBe(1);
 
     await vi.waitFor(
       () => expect(alice.session.state.value.connected).toBe(true),
@@ -219,7 +219,7 @@ describe("browser client against the /v2 server", () => {
     expect(alice.game.me.value).toBe(me);
     expect(alice.game.view.value.public.seatsById[seatA].occupant).toBe(me);
     await viewWhere(st, (v) => v.members.find((m) => m.id === me).connected);
-    expect(st.session.state.value.playerCount).toBe(2);
+    expect(connectedPlayers(st.game.view.value)).toBe(2);
     // and it can act again
     await must(alice, { type: "claimSeat", seat: null });
   });

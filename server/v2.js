@@ -70,12 +70,16 @@ function memberName(displayName) {
  * @param {{write: (session: string, record: object) => Promise<{written: boolean}>}} [options.history]
  *   writes finished games to the database (server/history); none in memory mode
  * @param {{outgoing: () => void, applied: () => void, rejected: () => void,
- *   historyWritten?: () => void, historyFailed?: () => void}} options.count
+ *   historyWritten?: () => void, historyFailed?: () => void,
+ *   failed?: (where: string) => void}} options.count `failed`: a bug was
+ *   caught (#154) in a "message", "disconnect", "timer", "account" change,
+ *   "voice" webhook or "shutdown" write
  * @param {() => number} [options.now]
  * @param {number} [options.storytellerGrace] ms with no storyteller
  *   connected before the role opens to claims (ADR 0001 section 3)
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
- *   the grace timer's clock (tests replace it)
+ *   the clock of the vote clock, storyteller grace and voice timers (tests
+ *   replace it)
  * @param {ReturnType<typeof import("./voice").createVoice> | null} [options.voice]
  *   mints LiveKit tokens (#38); null: voice is off
  * @param {number} [options.voiceGrace] ms a member's last socket may be
@@ -111,8 +115,8 @@ function createHub({
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
   let sweeping = false;
-  /** A session sweep is running (sweepSessions): likewise. */
-  let sweepingSessions = false;
+  /** The session sweep running now (sweepSessions), if any. */
+  let sessionSweep = null;
   /**
    * session id -> { id, state, version, sockets, voteTimer, graceTimer,
    * emptySince, saving }. `version` is the store version of the last write.
@@ -158,9 +162,77 @@ function createHub({
     if (closeCode) ws.close(closeCode, message);
   }
 
+  // ------------------------------------------------- bugs (#154)
+  //
+  // An exception anywhere below (a view() that can't read a stored state, a
+  // socket that throws) must not take the process, and every other game on
+  // it, down. Entry points and timers catch it, log and count it
+  // (count.failed(where)), and close only the socket concerned with 1011,
+  // so its client reconnects, or drop the timer.
+
+  /** `ws`'s message (or join) hit a bug: close that socket only. */
+  function crashed(ws, msg, error) {
+    count.failed?.("message");
+    logger.error(msg, { session: ws.session, error });
+    try {
+      ws.close(1011, "Internal error");
+    } catch (closeError) {
+      logger.warn("closing a socket failed", {
+        session: ws.session,
+        error: closeError,
+      });
+    }
+  }
+
+  /** Run `fn`; an exception is logged and counted as `where`, not thrown. */
+  function guarded(where, msg, fields, fn) {
+    try {
+      return fn();
+    } catch (error) {
+      count.failed?.(where);
+      logger.error(msg, { ...fields, error });
+      return undefined;
+    }
+  }
+
+  /**
+   * A timer callback for `session` that logs and counts an exception
+   * instead of throwing it; `onError` then cleans up (drops the timer).
+   */
+  function timerBody(name, session, fn, onError) {
+    return () =>
+      guarded(
+        "timer",
+        "a timer failed",
+        { timer: name, session: session.id },
+        () => {
+          try {
+            fn();
+          } catch (error) {
+            onError?.();
+            throw error;
+          }
+        },
+      );
+  }
+
+  /** An account change applied to one session: a bug there spares the rest. */
+  function accountEvent(session, fn) {
+    guarded(
+      "account",
+      "applying an account change failed",
+      {
+        session: session.id,
+      },
+      fn,
+    );
+  }
+
   // ------------------------------------------------------------- sessions
 
   function newSession(id, state, version = 0) {
+    // two would split the game (and collide on `version`): callers check
+    if (live.has(id)) throw new Error("session already live");
     const session = {
       id,
       state,
@@ -224,7 +296,29 @@ function createHub({
     return loading.get(id);
   }
 
+  /**
+   * May `session` still change and be written? Not once it has closed (a
+   * write would bring its stored row back) or the hub has (its last state
+   * is written by close(), before the server closes its sockets) (#155).
+   */
+  function writable(session) {
+    return !closed && live.get(session.id) === session;
+  }
+
+  /**
+   * Is this server the one `session`'s clients are connected to? Then its
+   * state is the one they see, and the one to keep.
+   */
+  function holding(session) {
+    return writable(session) && session.sockets.size > 0;
+  }
+
+  /** Write the session through to the store, unless it may no longer change. */
   function persist(session) {
+    if (writable(session)) write(session);
+  }
+
+  function write(session) {
     session.version += 1;
     const record = {
       state: session.state,
@@ -235,8 +329,13 @@ function createHub({
       .then(() => store.set(session.id, record))
       .catch((error) => {
         if (error.code === "version_conflict") {
-          // someone else (another server process) wrote a newer state; theirs
-          // is kept
+          // another server task wrote a newer state: during a deploy, the
+          // old task still finishing. While the clients are connected here,
+          // ours is what they see: write it over theirs (#155). The latest
+          // write here does it; earlier queued ones are superseded anyway.
+          if (holding(session) && record.version === session.version) {
+            return adopt(session);
+          }
           logger.warn("stale session write rejected", {
             session: session.id,
             version: record.version,
@@ -247,7 +346,24 @@ function createHub({
             error,
           });
         }
+        return undefined;
       });
+  }
+
+  /**
+   * Take the stored version of `session` as ours and write our state over
+   * it (see write). Not if it was ended meanwhile: that would bring it back.
+   */
+  async function adopt(session) {
+    const stored = await store.get(session.id);
+    if (!stored || !holding(session)) return;
+    logger.warn("session written elsewhere: keeping ours", {
+      session: session.id,
+      ours: session.version,
+      theirs: stored.version,
+    });
+    session.version = Math.max(session.version, stored.version);
+    write(session);
   }
 
   // ------------------------------------------------------ closing (#145)
@@ -315,8 +431,7 @@ function createHub({
    */
   function closeSession(session) {
     live.delete(session.id);
-    clearTimeout(session.voteTimer);
-    session.voteTimer = null;
+    cancelTick(session);
     cancelGrace(session);
     timers.clearTimeout(session.pruneTimer);
     session.pruneTimer = null;
@@ -348,6 +463,9 @@ function createHub({
    * performed, so callers can send views first.
    */
   function change(session, actor, command) {
+    // closed meanwhile (an await between finding it and changing it), or
+    // shutting down: the change would be lost, or bring the session back
+    if (!writable(session)) return { ok: false, error: "session closed" };
     let result;
     try {
       result = apply(session.state, actor, command);
@@ -412,7 +530,10 @@ function createHub({
         },
         (error) => {
           if (retry) {
-            const timer = timers.setTimeout(() => attempt(false), voiceRetryMs);
+            const timer = timers.setTimeout(
+              timerBody("voice retry", { id: room }, () => attempt(false)),
+              voiceRetryMs,
+            );
             timer?.unref?.();
             return;
           }
@@ -469,7 +590,10 @@ function createHub({
         },
         (error) => {
           if (retry) {
-            const timer = timers.setTimeout(() => attempt(false), voiceRetryMs);
+            const timer = timers.setTimeout(
+              timerBody("camera retry", { id: room }, () => attempt(false)),
+              voiceRetryMs,
+            );
             timer?.unref?.();
             return;
           }
@@ -628,13 +752,16 @@ function createHub({
   function scheduleVoiceExit(session, member) {
     if (!voice || closed) return;
     cancelVoiceExit(session, member);
-    const timer = timers.setTimeout(() => {
-      session.voiceExits.delete(member);
-      if (live.get(session.id) !== session) return;
-      if (present(session, member)) return;
-      const identity = voiceIdentity(session.state, member);
-      if (identity) removeFromVoice(session.id, identity, "disconnected");
-    }, voiceGrace);
+    const timer = timers.setTimeout(
+      timerBody("voice exit", session, () => {
+        session.voiceExits.delete(member);
+        if (live.get(session.id) !== session) return;
+        if (present(session, member)) return;
+        const identity = voiceIdentity(session.state, member);
+        if (identity) removeFromVoice(session.id, identity, "disconnected");
+      }),
+      voiceGrace,
+    );
     timer?.unref?.();
     session.voiceExits.set(member, timer);
   }
@@ -719,14 +846,19 @@ function createHub({
       return;
     }
     if (session.graceTimer || session.state.public.claimsOpen || closed) return;
-    session.graceTimer = timers.setTimeout(() => {
-      session.graceTimer = null;
-      if (live.get(session.id) !== session) return;
-      const result = change(session, SYSTEM, { type: "openStorytellerClaims" });
-      if (!result.ok) return;
-      logger.info("storyteller role open to claims", { session: session.id });
-      broadcastViews(session);
-    }, storytellerGrace);
+    session.graceTimer = timers.setTimeout(
+      timerBody("grace", session, () => {
+        session.graceTimer = null;
+        if (live.get(session.id) !== session) return;
+        const result = change(session, SYSTEM, {
+          type: "openStorytellerClaims",
+        });
+        if (!result.ok) return;
+        logger.info("storyteller role open to claims", { session: session.id });
+        broadcastViews(session);
+      }),
+      storytellerGrace,
+    );
     session.graceTimer?.unref?.();
   }
 
@@ -769,8 +901,7 @@ function createHub({
           if (effect.action === "schedule") {
             scheduleTick(session, effect.afterMs);
           } else {
-            clearTimeout(session.voteTimer);
-            session.voteTimer = null;
+            cancelTick(session);
           }
           break;
         case "gameEnded":
@@ -879,17 +1010,32 @@ function createHub({
 
   /** The server-side vote clock: one pending tick per session. */
   function scheduleTick(session, afterMs) {
-    clearTimeout(session.voteTimer);
-    session.voteTimer = null;
+    cancelTick(session);
     if (closed) return;
-    session.voteTimer = setTimeout(() => {
-      session.voteTimer = null;
-      if (live.get(session.id) !== session) return;
-      const result = change(session, SYSTEM, { type: "tickVote" });
-      if (!result.ok) return;
-      broadcastViews(session);
-      perform(session, result.effects);
-    }, afterMs);
+    session.voteTimer = timers.setTimeout(
+      timerBody(
+        "vote",
+        session,
+        () => {
+          session.voteTimer = null;
+          if (live.get(session.id) !== session) return;
+          const result = change(session, SYSTEM, { type: "tickVote" });
+          if (!result.ok) return;
+          broadcastViews(session);
+          perform(session, result.effects);
+        },
+        // no further ticks: the storyteller can still pause, resume or end
+        // the vote
+        () => cancelTick(session),
+      ),
+      afterMs,
+    );
+  }
+
+  function cancelTick(session) {
+    if (session.voteTimer === null) return;
+    timers.clearTimeout(session.voteTimer);
+    session.voteTimer = null;
   }
 
   // ------------------------------------------------------------- messages
@@ -914,6 +1060,13 @@ function createHub({
     }
     ws.joining = false;
     if (ws.readyState !== WebSocket.OPEN || closed) return;
+    // created meanwhile by another join that was waiting too (a double
+    // click, a second tab, a reconnect during creation): join that one
+    // (#155)
+    if (!session && live.has(ws.session)) {
+      session = live.get(ws.session);
+      endedAt = undefined;
+    }
 
     let created = false;
     if (!session && endedAt !== undefined) {
@@ -1047,6 +1200,122 @@ function createHub({
     }
   }
 
+  /** Handle one text message (message() catches what this throws). */
+  function handleMessage(ws, text) {
+    const message = parseClientMessage(text);
+    if (!message) {
+      logger.debug("dropped invalid message", {
+        session: ws.session,
+        bytes: text.length,
+      });
+      return fail(ws, ERROR_CODES.BAD_MESSAGE, "Malformed message");
+    }
+    switch (message.t) {
+      case "join":
+        return join(ws, message).catch((error) =>
+          crashed(ws, "join failed", error),
+        );
+      case "command":
+        return command(ws, message);
+      case "ping":
+        return send(ws, { t: "pong" });
+      case "voiceToken":
+        return voiceToken(ws, message);
+    }
+  }
+
+  /** A socket closed (disconnect() has unindexed it already). */
+  function disconnected(ws) {
+    // shutting down: close() has written everyone disconnected already, once
+    // per session, rather than twice per member here (#155)
+    if (closed) return;
+    const session = live.get(ws.session);
+    if (!ws.memberId || !session || !session.sockets.delete(ws)) {
+      // a socket that never joined was someone connected too
+      if (session && session.emptySince !== null) markEmpty(session);
+      // a socket that never finished joining (it may have cancelled the
+      // voice exit timer): start it again if they're gone
+      const member = ws.account?.id;
+      if (
+        session &&
+        member &&
+        Object.hasOwn(session.state.members, member) &&
+        !present(session, member) &&
+        !session.voiceExits.has(member)
+      ) {
+        scheduleVoiceExit(session, member);
+      }
+      return;
+    }
+    const stillHere = [...session.sockets].some(
+      (other) => other.memberId === ws.memberId,
+    );
+    if (!stillHere) {
+      const result = change(session, SYSTEM, {
+        type: "setConnected",
+        member: ws.memberId,
+        connected: false,
+      });
+      // a bug here mustn't stop the bookkeeping below (voice exit, empty)
+      if (result.ok) {
+        guarded(
+          "disconnect",
+          "handling a disconnect failed",
+          { session: session.id },
+          () => broadcastViews(session),
+        );
+      }
+      scheduleVoiceExit(session, ws.memberId);
+    }
+    logger.info("left", { session: session.id });
+    markEmpty(session);
+  }
+
+  /** One sweepSessions(): see there. */
+  async function sweepStoredSessions() {
+    for (const session of [...live.values()]) {
+      if (due(session.id, session.emptySince)) closeSession(session);
+    }
+    let stored = [];
+    try {
+      stored = await store.list();
+    } catch (error) {
+      logger.error("listing sessions failed", { error });
+    }
+    for (const { id, version, emptySince } of stored) {
+      if (closed || live.has(id) || loading.has(id) || ending.has(id)) {
+        continue;
+      }
+      const since = emptySince ?? startedAt;
+      if (due(id, since)) end(id, version, since);
+    }
+    await Promise.all(ending.values());
+  }
+
+  /**
+   * The last write of a session on shutdown (close): everyone connected is
+   * marked disconnected and it is empty from now, in one write. Nothing to
+   * write if nobody was connected.
+   */
+  function writeLast(session) {
+    const connected = Object.values(session.state.members).filter(
+      (m) => m.connected,
+    );
+    if (!connected.length && session.emptySince !== null) return;
+    let { state } = session;
+    for (const member of connected) {
+      const result = apply(state, SYSTEM, {
+        type: "setConnected",
+        member: member.id,
+        connected: false,
+      });
+      if (result.ok) state = result.state;
+    }
+    session.state = state;
+    session.emptySince = now();
+    write(session);
+  }
+
   return {
     /** Number of sessions held in memory. */
     get size() {
@@ -1088,12 +1357,14 @@ function createHub({
       for (const session of live.values()) {
         const member = session.state.members[id];
         if (!member || member.name === name) continue;
-        const result = change(session, SYSTEM, {
-          type: "setMemberName",
-          member: id,
-          name,
+        accountEvent(session, () => {
+          const result = change(session, SYSTEM, {
+            type: "setMemberName",
+            member: id,
+            name,
+          });
+          if (result.ok) broadcastViews(session);
         });
-        if (result.ok) broadcastViews(session);
       }
     },
 
@@ -1108,12 +1379,14 @@ function createHub({
       for (const session of live.values()) {
         const member = session.state.members[id];
         if (!member || sameAvatar(member.avatar, next)) continue;
-        const result = change(session, SYSTEM, {
-          type: "setMemberAvatar",
-          member: id,
-          avatar: next,
+        accountEvent(session, () => {
+          const result = change(session, SYSTEM, {
+            type: "setMemberAvatar",
+            member: id,
+            avatar: next,
+          });
+          if (result.ok) broadcastViews(session);
         });
-        if (result.ok) broadcastViews(session);
       }
     },
 
@@ -1193,38 +1466,33 @@ function createHub({
       }
       for (const session of sessions) {
         if (!Object.hasOwn(session.state.members, id)) continue;
-        const result = change(session, SYSTEM, {
-          type: "removeMember",
-          member: id,
+        accountEvent(session, () => {
+          const result = change(session, SYSTEM, {
+            type: "removeMember",
+            member: id,
+          });
+          if (result.ok) broadcastViews(session);
+          logger.info("removed a deleted account", { session: session.id });
         });
-        if (result.ok) broadcastViews(session);
-        logger.info("removed a deleted account", { session: session.id });
       }
     },
 
-    /** One text message from a socket (already rate-limited by the caller). */
+    /**
+     * One text message from a socket (already rate-limited by the caller).
+     * Never throws or rejects: a bug closes this socket with 1011 (#154).
+     */
     message(ws, text) {
-      const message = parseClientMessage(text);
-      if (!message) {
-        logger.debug("dropped invalid message", {
-          session: ws.session,
-          bytes: text.length,
-        });
-        return fail(ws, ERROR_CODES.BAD_MESSAGE, "Malformed message");
+      let handled;
+      try {
+        handled = handleMessage(ws, text);
+      } catch (error) {
+        return crashed(ws, "handling a message failed", error);
       }
-      switch (message.t) {
-        case "join":
-          return join(ws, message).catch((error) => {
-            logger.error("join failed", { session: ws.session, error });
-            ws.close(1011, "Internal error");
-          });
-        case "command":
-          return command(ws, message);
-        case "ping":
-          return send(ws, { t: "pong" });
-        case "voiceToken":
-          return voiceToken(ws, message);
-      }
+      return handled instanceof Promise
+        ? handled.catch((error) =>
+            crashed(ws, "handling a message failed", error),
+          )
+        : handled;
     },
 
     /** A socket closed: mark its member disconnected, keep them in the game. */
@@ -1232,38 +1500,12 @@ function createHub({
       if (ws.account) unindex(byAccount, ws.account.id, ws);
       if (ws.sessionKey) unindex(byAuthSession, ws.sessionKey, ws);
       if (ws.session !== undefined) unindex(bySession, ws.session, ws);
-      const session = live.get(ws.session);
-      if (!ws.memberId || !session || !session.sockets.delete(ws)) {
-        // a socket that never joined was someone connected too
-        if (session && session.emptySince !== null) markEmpty(session);
-        // a socket that never finished joining (it may have cancelled the
-        // voice exit timer): start it again if they're gone
-        const member = ws.account?.id;
-        if (
-          session &&
-          member &&
-          Object.hasOwn(session.state.members, member) &&
-          !present(session, member) &&
-          !session.voiceExits.has(member)
-        ) {
-          scheduleVoiceExit(session, member);
-        }
-        return;
-      }
-      const stillHere = [...session.sockets].some(
-        (other) => other.memberId === ws.memberId,
+      guarded(
+        "disconnect",
+        "handling a disconnect failed",
+        { session: ws.session },
+        () => disconnected(ws),
       );
-      if (!stillHere) {
-        const result = change(session, SYSTEM, {
-          type: "setConnected",
-          member: ws.memberId,
-          connected: false,
-        });
-        if (result.ok) broadcastViews(session);
-        scheduleVoiceExit(session, ws.memberId);
-      }
-      logger.info("left", { session: session.id });
-      markEmpty(session);
     },
 
     /**
@@ -1275,9 +1517,16 @@ function createHub({
       if (!voice || typeof room !== "string" || typeof identity !== "string") {
         return;
       }
-      checkVoiceParticipant(room, identity, "not allowed in");
-      // a token minted before the game changed (#129): its camera grant
-      if (camera) checkCamera(room, identity, camera, "joined");
+      guarded(
+        "voice",
+        "checking a voice participant failed",
+        { session: room },
+        () => {
+          checkVoiceParticipant(room, identity, "not allowed in");
+          // a token minted before the game changed (#129): its camera grant
+          if (camera) checkCamera(room, identity, camera, "joined");
+        },
+      );
     },
 
     /**
@@ -1290,7 +1539,13 @@ function createHub({
       if (!voice || typeof room !== "string" || typeof identity !== "string") {
         return;
       }
-      if (camera) checkCamera(room, identity, { camera: true }, "published");
+      if (!camera) return;
+      guarded(
+        "voice",
+        "checking a published camera failed",
+        { session: room },
+        () => checkCamera(room, identity, { camera: true }, "published"),
+      );
     },
 
     /**
@@ -1318,51 +1573,64 @@ function createHub({
      * `startupGrace` after start; one sweep at a time. Resolves once the
      * store has ended them.
      */
-    async sweepSessions() {
-      if (closed || sweepingSessions) return;
-      if (now() - startedAt < startupGrace) return;
-      sweepingSessions = true;
-      try {
-        for (const session of [...live.values()]) {
-          if (due(session.id, session.emptySince)) closeSession(session);
-        }
-        let stored = [];
-        try {
-          stored = await store.list();
-        } catch (error) {
-          logger.error("listing sessions failed", { error });
-        }
-        for (const { id, version, emptySince } of stored) {
-          if (closed || live.has(id) || loading.has(id) || ending.has(id)) {
-            continue;
-          }
-          const since = emptySince ?? startedAt;
-          if (due(id, since)) end(id, version, since);
-        }
-        await Promise.all(ending.values());
-      } finally {
-        sweepingSessions = false;
-      }
+    sweepSessions() {
+      if (closed || sessionSweep) return Promise.resolve();
+      if (now() - startedAt < startupGrace) return Promise.resolve();
+      sessionSweep = sweepStoredSessions().finally(() => {
+        sessionSweep = null;
+      });
+      return sessionSweep;
     },
 
-    /** Stop all timers. Sessions stay in the store. */
+    /**
+     * Stop all timers and accept no more changes, then write each session
+     * that anyone is connected to once more, with everyone disconnected and
+     * empty from now (#155). The server awaits flush() before it closes the
+     * sockets, so clients reconnecting to a new task load this last state,
+     * and nothing from here overwrites what they do there. Sessions stay in
+     * the store.
+     */
     close() {
+      if (closed) return;
       closed = true;
       for (const session of live.values()) {
-        clearTimeout(session.voteTimer);
+        cancelTick(session);
         cancelGrace(session);
         timers.clearTimeout(session.pruneTimer);
         for (const member of [...session.voiceExits.keys()]) {
           cancelVoiceExit(session, member);
         }
+        guarded(
+          "shutdown",
+          "writing a session on shutdown failed",
+          {
+            session: session.id,
+          },
+          () => writeLast(session),
+        );
       }
     },
 
-    /** Resolves once every pending store write has finished (for shutdown and tests). */
-    flush() {
-      return Promise.all(
-        [...live.values()].flatMap((s) => [s.saving, s.recording]),
-      );
+    /**
+     * Resolves once every pending store write has finished, sessions being
+     * closed and a sweep included, and nothing new started meanwhile (for
+     * shutdown and tests).
+     */
+    async flush() {
+      let pending = [];
+      for (;;) {
+        const current = [
+          ...[...live.values()].flatMap((s) => [s.saving, s.recording]),
+          ...ending.values(),
+          ...(sessionSweep ? [sessionSweep] : []),
+        ];
+        const same =
+          current.length === pending.length &&
+          current.every((p, i) => p === pending[i]);
+        if (same) return;
+        pending = current;
+        await Promise.all(pending);
+      }
     },
   };
 }

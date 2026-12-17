@@ -12,7 +12,7 @@ import {
   LocalGameClient,
   type LocalGameClientOptions,
   type StorageLike,
-} from "../../src/game/localClient.ts";
+} from "./localClient.ts";
 import { useUiStore, type UiStore } from "../../src/stores/ui.ts";
 import { useLayoutStore } from "../../src/stores/layout.ts";
 import type { LayoutState } from "../../src/utils/layout.ts";

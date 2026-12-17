@@ -190,6 +190,18 @@ describe("Backspace: leave the chat", () => {
   });
 });
 
+describe("Space: raise your hand (#166)", () => {
+  it("raises the hand from the app, but not while typing in a field", async () => {
+    const { wrapper, client } = mountApp({ state: seatedGame(), me: "p2" });
+    // a field with no @keyup.stop of its own: the guard is App's
+    const input = addToApp(wrapper, "<input />");
+    await press(wrapper, " ", {}, input);
+    expect(client.view.value.public.seatsById.s2.handRaised).toBe(false);
+    await press(wrapper, " ");
+    expect(client.view.value.public.seatsById.s2.handRaised).toBe(true);
+  });
+});
+
 describe("shortcut guards", () => {
   it("sees what is a field", () => {
     const field = document.createElement("input");
