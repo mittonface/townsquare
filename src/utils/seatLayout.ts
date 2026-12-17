@@ -58,7 +58,7 @@ export function seatPlacement(index: number, count: number): SeatPlacement {
 
 /**
  * The card's size for `count` seats, in percent of the town square's shorter side
- * (cqmin), before the zoom setting. Fewer seats
+ * (the circle's diameter), before the zoom setting. Fewer seats
  * get bigger cards; 15 to 20 still fit around the circle.
  */
 export function cardSize(count: number): number {

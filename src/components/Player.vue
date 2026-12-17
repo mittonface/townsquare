@@ -584,12 +584,12 @@ export default {
      * variables the stylesheet turns into a position, and the card's size.
      */
     placementStyle() {
-      // relative to the town square's circle (cqmin of #townsquare, which
-      // follows resizes and rotation), so the cards never outgrow it
+      // relative to the town square's circle (a percent of the circle's
+      // --side, which follows resizes and rotation), so the cards never outgrow it
       const size = cardSize(this.view.public.seats.length) + this.ui.zoom;
       const p = this.placement;
       return {
-        "--card-want": `${Math.max(size, 4)}cqmin`,
+        "--card-want": `calc(${Math.max(size, 4)} * var(--side) / 100)`,
         "--fit": cardFit(this.view.public.seats.length),
         "--x": p.x,
         "--y": p.y,

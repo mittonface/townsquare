@@ -8,7 +8,11 @@
       vote: view.public.nomination,
     }"
   >
-    <ul class="circle" :class="['size-' + seats.length]">
+    <ul
+      class="circle"
+      :class="['size-' + seats.length]"
+      :style="{ '--side': side + 'px' }"
+    >
       <Player
         v-for="seat in seats"
         :key="seat"
@@ -72,7 +76,20 @@ export default {
       swap: null,
       move: null,
       nominate: null,
+      // the circle's diameter, px: the smaller of the space's sides
+      side: 0,
     };
+  },
+  mounted() {
+    // the space between the edge tabs (and above a bottom sheet) changes
+    // with the window and the panels docked beside it
+    if (typeof ResizeObserver === "undefined") return;
+    this.observer = new ResizeObserver(() => this.measure());
+    this.observer.observe(this.$el);
+    this.measure();
+  },
+  beforeUnmount() {
+    this.observer?.disconnect();
   },
   watch: {
     // the BLUFFS panel (#148) chose a bluff slot for the role modal
@@ -81,6 +98,15 @@ export default {
     },
   },
   methods: {
+    /** The circle is as big as fits #townsquare, never an oval. */
+    measure() {
+      const el = this.$el;
+      const style = getComputedStyle(el);
+      const pad = (a, b) => parseFloat(style[a]) + parseFloat(style[b]);
+      const w = el.clientWidth - pad("paddingLeft", "paddingRight");
+      const h = el.clientHeight - pad("paddingTop", "paddingBottom");
+      this.side = Math.max(Math.floor(Math.min(w, h)), 0);
+    },
     handleTrigger(seat, [method, params]) {
       if (typeof this[method] === "function") {
         this[method](seat, params);
@@ -186,15 +212,13 @@ export default {
   align-items: center;
   align-content: center;
   justify-content: center;
-  // the space between the edge tabs: the circle below is sized from it
-  container-type: size;
 }
 
 .circle {
   padding: 0;
   // always a true circle (never an oval): a square as big as the smaller
   // of the space's width and height, centred in it
-  --side: min(100cqw, 100cqh);
+  // --side (px) is set by TownSquare.vue: the smaller of the space's sides
   position: relative;
   flex: none;
   width: var(--side);
@@ -212,7 +236,7 @@ export default {
     --inset: 36px;
     --card: min(
       var(--card-want),
-      calc(var(--fit) * (50cqmin - var(--inset)) / (1 + var(--fit) / 2))
+      calc(var(--fit) * (var(--side) / 2 - var(--inset)) / (1 + var(--fit) / 2))
     );
     --reach: calc(50% - var(--card) / 2 - var(--inset));
     position: absolute;

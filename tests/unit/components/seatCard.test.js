@@ -70,7 +70,9 @@ describe("seat cards", () => {
   it("sizes the cards relative to the circle, so a rotation or resize rescales them (#168)", () => {
     const { wrapper } = mountWithGame(TownSquare, { state: seatedGame() });
     const style = wrapper.find(".circle > li").attributes("style");
-    expect(style).toMatch(/--card-want: [\d.]+cqmin/);
+    expect(style).toMatch(
+      /--card-want: calc\([\d.]+ \* var\(--side\) \/ 100\)/,
+    );
   });
 
   it("places each seat on the circle, with its label above in the top half", () => {
