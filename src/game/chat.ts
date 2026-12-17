@@ -137,8 +137,16 @@ export function messageTo(
   };
 }
 
-/** Where the viewer last read up to, per thread (message numbers). */
-export type LastRead = Record<ChatThreadId, number>;
+/**
+ * Where the viewer last read up to (message numbers), per game and thread:
+ * keys are `lastReadKey(gameNumber, thread)`. A new game's threads start
+ * over at 1, so a position from the last game must not hide them.
+ */
+export type LastRead = Record<string, number>;
+
+/** The LastRead key of a thread in a game. */
+export const lastReadKey = (gameNumber: number, thread: ChatThreadId) =>
+  `${gameNumber}/${thread}`;
 
 export interface Chat {
   /** The viewer's threads, in panel order, with unread counts. */
@@ -165,7 +173,7 @@ export interface Chat {
 
 /**
  * Chat for a component: reactive over `client.view`. Last-read positions are
- * kept in memory (per client, so per game); pass `lastRead` to keep them
+ * kept in memory, per game and thread; pass `lastRead` to keep them
  * elsewhere, e.g. a Pinia store.
  */
 export function useChat(
@@ -182,7 +190,7 @@ export function useChat(
       unread: unreadCount(
         thread,
         view.value.me?.id ?? null,
-        lastRead[thread.id] ?? 0,
+        lastRead[lastReadKey(view.value.gameNumber, thread.id)] ?? 0,
       ),
       canPost: canPostIn(view.value, thread),
     })),
@@ -196,7 +204,8 @@ export function useChat(
     neighbourDms: computed(() => neighbourDmsBySeatedPlayer(view.value)),
     markRead(id) {
       const thread = view.value.chat?.[id];
-      if (thread) lastRead[id] = thread.next - 1;
+      if (!thread) return;
+      lastRead[lastReadKey(view.value.gameNumber, id)] = thread.next - 1;
     },
     send(channel, text, to) {
       return client.send({

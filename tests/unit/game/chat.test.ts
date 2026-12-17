@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { reactive } from "vue";
 import { view } from "../../../engine/index.ts";
 import { LocalGameClient } from "@/game/localClient";
 import {
@@ -8,6 +9,8 @@ import {
   neighbourDmsBySeatedPlayer,
   neighbourTargets,
   useChat,
+  lastReadKey,
+  type LastRead,
 } from "@/game/chat";
 import { as, must, seatedGame } from "../../helpers/game.ts";
 
@@ -112,5 +115,38 @@ describe("useChat", () => {
     expect(refused.ok).toBe(false);
     expect(chat.neighbours.value).toEqual(["p2"]);
     client.dispose();
+  });
+
+  it("keeps last-read positions per game, so a new game's messages are unread", async () => {
+    let s = seatedGame();
+    for (const text of ["1", "2", "3"]) {
+      s = must(s, as("p2"), { type: "sendMessage", channel: "public", text });
+    }
+    const st = new LocalGameClient({ storage: null, state: s, me: "st" });
+    const lastRead: LastRead = reactive({});
+    const chat = useChat(st, lastRead);
+    chat.markRead("public");
+    expect(chat.unreadTotal.value).toBe(0);
+    expect(lastRead).toEqual({ [lastReadKey(1, "public")]: 3 });
+
+    // the next game: public starts again at n = 1
+    expect((await st.send({ type: "resetGame" })).ok).toBe(true);
+    expect(st.view.value.gameNumber).toBe(2);
+    expect(await chat.send("public", "new game")).toEqual({ ok: true });
+    const other = useChat(
+      new LocalGameClient({
+        storage: null,
+        state: must(must(s, as("st"), { type: "resetGame" }), as("p2"), {
+          type: "sendMessage",
+          channel: "public",
+          text: "hi",
+        }),
+        me: "st",
+      }),
+      lastRead,
+    );
+    // game 1's position (3) doesn't hide game 2's first message
+    expect(other.unreadTotal.value).toBe(1);
+    st.dispose();
   });
 });
