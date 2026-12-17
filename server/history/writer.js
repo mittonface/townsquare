@@ -24,6 +24,10 @@
 // - started_at is null: the engine doesn't track when a game began. The
 //   script is stored only for custom scripts (official editions are named by
 //   edition_id).
+//
+// Chat messages (#112) are not part of the finished game's record: each is
+// written to game_messages as it is sent (chatMessage), and a storyteller's
+// removal marks it (chatMessageRemoved). See migration 0003.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_NAME = 40;
 
@@ -33,7 +37,9 @@ const clip = (text, max) => [...text].slice(0, max).join("") || "?";
 /**
  * @param {import("pg").Pool} pool
  * @param {{now?: () => number}} [options]
- * @returns {{write: (liveSession: string, record: object) => Promise<{written: boolean, gameId?: string}>}}
+ * @returns {{write: (liveSession: string, record: object) => Promise<{written: boolean, gameId?: string}>,
+ *   chatMessage: (liveSession: string, record: object) => Promise<{written: boolean}>,
+ *   chatMessageRemoved: (liveSession: string, record: object) => Promise<{written: boolean}>}}
  */
 function createHistoryWriter(pool, { now = Date.now } = {}) {
   return {
@@ -148,6 +154,61 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
       } finally {
         client.release();
       }
+    },
+
+    /**
+     * Record one chat message as it is sent (#112): `record` is the
+     * engine's `chatMessage` effect. Resolves `{ written: false }` if the
+     * live session isn't stored.
+     */
+    async chatMessage(liveSession, record) {
+      const { rowCount } = await pool.query(
+        `INSERT INTO game_messages
+           (live_session_id, game_number, thread, ordinal, channel,
+            sender_account_id, sender_name, sender_kind, text, phase_time,
+            phase_number, sent_at)
+         SELECT s.id, $2, $3, $4, $5,
+                (SELECT id FROM accounts WHERE id = $6::uuid),
+                $7, $8, $9, $10, $11, $12
+         FROM live_sessions s WHERE s.name = $1`,
+        [
+          liveSession,
+          record.gameNumber,
+          record.thread,
+          record.n,
+          record.channel,
+          record.from && UUID.test(record.from) ? record.from : null,
+          [...record.name].slice(0, MAX_NAME).join(""),
+          record.kind,
+          record.text,
+          record.phase.time,
+          record.phase.number,
+          new Date(now()),
+        ],
+      );
+      return { written: rowCount > 0 };
+    },
+
+    /** Mark a message removed by a storyteller (the `chatMessageRemoved` effect). */
+    async chatMessageRemoved(liveSession, record) {
+      const { rowCount } = await pool.query(
+        `UPDATE game_messages m
+         SET removed_at = $5,
+             removed_by_account_id = (SELECT id FROM accounts WHERE id = $6::uuid)
+         FROM live_sessions s
+         WHERE s.name = $1 AND m.live_session_id = s.id
+           AND m.game_number = $2 AND m.thread = $3 AND m.ordinal = $4
+           AND m.removed_at IS NULL`,
+        [
+          liveSession,
+          record.gameNumber,
+          record.thread,
+          record.n,
+          new Date(now()),
+          UUID.test(record.by) ? record.by : null,
+        ],
+      );
+      return { written: rowCount > 0 };
     },
   };
 }

@@ -3,9 +3,10 @@
 // account, its auth sessions and throttle row go, its history is
 // anonymised (other players' rows untouched), the email is free again, and
 // live games lose the member while carrying on for everyone else.
+import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, describeDb } from "../db/helpers.js";
-import { historyRows, seedGame } from "./history.js";
+import { historyRows, seedGame, seedMessage } from "./history.js";
 import {
   PASSWORD,
   randomIp,
@@ -209,6 +210,84 @@ describeDb("DELETE /api/me", () => {
       expect(
         (await server.api("GET", "/api/me", { cookie: bob.token })).status,
       ).toBe(200);
+    });
+
+    it("anonymises the chat messages it sent and its id in thread names; others' stay", async () => {
+      const alice = await register(server, { displayName: "Alice" });
+      const bob = await register(server, { displayName: "Bob" });
+      const live = crypto.randomUUID();
+      const [a, b] = [alice.account.id, bob.account.id].sort();
+      const dm = `dm:${a}:${b}`;
+      const base = { liveSessionId: live, channel: "neighbour", thread: dm };
+      await seedMessage(db.pool, {
+        ...base,
+        ordinal: 1,
+        senderId: alice.account.id,
+        senderName: "Alice",
+        text: "from alice",
+      });
+      await seedMessage(db.pool, {
+        ...base,
+        ordinal: 2,
+        senderId: bob.account.id,
+        senderName: "Bob",
+        text: "from bob",
+        removedAt: new Date(),
+        removedBy: alice.account.id, // (as if she had been a storyteller)
+      });
+      await seedMessage(db.pool, {
+        liveSessionId: live,
+        channel: "storyteller",
+        thread: `st:${bob.account.id}`,
+        ordinal: 1,
+        senderId: bob.account.id,
+        senderName: "Bob",
+        text: "bob to the storytellers",
+      });
+
+      expect((await deleteMe(alice.token)).status).toBe(204);
+
+      const { rows } = await db.pool.query(
+        `SELECT thread, ordinal, sender_account_id, sender_name, text,
+                removed_at IS NOT NULL AS removed, removed_by_account_id
+         FROM game_messages WHERE live_session_id = $1
+         ORDER BY thread, ordinal`,
+        [live],
+      );
+      const anonymisedDm = dm.replace(alice.account.id, "deleted");
+      expect(rows).toEqual([
+        {
+          thread: anonymisedDm,
+          ordinal: 1,
+          sender_account_id: null,
+          sender_name: "Deleted player",
+          text: "from alice",
+          removed: false,
+          removed_by_account_id: null,
+        },
+        {
+          thread: anonymisedDm,
+          ordinal: 2,
+          sender_account_id: bob.account.id,
+          sender_name: "Bob",
+          text: "from bob",
+          removed: true,
+          removed_by_account_id: null,
+        },
+        {
+          thread: `st:${bob.account.id}`,
+          ordinal: 1,
+          sender_account_id: bob.account.id,
+          sender_name: "Bob",
+          text: "bob to the storytellers",
+          removed: false,
+          removed_by_account_id: null,
+        },
+      ]);
+      const all = JSON.stringify(
+        (await db.pool.query("SELECT * FROM game_messages")).rows,
+      );
+      expect(all).not.toContain(alice.account.id);
     });
 
     it("frees the email: it can register again, as a new account", async () => {

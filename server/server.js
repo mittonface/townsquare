@@ -20,6 +20,7 @@ const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 const { storedSessionsOf } = require("./accounts/deletion");
 const { listenForAccountEvents } = require("./accounts/notify");
+const { createTokenBucket } = require("./tokenBucket");
 
 const DEFAULTS = {
   port: 8001,
@@ -47,25 +48,6 @@ const CLOSE_CODES = {
 };
 
 function noop() {}
-
-/**
- * A token bucket: holds up to `burst` tokens and refills `perSecond` tokens
- * per second. take() spends one token, or returns false if there is none.
- */
-function createTokenBucket({ burst, perSecond }, now = Date.now) {
-  let tokens = burst;
-  let last = now();
-  return {
-    take() {
-      const t = now();
-      tokens = Math.min(burst, tokens + ((t - last) / 1000) * perSecond);
-      last = t;
-      if (tokens < 1) return false;
-      tokens -= 1;
-      return true;
-    },
-  };
-}
 
 /** Constant-time check of an "Authorization: Bearer <token>" header. */
 function isAuthorized(header, token) {
@@ -101,6 +83,8 @@ function isAuthorized(header, token) {
  *   **tests only**: the storyteller grace timer's clock
  * @param {string} [options.databaseUrl] Postgres connection string: migrate
  *   the database on start and keep sessions in it
+ * @param {{burst: number, perSecond: number}} [options.chatRateLimit]
+ *   chat messages per member (v2.js); refused past it
  * @param {{write: Function}} [options.history] **tests only**: replaces the
  *   database history writer (server/history/writer.js)
  * @param {import("./sessions").SessionStore} [options.store] where sessions
@@ -306,6 +290,8 @@ async function createServer(options = {}) {
     voiceGrace: options.voiceGrace,
     voiceRetryMs: options.voiceRetryMs,
     voiceStartupGrace: options.voiceStartupGrace,
+    // per member, on top of the per-socket limit (#112); tests make it small
+    chatRateLimit: options.chatRateLimit,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),
