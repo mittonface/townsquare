@@ -62,7 +62,7 @@ import {
   useSession,
 } from "./game";
 import { dialog } from "./utils/dialog";
-import { isTyping, shortcutBlocked } from "./utils/shortcuts";
+import { isTyping, pressesItself, shortcutBlocked } from "./utils/shortcuts";
 import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
@@ -262,6 +262,8 @@ export default {
     /** Raise or lower the viewer's hand, if they have a seat. */
     space(event) {
       if (this.showLanding || isTyping(event?.target)) return;
+      // Space on a focused button presses it, and nothing else
+      if (pressesItself(event?.target)) return;
       const seat = mySeat(this.view);
       if (!seat) return;
       this.send({

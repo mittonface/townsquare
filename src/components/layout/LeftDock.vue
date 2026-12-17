@@ -1,7 +1,12 @@
 <template>
   <div class="left-dock" :class="{ narrow: layout.narrow }">
     <!-- the tabs down the left edge: one docked panel at a time -->
-    <nav v-if="tabs.length" class="edge-tabs left" aria-label="Panels">
+    <nav
+      v-if="tabs.length"
+      class="edge-tabs left"
+      data-test="edge-tabs"
+      aria-label="Panels"
+    >
       <button
         v-for="panel in tabs"
         :key="panel"

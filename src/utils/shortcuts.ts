@@ -7,6 +7,9 @@
 const FIELDS = "input, textarea, select, [contenteditable]";
 /** Elements Enter activates themselves (the keyup would act twice). */
 const ACTIVATED_BY_ENTER = "button, a[href], summary, [role='button']";
+/** Elements Space presses (a button, a checkbox): not a raised hand too. */
+const ACTIVATED_BY_SPACE =
+  "button, summary, [role='button'], [role='checkbox'], [role='tab']";
 
 /** The keyboard event, as far as the guards look at it. */
 export interface ShortcutEvent {
@@ -29,6 +32,14 @@ export function isTyping(target: EventTarget | null | undefined): boolean {
     !!target.closest(FIELDS) &&
     editable?.getAttribute("contenteditable") !== "false"
   );
+}
+
+/**
+ * Focus is on something Space presses itself (a button, or a `v-press`
+ * control), so [Space] (raise your hand) leaves the key to it.
+ */
+export function pressesItself(target: EventTarget | null | undefined): boolean {
+  return isElement(target) && !!target.closest(ACTIVATED_BY_SPACE);
 }
 
 /** A modal or in-app dialog is open (`modals` is the ui store's flags). */

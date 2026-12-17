@@ -19,7 +19,9 @@
         :aria-pressed="thread.id === current?.id"
         @click="select(thread.id)"
       >
-        <span class="thread-name">{{ label(thread) }}</span>
+        <span class="thread-name" data-test="thread-name">{{
+          label(thread)
+        }}</span>
         <span
           v-if="thread.unread && thread.id !== current?.id"
           class="unread"

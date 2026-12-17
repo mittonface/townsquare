@@ -28,6 +28,7 @@
         x="66.6%"
         text-anchor="middle"
         class="label mozilla"
+        data-test="token-name"
         :font-size="nameToFontSize(role.name)"
       >
         <textPath xlink:href="#curve">
