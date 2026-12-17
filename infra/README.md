@@ -264,25 +264,30 @@ with the token, not through AWS.
 `deploy.yml`, on a push to `main`:
 
 1. **`infra`** (environment `production`, role `townsquare-tf-apply`):
+   read the stored [power mode](#power-modes) (default `on`), then
    `terraform init` (backend from `TF_STATE_BUCKET`), `plan -out=tfplan`,
    `apply tfplan` (exactly what was planned). Its outputs (`deploy`,
-   `site_enabled`) become the job's outputs; the DNS records go to the job
-   summary. If it fails, nothing else runs.
+   `site_enabled`, the power mode) become the job's outputs; the DNS records
+   go to the job summary. If it fails, nothing else runs.
 2. **`server`** (if `site_enabled`, role `townsquare-production-github-deploy`):
-   build the image on a native ARM64 runner, push
-   `townsquare-server:<commit sha>`, take the newest task definition revision
-   (it carries Terraform's settings), swap in the image, register it, roll the
-   service and wait until it's stable, failing if the circuit breaker rolled
-   it back.
+   build the image on a native ARM64 runner and push
+   `townsquare-server:<commit sha>`. When power is `on`,
+   [`ecs-roll.sh`](../.github/scripts/ecs-roll.sh) takes the newest task
+   definition revision (it carries Terraform's settings), swaps in the image,
+   registers it, points the service at it and waits up to 25 minutes for
+   *that* deployment to complete, failing if the circuit breaker rolled it
+   back. When power is `idle` or `off` the image just waits in ECR.
 3. **`app-build`** (in parallel, no AWS credentials): `npm ci`, `npm run
    build`, the CSP test.
-4. **`app`** (after `server`, so the new app never talks to an old API): sync
-   `dist/` to the bucket (hashed bundles immutable and never deleted,
-   `index.html` last with `no-cache`) and invalidate CloudFront.
-5. **`smoke`** (if `SMOKE_ENABLED` is `true`).
+4. **`app`** (after `infra` and `app-build`, in every power mode; it doesn't
+   wait for the server rollout): sync `dist/` to the bucket (hashed bundles
+   immutable and never deleted, `index.html` last with `no-cache`) and
+   invalidate CloudFront.
+5. **`smoke`** (if `SMOKE_ENABLED` is `true` and power is `on`, after the
+   server and the app).
 
-One deploy runs at a time, and a running one is never cancelled (concurrency
-group `deploy-production`).
+One deploy (or [Power](#power-modes) switch) runs at a time, and a running
+one is never cancelled (concurrency group `deploy-production`).
 
 ## Security model
 
@@ -510,8 +515,11 @@ every role here (`var.permissions_boundary_arn`).
 ### Testing Terraform changes without AWS
 
 `terraform -chdir=infra init -backend=false && terraform -chdir=infra test`
-runs [`tests/phases.tftest.hcl`](tests/phases.tftest.hcl) with mocked
-providers (no credentials). The plan workflow runs it too.
+runs [`tests/`](tests) with mocked providers (no credentials): what each
+phase creates ([`phases.tftest.hcl`](tests/phases.tftest.hcl)) and what each
+power mode keeps ([`power.tftest.hcl`](tests/power.tftest.hcl),
+[`power-site.tftest.hcl`](tests/power-site.tftest.hcl)). The plan workflow
+runs it too.
 
 ## Cost (rough, USD/month, ca-central-1, light traffic)
 
@@ -527,7 +535,119 @@ providers (no credentials). The plan workflow runs it too.
 
 Phase 1 (certificates only) costs nothing. CloudFront's free tier (1 TB and
 10 million requests a month) covers this app. The largest items are fixed:
-the ALB and RDS.
+the ALB and RDS: [power modes](#power-modes) cut them between game nights.
+
+## Power modes
+
+Between game nights the backend can be switched down to save money, and back
+up when it's needed. The app (CloudFront and S3) stays up in every mode, and
+the **offline grimoire keeps working**; only live games (accounts, hosting,
+joining) need the backend.
+
+| Mode | What runs | Saves (of ~USD 60/month) | Back `on` in |
+| --- | --- | --- | --- |
+| `on` | everything | – | – |
+| `idle` | the ALB; the game server is at 0 tasks, the database is **stopped** (storage still billed) | ~USD 25 (Fargate, the task's IP, RDS compute): ~35 left | ~10 minutes (start the database, start a task) |
+| `off` | CloudFront, S3, ECR, secrets, certificates, the VPC, logs, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
+
+> [!WARNING]
+> Switching to `idle` or `off` **disconnects every live game**. Games are
+> saved in the database, so they resume (reloading the page rejoins) once
+> power is back `on`. Check nobody is playing first.
+
+### Switching
+
+**Actions → Power → Run workflow** (branch `main`), pick the mode; or:
+
+```sh
+gh workflow run power.yml --ref main -f mode=idle   # or on, off
+gh run watch "$(gh run list -w power.yml -L 1 --json databaseId -q '.[0].databaseId')"
+```
+
+The run's summary has the Terraform plan it applied and what happened. It
+runs in the `production` environment with the apply role, one at a time with
+deploys. Normally no pull request is involved.
+
+The mode is stored next to the Terraform state, in
+`s3://<TF_STATE_BUCKET>/townsquare/production.power.json`
+([`power-state.sh`](../.github/scripts/power-state.sh)); no object means `on`.
+Every **Deploy** and **plan comment** reads it, so a release keeps the site
+idle or off: it still uploads the app and pushes the server image, but
+doesn't start the server, and skips the smoke test. Terraform's `power`
+variable (`on`, `idle`, `off`) is never set in `terraform.tfvars`.
+
+What each switch does, in order:
+
+- **→ `idle`:** plan; store the mode; scale the service to 0 and wait; apply
+  (desired count 0, and the ALB answers `/api` and `/v2` with a 503
+  `{"error":"offline"}` the app understands); stop the database and wait
+  until it's stopped.
+- **→ `on`** from `idle`: plan; store the mode; start the database and wait;
+  apply (desired count 1, the ALB forwards again); roll the service onto this
+  commit's image (or the last one it ran) and wait for that deployment.
+- **→ `off`:** start the database if it's stopped (RDS can't modify a stopped
+  instance); a first, targeted apply names the final snapshot
+  `townsquare-production-power-off-<UTC time>` and lifts the deletion
+  protection of the database and the ALB; plan; store the mode (with the
+  snapshot's name); scale the service to 0; apply, which destroys the ALB,
+  its listener, rule and target group, the `play-origin` record, and deletes
+  the database after its final snapshot; check the snapshot is available.
+  The ECS service stays, at 0 tasks, without a load balancer.
+- **→ `on`** from `off`: find the newest `townsquare-production-power-off-*`
+  snapshot (it refuses to go on without one rather than create an empty
+  database); plan; store the mode; apply, which recreates the ALB and its
+  record and restores the database from the snapshot under the same name;
+  then roll the service as above.
+
+**AWS starts a stopped database again after 7 days.** A daily schedule in
+`power.yml` (on `develop`, the default branch) dispatches `power.yml` on
+`main` with `mode=recheck`, which stops it again while the mode is `idle`.
+(GitHub turns off schedules in a repository with no activity for 60 days;
+for long breaks, use `off`.)
+
+### While the backend is down
+
+- **`idle`:** the ALB answers the API and the WebSocket with 503
+  `{"error":"offline"}`.
+- **`off`:** `play-origin` doesn't resolve, so CloudFront answers 502 (or
+  504) and shows [`closed.html`](../public/closed.html) ("The town square is
+  closed"), cached for 10 seconds. Only 502 and 504 get the page: the server
+  answers 503 JSON itself (`busy`, `accounts_unavailable`), which the app
+  reads.
+- **The app** notices when `/api/me` or the live-game socket can't reach the
+  server (a network error or a 5xx, not a 401), says "Live games are offline
+  right now; the offline grimoire still works", and doesn't offer sign-in or
+  hosting until the server answers again.
+
+### Snapshots and restoring
+
+- Every `off` takes a **new** final snapshot with a unique name; old ones are
+  never deleted automatically. Delete old ones in **RDS → Snapshots** once a
+  later `off`/`on` cycle has worked (each costs storage, USD 0.095/GB-month
+  of data, cents for this database). Automated backups are also kept for
+  their 7-day retention after a deletion.
+- `on` restores the **newest available** power-off snapshot, under the same
+  identifier (`townsquare-production`), so the database's address, user and
+  password, and the `DATABASE_URL` secret, stay the same. Terraform passes
+  the snapshot as `snapshot_identifier` only when it creates the instance;
+  changes to it are ignored afterwards, so it never replaces the database.
+- Anything written after the snapshot is lost, which is why the server is
+  stopped first.
+- If a Deploy finds no database while power is `on` or `idle` but a
+  power-off snapshot exists, it restores that snapshot too instead of
+  creating an empty database (with a warning).
+- The ALB's certificate (`play-origin`) stays while the ALB is gone, but ACM
+  only renews certificates that are in use: after a long `off` close to its
+  expiry (13 months after issue), check its status in **Certificate
+  Manager** before switching on.
+
+### If a switch fails
+
+The mode is stored before the main apply, so a following Deploy keeps the
+new mode rather than undoing a half-done switch. Fix the cause (the run's
+log), then run Power with the same mode again: each step checks the current
+state (a database that's already stopped or gone, a snapshot that already
+exists) before acting.
 
 ## Teardown
 
