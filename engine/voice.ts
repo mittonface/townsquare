@@ -46,7 +46,8 @@
  *
  * Pure, like the rest of the engine.
  */
-import { anyStoryteller, isNight, locationOf } from "./state.ts";
+import { anyStoryteller, isNight } from "./state.ts";
+import { locationOf } from "./state.ts";
 import type { GameState, MemberId, VoiceView } from "./types.ts";
 
 /** Not a valid member id (engine/core.ts ID_PATTERN), so never one. */
