@@ -6,3 +6,4 @@
 server/node_modules
 server/Dockerfile*
 **/.DS_Store
+server/.env*

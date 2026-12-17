@@ -11,6 +11,7 @@ const { createPool } = require("./db");
 const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
+const { createVoice } = require("./voice");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 const { storedSessionsOf } = require("./accounts/deletion");
@@ -110,6 +111,10 @@ function isAuthorized(header, token) {
  *   sessionKey: string} | null>} [options.authenticate] **tests only**:
  *   replaces the session-cookie lookup of /v2 upgrades, so protocol tests
  *   can run without a database. Production never sets it
+ * @param {{url: string, apiKey: string, apiSecret: string}} [options.voice]
+ *   LiveKit, for voice (#38, server/voice); voice is off without it
+ * @param {object} [options.voiceClient] **tests only**: replaces
+ *   createVoice(options.voice), e.g. with a fake RoomService
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -150,6 +155,11 @@ async function createServer(options = {}) {
     store: options.store ? "custom" : pool ? "postgres" : "memory",
   });
   store = store || createMemoryStore();
+  // the URL only: never the key or secret
+  logger.info(
+    "voice",
+    options.voice ? { livekit: options.voice.url } : { enabled: false },
+  );
 
   const register = new client.Registry();
   register.setDefaultLabels({ app: "clocktower-online" });
@@ -278,6 +288,10 @@ async function createServer(options = {}) {
     sessionTtl,
     storytellerGrace,
     timers: options.timers,
+    // LiveKit tokens (#38); none without LIVEKIT_* (config.js)
+    voice: options.voice
+      ? options.voiceClient ?? createVoice(options.voice)
+      : null,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),

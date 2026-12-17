@@ -1,5 +1,6 @@
 const fs = require("fs");
 const { createLogger } = require("./logger");
+const { voiceConfig } = require("./voice");
 
 const LETSENCRYPT_DIR = "/etc/letsencrypt/live/clocktower.live";
 
@@ -83,6 +84,8 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
       trustProxy: number(env.TRUST_PROXY, 0, "TRUST_PROXY"),
     },
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
+    // LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: all or none
+    voice: voiceConfig(env) ?? undefined,
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
 }

@@ -52,6 +52,19 @@ describe("parseClientMessage", () => {
     expect(parse({ t: "view" })).toBeNull();
     expect(parse({ t: "ping" })).toEqual({ t: "ping" });
   });
+
+  it("accepts a voiceToken request with an id, and nothing else from it", () => {
+    expect(parse({ t: "voiceToken", id: 7 })).toEqual({
+      t: "voiceToken",
+      id: 7,
+    });
+    expect(parse({ t: "voiceToken", id: "a", identity: "x" })).toEqual({
+      t: "voiceToken",
+      id: "a",
+    });
+    expect(parse({ t: "voiceToken" })).toBeNull();
+    expect(parse({ t: "voiceToken", id: {} })).toBeNull();
+  });
 });
 
 describe("parseV2Url", () => {

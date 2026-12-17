@@ -18,6 +18,7 @@ const {
   createGame,
   normalizeState,
   view,
+  voiceIdentity,
 } = require("../engine/index.ts");
 const {
   CLOSE_CODES,
@@ -60,6 +61,8 @@ function memberName(displayName) {
  *   connected before the role opens to claims (ADR 0001 section 3)
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
  *   the grace timer's clock (tests replace it)
+ * @param {ReturnType<typeof import("./voice").createVoice> | null} [options.voice]
+ *   mints LiveKit tokens (#38); null: voice is off
  */
 function createHub({
   store,
@@ -70,6 +73,7 @@ function createHub({
   now = Date.now,
   storytellerGrace = 5 * 60 * 1000,
   timers = { setTimeout, clearTimeout },
+  voice = null,
 }) {
   /**
    * session id -> { id, state, version, sockets, voteTimer, expiryTimer,
@@ -253,10 +257,76 @@ function createHub({
       result = { ok: false, error: "invalid command" };
     }
     if (!result.ok) return result;
+    const before = session.state;
     session.state = result.state;
     persist(session);
+    leaveVoice(session, before);
     watchStorytellers(session);
     return result;
+  }
+
+  // ---------------------------------------------------------------- voice
+
+  /**
+   * Disconnect from the voice room everyone whose voice identity or right to
+   * speak changed with the last command, or who left the game. Their token
+   * named the old identity and grant; a client still in the game rejoins
+   * with a new token (view.voice tells it to). Not awaited.
+   */
+  function leaveVoice(session, before) {
+    if (!voice) return;
+    for (const id of Object.keys(before.members)) {
+      const was = voiceIdentity(before, id);
+      if (was === null) continue;
+      const now = voiceIdentity(session.state, id);
+      const spoke = before.members[id].kind !== "spectator";
+      const speaks =
+        Object.hasOwn(session.state.members, id) &&
+        session.state.members[id].kind !== "spectator";
+      if (now === was && spoke === speaks) continue;
+      voice.removeParticipant(session.id, was).then(
+        (removed) =>
+          removed && logger.info("removed from voice", { session: session.id }),
+        (error) =>
+          logger.warn("removing from voice failed", {
+            session: session.id,
+            error,
+          }),
+      );
+    }
+  }
+
+  /** A token for the socket's member to join the session's voice room. */
+  async function voiceToken(ws, { id }) {
+    const refuse = (error) =>
+      send(ws, { t: "voiceToken", id, ok: false, error });
+    if (!voice) return refuse("voice_disabled");
+    const session = ws.memberId && live.get(ws.session);
+    const identity = session && voiceIdentity(session.state, ws.memberId);
+    if (!identity) return refuse("not_joined");
+    const canPublish = session.state.members[ws.memberId].kind !== "spectator";
+    let token;
+    try {
+      token = await voice.mintToken({
+        room: session.id,
+        identity,
+        canPublish,
+      });
+    } catch (error) {
+      logger.error("minting a voice token failed", {
+        session: session.id,
+        error,
+      });
+      return refuse("unavailable");
+    }
+    send(ws, {
+      t: "voiceToken",
+      id,
+      ok: true,
+      url: voice.url,
+      token,
+      identity,
+    });
   }
 
   // ------------------------------------------- no storyteller left (claims)
@@ -499,6 +569,7 @@ function createHub({
       protocol: PROTOCOL_VERSION,
       session: session.id,
       me,
+      voice: !!voice,
     });
     if (changed) broadcastViews(session);
     else send(ws, { t: "view", view: view(session.state, id) });
@@ -668,6 +739,8 @@ function createHub({
           return command(ws, message);
         case "ping":
           return send(ws, { t: "pong" });
+        case "voiceToken":
+          return voiceToken(ws, message);
       }
     },
 

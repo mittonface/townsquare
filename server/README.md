@@ -90,6 +90,9 @@ once a new instance is up.
 | `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
 | `STORYTELLER_GRACE_MS` | `300000` (5 min) | ms with no storyteller connected before anyone in the session may claim the role |
 | `DATABASE_URL` | unset (no accounts, no live games) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps accounts and sessions there; see [Database](#database). Needed for [accounts](#accounts-api), and so for live games |
+| `LIVEKIT_URL` | unset (voice off) | The LiveKit server browsers connect to, `ws://` or `wss://`; the server calls its API on the same host over `http(s)`. Set all three `LIVEKIT_*` or none; see [Voice](#voice) |
+| `LIVEKIT_API_KEY` | unset | LiveKit API key |
+| `LIVEKIT_API_SECRET` | unset | LiveKit API secret (never sent to browsers or logged) |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
 
 ### Allowed origins
@@ -136,15 +139,17 @@ Client to server:
 | `{ t: "join", as }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
 | `{ t: "command", id, command }` | Apply an engine `Command` as the joined member. `id` is a client-chosen string (up to 64 characters) or number. |
 | `{ t: "ping" }` | Answered with `{ t: "pong" }`. |
+| `{ t: "voiceToken", id }` | Ask for a token to join the session's voice room as the joined member. Answered with a `voiceToken`. See [Voice](#voice). |
 
 Server to client:
 
 | Message | Meaning |
 | --- | --- |
-| `{ t: "welcome", protocol, session, me }` | The join worked; `me` is the engine `Member`. A `view` follows. |
+| `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
 | `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after every change to the session by anyone. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
 | `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
+| `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
 | `{ t: "error", code, message }` | A protocol error (below). |
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
@@ -165,6 +170,52 @@ can't name a different actor (#1). On success it sends each connected socket
   `phase_change` from its own clock, see `src/game/analytics.ts`).
 
 A rejected command gets `result` with the engine's error and changes nothing.
+
+#### Voice
+
+Voice chat (#38, [ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md)
+section 6) runs on a separate [LiveKit](https://livekit.io/) server, with one
+room per session, named after it. It is optional: without the `LIVEKIT_*`
+variables `welcome.voice` is false, `voiceToken` answers `voice_disabled` and
+the app hides voice.
+
+- **Who hears whom comes from the engine.** Every view has a `voice` field
+  (`engine/voice.ts`): the member's room `identity`, `canPublish`, `hearers`
+  (who may hear them) and `hearing` (whom they should hear), from where
+  everyone is: the town square or a private conversation.
+- **Privacy is enforced by each speaker's own client:** it calls
+  `setTrackSubscriptionPermissions(false, hearers)` before publishing and
+  after every view, and LiveKit refuses every other subscriber, whatever
+  their client does. Server-controlled subscriptions can't work (the spike:
+  `spikes/livekit/RESULTS.md`). The accepted gaps: a modified client can
+  expose its own voice, and a speaker's slow client keeps an old listener
+  for as long as it takes to apply the new list.
+- **Tokens** (`server/voice/`) last 10 minutes (LiveKit refreshes them for
+  connected clients), name no display name, and allow subscribing, never
+  data or metadata. Storytellers and players are their member id and may
+  publish their microphone only. Spectators are **hidden** (no player's
+  client hears of them from LiveKit), can't publish, and join as an opaque
+  `listener:<n>` id: players' allow lists hold that id, never who it is.
+- When a member's identity or right to speak changes (promoted, stepped
+  down, removed from the game), the server removes their old identity from
+  the room; their client sees the new `view.voice` and rejoins with a new
+  token.
+
+**Local LiveKit.** Run a dev server (key `devkey`, secret `secret`) with
+Docker:
+
+```shell
+docker run --rm -p 7880:7880 -p 7881:7881 -p 7882:7882/udp \
+  livekit/livekit-server:v1.14.1 --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+```
+
+or with Homebrew: `brew install livekit && livekit-server --dev`. Then start
+the game server with it (see `server/.env.example`):
+
+```shell
+LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret \
+  DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/townsquare npm run dev:server
+```
 
 #### Identity: the account
 
