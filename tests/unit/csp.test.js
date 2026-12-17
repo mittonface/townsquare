@@ -10,6 +10,7 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { JSDOM } from "jsdom";
 
 const root = path.resolve(__dirname, "../..");
 const cdn = fs.readFileSync(path.join(root, "infra/site/cdn.tf"), "utf8");
@@ -33,10 +34,28 @@ function terraformHashes(html) {
 
 /** Every inline script in the page, whatever its attributes. */
 function inlineScripts(html) {
-  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
-    .filter(([, attributes]) => !/\bsrc\s*=/.test(attributes))
-    .map(([, attributes, body]) => ({ attributes: attributes.trim(), body }));
+  const { document } = new JSDOM(html).window;
+  return [...document.querySelectorAll("script")]
+    .filter((script) => !script.hasAttribute("src"))
+    .map((script) => ({
+      attributes: [...script.attributes]
+        .map((a) => (a.value ? `${a.name}="${a.value}"` : a.name))
+        .join(" "),
+      body: script.textContent,
+    }));
 }
+
+describe("inlineScripts", () => {
+  it("finds scripts whatever the tag case, and skips external ones", () => {
+    const found = inlineScripts(
+      '<SCRIPT>a()</SCRIPT><script src="x.js"></script><script type="module">b()</script>',
+    );
+    expect(found).toEqual([
+      { attributes: "", body: "a()" },
+      { attributes: 'type="module"', body: "b()" },
+    ]);
+  });
+});
 
 describe("the CSP in infra/site/cdn.tf", () => {
   it("hashes the inline scripts of index.html, and allows them in script-src", () => {
