@@ -16,10 +16,14 @@ resource "aws_db_parameter_group" "main" {
   name   = "${local.name}-postgres17"
   family = "postgres17"
 
-  # the default on 17 already; stated so nobody turns it off
+  # The default on 17 already; stated so nobody turns it off. A static
+  # parameter: AWS doesn't record the default as user-set, and the provider
+  # reads it back as pending-reboot, so "immediate" (the provider's default)
+  # showed a change in every plan (#171). No effect on the database.
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 
   parameter {
