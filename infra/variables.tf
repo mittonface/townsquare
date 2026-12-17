@@ -145,9 +145,9 @@ variable "turn_domain_name" {
 }
 
 variable "livekit_instance_type" {
-  description = "EC2 instance type for LiveKit (ARM64: the AMI and images are arm64)."
+  description = "EC2 instance type for LiveKit (ARM64: the AMI and images are arm64). c7g.large for cameras (#129): the video load check (spikes/livekit/RESULTS.md) puts 15 cameras beyond a t4g.small's sustained CPU."
   type        = string
-  default     = "t4g.small"
+  default     = "c7g.large"
 }
 
 variable "cloudflare_zone_id" {
