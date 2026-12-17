@@ -138,11 +138,8 @@ test("a spectator reads the public chat but can't write there; the spectator roo
   await claimSeat(alice, "Alice");
   await claimSeat(eve, "Eve");
   // Eve becomes a co-storyteller, then steps down: a spectator
-  // collapse the storyteller's chat panel (open by default): with two
-  // seats, Eve's seat menu would open under the demon bluffs
+  // the storyteller's chat panel is open (by default) beside the circle
   await expect(st.locator('[data-test="chat-panel"]')).toBeVisible();
-  await st.locator('[data-test="chat-toggle"]').click();
-  await expect(st.locator('[data-test="chat-panel"]')).toHaveCount(0);
   await seatMenu(st, "Eve", "Invite as co-storyteller");
   await eve.locator('[data-test="promotion-accept"]').click();
   await expectConnected(eve, { storyteller: true });
