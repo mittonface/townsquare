@@ -176,8 +176,9 @@ server jobs are skipped.
 1. On a branch from `develop`, change `infra/terraform.tfvars` to
    `site_enabled = true`, PR it into `develop`, merge, then open the release
    PR `develop` → `main`.
-2. The plan comment lists everything to be created (about 65 resources: VPC,
-   ALB, CloudFront, ECS, RDS, …) and warns if a certificate isn't issued yet:
+2. The plan comment lists everything to be created (about 70 resources: VPC,
+   ALB, CloudFront, ECS, RDS, …; about 95 with voice, `livekit_enabled`,
+   and Cloudflare DNS) and warns if a certificate isn't issued yet:
    if so, wait (the apply gives up after 45 minutes).
 3. Merge. The deploy takes 20 to 30 minutes (CloudFront and RDS are slow),
    then builds and deploys the server and the app.
@@ -315,22 +316,26 @@ one is never cancelled (concurrency group `deploy-production`).
 
 | Who | Assumes | Trusted for (OIDC `sub`) | Can |
 | --- | --- | --- | --- |
-| Pull request plan job | `townsquare-tf-plan` | `repo:mittonface@5082908/townsquare@1499348838:pull_request` | `ReadOnlyAccess`; write and delete only the state lock file (`*.tflock`); `GetSecretValue` on `townsquare-production/*` |
+| Pull request plan job | `townsquare-tf-plan` | `repo:mittonface@5082908/townsquare@1499348838:pull_request` | `ReadOnlyAccess`, minus secret values, S3 objects other than the state and the power mode, old object versions, and log contents; writes nothing (plans run with `-lock=false`) |
 | Deploy `infra` job | `townsquare-tf-apply` | `repo:mittonface@5082908/townsquare@1499348838:environment:production` | `AdministratorAccess` within the `townsquare-workload-boundary` |
 | Deploy `server` / `app` jobs | `townsquare-production-github-deploy` | `repo:mittonface@5082908/townsquare@1499348838:ref:refs/heads/main` | sync the app bucket, invalidate the distribution, push to the ECR repository, register task definitions, update the service, pass its two roles to ECS |
 
 - **The plan role is reachable by any same-repository PR.** A PR can change
   `infra-plan.yml` itself, so anyone who can push a branch to this repository
-  can run code with the plan role. It can read nearly everything in the
-  account, **including the Terraform state, which holds the database password
-  and the origin secret**, and the two stack secrets (refreshing
-  `aws_secretsmanager_secret_version` reads its value, which `ReadOnlyAccess`
-  doesn't allow, so it's granted on exactly those secrets). It can write
-  nothing but lock files. The database is in private subnets with no route
-  from the internet, so its password alone gets nobody in, but the origin
-  secret would let someone bypass CloudFront's headers. **Only give write
-  access to people you'd trust with that.** Fork PRs get no OIDC token and are
-  skipped.
+  can run code with the plan role. It can read the account's configuration
+  and the Terraform state, but **no secret value**: the database password,
+  `METRICS_TOKEN` and the LiveKit API secret are never in the state
+  ([Secrets](#secrets)), and the role is denied `GetSecretValue`. It is also
+  denied reading S3 objects other than the state and the power mode (so not
+  players' avatars, the app bucket or old state versions) and the contents
+  of CloudWatch and RDS logs. It writes nothing: PR plans run with
+  `-lock=false`, so a PR can neither delete a deploy's lock (two applies at
+  once could corrupt the state) nor leave one behind to block deploys. The
+  one secret it can still read is the **origin-verify header** (in the state,
+  and in the CloudFront and ALB configuration any read-only role sees),
+  which would let someone reach the ALB without CloudFront's headers. **Only
+  give write access to people you'd trust with that.** Fork PRs get no OIDC
+  token and are skipped.
 - **The apply role** is administrator because the stack makes VPCs, IAM roles,
   RDS, CloudFront and more, and a hand-kept list of every action breaks with
   each new resource. Its permissions boundary keeps it from undoing the
@@ -370,9 +375,9 @@ one is never cancelled (concurrency group `deploy-production`).
   task's security group, is encrypted, requires TLS (`rds.force_ssl`), keeps
   7 days of automated backups and has deletion protection. A final snapshot is
   taken on deletion.
-- **Secrets** (`DATABASE_URL`, `METRICS_TOKEN`) are in Secrets Manager; the
-  task execution role reads them. They are also in the Terraform state, which
-  is why the state bucket is private, encrypted, TLS-only and versioned.
+- **Secrets** (`DATABASE_URL`, `METRICS_TOKEN`, and with voice the LiveKit
+  key and secret) are in Secrets Manager; the task execution role reads them.
+  See [Secrets](#secrets).
 - **Headers** (CloudFront response headers policy, on every response): HSTS for
   two years, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
@@ -397,6 +402,69 @@ Not set up yet, to keep costs down (add when needed): AWS WAF on CloudFront
 registrations per IP and per email), CloudFront access logs, VPC flow logs,
 customer managed KMS keys, Container Insights. `trivy config infra` passes
 with these recorded as inline `trivy:ignore` comments.
+
+### Secrets
+
+The database password, `METRICS_TOKEN` and the LiveKit API secret are
+**never in the Terraform state or a plan** (#170). Terraform generates each
+as an *ephemeral* `random_password` (a new value on every run, stored
+nowhere) and hands it over through *write-only* arguments (`password_wo` on
+the database, `secret_string_wo` on the secret versions), which the provider
+sends only when the resource is created or its `*_wo_version` changes, and
+never stores. So each value is written once and then left alone; a plan
+shows only the version number. The game server and LiveKit read the
+secrets from Secrets Manager when a task starts.
+
+| Secret | Holds | Written when | New value |
+| --- | --- | --- | --- |
+| `townsquare-production/database-url` | `DATABASE_URL`, with the database password | the database is created or restored (power `on` from `off`), together with the database's password | bump `db_password_version` in [`site/database.tf`](site/database.tf) |
+| `townsquare-production/metrics-token` | `METRICS_TOKEN` | created | bump `metrics_token_version` (same file) |
+| `townsquare-production/livekit` | the LiveKit API key and secret | created | bump `livekit_secret_version` in [`site/livekit.tf`](site/livekit.tf) |
+
+A bump goes out with a release like any change: the apply writes the new
+value (for the database, to RDS and `DATABASE_URL` in the same apply; RDS
+must be running, so release it with power `on`), LiveKit's task definition
+carries the secret's version id so the same apply rolls LiveKit, and the
+deploy's roll gives the game server the new values. Each power cycle
+through `off` gives the database a new password the same way.
+
+- **If the database password and `DATABASE_URL` ever disagree** (an apply
+  that failed after setting the password and before writing the secret; the
+  server logs `password authentication failed` and its tasks don't become
+  healthy): bump `db_password_version` and release, with power `on`.
+- **What stays in the state:** the origin-verify header (CloudFront and the
+  ALB rule need it as a plain value, and anyone who can read their
+  configuration can see it anyway) and the LiveKit API key, which isn't
+  secret (every voice token carries it). The state bucket stays private,
+  encrypted, TLS-only and versioned all the same.
+- **The plan role** can list the secrets' versions (a refresh needs that),
+  not read them: see [Security model](#security-model).
+
+### Updating the bootstrap stack
+
+The bootstrap stack is changed by hand, like it was created. When
+[`bootstrap/bootstrap.cfn.yml`](bootstrap/bootstrap.cfn.yml) changes (a pull
+request says when; the change takes effect only once the stack is updated):
+
+1. Download the file from `main` on GitHub (open it, then **Download raw
+   file**).
+2. AWS console, region **Canada (Central) ca-central-1** →
+   **CloudFormation → Stacks → `townsquare-bootstrap` → Update** (if it
+   offers *Make a direct update* or *Create a change set*, either works;
+   these steps are the direct update).
+3. **Prepare template:** *Replace existing template* → *Upload a template
+   file* → **Choose file** → `bootstrap.cfn.yml` → **Next**.
+4. **Parameters:** leave every value as it is → **Next**.
+5. **Configure stack options:** leave as is → **Next**.
+6. **Review:** check the **Changes** list says what the pull request said
+   (normally *Modify* `PlanRole`, nothing replaced or removed), tick **I
+   acknowledge that AWS CloudFormation might create IAM resources with
+   custom names** → **Submit**.
+7. Wait for `UPDATE_COMPLETE` (a minute). If it ends in
+   `UPDATE_ROLLBACK_COMPLETE`, nothing changed: the **Events** tab says why.
+
+The next plan comment on a release PR is the check that the plan role still
+works.
 
 ## How requests flow
 
@@ -522,9 +590,10 @@ these commands.)
 
 ### A stuck lock
 
-A cancelled or crashed run can leave `townsquare/production.tfstate.tflock` in
-the state bucket; the next plan or apply then waits and fails with "state
-locked". Make sure no Deploy is running, then delete that object in **S3 →
+A cancelled or crashed Deploy or Power run can leave
+`townsquare/production.tfstate.tflock` in the state bucket; the next apply
+then waits and fails with "state locked". (Pull request plans never lock:
+they run with `-lock=false` and can't write the bucket.) Make sure no Deploy is running, then delete that object in **S3 →
 the state bucket** (the console, as an administrator).
 
 ### Database access
@@ -567,11 +636,14 @@ game server --HTTPS (RoomService API)--> livekit.ottawaplaysbotc.com
   re-issues them (Let's Encrypt allows 5 duplicate certificates a week).
 - **Images** are pinned by digest in `site/livekit.tf`. To upgrade, change
   tag and digest together; the next deploy rolls LiveKit.
-- **Secrets.** Terraform generates the API key and secret
-  (`random_password`, so they are in the state, like the database password)
-  and keeps them in Secrets Manager (`townsquare-production/livekit`), which
-  feeds `LIVEKIT_KEYS` to LiveKit and `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET`
-  to the game server, with `LIVEKIT_URL=wss://livekit.ottawaplaysbotc.com`.
+- **Secrets.** Terraform generates the API key (`random_password`, in the
+  state: it isn't secret) and the API secret (ephemeral and write-only, never
+  in the state: [Secrets](#secrets)) and keeps them in Secrets Manager
+  (`townsquare-production/livekit`), which feeds `LIVEKIT_KEYS` to LiveKit
+  and `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` to the game server, with
+  `LIVEKIT_URL=wss://livekit.ottawaplaysbotc.com`. LiveKit's task
+  definition carries the secret's version id (`LIVEKIT_KEYS_VERSION`, which
+  LiveKit ignores), so a new secret rolls LiveKit.
 - **Webhook.** LiveKit posts `participant_joined` to
   `https://play.ottawaplaysbotc.com/livekit/webhook` (CloudFront's
   `/livekit/*` behaviour, uncached, to the ALB); the server verifies its
@@ -786,20 +858,22 @@ power mode keeps ([`power.tftest.hcl`](tests/power.tftest.hcl),
 every mode, on and off ([`livekit.tftest.hcl`](tests/livekit.tftest.hcl),
 [`livekit-site.tftest.hcl`](tests/livekit-site.tftest.hcl)), and the
 avatars bucket in every mode
-([`avatars.tftest.hcl`](tests/avatars.tftest.hcl)). The plan workflow runs
-it too.
+([`avatars.tftest.hcl`](tests/avatars.tftest.hcl)), and that no secret
+reaches the state ([`secrets.tftest.hcl`](tests/secrets.tftest.hcl)). The
+plan workflow runs it too.
 
 ## Cost (rough, USD/month, ca-central-1, light traffic)
 
-| Item | Cost |
-| --- | --- |
-| ALB (hourly + a little LCU) | ~20 |
-| RDS db.t4g.micro, single AZ, 20 GiB gp3 (backups within the free allocation) | ~16 |
-| Fargate ARM64, 0.25 vCPU / 1 GiB, one task | ~9 |
-| Public IPv4: the task, and the ALB's two | ~11 |
-| Secrets Manager (2 secrets) | ~1 |
-| CloudFront, S3 (the app, avatars), ECR (20 images), CloudWatch Logs, state bucket | ~1–3 |
-| **Total** | **~USD 60** |
+| Item | `on` | `idle` | `off` |
+| --- | --- | --- | --- |
+| ALB (hourly + a little LCU) | ~20 | – (destroyed) | – (destroyed) |
+| Public IPv4: the task, and the ALB's two | ~11 | – | – |
+| Fargate ARM64, 0.25 vCPU / 1 GiB, one task | ~9 | – | – |
+| RDS db.t4g.micro, single AZ: the instance | ~13 | – (stopped) | – (deleted) |
+| RDS: 20 GiB gp3 (backups within the free allocation) | ~3 | ~3 | – (the snapshot: cents) |
+| Secrets Manager: 2 secrets (`DATABASE_URL`, `METRICS_TOKEN`), USD 0.40 each | ~0.80 | ~0.80 | ~0.80 |
+| CloudFront, S3 (the app, avatars), ECR (20 images), CloudWatch Logs, state bucket | ~1–3 | ~1–3 | ~1–3 |
+| **Total** | **~USD 60** | **~USD 5** | **~USD 2–4** |
 
 With voice (`livekit_enabled = true`), LiveKit adds:
 
@@ -818,14 +892,44 @@ account): audio is about 40 kbit/s per stream a listener receives, so a
 3-hour game of 15 players hearing about 10 others each is roughly 10 GB
 (~USD 1). Cameras (#129) cost far more: about 15–20 GB an hour (~USD 1.50)
 for 15 players watching each other's small tiles, about 54 GB an hour if
-everyone took the large layer. The instance is a c7g.large (2 vCPUs, not
-burstable): the video load check in `spikes/livekit/RESULTS.md` put 15
-cameras at 0.65 to 3 Graviton vCPUs, beyond a t4g.small's 0.4 vCPU
-baseline. For voice only, `livekit_instance_type = "t4g.small"` is enough.
+everyone took the large layer.
+
+### Sizing LiveKit
+
+The instance is the largest single item while power is `on`: a c7g.large
+(`livekit_instance_type`, 2 vCPUs, not burstable), because the video load
+check in `spikes/livekit/RESULTS.md` put 15 cameras at 0.65 to 3 Graviton
+vCPUs, beyond a t4g.small's 0.4 vCPU baseline. It stays the default until
+real games say otherwise. The options, all ARM64 (USD/month while `on`,
+ca-central-1, rough):
+
+| `livekit_instance_type` | vCPUs | ~USD/month | Fits |
+| --- | --- | --- | --- |
+| `c7g.large` (default) | 2, sustained | ~53 | 15 players with cameras, the load check's worst case |
+| `c7g.medium` | 1, sustained | ~26 | cameras for smaller games, or 15 with the small layer only; the load check's low end (0.65 vCPU) fits, its high end doesn't |
+| `t4g.small` | 2, burstable, 0.4 sustained | ~13 | voice only: audio for 15 is a fraction of a vCPU |
+
+- **Right-size from real games.** After a few game nights with cameras,
+  look at **CloudWatch → Metrics → EC2 → Per-Instance Metrics →
+  `CPUUtilization`** for `townsquare-production-livekit` (Maximum, 1-minute
+  periods, over a game). On a c7g.large, peaks well under 50% mean a
+  c7g.medium would have kept up. On a t4g, also watch `CPUCreditBalance`:
+  if it runs down during a game, the instance is throttled to its baseline.
+- **Changing it:** a pull request setting `livekit_instance_type` in
+  [`terraform.tfvars`](terraform.tfvars), then a release. Release it while
+  power is `idle` or `off` (the next `on` creates the instance at the new
+  size); while `on`, the apply stops the instance to resize it, so voice
+  and cameras drop for a few minutes.
+- **Not built: a voice-only power setting.** A mode between `on` and `idle`
+  (say `on` with `voice_only`) could choose `t4g.small` on nights without
+  cameras and `c7g.large` otherwise, with the Power workflow switching it.
+  Worth it only if camera nights turn out rare; the instance only bills
+  while `on` anyway.
 
 Phase 1 (certificates only) costs nothing. CloudFront's free tier (1 TB and
-10 million requests a month) covers this app. The largest items are fixed:
-the ALB and RDS: [power modes](#power-modes) cut them between game nights.
+10 million requests a month) covers this app. The largest items are the
+ALB, the public addresses and RDS: [power modes](#power-modes) cut them
+between game nights.
 
 ## Power modes
 
@@ -837,8 +941,14 @@ joining) need the backend.
 | Mode | What runs | Saves (of ~USD 60/month) | Back `on` in |
 | --- | --- | --- | --- |
 | `on` | everything | – | – |
-| `idle` | the ALB; the game server is at 0 tasks, the database is **stopped** (storage still billed) | ~USD 25 (Fargate, the task's IP, RDS compute): ~35 left | ~10 minutes (start the database, start a task) |
+| `idle` | what `off` keeps, and the database, **stopped** (storage still billed); no ALB, no ECS service | ~USD 55 (the ALB and its addresses, Fargate, the task's address, RDS compute): **~5 left** | ~10–15 minutes (start the database, create the ALB, start a task) |
 | `off` | CloudFront, S3 (the app, and players' avatars), ECR, secrets, certificates, the VPC, logs, the ECS cluster and task definitions, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
+
+`idle` and `off` differ only in the database: stopped (quick to start, a
+few dollars of storage, restarted by AWS after 7 days and re-stopped by the
+daily check) or deleted after a snapshot (slower to restore). Neither has
+an ALB: it is created again, with its `play-origin` record, when power
+comes `on`.
 
 **With voice** (`livekit_enabled`), LiveKit is fully down in `idle` and
 `off`: its instance (and root volume), the Elastic IP's association, the
@@ -882,22 +992,25 @@ variable (`on`, `idle`, `off`) is never set in `terraform.tfvars`.
 
 What each switch does, in order:
 
-- **→ `idle`:** plan; store the mode; scale the service to 0 and wait; apply
-  (desired count 0, and the ALB answers `/api` and `/v2` with a 503
-  `{"error":"offline"}` the app understands); stop the database and wait
-  until it's stopped.
-- **→ `on`** from `idle`: plan; store the mode; start the database and wait;
-  apply (desired count 1, the ALB forwards again); roll the service onto this
-  commit's image (or the last one it ran) and wait for that deployment.
+- **→ `idle`:** plan; store the mode; scale the service to 0 and wait; apply,
+  which destroys the ECS service, the ALB, its listener, rule and target
+  group and the `play-origin` record (CloudFront then shows `closed.html`);
+  stop the database and wait until it's stopped.
+- **→ `on`** from `idle`: register a task definition revision with this
+  commit's image (or the newest in ECR); plan; store the mode; start the
+  database and wait; apply, which recreates the ALB and its record and
+  creates the ECS service on that revision; roll the service onto the image
+  and wait for that deployment.
 - **→ `off`:** start the database if it's stopped (RDS can't modify a stopped
-  instance); a first apply, targeted at the database and ALB that are in the
-  state (skipped if neither is), names the final snapshot
+  instance); a first apply, targeted at the database (skipped if it isn't
+  in the state), names the final snapshot
   `townsquare-production-power-off-<UTC time>-<run id>-<attempt>` and lifts
-  their deletion protection; plan; store the mode (with the snapshot's
-  name); scale the service to 0; apply, which destroys the ECS service, the
-  ALB, its listener, rule and target group, the `play-origin` record, and
-  deletes the database after its final snapshot; check the snapshot is
-  available.
+  its deletion protection; plan; store the mode (with the snapshot's
+  name); scale the service to 0 (if there is one); apply, which destroys
+  the ECS service, the ALB, its listener, rule and target group and the
+  `play-origin` record (if power was `on`), and deletes the database after
+  its final snapshot; check the snapshot is available. (The ALB has no
+  deletion protection: every switch to `idle` or `off` deletes it.)
 - **→ `on`** from `off`: find the newest `townsquare-production-power-off-*`
   snapshot (it refuses to go on without one rather than create an empty
   database); register a task definition revision with this commit's image
@@ -928,11 +1041,10 @@ for long breaks, use `off`.)
 
 ### While the backend is down
 
-- **`idle`:** the ALB answers the API and the WebSocket with 503
-  `{"error":"offline"}`.
-- **`off`:** `play-origin` doesn't resolve, so CloudFront answers 502 (or
-  504) and shows [`closed.html`](../public/closed.html) ("The town square is
-  closed"), cached for 10 seconds. Only 502 and 504 get the page: the server
+- **`idle` and `off`:** there is no ALB and `play-origin` doesn't resolve,
+  so CloudFront answers 502 (or 504) and shows
+  [`closed.html`](../public/closed.html) ("The town square is closed"),
+  cached for 10 seconds. Only 502 and 504 get the page: the server
   answers 503 JSON itself (`busy`, `accounts_unavailable`), which the app
   reads.
 - **The app** notices when `/api/me` or the live-game socket can't reach the
@@ -948,8 +1060,10 @@ for long breaks, use `off`.)
   of data, cents for this database). Automated backups are also kept for
   their 7-day retention after a deletion.
 - `on` restores the **newest available** power-off snapshot, under the same
-  identifier (`townsquare-production`), so the database's address, user and
-  password, and the `DATABASE_URL` secret, stay the same. Terraform passes
+  identifier (`townsquare-production`), so the database's address and user
+  stay the same. The same apply gives it a new password and writes the
+  `DATABASE_URL` secret with it ([Secrets](#secrets)), before the ECS
+  service starts a task. Terraform passes
   the snapshot as `snapshot_identifier` only when it creates the instance;
   changes to it are ignored afterwards, so it never replaces the database.
 - Anything written after the snapshot is lost, which is why the server is
@@ -957,10 +1071,12 @@ for long breaks, use `off`.)
 - If a Deploy finds no database while power is `on` or `idle` but a
   power-off snapshot exists, it restores that snapshot too instead of
   creating an empty database (with a warning).
-- The ALB's certificate (`play-origin`) stays while the ALB is gone, but ACM
-  only renews certificates that are in use: after a long `off` close to its
-  expiry (13 months after issue), check its status in **Certificate
-  Manager** before switching on.
+- The ALB's certificate (`play-origin`) stays while the ALB is gone (`idle`
+  and `off`), but ACM only renews certificates that are in use, starting 60
+  days before expiry (13 months after issue). With the ALB gone between
+  game nights, the renewal may not happen: in that window, check the
+  certificate's status in **Certificate Manager** (ca-central-1) after a
+  power-on, and before switching on after a long `idle` or `off`.
 
 ### Queued runs
 
@@ -984,7 +1100,7 @@ exists) before acting.
 All through pull requests, like any change:
 
 1. **Allow deletion.** In `terraform.tfvars` add `deletion_protection = false`;
-   release it (the plan shows RDS and the ALB losing deletion protection).
+   release it (the plan shows RDS losing deletion protection).
    Then **empty the avatars bucket**, which Terraform won't delete while it
    holds anything ([Avatars](#avatars)): download it first if the uploads
    should be kept, then, from CloudShell,
@@ -1013,7 +1129,8 @@ All through pull requests, like any change:
 ## Break glass: running Terraform by hand
 
 Not part of the normal flow. If CI is unavailable and something must change,
-an administrator can, from CloudShell or a workstation with Terraform 1.10+:
+an administrator can, from CloudShell or a workstation with Terraform 1.11+
+(the workflows use 1.17.3):
 
 ```shell
 cd infra
