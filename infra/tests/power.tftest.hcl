@@ -69,7 +69,7 @@ run "on_by_default" {
   }
 }
 
-run "idle_keeps_the_origin_record" {
+run "idle_drops_the_origin_record" {
   command = plan
 
   variables {
@@ -77,8 +77,13 @@ run "idle_keeps_the_origin_record" {
   }
 
   assert {
-    condition     = length(cloudflare_dns_record.origin) == 1
-    error_message = "idle keeps the ALB, so its record too."
+    condition     = length(cloudflare_dns_record.origin) == 0 && length(cloudflare_dns_record.app) == 1
+    error_message = "idle has no ALB (#172), so no play-origin record; play stays."
+  }
+
+  assert {
+    condition     = !contains(keys(output.dns_records), "play-origin.ottawaplaysbotc.com")
+    error_message = "idle: the DNS records to add don't include play-origin."
   }
 }
 

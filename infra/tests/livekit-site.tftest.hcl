@@ -66,7 +66,7 @@ variables {
   livekit_enabled                = true
   livekit_domain_name            = "livekit.ottawaplaysbotc.com"
   turn_domain_name               = "turn.ottawaplaysbotc.com"
-  livekit_instance_type          = "t4g.small"
+  livekit_instance_type          = "c7g.large"
 }
 
 run "disabled_creates_nothing" {
@@ -87,7 +87,6 @@ run "disabled_creates_nothing" {
       length(aws_secretsmanager_secret.livekit) == 0,
       length(aws_secretsmanager_secret_version.livekit) == 0,
       length(random_password.livekit_api_key) == 0,
-      length(random_password.livekit_api_secret) == 0,
       length(aws_security_group.livekit) == 0,
       length(aws_vpc_security_group_ingress_rule.livekit) == 0,
       length(aws_vpc_security_group_ingress_rule.livekit_relay) == 0,
@@ -152,8 +151,8 @@ run "on_runs_livekit" {
   }
 
   assert {
-    condition     = aws_instance.livekit[0].instance_type == "t4g.small" && aws_instance.livekit[0].ami == "ami-0123456789abcdef0" && aws_instance.livekit[0].metadata_options[0].http_tokens == "required"
-    error_message = "One t4g.small from the ECS-optimised AMI (SSM parameter), IMDSv2 only, no SSH key."
+    condition     = aws_instance.livekit[0].instance_type == "c7g.large" && aws_instance.livekit[0].ami == "ami-0123456789abcdef0" && aws_instance.livekit[0].metadata_options[0].http_tokens == "required"
+    error_message = "One instance of livekit_instance_type (c7g.large) from the ECS-optimised AMI (SSM parameter), IMDSv2 only, no SSH key."
   }
 
   assert {
@@ -331,8 +330,8 @@ run "off_stops_livekit_keeps_its_address" {
   }
 
   assert {
-    condition     = length(aws_eip.livekit) == 1 && length(aws_ebs_volume.livekit_data) == 1 && length(aws_secretsmanager_secret.livekit) == 1 && length(random_password.livekit_api_secret) == 1
-    error_message = "off keeps the Elastic IP, the certificate volume and the secret."
+    condition     = length(aws_eip.livekit) == 1 && length(aws_ebs_volume.livekit_data) == 1 && length(aws_secretsmanager_secret.livekit) == 1 && length(aws_secretsmanager_secret_version.livekit) == 1 && length(random_password.livekit_api_key) == 1
+    error_message = "off keeps the Elastic IP, the certificate volume, the secret and its value."
   }
 
   assert {

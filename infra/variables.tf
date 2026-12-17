@@ -59,10 +59,10 @@ variable "site_enabled" {
 
 variable "power" {
   description = <<-EOT
-    on: everything runs. idle: the game server scales to 0 and the database
-    is stopped (by the Power workflow; Terraform can't stop RDS), the ALB
-    stays. off: idle, and the ECS service, the ALB, its DNS record and the database are
-    destroyed, the database after a final snapshot (db_final_snapshot_identifier).
+    on: everything runs. idle: the ECS service, the ALB and its DNS record
+    are destroyed, and the database is stopped (by the Power workflow;
+    Terraform can't stop RDS). off: idle, and the database is destroyed,
+    after a final snapshot (db_final_snapshot_identifier).
     CloudFront, S3, ECR, secrets, certificates, the VPC and logs stay in every
     mode. With livekit_enabled, LiveKit's instance and ECS service exist only
     while on; its Elastic IP, certificate volume, secret and DNS records stay. Never set here: the Power workflow stores it, and every workflow
@@ -82,8 +82,8 @@ variable "db_final_snapshot_identifier" {
   description = <<-EOT
     Set by the Power workflow to switch off: the name of the database's final
     snapshot (townsquare-production-power-off-<UTC time>). While set, the
-    database and the ALB lose their deletion protection, so power = "off"
-    can delete them. Required with power = "off".
+    database loses its deletion protection, so power = "off" can delete it.
+    Required with power = "off".
   EOT
   type        = string
   default     = ""
@@ -230,7 +230,7 @@ variable "log_retention_days" {
 }
 
 variable "deletion_protection" {
-  description = "Protect the database and load balancer from deletion. Set false (and apply) before terraform destroy."
+  description = "Protect the database from deletion. Set false (and apply) before terraform destroy. (The load balancer has none: every power switch to idle or off deletes it.)"
   type        = bool
   default     = true
 }
