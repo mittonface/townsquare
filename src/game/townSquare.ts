@@ -30,6 +30,31 @@ export const EMPTY_SEAT_NAME = "Empty seat";
 export const seatDisplayName = (view: GameView, seat: SeatId): string =>
   seatName(view, seat) || EMPTY_SEAT_NAME;
 
+/**
+ * The seat the engine's `removeEmptySeat` would remove: the last one with no
+ * occupant, no Traveller and, as far as this viewer can see, nothing in the
+ * grimoire. Null if there is none.
+ */
+export function lastEmptySeat(view: GameView): SeatId | null {
+  const { seats, seatsById } = view.public;
+  const grimoire = view.grimoire;
+  for (let i = seats.length - 1; i >= 0; i--) {
+    const id = seats[i];
+    const seat = seatsById[id];
+    if (seat.occupant || seat.travellerRole) continue;
+    if (
+      grimoire &&
+      (Object.hasOwn(grimoire.roles, id) ||
+        grimoire.reminders[id]?.length ||
+        Object.hasOwn(grimoire.nightProgress, id))
+    ) {
+      continue;
+    }
+    return id;
+  }
+  return null;
+}
+
 /** The plaintext notebook: a player's own grimoire of guesses. */
 export type PlainNotebook = Notebook;
 

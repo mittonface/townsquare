@@ -51,12 +51,17 @@ export const arbitraries: Weighted<SeatCommand>[] = [
     weight: 1,
   },
   {
-    arbitrary: fc.record({
-      type: fc.constant("removeSeat" as const),
-      seat: seatArb,
-    }),
+    arbitrary: fc.record(
+      {
+        type: fc.constant("removeSeat" as const),
+        seat: seatArb,
+        unseat: fc.boolean(),
+      },
+      { requiredKeys: ["type", "seat"] },
+    ),
     weight: 1,
   },
+  { arbitrary: fc.constant({ type: "removeEmptySeat" as const }), weight: 1 },
   {
     arbitrary: fc.record({
       type: fc.constant("moveSeat" as const),

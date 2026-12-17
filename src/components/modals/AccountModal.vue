@@ -117,6 +117,14 @@
           Live games aren't available on this server (it has no accounts
           database). The offline grimoire still works.
         </p>
+        <p
+          v-else-if="account.offline"
+          class="error"
+          role="alert"
+          data-test="offline"
+        >
+          {{ offlineText }}
+        </p>
         <form v-else @submit.prevent="submit" data-test="sign-in-form">
           <label>
             Email
@@ -197,7 +205,7 @@
 
 <script>
 import Modal from "./Modal";
-import { describeError } from "../../account/api.ts";
+import { describeError, OFFLINE_TEXT } from "../../account/api.ts";
 import { useSession } from "../../game/session.ts";
 import { useAccountStore } from "../../stores/account.ts";
 
@@ -252,6 +260,7 @@ export default {
     };
   },
   computed: {
+    offlineText: () => OFFLINE_TEXT,
     open() {
       return this.account.signInReason !== null;
     },

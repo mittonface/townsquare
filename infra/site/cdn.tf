@@ -308,6 +308,26 @@ resource "aws_cloudfront_distribution" "main" {
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
   }
 
+  # Power off (infra/README.md): play-origin has no DNS record, so CloudFront
+  # can't reach the origin and answers 502 (504 when it times out). Show
+  # closed.html from the bucket instead of CloudFront's own error page, with
+  # the same status, so the app (src/account/api.ts) still sees "down".
+  # Cached for 10 seconds only, so the site comes back promptly.
+  #
+  # Not 503: the server answers 503 JSON itself ("busy", "accounts
+  # unavailable"), and idle's ALB answers a 503 "offline" JSON, all of which
+  # the app reads. CloudFront's error pages apply to every behaviour, but the
+  # bucket never answers 502 or 504, so the app's own routing is untouched.
+  dynamic "custom_error_response" {
+    for_each = [502, 504]
+    content {
+      error_code            = custom_error_response.value
+      response_code         = custom_error_response.value
+      response_page_path    = "/closed.html"
+      error_caching_min_ttl = 10
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"

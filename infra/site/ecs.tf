@@ -131,6 +131,7 @@ resource "aws_iam_role_policy" "task_exec" {
 
 locals {
   server_container = "server"
+  server_service   = "server"
 }
 
 resource "aws_ecs_task_definition" "server" {
@@ -200,12 +201,22 @@ resource "aws_ecs_task_definition" "server" {
   ]
 }
 
+# Power off destroys the service with the ALB (an in-place removal of its
+# only load balancer isn't reliable); power on creates it again, on the
+# revision the Power workflow registers with the current image
+# (server_task_definition), never on Terraform's own, whose image doesn't
+# exist. idle keeps it, at 0 tasks.
 resource "aws_ecs_service" "server" {
-  name            = "server"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.server.arn
-  desired_count   = var.server_desired_count
-  launch_type     = "FARGATE"
+  count = local.alb_enabled ? 1 : 0
+
+  name    = local.server_service
+  cluster = aws_ecs_cluster.main.id
+  # only when created: the deploy workflow registers revisions with new
+  # images afterwards (ignore_changes below)
+  task_definition = var.server_task_definition != "" ? var.server_task_definition : aws_ecs_task_definition.server.arn
+  # 0 unless power is on (infra/README.md, "Power modes")
+  desired_count = local.server_running ? var.server_desired_count : 0
+  launch_type   = "FARGATE"
 
   enable_execute_command = true
   propagate_tags         = "SERVICE"
@@ -229,7 +240,7 @@ resource "aws_ecs_service" "server" {
   }
 
   load_balancer {
-    target_group_arn = aws_lb_target_group.server.arn
+    target_group_arn = aws_lb_target_group.server[0].arn
     container_name   = local.server_container
     container_port   = local.server_port
   }
@@ -239,5 +250,7 @@ resource "aws_ecs_service" "server" {
     ignore_changes = [task_definition]
   }
 
-  depends_on = [aws_lb_listener_rule.from_cloudfront]
+  # power on: tasks start once the database (restored, if it was off) and
+  # the listener rule exist
+  depends_on = [aws_lb_listener_rule.from_cloudfront, aws_db_instance.main]
 }

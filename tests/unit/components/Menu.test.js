@@ -158,6 +158,57 @@ describe("Menu: players tab", () => {
     expect(pub(client).seats).toHaveLength(4);
   });
 
+  it("adds and removes empty seats with the stepper, without names", async () => {
+    const prompt = vi.spyOn(dialog, "prompt");
+    const { wrapper, client } = mountMenu();
+    wrapper.vm.tab = "players";
+    await nextTick();
+    const step = async (which) => {
+      await wrapper.find(`[data-test=${which}-seat]`).trigger("click");
+      await new Promise((r) => setTimeout(r));
+    };
+    expect(wrapper.find("[data-test=seat-count] .count").text()).toBe("4");
+    for (let i = 0; i < 3; i++) await step("add");
+    expect(pub(client).seats).toEqual([
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+    ]);
+    expect(pub(client).seatsById.s7.label).toBe("");
+    expect(wrapper.find("[data-test=seat-count] .count").text()).toBe("7");
+    // "-" removes the last empty seat each time, never an occupied one
+    for (let i = 0; i < 5; i++) await step("remove");
+    expect(pub(client).seats).toEqual(["s1", "s2", "s3"]);
+    expect(wrapper.find("[data-test=remove-seat]").classes("disabled")).toBe(
+      true,
+    );
+    expect(prompt).not.toHaveBeenCalled();
+    expect(dialogs.toasts).toEqual([]);
+  });
+
+  it("adds an empty seat with no name prompt in a live game", async () => {
+    live.state = ref({
+      ...localSession(),
+      mode: "remote",
+      sessionId: "mygame",
+      role: "storyteller",
+      connected: true,
+    });
+    const prompt = vi.spyOn(dialog, "prompt");
+    const { wrapper, client } = mountMenu();
+    wrapper.vm.tab = "players";
+    await nextTick();
+    expect(item(wrapper, "Add Named Seat")).toBeUndefined();
+    await wrapper.vm.addPlayer();
+    expect(prompt).not.toHaveBeenCalled();
+    expect(pub(client).seats).toHaveLength(5);
+    expect(pub(client).seatsById.s5.label).toBe("");
+  });
+
   it("lowers every raised hand", async () => {
     let state = seatedGame();
     for (const seat of ["s1", "s3"]) {
@@ -322,6 +373,22 @@ describe("Menu: accounts gate live games", () => {
     expect(prompt).not.toHaveBeenCalled();
     expect(dialogs.toasts.map((t) => t.message)).toContain(
       "Live games are unavailable: this server has no accounts.",
+    );
+  });
+
+  it("says live games are offline while the server is down", async () => {
+    const prompt = vi.spyOn(dialog, "prompt");
+    const { wrapper, account } = mountMenu({ signedIn: false });
+    fakeAccountApi({ offline: true });
+    await account.load();
+    wrapper.vm.tab = "session";
+    await nextTick();
+    expect(wrapper.text()).toContain("Live games are offline right now");
+    expect(item(wrapper, "Host (Storyteller)")).toBeUndefined();
+    expect(await wrapper.vm.signInFor("host")).toBe(false);
+    expect(prompt).not.toHaveBeenCalled();
+    expect(dialogs.toasts.map((t) => t.message)).toContain(
+      "Live games are offline right now; the offline grimoire still works.",
     );
   });
 

@@ -42,7 +42,6 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { MAX_SEATS } from "../engine/index.ts";
 import { watch } from "vue";
 import {
   isStoryteller,
@@ -53,6 +52,8 @@ import {
 } from "./game";
 import { dialog } from "./utils/dialog";
 import { useUiStore } from "./stores/ui";
+import { useAccountStore } from "./stores/account.ts";
+import { OFFLINE_TEXT } from "./account/api.ts";
 import { version } from "../package.json";
 import TownSquare from "./components/TownSquare";
 import TownInfo from "./components/TownInfo";
@@ -79,6 +80,7 @@ export const SESSION_ERRORS = {
   not_storyteller:
     "This session already has a storyteller. Join it as a player instead.",
   invalid_session: "That isn't a session name: use 1 to 10 letters or digits.",
+  server_offline: OFFLINE_TEXT,
   accounts_unavailable:
     "Live games are unavailable: this server has no accounts.",
 };
@@ -112,6 +114,14 @@ export default {
         if (error && SESSION_ERRORS[error]) {
           dialog.toast(SESSION_ERRORS[error], { type: "error" });
         }
+      },
+    );
+    // the game server going offline: say so once, when it happens
+    const account = useAccountStore();
+    watch(
+      () => account.offline,
+      (offline, was) => {
+        if (offline && !was) dialog.toast(OFFLINE_TEXT, { type: "info" });
       },
     );
     return {
@@ -184,20 +194,9 @@ export default {
           break;
       }
     },
-    /** Add an empty seat, labelled with the name the storyteller types. */
-    async addSeat() {
-      const { seats } = this.view.public;
-      if (seats.length >= MAX_SEATS) return;
-      const label = await this.$dialog.prompt(
-        "Player name",
-        "Player " + (seats.length + 1),
-      );
-      if (label === null) return;
-      if (!(await this.send({ type: "addSeat" }))) return;
-      // two commands, not atomic: see "addSeat with a label" in the gaps of
-      // docs/design/ui-engine-migration.md
-      const seat = this.view.public.seats.at(-1);
-      if (label.trim()) await this.send({ type: "setSeatLabel", seat, label });
+    /** [A]: the menu's "add a seat" (empty live, named offline). */
+    addSeat() {
+      return this.$refs.menu.addPlayer();
     },
     async toggleNight() {
       const night = this.view.public.phase.time !== "night";

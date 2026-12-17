@@ -61,6 +61,7 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      DB_INSTANCE: townsquare-production
       # Cloudflare DNS automation (optional). Plans use a read-only token, a
       # repository secret: any same-repository PR can reach it. The edit
       # token is a production environment secret, for the apply only.
@@ -85,9 +86,17 @@ jobs:
           # the account ID is in resource names the plan shows anyway
           mask-aws-account-id: false
 
+      # the mode the Power workflow stored (infra/README.md, "Power modes"),
+      # as the deploy will apply it, so the plan shows no spurious changes
+      - name: Power mode
+        id: power
+        if: steps.aws.outcome == 'success'
+        continue-on-error: true # reported in the comment
+        run: .github/scripts/power-state.sh read
+
       - name: fmt, init, validate, plan
         id: tf
-        if: steps.aws.outcome == 'success'
+        if: steps.aws.outcome == 'success' && steps.power.outcome == 'success'
         working-directory: infra
         run: |
           set -uo pipefail
@@ -137,7 +146,8 @@ jobs:
         if: always()
         env:
           LOGS: ${{ steps.tf.outputs.logs }}
-          FAILED: ${{ steps.aws.outcome == 'failure' && 'aws-credentials' || steps.tf.outputs.failed }}
+          FAILED: ${{ steps.aws.outcome == 'failure' && 'aws-credentials' || (steps.power.outcome == 'failure' && 'power-mode' || steps.tf.outputs.failed) }}
+          POWER: ${{ steps.power.outputs.mode }}
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -145,12 +155,18 @@ jobs:
           if [ "$FAILED" = "aws-credentials" ]; then
             printf '%s\n' "Could not assume the plan role (TF_PLAN_ROLE_ARN). Check the variable and the role's trust policy (infra/bootstrap/bootstrap.cfn.yml); the step's log has the error." > "$RUNNER_TEMP/aws.log"
             args+=(--failed-stage aws-credentials --log "$RUNNER_TEMP/aws.log")
+          elif [ "$FAILED" = "power-mode" ]; then
+            printf '%s\n' "Could not read the stored power mode (townsquare/production.power.json in the state bucket); the \"Power mode\" step's log has the error." > "$RUNNER_TEMP/power.log"
+            args+=(--failed-stage power-mode --log "$RUNNER_TEMP/power.log")
           elif [ -n "$FAILED" ]; then
             args+=(--failed-stage "$FAILED" --log "$LOGS/$FAILED.log")
           else
             args+=(--plan "$LOGS/plan.log" --outputs "$LOGS/outputs.json")
           fi
           node .github/scripts/infra-summary.mjs "${args[@]}" > "$RUNNER_TEMP/comment.md"
+          if [ -n "$POWER" ] && [ "$POWER" != on ]; then
+            printf '\n> [!NOTE]\n> Power is **%s** (set by the Power workflow; infra/README.md, "Power modes"). This plan, and the deploy after the merge, keep it.\n' "$POWER" >> "$RUNNER_TEMP/comment.md"
+          fi
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Post or update the PR comment
@@ -181,7 +197,7 @@ jobs:
       - name: Fail if a stage failed
         if: always()
         env:
-          FAILED: ${{ steps.aws.outcome == 'failure' && 'aws-credentials' || steps.tf.outputs.failed }}
+          FAILED: ${{ steps.aws.outcome == 'failure' && 'aws-credentials' || (steps.power.outcome == 'failure' && 'power-mode' || steps.tf.outputs.failed) }}
           TF_OUTCOME: ${{ steps.tf.outcome }}
         run: |
           if [ -n "$FAILED" ] || [ "$TF_OUTCOME" = "failure" ]; then

@@ -74,7 +74,7 @@ can rename anyone.
 | Slice | Commands |
 | --- | --- |
 | `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName` |
-| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
+| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters` |
 | `phase` | `setPhase`, `setSetting` |

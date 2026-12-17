@@ -4,14 +4,17 @@
 # Run workflow, on main):
 #
 #   infra      terraform plan + apply, as the townsquare-tf-apply role, in the
-#              production environment. Its outputs feed the jobs below; the
-#              DNS records to add go to the job summary.
-#   server     build the ARM64 image, push it to ECR, register a task
-#              definition revision and roll the ECS service.
+#              production environment, in the stored power mode (Power
+#              workflow, infra/README.md). Its outputs feed the jobs below;
+#              the DNS records to add go to the job summary.
+#   server     build the ARM64 image and push it to ECR; when power is on,
+#              register a task definition revision and roll the ECS service
+#              (idle or off: the Power workflow rolls it when power comes on).
 #   app-build  build the app (no AWS credentials at all).
-#   app        sync it to S3 and invalidate CloudFront, after the server, so
-#              the new app never talks to an old API.
-#   smoke      the smoke suite against the live site, if SMOKE_ENABLED.
+#   app        sync it to S3 and invalidate CloudFront, once infra is applied,
+#              in every power mode (the offline grimoire needs no server).
+#   smoke      the smoke suite against the live site, if SMOKE_ENABLED and
+#              power is on.
 #
 # server and app run only once the site exists (site_enabled = true in
 # infra/terraform.tfvars), and use the main stack's narrow deploy role, not the apply
@@ -23,8 +26,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# one deploy at a time, and never cancel one halfway (an apply cut short
-# leaves a lock and half-made resources)
+# one deploy (or Power run) at a time, and never cancel one halfway (an
+# apply cut short leaves a lock and half-made resources)
 concurrency:
   group: deploy-production
   cancel-in-progress: false
@@ -66,11 +69,13 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      DB_INSTANCE: townsquare-production
       # Cloudflare DNS automation (optional): the edit token is a secret of
       # the production environment, so only this job can read it
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     outputs:
+      power: ${{ steps.power.outputs.mode }}
       site_enabled: ${{ steps.outputs.outputs.site_enabled }}
       region: ${{ steps.outputs.outputs.region }}
       app_bucket: ${{ steps.outputs.outputs.app_bucket }}
@@ -98,6 +103,12 @@ jobs:
           # the job outputs carry names with the account ID in them; masked,
           # GitHub would drop them
           mask-aws-account-id: false
+
+      # the mode the Power workflow stored (default on), so a deploy never
+      # switches the server or database back on by itself
+      - name: Power mode
+        id: power
+        run: .github/scripts/power-state.sh read
 
       - name: init, plan, apply
         id: tf
@@ -228,42 +239,24 @@ jobs:
           provenance: false
           tags: ${{ steps.image.outputs.uri }}
 
-      - name: Register a task definition with the new image
-        id: taskdef
+      # Register a revision with the new image, point the service at it and
+      # wait for that deployment (.github/scripts/ecs-roll.sh). Only when
+      # power is on: otherwise the image waits in ECR, and the Power workflow
+      # rolls onto it when power comes back on.
+      - name: Roll the service
+        if: needs.infra.outputs.power == 'on'
         env:
           IMAGE: ${{ steps.image.outputs.uri }}
-        run: |
-          # the newest revision carries Terraform's settings (infra/site/ecs.tf)
-          aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" \
-            --query taskDefinition --output json > current.json
-          jq --arg image "$IMAGE" --arg container "$ECS_CONTAINER" '
-            .containerDefinitions |= map(if .name == $container then .image = $image else . end)
-            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
-                  .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
-          ' current.json > next.json
-          arn=$(aws ecs register-task-definition --cli-input-json file://next.json \
-            --query taskDefinition.taskDefinitionArn --output text)
-          echo "arn=$arn" >> "$GITHUB_OUTPUT"
-          echo "Registered $arn"
+        run: .github/scripts/ecs-roll.sh "$IMAGE"
 
-      - name: Roll the service
+      - name: Power is not on
+        if: needs.infra.outputs.power != 'on'
         env:
-          TASK_DEFINITION: ${{ steps.taskdef.outputs.arn }}
+          POWER: ${{ needs.infra.outputs.power }}
         run: |
-          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
-            --task-definition "$TASK_DEFINITION" >/dev/null
-          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
-          # stable also after the circuit breaker rolled back: check what runs
-          read -r running state < <(aws ecs describe-services \
-            --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-            --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" \
-            --output text)
-          echo "Running $running ($state)"
-          if [ "$running" != "$TASK_DEFINITION" ] || [ "$state" != "COMPLETED" ]; then
-            echo "::error::The deployment did not complete (rolled back?). See the ECS service events and the server logs."
-            exit 1
-          fi
-          printf "### Server\n\nRunning \`%s\` (image \`%s\`).\n" "$running" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          msg="Power is $POWER: the image is in ECR, and the server starts on it when power comes back on (Power workflow)."
+          echo "::notice title=Server not rolled::$msg"
+          printf '### Server\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
 
   app-build:
     name: Build the app
@@ -305,8 +298,10 @@ jobs:
 
   app:
     name: App to S3 and CloudFront
-    # after the server, so the new app never talks to an old API
-    needs: [infra, server, app-build]
+    # Not after the server rollout (#104): a slow or failed rollout no
+    # longer holds back the app, and the app ships in every power mode. The
+    # two land within minutes of each other either way.
+    needs: [infra, app-build]
     if: needs.infra.outputs.site_enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -352,9 +347,12 @@ jobs:
 
   smoke:
     name: Smoke test
-    # opt in once the site answers on its domain (DNS in place)
-    needs: [infra, app]
-    if: vars.SMOKE_ENABLED == 'true' && needs.infra.outputs.site_enabled == 'true'
+    # opt in once the site answers on its domain (DNS in place); only with
+    # the server running
+    needs: [infra, server, app]
+    if: >-
+      vars.SMOKE_ENABLED == 'true' && needs.infra.outputs.site_enabled == 'true' &&
+      needs.infra.outputs.power == 'on'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

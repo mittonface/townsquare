@@ -92,9 +92,10 @@ data "aws_iam_policy_document" "deploy" {
   }
 
   statement {
-    sid       = "Service"
-    actions   = ["ecs:UpdateService", "ecs:DescribeServices"]
-    resources = [aws_ecs_service.server.id]
+    sid     = "Service"
+    actions = ["ecs:UpdateService", "ecs:DescribeServices"]
+    # built, not referenced: the service doesn't exist while power is off
+    resources = ["arn:${data.aws_partition.current.partition}:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:service/${aws_ecs_cluster.main.name}/${local.server_service}"]
   }
 
   statement {

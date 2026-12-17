@@ -62,8 +62,9 @@ resource "cloudflare_dns_record" "app" {
   comment = "The site: CloudFront. Terraform-managed."
 }
 
+# Gone while power is off, with the ALB it points at.
 resource "cloudflare_dns_record" "origin" {
-  count = local.dns_automated && local.site_enabled ? 1 : 0
+  count = local.dns_automated && local.site_enabled && var.power != "off" ? 1 : 0
 
   zone_id = var.cloudflare_zone_id
   name    = var.origin_domain_name

@@ -338,10 +338,23 @@ const cases: Cases = {
     ],
   },
   removeSeat: {
-    valid: [{ type: "removeSeat", seat: "s1" }],
+    valid: [
+      { type: "removeSeat", seat: "s1" },
+      { type: "removeSeat", seat: "s1", unseat: true },
+      { type: "removeSeat", seat: "s1", unseat: false },
+    ],
     invalid: [
       { type: "removeSeat", seat: null },
       { type: "removeSeat", seat: "s.1" },
+      { type: "removeSeat", seat: "s1", unseat: "yes" },
+      { type: "removeSeat", seat: "s1", force: true },
+    ],
+  },
+  removeEmptySeat: {
+    valid: [{ type: "removeEmptySeat" }],
+    invalid: [
+      { type: "removeEmptySeat", seat: "s1" },
+      { type: "removeEmptySeat", count: 1 },
     ],
   },
   setSeatLabel: {

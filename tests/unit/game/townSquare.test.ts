@@ -8,6 +8,7 @@ import {
   EMPTY_SEAT_NAME,
   emptyNotebook,
   grimoireBluffs,
+  lastEmptySeat,
   myNotebook,
   nextAlignment,
   notebookWithReminder,
@@ -139,5 +140,24 @@ describe("town square helpers", () => {
     expect(nextAlignment(1, "townsfolk")).toBe(0);
     expect(nextAlignment(1, "traveller")).toBe(2);
     expect(nextAlignment(2, "traveller")).toBe(0);
+  });
+});
+
+describe("lastEmptySeat", () => {
+  const st = as("st");
+
+  it("picks the seat the engine's removeEmptySeat removes", () => {
+    let s = must(seatedGame(), st, { type: "addSeats", count: 2 }); // s5, s6
+    s = must(s, st, { type: "assignRole", seat: "s6", roleId: "imp" });
+    expect(lastEmptySeat(view(s, "st"))).toBe("s5");
+    s = must(s, st, { type: "removeEmptySeat" });
+    expect(s.public.seats).toEqual(["s1", "s2", "s3", "s4", "s6"]);
+    expect(lastEmptySeat(view(s, "st"))).toBe("s4");
+    s = must(s, st, {
+      type: "addReminder",
+      seat: "s4",
+      reminder: { roleId: "custom", text: "x" },
+    });
+    expect(lastEmptySeat(view(s, "st"))).toBeNull();
   });
 });
