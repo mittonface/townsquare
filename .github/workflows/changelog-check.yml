@@ -42,8 +42,10 @@ jobs:
           fi
           files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
             --jq '.[] | select(.status != "removed") | .filename')
-          if echo "$files" | grep -E '^(CHANGELOG\.md|changes/[^/]+\.md)$' \
-              | grep -qv '^changes/README\.md$'; then
+          # no grep -q at the end: it can exit before the first grep has
+          # written everything, and pipefail then fails the test (SC2337)
+          if grep -E '^(CHANGELOG\.md|changes/[^/]+\.md)$' <<<"$files" \
+              | grep -v '^changes/README\.md$' >/dev/null; then
             echo "Changelog entry found."
             exit 0
           fi
