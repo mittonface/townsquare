@@ -7,7 +7,7 @@ import {
   type GameView,
   type Member,
 } from "../../../engine/index.ts";
-import { LocalGameClient } from "@/game/localClient";
+import { LocalGameClient } from "../../helpers/localClient.ts";
 import { SwitchableGameClient } from "@/game/switchableClient";
 import {
   SESSION_KEY,

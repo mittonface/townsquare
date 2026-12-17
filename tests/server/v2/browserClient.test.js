@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { ALLOWED_ORIGIN } from "../helpers";
 import { delay, startV2Server } from "./helpers";
-import { LocalGameClient } from "@/game/localClient";
+import { LocalGameClient } from "../../helpers/localClient.ts";
 import { SwitchableGameClient } from "@/game/switchableClient";
 import { connectedPlayers, createSession } from "@/game/session";
 import { memoryStorage } from "../../helpers/game.ts";

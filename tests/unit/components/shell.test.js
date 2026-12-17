@@ -3,7 +3,7 @@ import App from "@/App.vue";
 import Intro from "@/components/Intro.vue";
 import TownInfo from "@/components/TownInfo.vue";
 import Token from "@/components/Token.vue";
-import { state as dialogs, settle } from "@/utils/dialog";
+import { state as dialogs } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 
 // the app opens on the landing page unless a live game is open; these tests
@@ -94,26 +94,14 @@ describe("App", () => {
     expect(dialogs.queue).toHaveLength(0);
   });
 
-  it("adds a labelled seat with [A]", async () => {
+  it("adds an empty seat with [A], asking nothing", async () => {
     const { wrapper, client } = mountApp();
     await key(wrapper, "a");
-    expect(dialogs.queue[0]).toMatchObject({
-      type: "prompt",
-      defaultValue: "Player 1",
-    });
-    settle("Alice");
     await flush();
+    expect(dialogs.queue).toHaveLength(0);
     const { seats, seatsById } = client.view.value.public;
     expect(seats).toHaveLength(1);
-    expect(seatsById[seats[0]].label).toBe("Alice");
-  });
-
-  it("adds nothing when the prompt is cancelled", async () => {
-    const { wrapper, client } = mountApp();
-    await key(wrapper, "a");
-    settle(null);
-    await flush();
-    expect(client.view.value.public.seats).toHaveLength(0);
+    expect(seatsById[seats[0]].label).toBe("");
   });
 
   it("clears the block at nightfall", async () => {
