@@ -557,7 +557,7 @@ joining) need the backend.
 
 ### Switching
 
-**Actions → Power → Run workflow** (branch `main`), pick the mode; or:
+**Actions → Power → Run workflow**, set **"Use workflow from" to `main`** (the default is `develop`, where the run fails with "Run this from main" and changes nothing), pick the mode; or:
 
 ```sh
 gh workflow run power.yml --ref main -f mode=idle   # or on, off
