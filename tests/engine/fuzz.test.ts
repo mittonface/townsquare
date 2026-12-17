@@ -221,6 +221,7 @@ function runHostile(start: GameState, steps: [Actor, unknown][]) {
     } catch (e) {
       throw new Error(
         `apply threw ${String(e)} for ${JSON.stringify(command)?.slice(0, 300)}`,
+        { cause: e },
       );
     }
     if (!result.ok) {
