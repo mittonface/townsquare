@@ -5,6 +5,10 @@ on:
     branches:
       - main
       - develop
+# bash -eo pipefail for any run: step (none yet), like the other workflows
+defaults:
+  run:
+    shell: bash
 jobs:
   build:
     name: Check Actions

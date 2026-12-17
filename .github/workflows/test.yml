@@ -14,6 +14,12 @@ concurrency:
 permissions:
   contents: read
 
+# bash -eo pipefail: with no shell given, `cmd | tee log` ends with tee's
+# exit code and a failing cmd passes
+defaults:
+  run:
+    shell: bash
+
 jobs:
   lint:
     name: Lint
@@ -55,7 +61,8 @@ jobs:
       - run: npm run fetch-assets
       - name: Run Vitest
         # Keep the log: the JSON report leaves out unhandled errors, and the
-        # summary comment reads them from it. pipefail keeps vitest's exit code.
+        # summary comment reads them from it. pipefail (defaults above) keeps
+        # vitest's exit code.
         run: |
           mkdir -p reports
           npx vitest run --coverage \
@@ -162,3 +169,7 @@ jobs:
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
+      # after the comment: fail on what the reports say, even if a job's
+      # exit code was lost (as with `vitest | tee` before pipefail)
+      - name: Fail if the reports show failures
+        run: node .github/scripts/test-summary.mjs --check reports
