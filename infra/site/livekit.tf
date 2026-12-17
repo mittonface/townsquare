@@ -77,21 +77,32 @@ resource "aws_ebs_volume" "livekit_data" {
   tags = { Name = "${local.name}-livekit-data" }
 }
 
+# The API key isn't secret (every token carries it, and LiveKit's config
+# names it for webhooks), so it stays in the state. The API secret is
+# ephemeral and write-only, like the database password (database.tf): a new
+# value on every run, written to the secret only when the secret version is
+# created or livekit_secret_version changes.
 resource "random_password" "livekit_api_key" {
   count   = local.livekit_enabled ? 1 : 0
   length  = 16
   special = false
 }
 
-resource "random_password" "livekit_api_secret" {
+locals {
+  # Bump to issue a new API secret. LiveKit's task definition carries the
+  # secret's version id, so the same apply rolls LiveKit; the deploy rolls
+  # the game server.
+  livekit_secret_version = 1
+}
+
+ephemeral "random_password" "livekit_api_secret" {
   count   = local.livekit_enabled ? 1 : 0
   length  = 48
   special = false
 }
 
 # One secret, three keys: api_key and api_secret for the game server, keys
-# ("key: secret") for LiveKit's LIVEKIT_KEYS. Its name is under
-# townsquare-production/, which the plan role may read (bootstrap stack).
+# ("key: secret") for LiveKit's LIVEKIT_KEYS.
 resource "aws_secretsmanager_secret" "livekit" {
   count = local.livekit_enabled ? 1 : 0
 
@@ -104,11 +115,12 @@ resource "aws_secretsmanager_secret_version" "livekit" {
   count = local.livekit_enabled ? 1 : 0
 
   secret_id = aws_secretsmanager_secret.livekit[0].id
-  secret_string = jsonencode({
+  secret_string_wo = jsonencode({
     api_key    = random_password.livekit_api_key[0].result
-    api_secret = random_password.livekit_api_secret[0].result
-    keys       = "${random_password.livekit_api_key[0].result}: ${random_password.livekit_api_secret[0].result}"
+    api_secret = ephemeral.random_password.livekit_api_secret[0].result
+    keys       = "${random_password.livekit_api_key[0].result}: ${ephemeral.random_password.livekit_api_secret[0].result}"
   })
+  secret_string_wo_version = local.livekit_secret_version
 }
 
 resource "aws_cloudwatch_log_group" "livekit" {
@@ -409,8 +421,14 @@ resource "aws_ecs_task_definition" "livekit" {
       essential         = true
       memoryReservation = 512
       # the address LiveKit puts in its ICE candidates
-      command     = ["--node-ip", aws_eip.livekit[0].public_ip]
-      environment = [{ name = "LIVEKIT_CONFIG", value = local.livekit_config }]
+      command = ["--node-ip", aws_eip.livekit[0].public_ip]
+      environment = [
+        { name = "LIVEKIT_CONFIG", value = local.livekit_config },
+        # Unused by LiveKit. LIVEKIT_KEYS is read only when a task starts,
+        # so a new secret version (a new API secret) makes a new revision
+        # here, and the apply rolls LiveKit onto it.
+        { name = "LIVEKIT_KEYS_VERSION", value = aws_secretsmanager_secret_version.livekit[0].version_id },
+      ]
       secrets     = [{ name = "LIVEKIT_KEYS", valueFrom = "${aws_secretsmanager_secret.livekit[0].arn}:keys::" }]
       ulimits     = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 }]
       stopTimeout = 30

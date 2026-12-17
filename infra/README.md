@@ -316,22 +316,26 @@ one is never cancelled (concurrency group `deploy-production`).
 
 | Who | Assumes | Trusted for (OIDC `sub`) | Can |
 | --- | --- | --- | --- |
-| Pull request plan job | `townsquare-tf-plan` | `repo:mittonface@5082908/townsquare@1499348838:pull_request` | `ReadOnlyAccess`; write and delete only the state lock file (`*.tflock`); `GetSecretValue` on `townsquare-production/*` |
+| Pull request plan job | `townsquare-tf-plan` | `repo:mittonface@5082908/townsquare@1499348838:pull_request` | `ReadOnlyAccess`, minus secret values, S3 objects other than the state and the power mode, old object versions, and log contents; writes nothing (plans run with `-lock=false`) |
 | Deploy `infra` job | `townsquare-tf-apply` | `repo:mittonface@5082908/townsquare@1499348838:environment:production` | `AdministratorAccess` within the `townsquare-workload-boundary` |
 | Deploy `server` / `app` jobs | `townsquare-production-github-deploy` | `repo:mittonface@5082908/townsquare@1499348838:ref:refs/heads/main` | sync the app bucket, invalidate the distribution, push to the ECR repository, register task definitions, update the service, pass its two roles to ECS |
 
 - **The plan role is reachable by any same-repository PR.** A PR can change
   `infra-plan.yml` itself, so anyone who can push a branch to this repository
-  can run code with the plan role. It can read nearly everything in the
-  account, **including the Terraform state, which holds the database password
-  and the origin secret**, and the two stack secrets (refreshing
-  `aws_secretsmanager_secret_version` reads its value, which `ReadOnlyAccess`
-  doesn't allow, so it's granted on exactly those secrets). It can write
-  nothing but lock files. The database is in private subnets with no route
-  from the internet, so its password alone gets nobody in, but the origin
-  secret would let someone bypass CloudFront's headers. **Only give write
-  access to people you'd trust with that.** Fork PRs get no OIDC token and are
-  skipped.
+  can run code with the plan role. It can read the account's configuration
+  and the Terraform state, but **no secret value**: the database password,
+  `METRICS_TOKEN` and the LiveKit API secret are never in the state
+  ([Secrets](#secrets)), and the role is denied `GetSecretValue`. It is also
+  denied reading S3 objects other than the state and the power mode (so not
+  players' avatars, the app bucket or old state versions) and the contents
+  of CloudWatch and RDS logs. It writes nothing: PR plans run with
+  `-lock=false`, so a PR can neither delete a deploy's lock (two applies at
+  once could corrupt the state) nor leave one behind to block deploys. The
+  one secret it can still read is the **origin-verify header** (in the state,
+  and in the CloudFront and ALB configuration any read-only role sees),
+  which would let someone reach the ALB without CloudFront's headers. **Only
+  give write access to people you'd trust with that.** Fork PRs get no OIDC
+  token and are skipped.
 - **The apply role** is administrator because the stack makes VPCs, IAM roles,
   RDS, CloudFront and more, and a hand-kept list of every action breaks with
   each new resource. Its permissions boundary keeps it from undoing the
@@ -371,9 +375,9 @@ one is never cancelled (concurrency group `deploy-production`).
   task's security group, is encrypted, requires TLS (`rds.force_ssl`), keeps
   7 days of automated backups and has deletion protection. A final snapshot is
   taken on deletion.
-- **Secrets** (`DATABASE_URL`, `METRICS_TOKEN`) are in Secrets Manager; the
-  task execution role reads them. They are also in the Terraform state, which
-  is why the state bucket is private, encrypted, TLS-only and versioned.
+- **Secrets** (`DATABASE_URL`, `METRICS_TOKEN`, and with voice the LiveKit
+  key and secret) are in Secrets Manager; the task execution role reads them.
+  See [Secrets](#secrets).
 - **Headers** (CloudFront response headers policy, on every response): HSTS for
   two years, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
@@ -398,6 +402,69 @@ Not set up yet, to keep costs down (add when needed): AWS WAF on CloudFront
 registrations per IP and per email), CloudFront access logs, VPC flow logs,
 customer managed KMS keys, Container Insights. `trivy config infra` passes
 with these recorded as inline `trivy:ignore` comments.
+
+### Secrets
+
+The database password, `METRICS_TOKEN` and the LiveKit API secret are
+**never in the Terraform state or a plan** (#170). Terraform generates each
+as an *ephemeral* `random_password` (a new value on every run, stored
+nowhere) and hands it over through *write-only* arguments (`password_wo` on
+the database, `secret_string_wo` on the secret versions), which the provider
+sends only when the resource is created or its `*_wo_version` changes, and
+never stores. So each value is written once and then left alone; a plan
+shows only the version number. The game server and LiveKit read the
+secrets from Secrets Manager when a task starts.
+
+| Secret | Holds | Written when | New value |
+| --- | --- | --- | --- |
+| `townsquare-production/database-url` | `DATABASE_URL`, with the database password | the database is created or restored (power `on` from `off`), together with the database's password | bump `db_password_version` in [`site/database.tf`](site/database.tf) |
+| `townsquare-production/metrics-token` | `METRICS_TOKEN` | created | bump `metrics_token_version` (same file) |
+| `townsquare-production/livekit` | the LiveKit API key and secret | created | bump `livekit_secret_version` in [`site/livekit.tf`](site/livekit.tf) |
+
+A bump goes out with a release like any change: the apply writes the new
+value (for the database, to RDS and `DATABASE_URL` in the same apply; RDS
+must be running, so release it with power `on`), LiveKit's task definition
+carries the secret's version id so the same apply rolls LiveKit, and the
+deploy's roll gives the game server the new values. Each power cycle
+through `off` gives the database a new password the same way.
+
+- **If the database password and `DATABASE_URL` ever disagree** (an apply
+  that failed after setting the password and before writing the secret; the
+  server logs `password authentication failed` and its tasks don't become
+  healthy): bump `db_password_version` and release, with power `on`.
+- **What stays in the state:** the origin-verify header (CloudFront and the
+  ALB rule need it as a plain value, and anyone who can read their
+  configuration can see it anyway) and the LiveKit API key, which isn't
+  secret (every voice token carries it). The state bucket stays private,
+  encrypted, TLS-only and versioned all the same.
+- **The plan role** can list the secrets' versions (a refresh needs that),
+  not read them: see [Security model](#security-model).
+
+### Updating the bootstrap stack
+
+The bootstrap stack is changed by hand, like it was created. When
+[`bootstrap/bootstrap.cfn.yml`](bootstrap/bootstrap.cfn.yml) changes (a pull
+request says when; the change takes effect only once the stack is updated):
+
+1. Download the file from `main` on GitHub (open it, then **Download raw
+   file**).
+2. AWS console, region **Canada (Central) ca-central-1** →
+   **CloudFormation → Stacks → `townsquare-bootstrap` → Update** (if it
+   offers *Make a direct update* or *Create a change set*, either works;
+   these steps are the direct update).
+3. **Prepare template:** *Replace existing template* → *Upload a template
+   file* → **Choose file** → `bootstrap.cfn.yml` → **Next**.
+4. **Parameters:** leave every value as it is → **Next**.
+5. **Configure stack options:** leave as is → **Next**.
+6. **Review:** check the **Changes** list says what the pull request said
+   (normally *Modify* `PlanRole`, nothing replaced or removed), tick **I
+   acknowledge that AWS CloudFormation might create IAM resources with
+   custom names** → **Submit**.
+7. Wait for `UPDATE_COMPLETE` (a minute). If it ends in
+   `UPDATE_ROLLBACK_COMPLETE`, nothing changed: the **Events** tab says why.
+
+The next plan comment on a release PR is the check that the plan role still
+works.
 
 ## How requests flow
 
@@ -523,9 +590,10 @@ these commands.)
 
 ### A stuck lock
 
-A cancelled or crashed run can leave `townsquare/production.tfstate.tflock` in
-the state bucket; the next plan or apply then waits and fails with "state
-locked". Make sure no Deploy is running, then delete that object in **S3 →
+A cancelled or crashed Deploy or Power run can leave
+`townsquare/production.tfstate.tflock` in the state bucket; the next apply
+then waits and fails with "state locked". (Pull request plans never lock:
+they run with `-lock=false` and can't write the bucket.) Make sure no Deploy is running, then delete that object in **S3 →
 the state bucket** (the console, as an administrator).
 
 ### Database access
@@ -568,11 +636,14 @@ game server --HTTPS (RoomService API)--> livekit.ottawaplaysbotc.com
   re-issues them (Let's Encrypt allows 5 duplicate certificates a week).
 - **Images** are pinned by digest in `site/livekit.tf`. To upgrade, change
   tag and digest together; the next deploy rolls LiveKit.
-- **Secrets.** Terraform generates the API key and secret
-  (`random_password`, so they are in the state, like the database password)
-  and keeps them in Secrets Manager (`townsquare-production/livekit`), which
-  feeds `LIVEKIT_KEYS` to LiveKit and `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET`
-  to the game server, with `LIVEKIT_URL=wss://livekit.ottawaplaysbotc.com`.
+- **Secrets.** Terraform generates the API key (`random_password`, in the
+  state: it isn't secret) and the API secret (ephemeral and write-only, never
+  in the state: [Secrets](#secrets)) and keeps them in Secrets Manager
+  (`townsquare-production/livekit`), which feeds `LIVEKIT_KEYS` to LiveKit
+  and `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` to the game server, with
+  `LIVEKIT_URL=wss://livekit.ottawaplaysbotc.com`. LiveKit's task
+  definition carries the secret's version id (`LIVEKIT_KEYS_VERSION`, which
+  LiveKit ignores), so a new secret rolls LiveKit.
 - **Webhook.** LiveKit posts `participant_joined` to
   `https://play.ottawaplaysbotc.com/livekit/webhook` (CloudFront's
   `/livekit/*` behaviour, uncached, to the ALB); the server verifies its
@@ -787,8 +858,9 @@ power mode keeps ([`power.tftest.hcl`](tests/power.tftest.hcl),
 every mode, on and off ([`livekit.tftest.hcl`](tests/livekit.tftest.hcl),
 [`livekit-site.tftest.hcl`](tests/livekit-site.tftest.hcl)), and the
 avatars bucket in every mode
-([`avatars.tftest.hcl`](tests/avatars.tftest.hcl)). The plan workflow runs
-it too.
+([`avatars.tftest.hcl`](tests/avatars.tftest.hcl)), and that no secret
+reaches the state ([`secrets.tftest.hcl`](tests/secrets.tftest.hcl)). The
+plan workflow runs it too.
 
 ## Cost (rough, USD/month, ca-central-1, light traffic)
 
@@ -988,8 +1060,10 @@ for long breaks, use `off`.)
   of data, cents for this database). Automated backups are also kept for
   their 7-day retention after a deletion.
 - `on` restores the **newest available** power-off snapshot, under the same
-  identifier (`townsquare-production`), so the database's address, user and
-  password, and the `DATABASE_URL` secret, stay the same. Terraform passes
+  identifier (`townsquare-production`), so the database's address and user
+  stay the same. The same apply gives it a new password and writes the
+  `DATABASE_URL` secret with it ([Secrets](#secrets)), before the ECS
+  service starts a task. Terraform passes
   the snapshot as `snapshot_identifier` only when it creates the instance;
   changes to it are ignored afterwards, so it never replaces the database.
 - Anything written after the snapshot is lost, which is why the server is
@@ -1055,7 +1129,8 @@ All through pull requests, like any change:
 ## Break glass: running Terraform by hand
 
 Not part of the normal flow. If CI is unavailable and something must change,
-an administrator can, from CloudShell or a workstation with Terraform 1.10+:
+an administrator can, from CloudShell or a workstation with Terraform 1.11+
+(the workflows use 1.17.3):
 
 ```shell
 cd infra

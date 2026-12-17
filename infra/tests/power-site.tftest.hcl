@@ -106,6 +106,15 @@ run "on_runs_everything" {
     error_message = "on: DATABASE_URL has a value."
   }
 
+  # #171: as AWS reports it (a static parameter), or every plan shows a change
+  assert {
+    condition = length([
+      for p in aws_db_parameter_group.main.parameter : p
+      if p.name == "rds.force_ssl" && p.value == "1" && p.apply_method == "pending-reboot"
+    ]) == 1
+    error_message = "rds.force_ssl is 1, with apply_method pending-reboot."
+  }
+
   assert {
     condition = toset([for r in aws_cloudfront_distribution.main.custom_error_response : r.error_code]) == toset([502, 504]) && alltrue([
       for r in aws_cloudfront_distribution.main.custom_error_response :
