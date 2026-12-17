@@ -28,7 +28,7 @@ on:
         type: choice
         required: true
         default: idle
-        options: [on, idle, off, recheck]
+        options: ["on", "idle", "off", "recheck"]
   schedule:
     - cron: "17 10 * * *" # daily, 05:17 Ottawa (EST)
 
