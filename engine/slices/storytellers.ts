@@ -19,7 +19,7 @@ import type {
   RequestId,
   StorytellerNotice,
 } from "../types.ts";
-import { settleConversations } from "./conversations.ts";
+import { moveTo, settleConversations } from "./conversations.ts";
 
 /**
  * Co-storytellers: promotion by request, removal and stepping down, and
@@ -111,6 +111,8 @@ function demote(draft: GameState, member: MemberId) {
   draft.members[member].kind = "spectator";
   forgetNotice(draft, member);
   draft.requests = draft.requests.filter((r) => r.from !== member);
+  // from a public room too (#162), where they'd otherwise stay, now hidden
+  moveTo(draft, member, null);
   settleConversations(draft);
 }
 

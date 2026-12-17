@@ -317,6 +317,15 @@ export class VoiceClient {
   /** Deafening muted a live microphone, which undeafening unmutes again. */
   #mutedByDeafen = false;
   readonly #audio = new Set<HTMLMediaElement>();
+  /**
+   * Whose microphone we receive. At night `hearing` also names players who
+   * are with a storyteller (so the view doesn't say who, #164); their allow
+   * list leaves us out, so LiveKit never sends their track, and they must
+   * not be shown speaking.
+   */
+  readonly #receiving = new Set<string>();
+  /** Everyone LiveKit last reported speaking in the whole room. */
+  #roomSpeakers: string[] = [];
   /** Our published microphone's track sid (for its permissions). */
   #micSid: string | null = null;
   /** Our camera, while it's published (or being published). */
@@ -823,14 +832,25 @@ export class VoiceClient {
     for (const element of this.#audio) element.muted = this.#deafened;
   }
 
-  #filterSpeaking() {
-    const me = this.#joinedAs?.identity;
-    const speaking = this.#state.value.speaking.filter(
-      (id) => id === me || this.#mayHear(id),
+  /** Shown speaking: ourselves, and people we may hear and do hear. */
+  #showSpeaking(identity: string) {
+    return (
+      identity === this.#joinedAs?.identity ||
+      (this.#mayHear(identity) && this.#receiving.has(identity))
     );
-    if (speaking.length !== this.#state.value.speaking.length) {
-      this.#set({ speaking });
-    }
+  }
+
+  /**
+   * Who to show speaking, from LiveKit's last report: it only reports
+   * changes, so someone already talking when we start receiving them shows
+   * up here, not in the next report. Runs on every report, every change of
+   * lists and every microphone track we start or stop receiving; sets
+   * nothing when the result is the same (#189).
+   */
+  #filterSpeaking() {
+    const speaking = this.#roomSpeakers.filter((id) => this.#showSpeaking(id));
+    if (sameList(speaking, this.#state.value.speaking)) return;
+    this.#set({ speaking });
   }
 
   #listen(room: RoomLike, generation: number) {
@@ -876,6 +896,8 @@ export class VoiceClient {
           return;
         }
         this.#setMicMuted(p.identity, !!publication.isMuted);
+        this.#receiving.add(p.identity);
+        this.#filterSpeaking();
         const element = track.attach();
         element.muted = this.#deafened;
         this.#audio.add(element);
@@ -902,7 +924,11 @@ export class VoiceClient {
           this.#audio.delete(element);
           element.remove();
         }
-        if (p && live()) this.#setMicMuted(p.identity, false);
+        if (p) this.#receiving.delete(p.identity);
+        if (p && live()) {
+          this.#setMicMuted(p.identity, false);
+          this.#filterSpeaking();
+        }
       },
     );
     for (const [event, muted] of [
@@ -912,7 +938,10 @@ export class VoiceClient {
       room.on(event, (publication: PublicationLike, p?: ParticipantLike) => {
         if (!live() || !p || publication.kind !== "audio") return;
         if (p.identity === this.#ownIdentity()) return;
-        this.#setMicMuted(p.identity, muted && this.#mayHear(p.identity));
+        this.#setMicMuted(
+          p.identity,
+          muted && this.#mayHear(p.identity) && this.#receiving.has(p.identity),
+        );
       });
     }
     room.on(
@@ -920,13 +949,9 @@ export class VoiceClient {
       (speakers: { identity: string }[]) => {
         if (!live()) return;
         // LiveKit reports speakers in the whole room: show only those we
-        // may hear (and ourselves)
-        const me = this.#joinedAs?.identity;
-        const speaking = speakers
-          .map((s) => s.identity)
-          .filter((id) => id === me || this.#mayHear(id));
-        if (sameList(speaking, this.#state.value.speaking)) return;
-        this.#set({ speaking });
+        // hear (and ourselves)
+        this.#roomSpeakers = speakers.map((s) => s.identity);
+        this.#filterSpeaking();
       },
     );
     // the server took the camera away (its grant): LiveKit unpublished it
@@ -957,6 +982,7 @@ export class VoiceClient {
       // list: say and show nothing until then
       void this.#mic?.mute();
       void this.#camera?.mute();
+      this.#roomSpeakers = [];
       this.#set({ status: "reconnecting", speaking: [] });
     });
     room.on(EVENTS.Reconnected, () => {
@@ -981,6 +1007,7 @@ export class VoiceClient {
         // the server removed us. A view saying why may already be here (or
         // follow): a spectator who moved rejoins with a new id, a role
         // change ends voice. Otherwise (signed out, gone too long) stop.
+        this.#roomSpeakers = [];
         this.#set({ status: "reconnecting", speaking: [] });
         if (this.#voice) this.update(this.#voice);
         if (this.#joining || !this.#wanted) return;
@@ -1008,6 +1035,7 @@ export class VoiceClient {
     }
     const delay = (this.#deps.retryDelayMs ?? defaultDelay)(this.#rejoins);
     this.#rejoins++;
+    this.#roomSpeakers = [];
     this.#set({ status: "reconnecting", speaking: [] });
     this.#clearRetry();
     this.#retryTimer = setTimeout(() => {
@@ -1040,6 +1068,8 @@ export class VoiceClient {
     this.#cameraSid = null;
     for (const element of this.#audio) element.remove();
     this.#audio.clear();
+    this.#receiving.clear();
+    this.#roomSpeakers = [];
     const { cameraOn, videos, mutedMics } = this.#state.value;
     if (cameraOn || Object.keys(videos).length || mutedMics.length) {
       this.#set({ cameraOn: false, videos: {}, mutedMics: [] });

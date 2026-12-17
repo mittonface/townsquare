@@ -93,7 +93,7 @@ function isEmptySeat(state: GameState, id: SeatId): boolean {
 }
 
 /** Forget a seat in each player's notebook (their guesses about it). */
-function forgetInNotebooks(draft: Draft, seat: SeatId) {
+export function forgetInNotebooks(draft: Draft, seat: SeatId) {
   for (const notebook of Object.values(draft.notebooks)) {
     delete notebook.roles[seat];
     delete notebook.reminders[seat];
@@ -289,7 +289,11 @@ export const seatSlice: Slice<SeatCommand> = {
   clearSeats: {
     validate: command("clearSeats", {}),
     allowed: storyteller,
-    apply({ draft }) {
+    apply({ draft, effects }) {
+      // the host's vote clock stops with the nomination (#162)
+      if (draft.public.nomination) {
+        effects.push({ type: "voteClock", action: "cancel" });
+      }
       draft.public.seats = [];
       draft.public.seatsById = {};
       draft.public.markedSeat = null;

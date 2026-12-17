@@ -142,11 +142,11 @@ interface Notebook {                      // a player's own grimoire; private by
 | `grimoire` | ✔ | only if `revealed` | only if `revealed` |
 | `told[X]` | ✔ (all players) | ✔ (own only) | ✘ |
 | `notebooks[X]` | ✘ | ✔ (own only) | ✘ |
-| `conversations.byId` (no spectators in it) | ✔ | ✔ | ✔ |
+| `conversations.byId` (no spectators in it) | ✔ | ✔ by day; at night X's own, and only the storytellers of the others (#164) | ✔ |
 | `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
 | spectator list and `spectatorLocations` | ✔ | ✘ | own location only |
 | `roomOccupants` (public rooms, #125) | ✔ | storytellers and players in rooms (spectators there are hidden) | storytellers and players in rooms, and own room |
-| `voice` (derived: who may hear X, whom X hears) | own lists | own lists; spectators only as opaque listener ids | own lists |
+| `voice` (derived: who may hear X, whom X hears) | own lists | own lists; spectators only as opaque listener ids; at night players in conversations X isn't in count as in the town square (#164) | own lists |
 | `chat` threads (#112): `public` | ✔ | ✔ | ✔ |
 | `chat`: `st:X`, `dm:X:Y` | ✔ (all) | own only (a DM while the other player is still a player or storyteller) | ✘ |
 | `chat`: `spectators` | ✔ | ✘ (never learns it exists) | ✔ |

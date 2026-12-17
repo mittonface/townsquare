@@ -318,6 +318,27 @@ describe("PlacesPanel", () => {
     );
   });
 
+  it("at night shows another player the storyteller's chat with only the storyteller in it (#164)", () => {
+    const state = run(
+      seatedGame(),
+      ["st", { type: "setPhase", time: "night" }],
+      ["st", { type: "startConversation", with: ["p1"] }],
+      ["p1", { type: "respondToInvite", invite: "i6", accept: true }],
+    );
+    const { wrapper } = mountWithGame(PlacesPanel, { state, me: "p2" });
+    const chat = wrapper.find('[data-test="place-chat"] .names');
+    expect(chat.find(".storyteller").exists()).toBe(true);
+    expect(chat.text()).not.toContain("Alice");
+    // Alice is where the view puts her: the town square
+    const square = places(view(state, "p2")).find((p) => p.kind === "square");
+    expect(square.members.map((m) => m.id)).toContain("p1");
+    // Alice herself sees who she's with
+    const alice = mountWithGame(PlacesPanel, { state, me: "p1" }).wrapper;
+    expect(alice.find('[data-test="place-chat"] .names').text()).toContain(
+      "Alice",
+    );
+  });
+
   it("sends one command per click: buttons wait while one is in flight", async () => {
     const state = run(seatedGame(), [
       "p1",

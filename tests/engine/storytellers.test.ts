@@ -209,3 +209,34 @@ describe("storytellers", () => {
     expect(s.members.st.kind).toBe("spectator");
   });
 });
+
+describe("a demoted storyteller (#162)", () => {
+  /** A second storyteller "p1" (promoted), so "st" can be demoted. */
+  const twoStorytellers = () => {
+    let s = must(seatedGame(), as("st"), {
+      type: "requestPromotion",
+      member: "p1",
+    });
+    s = must(s, as("p1"), {
+      type: "respondToPromotion",
+      request: s.requests[0].id,
+      accept: true,
+    });
+    return must(s, as("st"), { type: "enterRoom", room: "tower" });
+  };
+
+  it("returns from a public room to the town square when removed", () => {
+    const s = must(twoStorytellers(), as("p1"), {
+      type: "removeStoryteller",
+      member: "st",
+    });
+    expect(s.members.st.kind).toBe("spectator");
+    expect(s.roomOccupants).toEqual({});
+    expect(view(s, "st").roomOccupants).toEqual({});
+  });
+
+  it("returns from a public room to the town square when stepping down", () => {
+    const s = must(twoStorytellers(), as("st"), { type: "stepDown" });
+    expect(s.roomOccupants).toEqual({});
+  });
+});

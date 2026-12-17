@@ -110,9 +110,13 @@ export const seatExists = (state: GameState, seat: SeatId): boolean =>
  * label, else "" (the UI shows a placeholder for an empty seat).
  */
 export function seatDisplayName(state: GameState, seat: SeatId): string {
+  if (!Object.hasOwn(state.public.seatsById, seat)) return "";
   const s = state.public.seatsById[seat];
-  if (!s) return "";
-  return (s.occupant && state.members[s.occupant]?.name) || s.label || "";
+  const occupant =
+    s.occupant !== null && Object.hasOwn(state.members, s.occupant)
+      ? state.members[s.occupant]
+      : null;
+  return occupant?.name || s.label || "";
 }
 
 /**

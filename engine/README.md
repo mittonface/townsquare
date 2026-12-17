@@ -131,10 +131,18 @@ open day and night) or one private conversation.
   also needs a storyteller: nightfall ends player-only conversations (their members, spectators
   included, return to the town square) and drops join requests and players' invites; a
   storyteller's invites stand. Dead players have the same abilities as the living.
+- **Night visibility (#164):** at night a player doesn't see who the storytellers are talking
+  to. In their view (`view.ts`, `asSeenAtNight`) a conversation they aren't in lists only its
+  storytellers ("the storyteller is busy"), or is left out if it has none (a player waiting for a
+  storyteller, #132), and the players in it are, everywhere in the view, in the town square: also
+  in the viewer's voice lists, which is safe because the hidden player's own allow list still
+  leaves the viewer out (the app shows someone speaking only when it receives their microphone).
+  The leak test checks a player's whole night view equals the view of the same state with those
+  players moved to the square. By day, and for storytellers and spectators, nothing changes.
 - **Settling:** `settleConversations(draft)` restores all of this after anything that could
   break it; `removeMember`, `setPhase`, promotion, `claimStoryteller`,
   `removeStoryteller` and `stepDown` call it. A storyteller who becomes a spectator returns to
-  the town square (and is forgotten as `createdBy`); a player or spectator who becomes a
+  the town square, from a public room too (and is forgotten as `createdBy`); a player or spectator who becomes a
   storyteller (promoted or claiming) stays where they were, now listed. Seats don't
   matter: conversations are between members, so leaving a seat changes nothing.
 
@@ -224,7 +232,8 @@ validated and parsed as `loadScript` does; everything else is refused, not repai
 unknown fields, seat ids not of the engine's `s<n>` form, duplicate seats or occupants, grimoire
 entries for seats not imported, and Fabled/Loric not on the script. Occupants who aren't players
 in this game leave their seat empty. Members, `told`, notebooks, requests, the phase, settings
-and the vote history are kept; the nomination must be closed, the marked seat is cleared, and the
+and the vote history are kept, except that notebook guesses about a seat that is gone, or now
+has a different occupant, are forgotten; the nomination must be closed, the marked seat is cleared, and the
 grimoire is hidden again (`revealed: false`). `nextId` moves past the imported seat ids.
 
 Tests mirror the slices: `tests/engine/<slice>.test.ts` (behaviour), `tests/engine/matrix/<slice>.ts`
