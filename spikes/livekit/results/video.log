@@ -1,0 +1,35 @@
+
+## Part 1: per-track permissions
+PASS  allowAll:false with allowedTrackSids:[] lets nobody subscribe (listed or not)
+       {"bob":{"audio":0,"video":0,"videoWidths":[]},"carol":{"audio":0,"video":0,"videoWidths":[]},"dave":{"audio":0,"video":0,"videoWidths":[]},"erin":{"audio":0,"video":0,"videoWidths":[]}}
+   mic grant -> audible (ms) { bob: 170, dave: 169 }
+PASS  a camera published after the permissions starts hidden from everyone
+       {"bob":{"audio":37050,"video":0,"videoWidths":[]},"carol":{"audio":0,"video":0,"videoWidths":[]},"dave":{"audio":37050,"video":0,"videoWidths":[]},"erin":{"audio":0,"video":0,"videoWidths":[]}}
+PASS  modified subscribers still get no camera; carol and erin still no mic
+       {"bob":{"audio":37050,"video":0,"videoWidths":[]},"carol":{"audio":0,"video":0,"videoWidths":[]},"dave":{"audio":37050,"video":0,"videoWidths":[]},"erin":{"audio":0,"video":0,"videoWidths":[]}}
+   camera grant -> first decoded frame (ms) 124 124
+PASS  each modified subscriber gets exactly what alice allowed (bob mic, carol camera, dave both, erin nothing)
+       {"bob":{"audio":37297,"video":0,"videoWidths":[]},"carol":{"audio":0,"video":213683,"videoWidths":[960]},"dave":{"audio":37297,"video":213683,"videoWidths":[960]},"erin":{"audio":0,"video":0,"videoWidths":[]}}
+   grant/revoke stats {"subscribed":{"n":10,"p50":51,"p95":61,"min":41,"max":61},"firstFrame":{"n":10,"p50":109,"p95":129,"min":58,"max":129},"revokeUnsubscribed":{"n":10,"p50":245,"p95":251,"min":242,"max":251},"revokePacketsStopped":{"n":10,"p50":210,"p95":222,"min":180,"max":222}}
+
+## Part 2: night backstop
+PASS  (a1) mutePublishedTrack: an honest client mutes and the viewer gets no video
+       {"apiReturnedMuted":true,"serverTrack":[{"sid":"TR_AMjcsCSEx7Faxu","muted":false},{"sid":"TR_VCkBciZ2E3cNhh","muted":true}],"publisherSaw":[{"t":1797516637028,"type":"track-muted","identity":"alice2","sid":"TR_VCkBciZ2E3cNhh"}],"publisherLocal":[{"sid":"TR_AMjcsCSEx7Faxu","source":"microphone","muted":false},{"sid":"TR_VCkBciZ2E3cNhh","source":"camera","muted":true}],"publisherSending":{"audio":24947,"video":233874},"viewerReceived":{"audio":30875,"video":0,"videoWidths":[320]}}
+PASS  (a1) ...but the client can unmute itself (pub.unmute()) and the viewer gets video again
+       {"viewerReceived":{"audio":30134,"video":108938,"videoWidths":[960]},"viewerSaw":[{"t":1797516642056,"type":"track-unmuted","identity":"alice2","sid":"TR_VCkBciZ2E3cNhh"}]}
+PASS  (a2) mutePublishedTrack is advisory: a client that ignores it is still forwarded to the viewer
+       {"apiReturnedMuted":true,"publisherSaw":[{"t":1797516645071,"type":"server-mute-ignored","sid":"TR_VCkBciZ2E3cNhh","muted":true}],"publisherSending":{"audio":24700,"video":270168},"viewerReceived":{"audio":31122,"video":177630,"videoWidths":[960]},"serverTrack":[{"sid":"TR_VCkBciZ2E3cNhh","muted":false},{"sid":"TR_AMjcsCSEx7Faxu","muted":false}]}
+PASS  (a2) ...and after a raw unmute (MuteTrackRequest muted=false) it is still forwarded
+       {"viewerReceived":{"audio":30875,"video":178825,"videoWidths":[960]},"serverTrack":[{"sid":"TR_VCkBciZ2E3cNhh","muted":false},{"sid":"TR_AMjcsCSEx7Faxu","muted":false}]}
+PASS  (b) updateParticipant(canPublishSources:[MICROPHONE]) unpublishes the camera at once; mic stays
+       {"apiMs":6,"returnedTracks":[{"sid":"TR_AMjcsCSEx7Faxu","source":2}],"publisherLocalUnpublishedMs":7,"viewerTrackUnpublishedMs":6,"publisherSaw":[{"t":1797516656609,"type":"permissions-changed","identity":"alice2","canPublishSources":[2],"canSubscribe":true},{"t":1797516656610,"type":"local-track-unpublished","sid":"TR_VCkBciZ2E3cNhh"}],"publisherPermissions":{"canPublish":true,"canSubscribe":true,"canPublishSources":[2]},"publisherLocal":[{"sid":"TR_AMjcsCSEx7Faxu","source":"microphone","muted":false}],"serverTracks":[{"sid":"TR_AMjcsCSEx7Faxu","source":2}],"micGap":{"samples":46,"maxGapMs":6
+PASS  (b) no audio gap on the mic beyond the idle baseline (+50 ms)
+       {"during":{"samples":46,"maxGapMs":61,"from":1797516655675,"to":1797516658105},"baseline":{"samples":44,"maxGapMs":62,"from":1797516653152,"to":1797516655562}}
+PASS  (b) the SDK refuses to republish the camera
+       {"ok":false,"error":"PublishTrackError: failed to publish track, insufficient permissions"}
+PASS  (b) a modified client's forced camera publish is refused by the server
+       {"ok":false,"error":"Error: publish timed out after 8 s","serverTracks":[{"sid":"TR_AMjcsCSEx7Faxu","source":2}],"viewerSaw":[],"viewerReceived":{"audio":30875,"video":0,"videoWidths":[]}}
+PASS  (b) restoring [MICROPHONE, CAMERA] lets the client republish and be seen
+       {"publisherPermissions":{"canPublish":true,"canSubscribe":true,"canPublishSources":[2,1]},"republish":{"ok":true,"sid":"TR_VCHgUWn3wDHzza"},"viewerFirstFrameMs":644}
+PASS  (pitfall) a partial permission {canPublishSources:[MICROPHONE]} also resets canPublish/canSubscribe to false
+       {"returnedPermission":{"canSubscribe":false,"canPublish":false,"canPublishData":false,"hidden":false,"recorder":false,"canPublishSources":["MICROPHONE"],"canUpdateMetadata":false,"agent":false,"canSubscribeMetrics":false,"canManageAgentSession":false,"canReceiveSensitiveData":[]},"serverTracks":[],"publisherSaw":[{"t":1797516672796,"type":"local-track-unpublished","sid":"TR_AMjcsCSEx7Faxu"},{"t":1797516672797,"type":"local-track-unpublished","sid":"TR_VCHgUWn3wDHzza"},{"t":1797516672797,"type":"permissions-changed","identity":"alice2","canPublishSources":[2],"canSubscribe":false}],"micGap":{"s

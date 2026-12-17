@@ -1,0 +1,302 @@
+<!doctype html>
+<!--
+  One participant for the video spike (#129). video-harness.mjs opens a page
+  per participant in headless Chromium (fake camera) and drives it through
+  window.spike. Like page.html, every room event is logged with a wall-clock
+  time, and methods marked "modified client" do things an honest app wouldn't.
+-->
+<meta charset="utf-8" />
+<title>LiveKit video spike participant</title>
+<script src="/livekit-client.umd.js"></script>
+<script>
+  const { Room, RoomEvent, Track, LocalAudioTrack, VideoPresets, VideoQuality, createLocalVideoTrack } =
+    LivekitClient;
+  const events = [];
+  const log = (type, data = {}) => events.push({ t: Date.now(), type, ...data });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let room;
+  let preferLow = false;
+
+  /** 440 Hz Web Audio tone as the microphone (fake audio capture hangs here; see page.html). */
+  function toneTrack() {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    gain.gain.value = 0.3;
+    const dest = ctx.createMediaStreamDestination();
+    osc.connect(gain).connect(dest);
+    osc.start();
+    return new LocalAudioTrack(dest.stream.getAudioTracks()[0], undefined, false);
+  }
+
+  async function publishMic() {
+    const pub = await room.localParticipant.publishTrack(toneTrack(), { source: Track.Source.Microphone });
+    return pub.trackSid;
+  }
+
+  /** Chromium's fake camera (--use-fake-device-for-media-stream), VP8 simulcast. */
+  async function publishCamera({ preset = "h540", simulcast = true } = {}) {
+    const track = await createLocalVideoTrack({ resolution: VideoPresets[preset].resolution });
+    const pub = await room.localParticipant.publishTrack(track, {
+      source: Track.Source.Camera,
+      simulcast,
+      videoCodec: "vp8",
+    });
+    return pub.trackSid;
+  }
+
+  /** Log the first decoded video frame of a subscribed track. */
+  function watchVideo(track, speaker, sid) {
+    const start = Date.now();
+    const timer = setInterval(async () => {
+      if (Date.now() - start > 10000 || !track.receiver) return clearInterval(timer);
+      for (const s of (await track.receiver.getStats()).values()) {
+        if (s.type === "inbound-rtp" && s.framesDecoded > 0) {
+          log("first-frame", { speaker, sid, width: s.frameWidth, height: s.frameHeight });
+          return clearInterval(timer);
+        }
+      }
+    }, 10);
+  }
+
+  function watchAudio(track, speaker, sid) {
+    const start = Date.now();
+    const timer = setInterval(async () => {
+      if (Date.now() - start > 10000 || !track.receiver) return clearInterval(timer);
+      for (const s of (await track.receiver.getStats()).values()) {
+        if (s.type === "inbound-rtp" && (s.audioLevel ?? 0) > 0.01) {
+          log("audible", { speaker, sid });
+          return clearInterval(timer);
+        }
+      }
+    }, 10);
+  }
+
+  async function connectRoom(url, token, { autoSubscribe = true, watch = true }) {
+    const r = new Room({ adaptiveStream: false, dynacast: !!window.spikeDynacast });
+    room = r;
+    r.on(RoomEvent.TrackPublished, (pub, p) => {
+      log("track-published", { identity: p.identity, sid: pub.trackSid, source: pub.source });
+      if (preferLow && pub.kind === "video") pub.setVideoQuality(VideoQuality.LOW);
+    })
+      .on(RoomEvent.TrackSubscribed, (track, pub, p) => {
+        log("track-subscribed", { speaker: p.identity, sid: pub.trackSid, kind: track.kind });
+        if (preferLow && track.kind === "video") pub.setVideoQuality(VideoQuality.LOW);
+        if (track.kind === "audio") track.attach(); // Chrome only decodes remote audio with a sink
+        if (watch) (track.kind === "video" ? watchVideo : watchAudio)(track, p.identity, pub.trackSid);
+      })
+      .on(RoomEvent.TrackUnsubscribed, (track, pub, p) =>
+        log("track-unsubscribed", { speaker: p.identity, sid: pub.trackSid, kind: track.kind }),
+      )
+      .on(RoomEvent.TrackUnpublished, (pub, p) =>
+        log("track-unpublished", { identity: p.identity, sid: pub.trackSid }),
+      )
+      .on(RoomEvent.TrackSubscriptionFailed, (sid, p, reason) =>
+        log("track-subscription-failed", { sid, identity: p?.identity, reason }),
+      )
+      .on(RoomEvent.TrackSubscriptionPermissionChanged, (pub, status, p) =>
+        log("subscription-permission", { speaker: p.identity, sid: pub.trackSid, status }),
+      )
+      .on(RoomEvent.TrackMuted, (pub, p) => log("track-muted", { identity: p.identity, sid: pub.trackSid }))
+      .on(RoomEvent.TrackUnmuted, (pub, p) => log("track-unmuted", { identity: p.identity, sid: pub.trackSid }))
+      .on(RoomEvent.LocalTrackUnpublished, (pub) => log("local-track-unpublished", { sid: pub.trackSid }))
+      .on(RoomEvent.ParticipantPermissionsChanged, (prev, p) =>
+        log("permissions-changed", {
+          identity: p.identity,
+          canPublishSources: p.permissions?.canPublishSources,
+          canSubscribe: p.permissions?.canSubscribe,
+        }),
+      )
+      .on(RoomEvent.Disconnected, (reason) => log("disconnected", { reason }));
+    // engine signal errors (e.g. a refused publish) show up here
+    r.engine.on("signalRequestResponse", (res) => log("signal-response", { reason: res.reason, message: res.message }));
+    await r.connect(url, token, { autoSubscribe });
+    return r;
+  }
+
+  /**
+   * Every RTCStats from the client's peer connections. livekit-client 2.24
+   * defaults to singlePeerConnection, so send and receive share the
+   * "publisher" PC (the subscriber PC is absent).
+   */
+  async function allStats() {
+    const pcs = [room.engine.pcManager?.publisher?.pc, room.engine.pcManager?.subscriber?.pc];
+    const out = [];
+    for (const pc of new Set(pcs.filter(Boolean))) out.push(...(await pc.getStats()).values());
+    return out;
+  }
+
+  /** Bytes/packets/frames received, summed by kind. */
+  async function inbound() {
+    const out = { audio: { bytes: 0, packets: 0 }, video: { bytes: 0, packets: 0, frames: 0, widths: [] } };
+    for (const s of await allStats()) {
+      if (s.type !== "inbound-rtp") continue;
+      const k = out[s.kind];
+      k.bytes += s.bytesReceived ?? 0;
+      k.packets += s.packetsReceived ?? 0;
+      if (s.kind === "video") {
+        k.frames += s.framesDecoded ?? 0;
+        if (s.frameWidth) k.widths.push(s.frameWidth);
+      }
+    }
+    return out;
+  }
+
+  /** Bytes sent per kind (all simulcast layers). */
+  async function outbound() {
+    const out = { audio: 0, video: 0 };
+    for (const s of await allStats()) {
+      if (s.type === "outbound-rtp") out[s.kind] += s.bytesSent ?? 0;
+    }
+    return out;
+  }
+
+  let gapTimer;
+  window.spike = {
+    events,
+    inbound,
+    outbound,
+
+    async join(url, token, opts = {}) {
+      preferLow = !!opts.preferLow;
+      window.spikeDynacast = !!opts.dynacast;
+      await connectRoom(url, token, opts);
+      return { sid: room.localParticipant.sid };
+    },
+
+    /** allowAll for everyone, or a per-identity list of {participantIdentity, allowAll, allowedTrackSids}. */
+    setPerms(allowAll, list = []) {
+      room.localParticipant.setTrackSubscriptionPermissions(allowAll, list);
+    },
+    publishMic,
+    publishCamera,
+
+    localTracks() {
+      return [...room.localParticipant.trackPublications.values()].map((p) => ({
+        sid: p.trackSid,
+        source: p.source,
+        muted: p.isMuted,
+      }));
+    },
+    localPermissions() {
+      const p = room.localParticipant.permissions;
+      return p && { canPublish: p.canPublish, canSubscribe: p.canSubscribe, canPublishSources: p.canPublishSources };
+    },
+
+    remotes() {
+      return [...room.remoteParticipants.values()].map((p) => ({
+        identity: p.identity,
+        tracks: [...p.trackPublications.values()].map((pub) => ({
+          sid: pub.trackSid,
+          source: pub.source,
+          subscribed: pub.isSubscribed,
+          allowed: pub.isAllowed,
+          muted: pub.isMuted,
+        })),
+      }));
+    },
+
+    /** Ask for the low simulcast layer on every remote camera, now and later. */
+    preferLow() {
+      preferLow = true;
+      for (const p of room.remoteParticipants.values())
+        for (const pub of p.trackPublications.values())
+          if (pub.kind === "video") pub.setVideoQuality(VideoQuality.LOW);
+    },
+
+    /** Ask for a given simulcast layer ("LOW" | "MEDIUM" | "HIGH") on every remote camera. */
+    setQuality(q) {
+      preferLow = q === "LOW";
+      for (const p of room.remoteParticipants.values())
+        for (const pub of p.trackPublications.values())
+          if (pub.kind === "video") pub.setVideoQuality(VideoQuality[q]);
+    },
+
+    /** Per simulcast layer: what the encoder is actually producing. */
+    async outboundDetail() {
+      return (await allStats())
+        .filter((s) => s.type === "outbound-rtp" && s.kind === "video")
+        .map((s) => ({
+          rid: s.rid,
+          width: s.frameWidth,
+          fps: s.framesPerSecond,
+          bytes: s.bytesSent,
+          limitation: s.qualityLimitationReason,
+          active: s.active,
+        }));
+    },
+
+    /** Modified client: ask the SFU for every remote track itself. */
+    trySubscribeAll() {
+      for (const p of room.remoteParticipants.values())
+        for (const pub of p.trackPublications.values()) pub.setSubscribed(true);
+    },
+
+    /** Modified client: send a raw UpdateSubscription for every track. */
+    async rawSubscribeAll() {
+      const trackSids = [];
+      for (const p of room.remoteParticipants.values())
+        for (const pub of p.trackPublications.values()) trackSids.push(pub.trackSid);
+      await room.engine.client.sendUpdateSubscription({ trackSids, subscribe: true, participantTracks: [] });
+      return trackSids;
+    },
+
+    /** Modified client: ignore the server's remote-mute requests (keep sending). */
+    ignoreServerMute() {
+      room.engine.removeAllListeners("remoteMute");
+      room.engine.on("remoteMute", (sid, muted) => log("server-mute-ignored", { sid, muted }));
+    },
+    /** Honest path: unmute a local publication through the SDK. */
+    async unmute(sid) {
+      const pub = room.localParticipant.trackPublications.get(sid);
+      await pub.unmute();
+      return pub.isMuted;
+    },
+    /** Modified client: tell the server a track is unmuted, whatever the SDK thinks. */
+    rawUnmute(sid) {
+      room.engine.client.sendMuteTrack(sid, false);
+    },
+
+    /** Modified client (when force): publish a camera despite the permissions. */
+    async tryPublishCamera({ force } = {}) {
+      if (force && room.localParticipant.permissions) {
+        room.localParticipant.permissions.canPublish = true;
+        room.localParticipant.permissions.canPublishSources = [];
+      }
+      try {
+        const sid = await Promise.race([
+          publishCamera(),
+          sleep(8000).then(() => {
+            throw new Error("publish timed out after 8 s");
+          }),
+        ]);
+        return { ok: true, sid };
+      } catch (e) {
+        return { ok: false, error: String(e) };
+      }
+    },
+
+    /** Record when received packets of `kind` grow, polled every 10 ms. */
+    startGapMonitor(kind = "audio") {
+      const samples = [];
+      let last = Infinity;
+      gapTimer = setInterval(async () => {
+        const packets = (await inbound())[kind].packets;
+        if (packets > last) samples.push(Date.now());
+        last = packets;
+      }, 10);
+      window.spike.gapSamples = samples;
+    },
+    stopGapMonitor() {
+      clearInterval(gapTimer);
+      const s = window.spike.gapSamples;
+      let maxGap = 0;
+      for (let i = 1; i < s.length; i++) maxGap = Math.max(maxGap, s[i] - s[i - 1]);
+      return { samples: s.length, maxGapMs: maxGap, from: s[0], to: s[s.length - 1] };
+    },
+
+    leave() {
+      return room?.disconnect();
+    },
+  };
+</script>

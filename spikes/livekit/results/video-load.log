@@ -1,0 +1,79 @@
+
+## audio: settling 10 s, measuring 60 s
+{
+ "seconds": 60.5,
+ "livekitCpuCores": 0.485,
+ "rxMbps": 2.01,
+ "txMbps": 26.71,
+ "rxPps": 817,
+ "txPps": 10562,
+ "perClient": {
+  "upMbps": 0.1,
+  "downVideoMbps": 0,
+  "downAudioMbps": 1.39,
+  "videoFramesPerSec": 0
+ },
+ "receivedWidths": {}
+}
+   publisher 0 layers: []
+   samples: 44.11% 170.9MiB / 17.55GiB 51.7MB / 68.1MB | chromium 280% | load 16.5
+            53.64% 175MiB / 17.55GiB 53.9MB / 96.9MB | chromium 397% | load 15.6
+            43.95% 179.2MiB / 17.55GiB 56.1MB / 126MB | chromium 131% | load 14.1
+            45.76% 185.7MiB / 17.55GiB 58.2MB / 154MB | chromium 154% | load 12.2
+            49.83% 185.4MiB / 17.55GiB 60.4MB / 183MB | chromium 196% | load 11.3
+            46.20% 185.2MiB / 17.55GiB 62.6MB / 212MB | chromium 206% | load 10.6
+            48.96% 185.6MiB / 17.55GiB 64.7MB / 241MB | chromium 128% | load 10.2
+
+## high: settling 10 s, measuring 60 s
+{
+ "seconds": 60.8,
+ "livekitCpuCores": 1.006,
+ "rxMbps": 18.07,
+ "txMbps": 120.67,
+ "rxPps": 3094,
+ "txPps": 21768,
+ "perClient": {
+  "upMbps": 1.05,
+  "downVideoMbps": 5.76,
+  "downAudioMbps": 1.37,
+  "videoFramesPerSec": 269
+ },
+ "receivedWidths": {
+  "960": 210
+ }
+}
+   publisher 0 layers: [{"rid":"q","width":320,"fps":19,"bytes":1261143,"limitation":"none","active":true},{"rid":"f","width":960,"fps":19,"bytes":4182186,"limitation":"none","active":true},{"rid":"h","width":640,"fps":19,"bytes":3679543,"limitation":"none","active":true}]
+   samples: 98.60% 321.2MiB / 17.55GiB 94.9MB / 412MB | chromium 521% | load 11.5
+            99.17% 321.2MiB / 17.55GiB 116MB / 528MB | chromium 688% | load 14.7
+            68.07% 320.9MiB / 17.55GiB 133MB / 640MB | chromium 308% | load 15.5
+            79.16% 320.4MiB / 17.55GiB 149MB / 710MB | chromium 473% | load 16.5
+            102.87% 320.8MiB / 17.55GiB 169MB / 841MB | chromium 584% | load 24.0
+            111.06% 320.9MiB / 17.55GiB 190MB / 997MB | chromium 634% | load 27.8
+            134.41% 320.8MiB / 17.55GiB 211MB / 1.17GB | chromium 633% | load 26.3
+
+## low: settling 10 s, measuring 60 s
+{
+ "seconds": 60.5,
+ "livekitCpuCores": 0.708,
+ "rxMbps": 15.37,
+ "txMbps": 57.11,
+ "rxPps": 2830,
+ "txPps": 15064,
+ "perClient": {
+  "upMbps": 0.87,
+  "downVideoMbps": 1.84,
+  "downAudioMbps": 1.37,
+  "videoFramesPerSec": 253
+ },
+ "receivedWidths": {
+  "320": 210
+ }
+}
+   publisher 0 layers: [{"rid":"q","width":320,"fps":20,"bytes":2479977,"limitation":"none","active":true},{"rid":"f","width":960,"fps":20,"bytes":6376700,"limitation":"none","active":true},{"rid":"h","width":640,"fps":20,"bytes":7337509,"limitation":"none","active":true}]
+   samples: 67.74% 325.2MiB / 17.55GiB 255MB / 1.4GB | chromium 286% | load 23.6
+            71.66% 325.4MiB / 17.55GiB 268MB / 1.46GB | chromium 343% | load 20.0
+            68.03% 325.2MiB / 17.55GiB 287MB / 1.52GB | chromium 403% | load 17.7
+            76.31% 325.2MiB / 17.55GiB 307MB / 1.59GB | chromium 375% | load 17.8
+            67.88% 325.4MiB / 17.55GiB 319MB / 1.64GB | chromium 269% | load 16.8
+            67.98% 325.1MiB / 17.55GiB 334MB / 1.7GB | chromium 361% | load 16.1
+            76.89% 327.7MiB / 17.55GiB 353MB / 1.76GB | chromium 322% | load 14.2
