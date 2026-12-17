@@ -168,7 +168,6 @@ describe("the hub survives a throwing handler", () => {
   });
 
   it("a vote clock tick that throws is logged and dropped", async () => {
-    vi.useFakeTimers();
     const st = await join("s1", "storyteller", "st");
     const a = await join("s1", "player", "a");
     const b = await join("s1", "player", "b");
@@ -185,12 +184,13 @@ describe("the hub survives a throwing handler", () => {
     await command(st, { type: "startVote", countdown: false });
     expect(failures).toEqual([]);
     a.broken = true;
-    expect(() => vi.advanceTimersByTime(500)).not.toThrow();
+    expect(timers.pending.size).toBeGreaterThan(0);
+    expect(() => timers.fire(500)).not.toThrow();
     expect(errors).toEqual([
       expect.objectContaining({ msg: "a timer failed", timer: "vote" }),
     ]);
     // dropped: no further ticks
-    expect(() => vi.advanceTimersByTime(5000)).not.toThrow();
+    expect([...timers.pending.values()].some((t) => t.ms === 500)).toBe(false);
     expect(failures).toEqual(["timer"]);
   });
 
