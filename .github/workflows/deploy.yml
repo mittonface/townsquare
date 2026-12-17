@@ -106,6 +106,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: ./.github/actions/setup-terraform-cache
+
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ env.TF_VERSION }}
@@ -256,6 +258,8 @@ jobs:
           push: true
           provenance: false
           tags: ${{ steps.image.outputs.uri }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       # Register a revision with the new image, point the service at it and
       # wait for that deployment (.github/scripts/ecs-roll.sh). Only when
@@ -408,7 +412,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/setup-playwright
       - name: Run the smoke tests
         run: npm run test:smoke
         env:

@@ -5,14 +5,38 @@ description: >-
 runs:
   using: composite
   steps:
+    # The downloaded .deb files are cached (the PGDG repository setup and the
+    # downloads take most of the time). On a hit they are installed with dpkg
+    # and no apt repository is needed; if that fails, apt does it as before.
+    - name: Cache PostgreSQL 17 packages
+      id: debs
+      uses: actions/cache@v6
+      with:
+        path: ~/pgdebs
+        key: postgres17-debs-${{ runner.os }}-${{ env.ImageVersion }}-v1
     - name: Install and start PostgreSQL 17
       shell: bash
+      env:
+        DEBS: ${{ steps.debs.outputs.cache-hit }}
       run: |
         set -euo pipefail
+        debdir="$HOME/pgdebs"
+        apt_install() {
+          sudo apt-get install -y --no-install-recommends \
+            -o Dir::Cache::archives="$debdir" "$@"
+        }
         if ! dpkg -s postgresql-17 >/dev/null 2>&1; then
-          sudo apt-get install -y --no-install-recommends postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-17
+          if [ "$DEBS" = "true" ] && ls "$debdir"/*.deb >/dev/null 2>&1 \
+              && sudo dpkg -i "$debdir"/*.deb; then
+            echo "Installed PostgreSQL 17 from the cached packages"
+          else
+            mkdir -p "$debdir/partial"
+            sudo apt-get update
+            apt_install postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            apt_install postgresql-17
+            sudo chmod -R a+rX "$debdir"
+          fi
         fi
         # the runner image ships other Postgres versions; make sure only 17 owns 5432
         for c in $(pg_lsclusters --no-header | awk '$1 != 17 {print $1"/"$2}'); do

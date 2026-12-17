@@ -35,8 +35,10 @@ Before submitting your contribution, please make sure to take a moment and read 
   - If you are resolving a special issue, add `(fix #xxxx[,#xxxx])` (#xxxx is the issue id) in your PR title for a better release log, e.g. `update entities encoding/decoding (fix #3899)`.
   - Provide a detailed description of the bug in the PR. Live demo preferred.
   
-- You'll need to update the `CHANGELOG.md` with a description of your changes before you open a pull request and your code
-  should pass the lint check.
+- Don't edit `CHANGELOG.md` (it would conflict with every other open pull request). Add a fragment
+  `changes/<issue-or-pr>-<slug>.md` with one bullet describing your change (see
+  [changes/README.md](changes/README.md)), or ask for the `no changelog` label. The release pull request
+  folds the fragments in with `npm run changelog:release`. Your code should pass the lint check.
 
 ## Development Setup
 

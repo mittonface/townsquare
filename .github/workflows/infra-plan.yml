@@ -57,8 +57,29 @@ jobs:
           echo "::notice title=Terraform plan skipped::$msg"
           printf '### Terraform plan skipped\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
 
+  # no AWS credentials: formatting and validity fail fast, before the plan
+  # job takes the plan role (the backend is not touched)
+  validate:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-terraform-cache
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: fmt, init, validate
+        working-directory: infra
+        run: |
+          terraform fmt -check -recursive -diff -no-color
+          terraform init -backend=false -input=false -no-color
+          terraform validate -no-color
+
   plan:
     name: Terraform plan
+    needs: validate
     if: >-
       vars.TF_STATE_BUCKET != '' && vars.TF_PLAN_ROLE_ARN != '' &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -79,6 +100,8 @@ jobs:
       TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
     steps:
       - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-terraform-cache
 
       - uses: hashicorp/setup-terraform@v4
         with:
