@@ -13,10 +13,7 @@ const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
 const { createScheduler } = require("./scheduler");
 const { createVoice, isCamera } = require("./voice");
-
-/** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
-const VOICE_WEBHOOK_PATH = "/livekit/webhook";
-const WEBHOOK_MAX_BYTES = 64 * 1024;
+const { HttpError, allowMethods, readBody } = require("./http");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 const { storedSessionsOf } = require("./accounts/deletion");
@@ -31,6 +28,9 @@ const {
 
 /** Uploaded avatars, served from local storage (#150). */
 const AVATAR_PATH = "/avatars/";
+/** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
+const VOICE_WEBHOOK_PATH = "/livekit/webhook";
+const WEBHOOK_MAX_BYTES = 64 * 1024;
 
 const DEFAULTS = {
   port: 8001,
@@ -605,27 +605,15 @@ async function createServer(options = {}) {
    * (hub.voiceTrackPublished, #129). Anything unsigned or badly signed: 401.
    */
   function voiceWebhook(req, res) {
-    if (req.method !== "POST") {
-      res.statusCode = 405;
-      res.end();
-      return;
-    }
-    let size = 0;
-    const chunks = [];
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > WEBHOOK_MAX_BYTES) {
-        res.statusCode = 413;
-        res.end();
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (res.writableEnded) return;
-      const body = Buffer.concat(chunks).toString("utf8");
-      hubVoice.receiveWebhook(body, req.headers.authorization).then(
+    if (!allowMethods(req, res, ["POST"])) return;
+    readBody(req, WEBHOOK_MAX_BYTES)
+      .then((buffer) =>
+        hubVoice.receiveWebhook(
+          buffer.toString("utf8"),
+          req.headers.authorization,
+        ),
+      )
+      .then(
         (event) => {
           const room = event.room?.name;
           const identity = event.participant?.identity;
@@ -649,12 +637,20 @@ async function createServer(options = {}) {
           res.end();
         },
         (error) => {
-          logger.warn("rejected a voice webhook", { error });
-          res.statusCode = 401;
+          if (res.headersSent) return;
+          if (error instanceof HttpError) {
+            // too large: the connection closes, unread
+            res.statusCode = error.status;
+            for (const [name, value] of Object.entries(error.headers)) {
+              res.setHeader(name, value);
+            }
+          } else {
+            logger.warn("rejected a voice webhook", { error });
+            res.statusCode = 401;
+          }
           res.end();
         },
       );
-    });
   }
 
   // HTTP endpoints: the accounts API, /healthz, and /metrics when a token
@@ -717,12 +713,7 @@ async function createServer(options = {}) {
    * content-hashed, so they can be cached for ever.
    */
   function serveAvatar(req, res, name) {
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.statusCode = 405;
-      res.setHeader("Allow", "GET, HEAD");
-      res.end();
-      return;
-    }
+    if (!allowMethods(req, res, ["GET", "HEAD"])) return;
     if (!AVATAR_NAME_PATTERN.test(name)) {
       res.statusCode = 404;
       res.end();

@@ -108,7 +108,21 @@ describe("the voice webhook", () => {
   });
 
   it("only takes POST", async () => {
-    expect((await fetch(base)).status).toBe(405);
+    const res = await fetch(base);
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("POST");
+  });
+
+  it("refuses a body over 64 KB with 413, unread", async () => {
+    rooms.removeParticipant.mockClear();
+    const res = await fetch(base, {
+      method: "POST",
+      body: "x".repeat(64 * 1024 + 1),
+      headers: { "Content-Type": "application/webhook+json" },
+    });
+    expect(res.status).toBe(413);
+    expect(res.headers.get("connection")).toBe("close");
+    expect(rooms.removeParticipant).not.toHaveBeenCalled();
   });
 
   it("the periodic sweep removes whoever may not be in the room", async () => {
