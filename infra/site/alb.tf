@@ -7,10 +7,11 @@
 #     prefix list alone would let any CloudFront distribution, someone
 #     else's included, reach it.)
 #
-# Power (infra/README.md): idle keeps the ALB but answers the app's paths
-# with a 503 "offline" JSON instead of forwarding; off destroys the ALB, its
-# listener, rule and target group (they bill by the hour). The security
-# group and the secret header stay.
+# Power (infra/README.md): only `on` has the ALB, its listener, rule and
+# target group (they bill by the hour, and the ALB's two public addresses
+# too). In idle and off, play-origin doesn't resolve, so CloudFront answers
+# the app's paths with closed.html (cdn.tf). The security group and the
+# secret header stay.
 
 locals {
   server_port          = 8001
@@ -38,8 +39,10 @@ resource "aws_lb" "main" {
   # pings every 30 s)
   idle_timeout               = 3600
   drop_invalid_header_fields = true
-  # lifted while switching off (see local.releasing)
-  enable_deletion_protection = var.deletion_protection && !local.releasing
+  # Off: every switch to idle or off deletes it and every switch on creates
+  # it again. It holds no data and all its settings are here, so protection
+  # would only make each switch lift it first (the database keeps its own).
+  enable_deletion_protection = false
 }
 
 resource "aws_lb_target_group" "server" {
@@ -111,25 +114,8 @@ resource "aws_lb_listener_rule" "from_cloudfront" {
     }
   }
 
-  # idle: no tasks, so say why instead of the ALB's own 503 page. The app
-  # reads the JSON (src/account/api.ts), like the server's own errors.
-  dynamic "action" {
-    for_each = local.server_running ? [] : [1]
-    content {
-      type = "fixed-response"
-      fixed_response {
-        content_type = "application/json"
-        message_body = jsonencode({ error = "offline", message = "Live games are offline right now" })
-        status_code  = "503"
-      }
-    }
-  }
-
-  dynamic "action" {
-    for_each = local.server_running ? [1] : []
-    content {
-      type             = "forward"
-      target_group_arn = aws_lb_target_group.server[0].arn
-    }
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.server[0].arn
   }
 }
