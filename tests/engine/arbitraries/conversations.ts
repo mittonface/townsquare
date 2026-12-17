@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import type { Actor, Command, GameState } from "../../../engine/index.ts";
 import type { ConversationCommand } from "../../../engine/slices/conversations.ts";
+import { PUBLIC_ROOMS } from "../../../engine/index.ts";
 import { as } from "../fixtures.ts";
 import { memberArb, PLAYERS, type Weighted } from "./shared.ts";
 
@@ -54,6 +55,13 @@ export const arbitraries: Weighted<ConversationCommand>[] = [
     }),
     weight: 3,
   },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("enterRoom" as const),
+      room: fc.constantFrom(...PUBLIC_ROOMS.map((r) => r.id)),
+    }),
+    weight: 1,
+  },
   { arbitrary: fc.constant({ type: "leaveConversation" as const }), weight: 1 },
 ];
 
@@ -81,6 +89,7 @@ export const guidedStepArb: fc.Arbitrary<GuidedStep> = fc
       "ask",
       "leave",
       "phase",
+      "room",
     ),
     fc.nat(),
     fc.boolean(),
@@ -93,6 +102,13 @@ export const guidedStepArb: fc.Arbitrary<GuidedStep> = fc
           // nightfall mid-conversation, and conversations started at night
           const time = accept ? "night" : "day";
           return [as("st"), { type: "setPhase", time }];
+        }
+        if (what === "room") {
+          // anyone, spectators and the storyteller (unseen) included, into
+          // one of two rooms, so rooms fill up
+          const who = pick(["st", "spec", ...PLAYERS, ...PLAYERS], n)!;
+          const room = accept ? "tower" : "campfire";
+          return [as(who), { type: "enterRoom", room }];
         }
         if (what === "start") {
           // the storyteller half the time, so some last into the night

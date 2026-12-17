@@ -7,7 +7,7 @@ import {
   type Slice,
 } from "../core.ts";
 import { locationOf, memberOf } from "../state.ts";
-import { array, boolean } from "../validate.ts";
+import { array, boolean, literal } from "../validate.ts";
 import type {
   Actor,
   Conversation,
@@ -15,12 +15,22 @@ import type {
   GameState,
   MemberId,
   MemberKind,
+  PlaceId,
   RequestId,
+  RoomId,
 } from "../types.ts";
 
 /**
  * Who is talking with whom (ADR 0001, "Conversation rules"). Everyone is in
- * exactly one place: the town square, or one private conversation.
+ * exactly one place: the town square, one private conversation, or one
+ * public room.
+ *
+ * Public rooms (#125) are fixed places anyone walks into by day, no invite
+ * needed. Players there are seen by everyone. Spectators and storytellers
+ * there are hidden from everyone but storytellers (view.ts) and can't be
+ * heard there: to everyone else a storyteller in a room is still in the
+ * town square, and is heard there (engine/voice.ts). At nightfall the rooms
+ * close and everyone in them goes back to the town square.
  */
 export type ConversationCommand =
   | { type: "startConversation"; with: MemberId[] }
@@ -33,7 +43,23 @@ export type ConversationCommand =
   | { type: "requestToJoin"; conversation: ConversationId }
   | { type: "respondToJoinRequest"; request: RequestId; accept: boolean }
   | { type: "enterConversation"; conversation: ConversationId }
+  | { type: "enterRoom"; room: RoomId }
   | { type: "leaveConversation" };
+
+/** The public rooms, always these five, in the order the UI lists them. */
+export const PUBLIC_ROOMS: readonly { id: RoomId; name: string }[] = [
+  { id: "potion-shop", name: "Potion Shop" },
+  { id: "tower", name: "Tower" },
+  { id: "cathedral", name: "Cathedral" },
+  { id: "campfire", name: "Campfire" },
+  { id: "riverside", name: "Riverside" },
+];
+
+const ROOM_IDS = PUBLIC_ROOMS.map((r) => r.id);
+
+/** A public room's id (not a private conversation's). */
+export const isRoom = (id: PlaceId | null): id is RoomId =>
+  id !== null && (ROOM_IDS as string[]).includes(id);
 
 /** People one `startConversation` can invite. */
 export const MAX_INVITEES = 20;
@@ -61,20 +87,23 @@ const requireConversation = (
     : reject(`unknown conversation ${id}`);
 
 /**
- * Move a member to a conversation (null: the town square), leaving wherever
- * they were. Call `settleConversations` afterwards.
+ * Move a member to a conversation or a public room (null: the town square),
+ * leaving wherever they were. Call `settleConversations` afterwards.
  */
 export function moveTo(
   state: GameState,
   member: MemberId,
-  to: ConversationId | null,
+  to: PlaceId | null,
 ): void {
   for (const c of Object.values(state.conversations.byId)) {
     c.members = c.members.filter((m) => m !== member);
   }
   delete state.spectatorLocations[member];
+  delete state.roomOccupants[member];
   if (to === null) return;
-  if (kindOf(state, member) === "spectator") {
+  if (isRoom(to)) {
+    state.roomOccupants[member] = to;
+  } else if (kindOf(state, member) === "spectator") {
     state.spectatorLocations[member] = to;
   } else {
     state.conversations.byId[to].members.push(member);
@@ -103,9 +132,16 @@ function canContinue(state: GameState, c: Conversation): boolean {
  *   at night, every join request and every invite not from a storyteller
  * - conversations that can't continue end, and everyone in them (spectators
  *   included) returns to the town square
+ * - members who left the game leave their public room; at night the rooms
+ *   close and everyone in them returns to the town square
  */
 export function settleConversations(state: GameState): void {
   const talk = state.conversations;
+  for (const member of Object.keys(state.roomOccupants)) {
+    if (isNight(state) || !kindOf(state, member)) {
+      delete state.roomOccupants[member];
+    }
+  }
   for (const c of Object.values(talk.byId)) {
     c.members = c.members.filter((m) => isSpeaker(state, m));
     if (c.createdBy !== null && !isSpeaker(state, c.createdBy)) {
@@ -318,7 +354,21 @@ export const conversationSlice: Slice<ConversationCommand> = {
     },
   },
 
-  // Back to the town square.
+  // Anyone, by day, no invite (the rooms close at night). Spectators and
+  // storytellers go unseen by players.
+  enterRoom: {
+    validate: command("enterRoom", { room: literal(...ROOM_IDS) }),
+    allowed: (state, actor) =>
+      memberOf(state, actor) !== undefined && !isNight(state),
+    apply({ draft, actor, command: { room } }) {
+      const me = actorId(actor);
+      if (locationOf(draft, me) === room) reject("already there");
+      moveTo(draft, me, room);
+      settleConversations(draft);
+    },
+  },
+
+  // Back to the town square, from a private conversation or a public room.
   leaveConversation: {
     validate: command("leaveConversation", {}),
     allowed: (state, actor) => memberOf(state, actor) !== undefined,

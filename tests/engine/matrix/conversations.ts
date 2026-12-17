@@ -31,6 +31,11 @@ export const rows: MatrixRows<ConversationCommand> = {
     { type: "enterConversation", conversation: "c6" },
     ["storyteller", "spectator"],
   ],
+  // anyone in the game, by day
+  enterRoom: [
+    { type: "enterRoom", room: "tower" },
+    ["storyteller", "ownSeatPlayer", "otherPlayer", "spectator"],
+  ],
   leaveConversation: [
     { type: "leaveConversation" },
     ["storyteller", "ownSeatPlayer", "otherPlayer", "spectator"],

@@ -31,8 +31,15 @@
  *
  * Pure, like the rest of the engine.
  */
+import { isRoom } from "./slices/conversations.ts";
 import { locationOf } from "./state.ts";
-import type { GameState, MemberId, VoiceListener, VoiceView } from "./types.ts";
+import type {
+  GameState,
+  MemberId,
+  PlaceId,
+  VoiceListener,
+  VoiceView,
+} from "./types.ts";
 
 /** Not a valid member id (engine/core.ts ID_PATTERN), so never one. */
 export const LISTENER_PREFIX = "listener:";
@@ -98,12 +105,32 @@ export function voiceIdentity(
 }
 
 /**
+ * Where everyone but storytellers sees `member` (null: the town square): a
+ * storyteller in a public room is, to them, in the town square.
+ */
+export function seenAt(state: GameState, member: MemberId): PlaceId | null {
+  const at = locationOf(state, member);
+  return isRoom(at) && state.members[member]?.kind === "storyteller"
+    ? null
+    : at;
+}
+
+/**
  * What `viewer`'s voice client needs: its identity (null for a spectator
  * who must ask for one), whether it may speak, who may hear it and whom it
- * should hear. Everyone in the same place (the town square, or the same
- * private conversation) hears every storyteller and player there, and is
- * heard by the listener ids there; spectators are heard by nobody. Null for
- * a viewer who isn't a member.
+ * should hear. Spectators are heard by nobody. Otherwise everyone in the
+ * same place (the town square, a private conversation or a public room)
+ * hears every storyteller and player there, and is heard by the listener
+ * ids there. Null for a viewer who isn't a member.
+ *
+ * Public rooms (#125) hide the spectators and storytellers in them from
+ * players, so the lists must not give them away either:
+ * - A storyteller in a room hears its players but isn't heard there: they
+ *   are heard in the town square, where everyone else still sees them. So
+ *   the square's lists are the same whether they are in the square or in
+ *   any room.
+ * - Players in a room allow every storyteller, wherever they are, so their
+ *   allow list never says whether one is listening.
  *
  * A player's lists name only people their view already lists, plus the
  * listener ids in the same place.
@@ -115,23 +142,30 @@ export function voiceFor(
   if (viewer === null || !Object.hasOwn(state.members, viewer)) return null;
   const me = state.members[viewer];
   const here = locationOf(state, viewer);
-  const speakers = Object.values(state.members)
-    .filter(
-      (m) =>
-        m.id !== viewer &&
-        m.kind !== "spectator" &&
-        locationOf(state, m.id) === here,
-    )
-    .map((m) => m.id);
+  // a storyteller listening in on a public room
+  const lurking = me.kind === "storyteller" && isRoom(here);
+  const others = Object.values(state.members).filter(
+    (m) => m.id !== viewer && m.kind !== "spectator",
+  );
+  const ids = (list: { id: MemberId }[]) => list.map((m) => m.id);
+  const hearing = ids(
+    others.filter((m) =>
+      lurking ? locationOf(state, m.id) === here : seenAt(state, m.id) === here,
+    ),
+  ).sort();
+
   const canPublish = me.kind !== "spectator";
   const identity = voiceIdentity(state, viewer);
-  const listeners = state.voiceListeners
-    .filter((e) => e.at === here && e.id !== identity)
-    .map((e) => e.id);
-  return {
-    identity,
-    canPublish,
-    hearers: canPublish ? [...speakers, ...listeners].sort() : [],
-    hearing: [...speakers].sort(),
-  };
+  if (!canPublish) return { identity, canPublish, hearers: [], hearing };
+  // where the others hear the viewer
+  const heardAt = lurking ? null : here;
+  const hearers = new Set([
+    ...ids(others.filter((m) => seenAt(state, m.id) === heardAt)),
+    ...state.voiceListeners.filter((e) => e.at === heardAt).map((e) => e.id),
+    ...(isRoom(heardAt)
+      ? ids(others.filter((m) => m.kind === "storyteller"))
+      : []),
+  ]);
+  if (identity) hearers.delete(identity);
+  return { identity, canPublish, hearers: [...hearers].sort(), hearing };
 }

@@ -25,6 +25,18 @@ export type MemberId = string;
 export type RoleId = string;
 export type RequestId = string;
 export type ConversationId = string;
+/**
+ * A public room (engine/slices/conversations.ts, PUBLIC_ROOMS): a fixed
+ * place anyone may walk into by day, no invite needed.
+ */
+export type RoomId =
+  | "potion-shop"
+  | "tower"
+  | "cathedral"
+  | "campfire"
+  | "riverside";
+/** Somewhere other than the town square: a private conversation or a public room. */
+export type PlaceId = ConversationId | RoomId;
 
 export type MemberKind = "storyteller" | "player" | "spectator";
 
@@ -349,6 +361,12 @@ export interface GameState {
   /** Spectators in a private conversation (absent: the town square). Storytellers only. */
   spectatorLocations: Record<MemberId, ConversationId>;
   /**
+   * Who is in which public room (absent: the town square or a private
+   * conversation), whatever their kind. Players see only players here
+   * (view.ts): spectators and storytellers in a room are hidden from them.
+   */
+  roomOccupants: Record<MemberId, RoomId>;
+  /**
    * Spectators' opaque identities in the voice room (engine/voice.ts), and
    * retired ones. Never sent to anyone: views hold only the voice lists
    * derived from it.
@@ -365,7 +383,7 @@ export interface GameState {
 export interface VoiceListener {
   id: string;
   member: MemberId | null;
-  at: ConversationId | null;
+  at: PlaceId | null;
 }
 
 /**
@@ -399,6 +417,11 @@ export interface GameView {
   requests: Request[];
   conversations: Conversations;
   spectatorLocations: Record<MemberId, ConversationId>;
+  /**
+   * Who is in which public room: everyone for a storyteller; for anyone
+   * else the players there, and the viewer themselves.
+   */
+  roomOccupants: Record<MemberId, RoomId>;
   /** Null for a viewer who isn't a member. */
   voice: VoiceView | null;
   /** Only the chat threads this viewer may read (see chatFor in view.ts). */
@@ -460,7 +483,7 @@ export type Effect =
   // It holds spectators' locations, so hosts never forward it to clients
   | {
       type: "conversationsChanged";
-      locations: Record<MemberId, ConversationId | null>;
+      locations: Record<MemberId, PlaceId | null>;
     }
   // a chat message was sent, for the server's history ("track everything,
   // don't surface"). It may name spectators and private threads, so hosts

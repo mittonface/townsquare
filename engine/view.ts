@@ -15,6 +15,7 @@ import type {
   MemberKind,
   Notebook,
   Request,
+  RoomId,
   ToldInfo,
 } from "./types.ts";
 
@@ -49,6 +50,7 @@ export function view(state: GameState, viewer: MemberId | null): GameView {
     requests: requestsFor(state, viewer, isST),
     conversations: conversationsFor(state, viewer, isST),
     spectatorLocations: spectatorLocationsFor(state, viewer, isST),
+    roomOccupants: roomOccupantsFor(state, viewer, isST),
     // who may hear the viewer and whom they hear; spectators only as opaque
     // listener ids
     voice: voiceFor(state, viewer),
@@ -94,6 +96,25 @@ function spectatorLocationsFor(
     return { [viewer]: state.spectatorLocations[viewer] };
   }
   return {};
+}
+
+/**
+ * Who is in which public room: storytellers see everyone; anyone else sees
+ * the players there and themselves, never a spectator or a storyteller
+ * (to them, a storyteller in a room is in the town square).
+ */
+function roomOccupantsFor(
+  state: GameState,
+  viewer: MemberId | null,
+  isST: boolean,
+): Record<MemberId, RoomId> {
+  const out: Record<MemberId, RoomId> = {};
+  for (const [member, room] of Object.entries(state.roomOccupants)) {
+    if (isST || member === viewer || state.members[member]?.kind === "player") {
+      out[member] = room;
+    }
+  }
+  return out;
 }
 
 function ballotsFor(

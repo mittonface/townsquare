@@ -25,6 +25,8 @@ export function normalizeState(saved: GameState): GameState {
     joinRequests: Array.isArray(talk.joinRequests) ? talk.joinRequests : [],
   };
   if (!isObject(state.spectatorLocations)) state.spectatorLocations = {};
+  // public rooms (#125): nobody is in one yet
+  if (!isObject(state.roomOccupants)) state.roomOccupants = {};
   // voice (#38): nobody has a listener id yet (or the old format: start over)
   if (!Array.isArray(state.voiceListeners)) state.voiceListeners = [];
   delete state.nextListener;

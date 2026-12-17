@@ -1,9 +1,9 @@
 import type {
   Actor,
-  ConversationId,
   GameState,
   Member,
   MemberId,
+  PlaceId,
   Seat,
   SeatId,
 } from "./types.ts";
@@ -48,6 +48,7 @@ export function createGame(editionId = "tb"): GameState {
     requests: [],
     conversations: { byId: {}, invites: [], joinRequests: [] },
     spectatorLocations: {},
+    roomOccupants: {},
     voiceListeners: [],
     chat: {},
   };
@@ -113,11 +114,14 @@ export function seatDisplayName(state: GameState, seat: SeatId): string {
   return (s.occupant && state.members[s.occupant]?.name) || s.label || "";
 }
 
-/** The private conversation a member is in; null for the town square. */
-export function locationOf(
-  state: GameState,
-  member: MemberId,
-): ConversationId | null {
+/**
+ * Where a member is: a public room, a private conversation, or null for the
+ * town square.
+ */
+export function locationOf(state: GameState, member: MemberId): PlaceId | null {
+  if (Object.hasOwn(state.roomOccupants, member)) {
+    return state.roomOccupants[member];
+  }
   if (Object.hasOwn(state.spectatorLocations, member)) {
     return state.spectatorLocations[member];
   }
@@ -127,10 +131,8 @@ export function locationOf(
   return found?.id ?? null;
 }
 
-/** Where every member is: a conversation id, or null for the town square. */
-export const locations = (
-  state: GameState,
-): Record<MemberId, ConversationId | null> =>
+/** Where every member is: a place id, or null for the town square. */
+export const locations = (state: GameState): Record<MemberId, PlaceId | null> =>
   Object.fromEntries(
     Object.keys(state.members).map((id) => [id, locationOf(state, id)]),
   );
