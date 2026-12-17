@@ -1,6 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { apply } from "../../engine/index.ts";
+import { apply, seatDisplayName, view } from "../../engine/index.ts";
 import { as, seatedGame } from "./fixtures.ts";
+
+describe("ids that are Object.prototype names (#162)", () => {
+  const NAMES = ["constructor", "toString", "__proto__", "hasOwnProperty"];
+
+  it("view() treats them as unknown viewers: a spectator's view, no member", () => {
+    const s = seatedGame();
+    const outsider = view(s, "nobody");
+    for (const id of NAMES) {
+      const v = view(s, id);
+      expect(v.me, id).toBeNull();
+      expect(v, id).toEqual(outsider);
+    }
+  });
+
+  it("seatDisplayName() is empty for them", () => {
+    for (const id of NAMES) expect(seatDisplayName(seatedGame(), id)).toBe("");
+  });
+});
 
 describe("apply", () => {
   it("never mutates the input state and bumps the version", () => {

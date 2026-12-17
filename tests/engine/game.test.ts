@@ -113,6 +113,39 @@ describe("exportGame and importGame", () => {
     expect(after.requests).toEqual(s.requests);
   });
 
+  it("forgets notebook guesses about seats that are gone or now someone else's (#162)", () => {
+    let s = seatedGame(); // p1..p3 in s1..s3, s4 empty
+    const guesses = { s1: "imp", s2: "washerwoman", s3: "chef", s4: "monk" };
+    s = must(s, as("p1"), {
+      type: "saveNotebook",
+      notebook: {
+        roles: guesses,
+        reminders: { s2: [{ roleId: "imp", text: "?" }] },
+        notes: "mine",
+        alignments: { s2: 2, s3: 1 },
+      },
+    });
+    const exported = exportGame(seatedGame());
+    // the imported s2 is p3's, s3 is empty, s4 isn't there at all
+    exported.seats = exported.seats
+      .filter((seat) => seat.id !== "s4")
+      .map((seat) =>
+        seat.id === "s2"
+          ? { ...seat, occupant: "p3" }
+          : seat.id === "s3"
+            ? { ...seat, occupant: null }
+            : seat,
+      );
+    const after = must(s, st, importGame(exported));
+    expect(after.notebooks.p1).toEqual({
+      roles: { s1: "imp" },
+      reminders: {},
+      notes: "mine",
+      alignments: {},
+    });
+    expect(checkInvariants(after)).toEqual([]);
+  });
+
   it("seats only this game's players; anyone else's seat is imported empty", () => {
     const exported = exportGame(playedGame());
     exported.seats[0].occupant = "stranger"; // not a member here
