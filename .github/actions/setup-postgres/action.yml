@@ -8,12 +8,13 @@ runs:
     # The downloaded .deb files are cached (the PGDG repository setup and the
     # downloads take most of the time). On a hit they are installed with dpkg
     # and no apt repository is needed; if that fails, apt does it as before.
+    # Bump the -v1 in the key to pick up newer packages.
     - name: Cache PostgreSQL 17 packages
       id: debs
       uses: actions/cache@v6
       with:
         path: ~/pgdebs
-        key: postgres17-debs-${{ runner.os }}-${{ env.ImageVersion }}-v1
+        key: postgres17-debs-${{ runner.os }}-v1
     - name: Install and start PostgreSQL 17
       shell: bash
       env:
