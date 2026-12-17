@@ -26,6 +26,7 @@ export const rows: MatrixRows<MembershipCommand> = {
     { type: "assignListener", member: "spec", listener: "listener:abcdefgh" },
     ["system"],
   ],
+  pruneListeners: [{ type: "pruneListeners" }, ["system"]],
   setConnected: [
     { type: "setConnected", member: "p1", connected: false },
     ["system"],

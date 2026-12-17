@@ -5,7 +5,8 @@
  * The server's view tells us, in `view.voice` (engine/voice.ts):
  * - `hearers`: who may hear us. We pass exactly them to
  *   `setTrackSubscriptionPermissions(false, …)` after connecting and before
- *   publishing, and again after every view, so LiveKit refuses anyone else.
+ *   publishing, and again whenever a view changes the lists (`voiceKey`),
+ *   so LiveKit refuses anyone else.
  * - `hearing`: whom we should hear. We connect with `autoSubscribe: false`
  *   and subscribe to those speakers' microphones only, unsubscribing the
  *   moment someone leaves the list.
@@ -240,6 +241,25 @@ export function trackPermissions(
   }));
 }
 
+/**
+ * What in `view.voice` the voice client acts on. Every view brings a new
+ * voice object (a chat message, a vote…); only a change here is worth a
+ * LiveKit signalling message (#168).
+ */
+export const voiceKey = (voice: VoiceView): string =>
+  JSON.stringify([
+    voice.identity,
+    voice.canPublish,
+    voice.canPublishVideo,
+    voice.hearers,
+    voice.viewers,
+    voice.hearing,
+    voice.seeing,
+  ]);
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
 /** Is this remote publication a camera? (No other video is taken.) */
 const isCamera = (p: PublicationLike) =>
   p.kind === "video" && p.source === "camera";
@@ -268,6 +288,8 @@ export class VoiceClient {
   readonly #deps: VoiceDeps;
   /** The latest view.voice. */
   #voice: VoiceView | null = null;
+  /** voiceKey of the lists last applied to the room (#168). */
+  #appliedKey: string | null = null;
   /** What the current room connection was made for. */
   #joinedAs: VoiceView | null = null;
   /** The identity we last connected as (kept while rejoining). */
@@ -284,6 +306,8 @@ export class VoiceClient {
   #generation = 0;
   #rejoins = 0;
   #retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A pending camera retry (#retryCameraLater). */
+  #cameraTimer: ReturnType<typeof setTimeout> | null = null;
   /** Publish a microphone when (re)joining: they have opted to speak. */
   #useMic = false;
   /** They muted themselves (kept across rejoins). */
@@ -316,6 +340,15 @@ export class VoiceClient {
   update(voice: VoiceView | null): void {
     const previous = this.#voice;
     this.#voice = voice;
+    // most views change nothing voice cares about: no LiveKit message
+    if (
+      voice &&
+      previous &&
+      this.#appliedKey !== null &&
+      voiceKey(voice) === this.#appliedKey
+    ) {
+      return;
+    }
     if (!this.#wanted) return;
     if (!voice) {
       // not a member any more: nothing to say or hear
@@ -429,6 +462,12 @@ export class VoiceClient {
       this.#set({ muted: true });
       return;
     }
+    if (this.#state.value.status === "reconnecting" && this.#mic) {
+      // nobody may hear us until the allow list is sent again: Reconnected
+      // unmutes
+      this.#set({ muted: false, error: null });
+      return;
+    }
     if (!this.#mic) {
       const generation = this.#generation;
       const ok = await this.#publishMicrophone(room);
@@ -470,8 +509,12 @@ export class VoiceClient {
 
   // ---------------------------------------------------------- internals
 
+  /** Patch the state; a patch that changes nothing keeps the same object. */
   #set(patch: Partial<VoiceState>) {
-    this.#state.value = { ...this.#state.value, ...patch };
+    const current = this.#state.value;
+    const keys = Object.keys(patch) as (keyof VoiceState)[];
+    if (keys.every((key) => Object.is(current[key], patch[key]))) return;
+    this.#state.value = { ...current, ...patch };
   }
 
   async #join(): Promise<void> {
@@ -675,10 +718,17 @@ export class VoiceClient {
   #retryCameraLater(generation: number) {
     if (this.#cameraRetries >= MAX_CAMERA_RETRIES) return;
     this.#cameraRetries++;
-    setTimeout(() => {
+    this.#clearCameraRetry();
+    this.#cameraTimer = setTimeout(() => {
+      this.#cameraTimer = null;
       if (generation !== this.#generation) return;
       void this.#syncCamera();
     }, CAMERA_RETRY_MS);
+  }
+
+  #clearCameraRetry() {
+    if (this.#cameraTimer !== null) clearTimeout(this.#cameraTimer);
+    this.#cameraTimer = null;
   }
 
   /** Unpublish and stop our camera. */
@@ -722,6 +772,7 @@ export class VoiceClient {
     const room = this.#room;
     const voice = this.#voice;
     if (!room || !voice) return;
+    this.#appliedKey = voiceKey(voice);
     room.localParticipant.setTrackSubscriptionPermissions(
       false,
       trackPermissions(voice, {
@@ -871,11 +922,11 @@ export class VoiceClient {
         // LiveKit reports speakers in the whole room: show only those we
         // may hear (and ourselves)
         const me = this.#joinedAs?.identity;
-        this.#set({
-          speaking: speakers
-            .map((s) => s.identity)
-            .filter((id) => id === me || this.#mayHear(id)),
-        });
+        const speaking = speakers
+          .map((s) => s.identity)
+          .filter((id) => id === me || this.#mayHear(id));
+        if (sameList(speaking, this.#state.value.speaking)) return;
+        this.#set({ speaking });
       },
     );
     // the server took the camera away (its grant): LiveKit unpublished it
@@ -913,7 +964,8 @@ export class VoiceClient {
       this.#applyLists();
       if (!this.#wantMuted) void this.#mic?.unmute();
       void this.#camera?.unmute();
-      this.#set({ status: "on" });
+      // deafening or unmuting while reconnecting only noted the wish
+      this.#set({ status: "on", muted: !this.#mic || this.#wantMuted });
     });
     room.on(EVENTS.Disconnected, (reason?: number) => {
       if (!live()) return;
@@ -978,6 +1030,8 @@ export class VoiceClient {
     const room = this.#room;
     this.#room = null;
     this.#joinedAs = null;
+    this.#appliedKey = null;
+    this.#clearCameraRetry();
     this.#mic?.stop();
     this.#mic = null;
     this.#micSid = null;

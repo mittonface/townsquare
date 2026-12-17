@@ -11,6 +11,7 @@ const { createPool } = require("./db");
 const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
+const { createScheduler } = require("./scheduler");
 const { createVoice, isCamera } = require("./voice");
 
 /** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
@@ -40,6 +41,7 @@ const DEFAULTS = {
   sessionTtl: 10 * 60 * 1000,
   storytellerGrace: 5 * 60 * 1000,
   sweepInterval: 60 * 60 * 1000,
+  sweepInitialDelay: 60 * 1000,
   sessionSweepInterval: 30 * 1000,
   startupGrace: 2 * 60 * 1000,
   endedSessionMemory: 7 * 24 * 60 * 60 * 1000,
@@ -62,6 +64,15 @@ const CLOSE_CODES = {
 };
 
 function noop() {}
+
+/** Resolve once `promise` settles or `ms` have passed, whichever is first. */
+function settled(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise.then(noop, noop),
+    new Promise((resolve) => (timer = setTimeout(resolve, ms))),
+  ]).finally(() => clearTimeout(timer));
+}
 
 /** Constant-time check of an "Authorization: Bearer <token>" header. */
 function isAuthorized(header, token) {
@@ -103,7 +114,11 @@ function isAuthorized(header, token) {
  * @param {number} [options.storytellerGrace=300000] ms with no storyteller
  *   connected before anyone in the session may claim the role
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
- *   **tests only**: the storyteller grace timer's clock
+ *   **tests only**: the clock of the hub's timers (vote clock, storyteller
+ *   grace, voice exits). Background jobs use real timers
+ * @param {number} [options.sweepInitialDelay=60000] ms after start before
+ *   the first hourly sweep (#156), so it runs even if deploys come more
+ *   often than hourly
  * @param {string} [options.databaseUrl] Postgres connection string: migrate
  *   the database on start and keep sessions in it
  * @param {{burst: number, perSecond: number}} [options.chatRateLimit]
@@ -153,6 +168,7 @@ async function createServer(options = {}) {
     sessionTtl,
     storytellerGrace,
     sweepInterval,
+    sweepInitialDelay,
     sessionSweepInterval,
     startupGrace,
     endedSessionMemory,
@@ -193,6 +209,17 @@ async function createServer(options = {}) {
   register.setDefaultLabels({ app: "clocktower-online" });
 
   let shuttingDown = false;
+  /**
+   * Account deletions in progress: close() waits for them before closing
+   * the pool (#155), as it does for background jobs (jobs.idle()).
+   */
+  const pending = new Set();
+  function track(promise) {
+    pending.add(promise);
+    const done = () => pending.delete(promise);
+    promise.then(done, done);
+    return promise;
+  }
   const server = tls ? https.createServer(tls) : http.createServer();
   const isAllowedOrigin = createOriginCheck(allowedOrigins);
   const avatarStorage =
@@ -314,6 +341,25 @@ async function createServer(options = {}) {
       help: "Engine commands rejected",
       registers: [register],
     }),
+    internal_errors: new client.Counter({
+      name: "internal_errors",
+      help: "Bugs caught instead of crashing the server, by where (#154)",
+      labelNames: ["where"],
+      registers: [register],
+    }),
+    background_job_duration_seconds: new client.Histogram({
+      name: "background_job_duration_seconds",
+      help: "How long each run of a background job took (#156)",
+      labelNames: ["job"],
+      buckets: [0.001, 0.01, 0.1, 0.5, 1, 5, 30],
+      registers: [register],
+    }),
+    background_job_failures: new client.Counter({
+      name: "background_job_failures",
+      help: "Background job runs that failed (#156)",
+      labelNames: ["job"],
+      registers: [register],
+    }),
   };
 
   const hubVoice = options.voice
@@ -344,6 +390,7 @@ async function createServer(options = {}) {
       outgoing: () => metrics.messages_outgoing.inc(),
       applied: () => metrics.commands_applied.inc(),
       rejected: () => metrics.commands_rejected.inc(),
+      failed: (where) => metrics.internal_errors.inc({ where }),
     },
   });
 
@@ -366,8 +413,10 @@ async function createServer(options = {}) {
         pool,
         {
           onDeleted: (deleted) =>
-            removeDeletedAccount(deleted).catch((error) =>
-              logger.error("removing a deleted account failed", { error }),
+            track(
+              removeDeletedAccount(deleted).catch((error) =>
+                logger.error("removing a deleted account failed", { error }),
+              ),
             ),
           onRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
         },
@@ -422,37 +471,22 @@ async function createServer(options = {}) {
     watch(ws, fields, (text) => hub.message(ws, text));
   });
 
-  /**
-   * Close the sockets whose auth session has ended without the server being
-   * told: expired while open, or deleted by another process whose NOTIFY
-   * was lost. One query for every open auth session, on the heartbeat.
-   * Only for the real cookie authentication (tests' stand-in keys aren't in
-   * the database).
-   */
-  let checkingSessions = false;
-  async function checkAuthSessions() {
-    const keys = hub.authSessionKeys();
-    if (keys.length === 0) return;
-    const live = await accounts.liveSessionKeys(keys);
-    const ended = keys.filter((key) => !live.has(key));
-    if (ended.length) hub.revokeSessions(ended, "Signed out");
-  }
-  function checkSessions() {
-    if (!accounts.available || options.authenticate || checkingSessions) {
-      return;
-    }
-    checkingSessions = true;
-    checkAuthSessions()
-      .catch((error) =>
-        logger.error("checking auth sessions failed", { error }),
-      )
-      .finally(() => (checkingSessions = false));
-  }
+  // ------------------------------------------- background jobs (#156)
+  //
+  // One scheduler (server/scheduler.js): no job overlaps itself, failures
+  // are logged and the job keeps its schedule, durations go to
+  // background_job_duration_seconds, and close() waits for runs in
+  // progress before closing the database.
+  const jobs = createScheduler({
+    logger,
+    observe: (job, ms, ok) => {
+      metrics.background_job_duration_seconds.observe({ job }, ms / 1000);
+      if (!ok) metrics.background_job_failures.inc({ job });
+    },
+  });
 
-  // start ping interval timer
-  const interval = setInterval(function ping() {
-    checkSessions();
-    // ping each client
+  // ping every client; one that didn't answer the last ping is gone
+  jobs.every("heartbeat", pingInterval, () => {
     wss.clients.forEach(function each(ws) {
       if (ws.isAlive === false) {
         metrics.connection_terminated_timeout.inc();
@@ -462,30 +496,65 @@ async function createServer(options = {}) {
       ws.isAlive = false;
       ws.ping(noop);
     });
-  }, pingInterval);
+  });
+
+  /**
+   * Close the sockets whose auth session has ended without the server being
+   * told: expired while open, or deleted by another process whose NOTIFY
+   * was lost. One query for every open auth session, as often as the
+   * heartbeat. Only for the real cookie authentication (tests' stand-in
+   * keys aren't in the database).
+   */
+  if (accounts.available && !options.authenticate) {
+    jobs.every("auth sessions", pingInterval, async () => {
+      const keys = hub.authSessionKeys();
+      if (keys.length === 0) return;
+      const live = await accounts.liveSessionKeys(keys);
+      const ended = keys.filter((key) => !live.has(key));
+      if (ended.length) hub.revokeSessions(ended, "Signed out");
+    });
+  }
 
   // expired auth sessions, stale login throttling, and the names of
-  // sessions that closed long enough ago to be used again
-  const sweep = setInterval(() => {
-    accounts.sweep().catch((error) => {
-      logger.error("sweeping accounts failed", { error });
-    });
-    store.forgetEnded?.(now() - endedSessionMemory).then(
-      (forgotten) => {
-        if (forgotten) logger.info("ended sessions forgotten", { forgotten });
-      },
-      (error) => logger.error("forgetting ended sessions failed", { error }),
-    );
-  }, sweepInterval);
-  sweep.unref();
+  // sessions that closed long enough ago to be used again. Also shortly
+  // after start: with deploys more often than hourly it would never run
+  jobs.every(
+    "hourly sweep",
+    sweepInterval,
+    () =>
+      Promise.all([
+        accounts.sweep().catch((error) => {
+          logger.error("sweeping accounts failed", { error });
+        }),
+        store.forgetEnded?.(now() - endedSessionMemory).then(
+          (forgotten) => {
+            if (forgotten) {
+              logger.info("ended sessions forgotten", { forgotten });
+            }
+          },
+          (error) =>
+            logger.error("forgetting ended sessions failed", { error }),
+        ),
+      ]),
+    { initialDelay: Math.min(sweepInitialDelay, sweepInterval) },
+  );
 
   // close sessions nobody has been connected to for sessionTtl (#145)
   const sweepSessions = () =>
     hub.sweepSessions().catch((error) => {
       logger.error("sweeping sessions failed", { error });
     });
-  const sessionSweep = setInterval(sweepSessions, sessionSweepInterval);
-  sessionSweep.unref();
+  jobs.every("session sweep", sessionSweepInterval, sweepSessions);
+
+  // the backstop for missed webhooks: every voiceSweepMs, check every voice
+  // room's participants against the games
+  if (hubVoice) {
+    jobs.every("voice sweep", options.voiceSweepMs ?? 20 * 1000, () =>
+      hub.sweepVoice().catch((error) => {
+        logger.warn("voice sweep failed", { error });
+      }),
+    );
+  }
 
   /**
    * LiveKit's webhook (POST, signed with our API key and secret): a
@@ -545,20 +614,6 @@ async function createServer(options = {}) {
       );
     });
   }
-
-  // the backstop for missed webhooks: every voiceSweepMs, check every voice
-  // room's participants against the games
-  const voiceSweep = hubVoice
-    ? setInterval(
-        () => {
-          hub.sweepVoice().catch((error) => {
-            logger.warn("voice sweep failed", { error });
-          });
-        },
-        options.voiceSweepMs ?? 20 * 1000,
-      )
-    : null;
-  voiceSweep?.unref();
 
   // HTTP endpoints: the accounts API, /healthz, and /metrics when a token
   // is configured
@@ -670,26 +725,23 @@ async function createServer(options = {}) {
   function close() {
     if (closing) return closing;
     shuttingDown = true;
-    clearInterval(interval);
-    clearInterval(sweep);
-    clearInterval(sessionSweep);
-    clearInterval(voiceSweep);
+    jobs.close();
+    // no more changes; each session with anyone connected gets one last
+    // write, everyone disconnected (#155)
     hub.close();
     accountEvents?.close();
-    // every socket's "close" handler (hub.disconnect) has run once these
-    // resolve: they are added after it
-    const socketsClosed = [...wss.clients].map(
-      (ws) => new Promise((resolve) => ws.once("close", resolve)),
-    );
-    closing = new Promise((resolve) => {
+    closing = (async () => {
+      // that last write lands before the clients are told to reconnect
+      // (1001), so the task they reconnect to loads it, and nothing from
+      // here overwrites what they do there. Bounded: a store that doesn't
+      // answer mustn't keep the sockets open
+      await settled(hub.flush(), shutdownTimeout);
+      // every socket's "close" handler (hub.disconnect) has run once these
+      // resolve: they are added after it
+      const socketsClosed = [...wss.clients].map(
+        (ws) => new Promise((resolve) => ws.once("close", resolve)),
+      );
       const httpClosed = new Promise((resolve) => server.close(resolve));
-      // once every socket is gone, finish the pending writes (members marked
-      // disconnected, expiry times) before closing the database
-      Promise.all([httpClosed, ...socketsClosed])
-        .then(() => hub.flush())
-        .then(() => pool?.end())
-        .catch((error) => logger.error("closing the store failed", { error }))
-        .then(() => resolve());
       for (const ws of wss.clients) ws.close(1001, "Server shutting down");
       const force = setTimeout(() => {
         for (const ws of wss.clients) ws.terminate();
@@ -697,7 +749,16 @@ async function createServer(options = {}) {
       }, shutdownTimeout);
       force.unref();
       wss.close();
-    });
+      await Promise.all([httpClosed, ...socketsClosed]);
+      // then whatever else is still using the database: writes, sessions
+      // being closed, a sweep, account checks
+      try {
+        await Promise.all([hub.flush(), jobs.idle(), ...pending]);
+        await pool?.end();
+      } catch (error) {
+        logger.error("closing the store failed", { error });
+      }
+    })();
     return closing;
   }
 

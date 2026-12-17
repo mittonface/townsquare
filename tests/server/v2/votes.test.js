@@ -44,6 +44,9 @@ describe("secret votes", () => {
 
 describe("the server-side vote clock", () => {
   it("locks every seat and finishes the vote with nobody sending ticks", async () => {
+    await srv.stop();
+    const timers = manualTimers();
+    srv = await startV2Server({ timers });
     const { st, a, b, seats } = await seatedGame(srv, "clock");
     await st.must({ type: "nominate", nominator: seats[0], nominee: seats[1] });
     await st.must({ type: "setVotingSpeed", ms: 500 });
@@ -52,9 +55,10 @@ describe("the server-side vote clock", () => {
     await st.must({ type: "startVote", countdown: false });
 
     // seat 1 is locked at once, then one tick per 500 ms
+    timers.fire(500);
+    timers.fire(500);
     const finished = await b.viewWhere(
       (v) => v.public.nomination?.lockedUpTo === 3,
-      4000,
     );
     expect(finished.public.nomination.inProgress).toBe(false);
     // a locked seat can't change its vote any more
@@ -68,13 +72,66 @@ describe("the server-side vote clock", () => {
   });
 
   it("stops ticking when the storyteller pauses", async () => {
+    // the clock is the server's injected timers (#156): no real waiting
+    await srv.stop();
+    const timers = manualTimers();
+    srv = await startV2Server({ timers });
     const { st, seats } = await seatedGame(srv, "clock");
     await st.must({ type: "nominate", nominator: seats[0], nominee: seats[1] });
     await st.must({ type: "setVotingSpeed", ms: 500 });
     await st.must({ type: "startVote", countdown: false });
+    expect(timers.waiting(500)).toBe(1);
     const paused = await st.must({ type: "pauseVote" });
-    await new Promise((r) => setTimeout(r, 700));
+    expect(timers.waiting(500)).toBe(0);
     expect(st.view.version).toBe(paused.version);
     expect(st.view.public.nomination.lockedUpTo).toBe(1);
   });
+
+  it("ticks on the server's injected clock", async () => {
+    await srv.stop();
+    const timers = manualTimers();
+    srv = await startV2Server({ timers });
+    const { st, b, seats } = await seatedGame(srv, "clock");
+    await st.must({ type: "nominate", nominator: seats[0], nominee: seats[1] });
+    await st.must({ type: "setVotingSpeed", ms: 500 });
+    await st.must({ type: "startVote", countdown: false });
+    expect(st.view.public.nomination.lockedUpTo).toBe(1);
+    expect(timers.waiting(500)).toBe(1);
+    timers.fire(500);
+    await b.viewWhere((v) => v.public.nomination?.lockedUpTo === 2);
+    timers.fire(500);
+    const done = await b.viewWhere(
+      (v) => v.public.nomination?.lockedUpTo === 3,
+    );
+    expect(done.public.nomination.inProgress).toBe(false);
+    expect(timers.waiting(500)).toBe(0);
+  });
 });
+
+/** A timers stand-in whose callbacks the test fires by hand. */
+function manualTimers() {
+  const pending = new Map();
+  let next = 1;
+  return {
+    setTimeout(fn, ms) {
+      const id = next++;
+      pending.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout(id) {
+      pending.delete(id);
+    },
+    /** How many callbacks wait `ms`. */
+    waiting(ms) {
+      return [...pending.values()].filter((t) => t.ms === ms).length;
+    },
+    /** Run (and forget) every pending callback that waits `ms`. */
+    fire(ms) {
+      for (const [id, t] of [...pending]) {
+        if (t.ms !== ms) continue;
+        pending.delete(id);
+        t.fn();
+      }
+    },
+  };
+}
