@@ -91,6 +91,7 @@ run "disabled_creates_nothing" {
       length(aws_security_group.livekit) == 0,
       length(aws_vpc_security_group_ingress_rule.livekit) == 0,
       length(aws_vpc_security_group_ingress_rule.livekit_relay) == 0,
+      length(aws_vpc_security_group_ingress_rule.livekit_relay_self) == 0,
       length(aws_iam_role_policy.livekit_instance) == 0,
       length(aws_iam_role.livekit_instance) == 0,
       length(aws_iam_role.livekit_execution) == 0,
@@ -193,10 +194,10 @@ run "on_runs_livekit" {
   assert {
     condition = alltrue([
       for st in data.aws_iam_policy_document.livekit_instance[0].statement : alltrue([
-        for a in st.actions : startswith(a, "ecs:") || contains(["logs:CreateLogStream", "logs:PutLogEvents"], a)
+        for a in st.actions : startswith(a, "ecs:")
       ])
     ])
-    error_message = "The instance role (reachable from the host-network containers) has only ECS agent actions and log writes: no ECR, no SSM."
+    error_message = "The instance role (reachable from the host-network containers) has only ECS agent actions: no logs, ECR or SSM."
   }
 
   assert {
@@ -213,6 +214,25 @@ run "on_runs_livekit" {
       "arn:aws:ecs:ca-central-1:009960124252:container-instance/townsquare-production/*",
     ])
     error_message = "The ECS agent's actions are scoped to this cluster and its container instances."
+  }
+
+  assert {
+    condition = one([
+      for st in data.aws_iam_policy_document.livekit_execution_secrets[0].statement : st if st.sid == "Logs"
+      ]).actions == toset(["logs:CreateLogStream", "logs:PutLogEvents"]) && one([
+      for st in data.aws_iam_policy_document.livekit_execution_secrets[0].statement : st if st.sid == "Logs"
+    ]).resources == toset(["arn:aws:logs:ca-central-1:009960124252:log-group:/ecs/townsquare-production/livekit:*"])
+    error_message = "The execution role writes the containers' logs (the ECS AMI's awslogs override), on LiveKit's log group only."
+  }
+
+  assert {
+    condition     = alltrue([for st in data.aws_iam_policy_document.livekit_execution_secrets[0].statement : alltrue([for a in st.actions : contains(["secretsmanager:GetSecretValue", "logs:CreateLogStream", "logs:PutLogEvents"], a)])])
+    error_message = "The execution role reads the LiveKit secret and writes its logs, nothing else (no ECR)."
+  }
+
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.livekit_relay_self[0].from_port == 30000 && aws_vpc_security_group_ingress_rule.livekit_relay_self[0].to_port == 30255 && aws_vpc_security_group_ingress_rule.livekit_relay_self[0].ip_protocol == "udp"
+    error_message = "The relay range is also open from LiveKit's own security group (in case the hairpin arrives from the private address)."
   }
 
   assert {

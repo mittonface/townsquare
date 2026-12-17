@@ -162,6 +162,20 @@ resource "aws_vpc_security_group_ingress_rule" "livekit_relay" {
   cidr_ipv4         = "${aws_eip.livekit[0].public_ip}/32"
 }
 
+# Belt and braces: the same ports from this security group itself, in case
+# the hairpinned packets ever arrive with the instance's private address
+# instead. Free, and still admits only LiveKit's own instance.
+resource "aws_vpc_security_group_ingress_rule" "livekit_relay_self" {
+  count = local.livekit_enabled ? 1 : 0
+
+  security_group_id            = aws_security_group.livekit[0].id
+  description                  = "TURN relay ports, from LiveKit itself (private path)"
+  ip_protocol                  = "udp"
+  from_port                    = local.turn_relay_ports.start
+  to_port                      = local.turn_relay_ports.end
+  referenced_security_group_id = aws_security_group.livekit[0].id
+}
+
 # Media goes back to each browser's own address and port (UDP and TCP), and
 # the instance reaches Docker Hub, ECS and Let's Encrypt.
 # trivy:ignore:AVD-AWS-0104
@@ -188,8 +202,8 @@ data "aws_iam_policy_document" "ec2_assume" {
 
 # The instance. Containers on the host network can reach the instance
 # metadata service (IMDSv2 is required, but a hop limit can't stop them), and
-# so this role: it gets only what the ECS agent and Docker's awslogs driver
-# need, on this cluster and this log group. No ECR (both images come from
+# so this role: it gets only what the ECS agent needs, on this cluster. No
+# logs (the execution role writes them, below), no ECR (both images come from
 # Docker Hub), no SSM (no shell: see infra/README.md for the system log), no
 # ec2:DescribeTags or ecs:CreateCluster (unused: the cluster is named in
 # ecs.config, and instance tags aren't propagated).
@@ -233,14 +247,6 @@ data "aws_iam_policy_document" "livekit_instance" {
     actions   = ["ecs:DiscoverPollEndpoint"]
     resources = ["*"]
   }
-
-  # on the EC2 launch type, Docker's awslogs driver writes with the
-  # instance's credentials, not the execution role's
-  statement {
-    sid       = "Logs"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.livekit[0].arn}:*"]
-  }
 }
 
 resource "aws_iam_role_policy" "livekit_instance" {
@@ -258,9 +264,11 @@ resource "aws_iam_instance_profile" "livekit" {
   role = aws_iam_role.livekit_instance[0].name
 }
 
-# ECS starting the task: the ECS agent fetches the secret with this role
-# (its credentials come through the agent, not the instance role). Only the
-# LiveKit secret: no ECR, and logs go through the instance role.
+# ECS starting the task, with credentials the ECS agent gets for it (not the
+# instance role's): the LiveKit secret, and the containers' logs. The ECS
+# AMI's agent hands the awslogs driver this role's credentials
+# (ECS_ENABLE_AWSLOGS_EXECUTIONROLE_OVERRIDE, on by default). No ECR: both
+# images come from Docker Hub.
 resource "aws_iam_role" "livekit_execution" {
   count = local.livekit_enabled ? 1 : 0
 
@@ -273,15 +281,23 @@ data "aws_iam_policy_document" "livekit_execution_secrets" {
   count = local.livekit_enabled ? 1 : 0
 
   statement {
+    sid       = "Secret"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.livekit[0].arn]
+  }
+
+  # the log group already exists (Terraform's), so no CreateLogGroup
+  statement {
+    sid       = "Logs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:${aws_cloudwatch_log_group.livekit[0].name}:*"]
   }
 }
 
 resource "aws_iam_role_policy" "livekit_execution_secrets" {
   count = local.livekit_enabled ? 1 : 0
 
-  name   = "read-livekit-secret"
+  name   = "livekit-secret-and-logs"
   role   = aws_iam_role.livekit_execution[0].id
   policy = data.aws_iam_policy_document.livekit_execution_secrets[0].json
 }

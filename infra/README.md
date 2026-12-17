@@ -548,7 +548,9 @@ game server --HTTPS (RoomService API)--> livekit.ottawaplaysbotc.com
   `wss://livekit.ottawaplaysbotc.com` and `Permissions-Policy` allows
   `microphone=(self)`; everything else is unchanged.
 - **Ports.** 443/tcp, 80/tcp (ACME), 7881/tcp, 7882/udp, from anywhere;
-  and the TURN relay ports, 30000–30255/udp, from the Elastic IP only. A
+  and the TURN relay ports, 30000–30255/udp, only from the Elastic IP (and
+  from LiveKit's own security group, in case AWS ever presents the private
+  address instead). A
   browser behind TURN/TLS gets a relay port on the Elastic IP, and LiveKit
   (on the same instance) sends its media there: AWS routes an instance's
   packets to its own public address out through the internet gateway and
@@ -558,9 +560,10 @@ game server --HTTPS (RoomService API)--> livekit.ottawaplaysbotc.com
 - **No shell, a minimal role.** No SSH and no Session Manager. Containers
   on the host network can reach the instance metadata service (IMDSv2 is
   required, but that doesn't stop them), so the instance role has only what
-  the ECS agent needs on this cluster and `logs:PutLogEvents` on LiveKit's
-  log group: no ECR (both images come from Docker Hub), no SSM. The
-  execution role reads only the LiveKit secret.
+  the ECS agent needs on this cluster: no logs, ECR (both images come from
+  Docker Hub) or SSM. The execution role reads the LiveKit secret and writes
+  to LiveKit's log group (the ECS AMI has the awslogs driver use it), and
+  nothing else.
 - **Deploys.** Terraform owns LiveKit's task definition, so the deploy's
   apply rolls it when its config or images change; the Deploy workflow's
   `livekit` job then waits until `https://livekit.ottawaplaysbotc.com/`
@@ -664,13 +667,22 @@ DNS is wrong.
    - block the media ports: on a laptop, a firewall rule that drops outbound
      UDP and TCP 7881 to the Elastic IP (macOS: `pf`; Windows: Defender
      Firewall), or a guest or corporate network that blocks UDP; or
-   - force relay in the client with LiveKit's connect option
+   - force relay in the browser (the surest test: nothing but TURN/TLS is
+     allowed), with LiveKit's connect option
      `rtcConfig: { iceTransportPolicy: "relay" }`. The app doesn't expose
-     it: in Chrome, DevTools → Sources → Overrides, override the deployed
-     bundle and add the option to the `connect(url, token, { autoSubscribe:
-     false })` call (`room.connect` in `src/game/voice/voiceClient.ts`),
-     then reload. (The server only admits its own origin, so a local build
-     can't simply be pointed at production.)
+     it, so in Chrome:
+     1. open the live game, then DevTools → Sources;
+     2. find the deployed bundle (`assets/index-*.js`), right-click →
+        **Override content**, and search it for `autoSubscribe:!1` (the
+        minified `room.connect(url, token, { autoSubscribe: false })` in
+        `src/game/voice/voiceClient.ts`);
+     3. change it to
+        `autoSubscribe:!1,rtcConfig:{iceTransportPolicy:"relay"}`, save,
+        and reload the page with DevTools open;
+     4. join voice. Remove the override afterwards (Sources → Overrides).
+
+     (The server only admits its own origin, so a local build can't simply
+     be pointed at production.)
 
    Then check the media really flows over the relay, in both directions: in
    `chrome://webrtc-internals`, the selected pair's local candidate is
@@ -679,7 +691,7 @@ DNS is wrong.
    rising (you hear the other person) and so do `outbound-rtp`'s (they hear
    you). If the pair connects but `inbound-rtp` stays at zero, LiveKit's
    packets to the relay port are being dropped: check the security group's
-   relay rule names the Elastic IP.
+   two relay rules (from the Elastic IP, and from its own group).
 5. The webhook: the server's logs (CloudWatch, `/ecs/townsquare-production/server`)
    show no `401` for `/livekit/webhook`, and someone who isn't allowed in a
    room is removed at once, not after the 20 s sweep.
