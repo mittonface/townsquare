@@ -650,6 +650,33 @@ describe("Menu: session tab", () => {
   });
 });
 
+describe("App: shortcuts in a live game (#166)", () => {
+  it("[J] and [H] don't offer to leave the game, or host one", async () => {
+    live.state = ref({
+      ...localSession(),
+      mode: "remote",
+      sessionId: "mygame",
+      role: "storyteller",
+      connected: true,
+    });
+    fakeAccountApi({ signedIn: ALICE });
+    const { wrapper } = mountWithGame(App, {
+      state: seatedGame(),
+      mount: {
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    signIn();
+    for (const key of ["j", "h"]) {
+      await wrapper.find("#app").trigger("keyup", { key });
+      await new Promise((r) => setTimeout(r));
+    }
+    expect(dialogs.queue).toEqual([]);
+    expect(live.leave).not.toHaveBeenCalled();
+    expect(live.host).not.toHaveBeenCalled();
+  });
+});
+
 describe("Menu: help tab", () => {
   it("opens the reference, night order and game state modals", async () => {
     const { wrapper, ui } = mountMenu();
