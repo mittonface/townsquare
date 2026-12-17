@@ -55,6 +55,27 @@ const write = (key: string, value: string | null) => {
   }
 };
 
+/** The text chat panel's open/closed choice, kept for this browser session. */
+const CHAT_OPEN_KEY = "chatOpen";
+
+/**
+ * Whether the text chat panel starts open: as the person left it this
+ * session, else open on a wide screen and closed on a phone held upright
+ * (where it is a sheet over the space below the circle).
+ */
+function initialChatOpen(): boolean {
+  try {
+    const saved = sessionStorage.getItem(CHAT_OPEN_KEY);
+    if (saved !== null) return saved === "1";
+  } catch {
+    // no session storage: fall back to the default
+  }
+  const portrait =
+    typeof window !== "undefined" &&
+    !!window.matchMedia?.("(orientation: portrait)").matches;
+  return !portrait;
+}
+
 /** Flip a flag, or set it when `value` is a boolean (the old toggle mutations' contract). */
 const toggler = (flag: { value: boolean }) => (value?: unknown) => {
   flag.value = typeof value === "boolean" ? value : !flag.value;
@@ -83,8 +104,11 @@ export const useUiStore = defineStore("ui", () => {
    * the Chats panel's "Request Private Chat"). Seats and the panel share it.
    */
   const isInviting = ref(false);
-  /** The text chat panel (TextChatPanel.vue, at the right edge) is open. */
-  const isChatOpen = ref(false);
+  /**
+   * The text chat panel (TextChatPanel.vue, at the right edge) is open: by
+   * default on a wide screen; the person's choice is kept for the session.
+   */
+  const isChatOpen = ref(initialChatOpen());
   /** The text chat thread the panel shows (null: the public chat). */
   const chatThread = ref<string | null>(null);
   const isMuted = ref(read(FLAGS.isMuted) !== null);
@@ -154,7 +178,19 @@ export const useUiStore = defineStore("ui", () => {
     toggleNightOrder: toggler(isNightOrder),
     togglePanel: toggler(isPanelOpen),
     toggleInviting: toggler(isInviting),
-    toggleChat: toggler(isChatOpen),
+    /**
+     * Open or close the text chat panel (flip it with no argument), and
+     * remember that choice for the session. Closing it for the person (the
+     * voice sheet taking the space on a phone) sets isChatOpen instead.
+     */
+    toggleChat(value?: unknown) {
+      toggler(isChatOpen)(value);
+      try {
+        sessionStorage.setItem(CHAT_OPEN_KEY, isChatOpen.value ? "1" : "0");
+      } catch {
+        // a blocked storage only forgets the choice
+      }
+    },
     /** Open the text chat panel on a thread (it may have no messages yet). */
     openChat(thread: string) {
       chatThread.value = thread;

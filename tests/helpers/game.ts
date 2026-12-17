@@ -84,6 +84,8 @@ export interface MountWithGameOptions<P> extends TestClientOptions {
       | "isArtUnofficial"
       | "isImageOptIn"
       | "isMockAssignmentsAllowed"
+      | "isChatOpen"
+      | "chatThread"
     >
   >;
   /** Extra mount options (stubs, attachTo, ...). `global.plugins` are added to ours. */

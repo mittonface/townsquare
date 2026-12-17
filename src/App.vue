@@ -8,7 +8,7 @@
       night: view.public.phase.time === 'night',
       static: ui.isStatic,
       'panel-open': ui.isPanelOpen,
-      'chat-open': ui.isChatOpen,
+      'chat-open': ui.isChatOpen && chatAvailable,
     }"
     :style="{ backgroundImage }"
   >
@@ -49,6 +49,7 @@
 import cssUrl from "./utils/cssUrl";
 import { watch } from "vue";
 import {
+  chatAvailable as isChatAvailable,
   invitable,
   isStoryteller,
   myLocation,
@@ -150,6 +151,10 @@ export default {
     };
   },
   computed: {
+    /** The text chat panel shows (and so takes room when open). */
+    chatAvailable() {
+      return isChatAvailable(this.view);
+    },
     /** Someone could be invited to a private voice chat just now. */
     canInvite() {
       return invitable(this.view).length > 0;

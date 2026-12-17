@@ -38,9 +38,11 @@ const chatted = () =>
 
 /** Mount the panel as `me`, open (default) or closed. */
 async function mountPanel(state, me, { open = true, thread = null } = {}) {
-  const mounted = mountWithGame(TextChatPanel, { state, me });
-  mounted.ui.chatThread = thread;
-  mounted.ui.isChatOpen = open;
+  const mounted = mountWithGame(TextChatPanel, {
+    state,
+    me,
+    ui: { isChatOpen: open, chatThread: thread },
+  });
   await flush();
   return mounted;
 }
@@ -72,6 +74,25 @@ describe("TextChatPanel threads", () => {
       "Alice",
       "Cara",
     ]);
+  });
+
+  it("a player's Public, Storyteller and neighbour tabs are always there, at night too, with no messages", async () => {
+    const night = run(seatedGame(), [
+      "st",
+      { type: "setPhase", time: "night" },
+    ]);
+    expect(night.chat).toEqual({});
+    const { wrapper, client } = await mountPanel(night, "p2", {
+      thread: "dm:p2:p3",
+    });
+    expect(tabs(wrapper)).toEqual(["Public", "Storyteller", "Alice", "Cara"]);
+    // and Bob can write to Cara at once
+    await wrapper.find('[data-test="chat-input"]').setValue("still up?");
+    await wrapper.find('[data-test="chat-composer"]').trigger("submit");
+    await flush();
+    expect(client.view.value.chat["dm:p2:p3"].messages[0].text).toBe(
+      "still up?",
+    );
   });
 
   it("a storyteller: every thread, the spectator room and DMs included", async () => {
@@ -109,6 +130,47 @@ describe("TextChatPanel threads", () => {
     const { wrapper } = await mountPanel(chatted(), "p1");
     expect(tabs(wrapper)).not.toContain("Spectators");
     expect(wrapper.text()).not.toContain("hi watchers");
+  });
+
+  it("starts open on a wide screen; a collapse is remembered for the session", async () => {
+    sessionStorage.clear();
+    const first = mountWithGame(TextChatPanel, {
+      state: seatedGame(),
+      me: "p1",
+    });
+    await flush();
+    expect(first.ui.isChatOpen).toBe(true);
+    expect(first.wrapper.find('[data-test="chat-panel"]').exists()).toBe(true);
+    await first.wrapper.find('[data-test="chat-close"]').trigger("click");
+    expect(first.ui.isChatOpen).toBe(false);
+    // a new page load in the same session (a fresh store) keeps it closed
+    const again = mountWithGame(TextChatPanel, {
+      state: seatedGame(),
+      me: "p1",
+    });
+    expect(again.ui.isChatOpen).toBe(false);
+    await again.wrapper.find('[data-test="chat-toggle"]').trigger("click");
+    const third = mountWithGame(TextChatPanel, {
+      state: seatedGame(),
+      me: "p1",
+    });
+    expect(third.ui.isChatOpen).toBe(true);
+    sessionStorage.clear();
+  });
+
+  it("starts closed on a phone held upright", () => {
+    sessionStorage.clear();
+    const original = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: query.includes("portrait") });
+    try {
+      const { ui } = mountWithGame(TextChatPanel, {
+        state: seatedGame(),
+        me: "p1",
+      });
+      expect(ui.isChatOpen).toBe(false);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it("isn't there outside a live game", () => {

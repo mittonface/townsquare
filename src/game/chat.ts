@@ -156,6 +156,13 @@ export type LastRead = Record<string, number>;
 export const lastReadKey = (gameNumber: number, thread: ChatThreadId) =>
   `${gameNumber}/${thread}`;
 
+/**
+ * Whether the chat panel shows: in a live game, with at least two people
+ * who can talk (the voice panel's test too).
+ */
+export const chatAvailable = (view: GameView): boolean =>
+  !!view.me && view.members.filter((m) => m.kind !== "spectator").length >= 2;
+
 /** An empty thread, as the engine would start it on its first message. */
 const emptyThread = (
   id: ChatThreadId,

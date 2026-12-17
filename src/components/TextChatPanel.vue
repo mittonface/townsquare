@@ -66,7 +66,6 @@
         </nav>
 
         <section v-if="current" class="thread" :data-thread="current.id">
-          <p v-if="note" class="note" data-test="chat-note">{{ note }}</p>
           <ol class="messages" ref="messages" data-test="chat-messages">
             <li v-if="!current.messages.length" class="empty">
               No messages yet.
@@ -165,14 +164,16 @@
 
 <script>
 // Text chat in a live game (#112): a "Chat" tab at the right edge (with the
-// unread count) opens a drawer with the viewer's threads (Public, the
-// Storyteller thread, each neighbour, the spectator room; storytellers see
-// every thread) and a composer. The engine decides who reads and writes
+// unread count) opens and closes a drawer with the viewer's threads (Public,
+// the Storyteller thread, each neighbour, the spectator room; storytellers
+// see every thread) and a composer. The drawer is open by default on a wide
+// screen; ui.toggleChat remembers the person's choice for the session. The engine decides who reads and writes
 // what (engine/slices/chat.ts); src/game/chat.ts lists it. Everything is
 // rendered as text with {{ }}: never v-html.
 import { reactive } from "vue";
 import {
   MAX_CHAT_TEXT,
+  chatAvailable,
   chatLength,
   chatPanelThreads,
   cleanChatText,
@@ -212,10 +213,7 @@ export default {
   computed: {
     /** Chat needs a live game: the same test as the voice panel's. */
     available() {
-      return (
-        !!this.view.me &&
-        this.view.members.filter((m) => m.kind !== "spectator").length >= 2
-      );
+      return chatAvailable(this.view);
     },
     me() {
       return this.view.me?.id ?? null;
@@ -247,15 +245,6 @@ export default {
         this.length <= MAX_CHAT_TEXT &&
         !!this.current?.canPost
       );
-    },
-    /** A standing note above a private thread. */
-    note() {
-      const t = this.current;
-      if (!t || this.view.me?.kind !== "player") return "";
-      if (t.channel === "neighbour" || t.channel === "storyteller") {
-        return "Storytellers can read this conversation.";
-      }
-      return "";
     },
     readOnlyReason() {
       const t = this.current;
@@ -299,13 +288,11 @@ export default {
     },
     // on a phone held upright only one panel fits below the circle
     "ui.isPanelOpen"(open) {
-      if (open && portrait()) this.ui.toggleChat(false);
+      if (open && portrait()) this.ui.isChatOpen = false;
     },
+    // the panel goes with the game; whether it's open stays for the next one
     available(on) {
-      if (!on) {
-        this.ui.toggleChat(false);
-        this.ui.chatThread = null;
-      }
+      if (!on) this.ui.chatThread = null;
     },
     // a new game starts its threads over: forget the last game's positions
     "view.gameNumber"(number) {
@@ -493,8 +480,9 @@ export default {
 
 // A drawer at the right edge, in the space beside the circle; on a phone
 // held upright, a sheet in the space below it (the voice panel closes, as
-// only one fits). Closed until you open it, so it never stays over the
-// grimoire.
+// only one fits). Open by default beside the circle (the town square makes
+// room for it); on a phone, closed until you open it, so it never stays
+// over the grimoire.
 .chat-panel {
   position: absolute;
   z-index: 70;
@@ -602,7 +590,6 @@ export default {
   flex-direction: column;
 }
 
-.note,
 .read-only {
   margin: 0;
   padding: 4px 8px;

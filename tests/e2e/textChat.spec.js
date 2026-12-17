@@ -63,8 +63,9 @@ test("players chat in public and with a neighbour; the storyteller reads the DM;
   await claimSeat(bob, "Bob");
   await claimSeat(cara, "Cara");
 
-  // Alice writes in public
-  const alicePanel = await openTextChat(alice);
+  // the panel is open from the start on a wide screen: Alice writes in public
+  const alicePanel = alice.locator('[data-test="chat-panel"]');
+  await expect(alicePanel).toBeVisible();
   await expect(tabNames(alicePanel)).toHaveText([
     "Public",
     "Storyteller",
@@ -87,10 +88,14 @@ test("players chat in public and with a neighbour; the storyteller reads the DM;
   await alice.keyboard.press("Enter");
   await expect(messageTexts(panel)).toHaveText(["Psst, Bob"]);
 
-  // Bob: an unread count on the tab, and both messages
-  await expect(bob.locator('[data-test="chat-badge"]')).toHaveText("2");
+  // Bob's panel is open on Public, so that's read; Alice's DM waits, counted
+  // on its thread and on the tab
   const bobPanel = await openTextChat(bob);
   await expect(messageTexts(bobPanel)).toHaveText(["Hello town"]);
+  await expect(bob.locator('[data-test="chat-badge"]')).toHaveText("1");
+  await expect(
+    threadTab(bobPanel, "Alice").locator('[data-test="chat-thread-unread"]'),
+  ).toHaveText("1");
   await threadTab(bobPanel, "Alice").click();
   await expect(messageTexts(bobPanel)).toHaveText(["Psst, Bob"]);
   await expect(bob.locator('[data-test="chat-badge"]')).toHaveCount(0);
@@ -133,6 +138,11 @@ test("a spectator reads the public chat but can't write there; the spectator roo
   await claimSeat(alice, "Alice");
   await claimSeat(eve, "Eve");
   // Eve becomes a co-storyteller, then steps down: a spectator
+  // collapse the storyteller's chat panel (open by default): with two
+  // seats, Eve's seat menu would open under the demon bluffs
+  await expect(st.locator('[data-test="chat-panel"]')).toBeVisible();
+  await st.locator('[data-test="chat-toggle"]').click();
+  await expect(st.locator('[data-test="chat-panel"]')).toHaveCount(0);
   await seatMenu(st, "Eve", "Invite as co-storyteller");
   await eve.locator('[data-test="promotion-accept"]').click();
   await expectConnected(eve, { storyteller: true });
