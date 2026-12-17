@@ -24,8 +24,10 @@
  *   and they ask for a new one, so an id can't be followed between places.
  * - A retired id (moved, removed, or no longer a spectator) stays where it
  *   was, owned by nobody, until an update in which no named member appears
- *   or disappears. So a promoted spectator's id never vanishes in the
- *   update that names them.
+ *   or disappears and no listener id is added. So a promoted spectator's
+ *   id never vanishes in the update that names them, and a moved
+ *   spectator's old id never vanishes in the update that gives them a new
+ *   one. An update either adds ids or drops them, never both.
  *
  * Pure, like the rest of the engine.
  */
@@ -50,12 +52,17 @@ const named = (state: GameState) =>
  * Keep listener ids in step with the command just applied to `draft`
  * (`before` is the state it was applied to). Ids of members who moved, left
  * or stopped being spectators are retired (owner null, kept where they
- * were); retired ids from earlier updates are dropped, but only in an
- * update that names nobody new and drops nobody named. Mutates `draft`;
- * `apply` runs it after every command.
+ * were). Retired ids from earlier updates are dropped, but only in a
+ * *quiet* update: one that names nobody new, drops nobody named and adds no
+ * listener id. Otherwise an id vanishing could be matched with what
+ * appeared in the same update: a named member, or the new id a spectator
+ * got after moving (seen by an observer in the other place). Mutates
+ * `draft`; `apply` runs it after every command.
  */
 export function syncListeners(draft: GameState, before: GameState): void {
-  const quiet = named(draft) === named(before);
+  const had = new Set(before.voiceListeners.map((e) => e.id));
+  const added = draft.voiceListeners.some((e) => !had.has(e.id));
+  const quiet = !added && named(draft) === named(before);
   const kept: VoiceListener[] = [];
   for (const entry of draft.voiceListeners) {
     // retired before this command: gone once nothing named changes

@@ -476,6 +476,60 @@ describe("voice: properties", () => {
     expect(roleChanges).toBeGreaterThan(100);
   });
 
+  /**
+   * Colluding observers: players (and the storyteller) in different places
+   * pool what their allow lists show. If one sees a listener id vanish in
+   * the same update in which another sees one appear, they can link the
+   * two: the spectator who left one place is the one who arrived in the
+   * other. So no update may both drop and add listener ids, in the state
+   * or in the lists of any observers who stayed put.
+   */
+  it("colluding observers never see one listener id vanish as another appears", () => {
+    let linkable = 0;
+    // updates that add an id while a retired one is waiting: the case
+    // that must not also drop it
+    let pressure = 0;
+    fc.assert(
+      fc.property(
+        fc.array(voiceSteps, { maxLength: 60, size: "max" }),
+        (steps) => {
+          const seq = states(steps);
+          for (let i = 1; i < seq.length; i++) {
+            const [prev, next] = [seq[i - 1], seq[i]];
+            const before = listenerIds(prev);
+            const after = listenerIds(next);
+            const dropped = [...before].filter((id) => !after.has(id));
+            const added = [...after].filter((id) => !before.has(id));
+            expect(dropped.length && added.length).toBeFalsy();
+            const vanished = new Set<string>();
+            const appeared = new Set<string>();
+            for (const viewer of [...PLAYERS, "st"]) {
+              if (!Object.hasOwn(next.members, viewer)) continue;
+              if (!Object.hasOwn(prev.members, viewer)) continue;
+              if (next.members[viewer].kind !== prev.members[viewer].kind) {
+                continue;
+              }
+              if (locationOf(prev, viewer) !== locationOf(next, viewer)) {
+                continue;
+              }
+              const was = new Set(listenersIn(prev, viewer));
+              const now = new Set(listenersIn(next, viewer));
+              for (const id of was) if (!now.has(id)) vanished.add(id);
+              for (const id of now) if (!was.has(id)) appeared.add(id);
+            }
+            if (vanished.size && appeared.size) linkable++;
+            if (added.length && prev.voiceListeners.some((e) => !e.member)) {
+              pressure++;
+            }
+          }
+        },
+      ),
+      { numRuns: 400 },
+    );
+    expect(linkable).toBe(0);
+    expect(pressure).toBeGreaterThan(10);
+  });
+
   it("a spectator's listener id never follows them to another place", () => {
     fc.assert(
       fc.property(
