@@ -18,6 +18,14 @@ export const arbitraries: Weighted<ConversationCommand>[] = [
   },
   {
     arbitrary: fc.record({
+      type: fc.constant("inviteToConversation" as const),
+      conversation: idArb("c"),
+      with: fc.array(memberArb, { minLength: 1, maxLength: 3 }),
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({
       type: fc.constant("respondToInvite" as const),
       invite: idArb("i"),
       accept: fc.boolean(),
@@ -64,9 +72,11 @@ export const guidedStepArb: fc.Arbitrary<GuidedStep> = fc
   .tuple(
     fc.constantFrom(
       "start",
+      "more",
       "invite",
       "invite",
       "join",
+      "enter",
       "enter",
       "ask",
       "leave",
@@ -122,6 +132,21 @@ export const guidedStepArb: fc.Arbitrary<GuidedStep> = fc
             as(pick(PLAYERS, n)!),
             { type: "requestToJoin", conversation },
           ];
+        }
+        if (what === "more") {
+          // a member invites someone not there yet
+          const members = talk.byId[conversation].members;
+          const inviter = pick(members, n);
+          const to = pick(
+            ["st", ...PLAYERS].filter((p) => !members.includes(p)),
+            n,
+          );
+          return inviter && to
+            ? [
+                as(inviter),
+                { type: "inviteToConversation", conversation, with: [to] },
+              ]
+            : null;
         }
         const member = pick(talk.byId[conversation].members, n);
         return member ? [as(member), { type: "leaveConversation" }] : null;

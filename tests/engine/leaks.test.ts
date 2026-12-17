@@ -419,7 +419,13 @@ describe("views never leak", () => {
   }, 30_000); // 500 long runs: about 1.5 s locally, over 5 s on CI with coverage
 
   it("the random search reaches conversations, with spectators and at night", () => {
-    const seen = { conversation: 0, spectator: 0, night: 0, invite: 0 };
+    const seen = {
+      conversation: 0,
+      spectator: 0,
+      night: 0,
+      invite: 0,
+      moreInvited: 0,
+    };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
       { numRuns: 300, seed: 1 },
@@ -431,6 +437,14 @@ describe("views never leak", () => {
       if (Object.keys(state.spectatorLocations).length) seen.spectator++;
       if (talk.length && state.public.phase.time === "night") seen.night++;
       if (state.conversations.invites.length) seen.invite++;
+      // invites into a conversation already going on (inviteToConversation)
+      if (
+        state.conversations.invites.some(
+          (i) => state.conversations.byId[i.conversation]?.members.length >= 2,
+        )
+      ) {
+        seen.moreInvited++;
+      }
     }
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
   });

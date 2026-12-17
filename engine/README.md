@@ -85,7 +85,7 @@ can rename anyone.
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
-| `conversations` | `startConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `leaveConversation` (and `settleConversations`, which other slices call) |
+| `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `leaveConversation` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 
 ### Conversations
@@ -101,6 +101,8 @@ open day and night) or one private conversation.
 - **Starting:** `startConversation { with }` (storytellers any time, players by day only) moves
   the starter into a new conversation at once and invites the others; an invitee moves only if
   they accept (`respondToInvite`). Spectators can't start one or be invited.
+  Anyone in a conversation invites more people with `inviteToConversation { conversation, with }`
+  (storytellers any time, players by day).
 - **Joining:** a player sends `requestToJoin` (by day); any one current member approves it with
   `respondToJoinRequest`. Storytellers (listed, so seen) and spectators (never listed) just
   `enterConversation`, day or night. `leaveConversation` returns you to the town square.
