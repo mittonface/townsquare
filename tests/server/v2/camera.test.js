@@ -16,7 +16,7 @@ import {
 } from "vitest";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { delay, seatedGame, startV2Server } from "./helpers";
+import { drain, seatedGame, startV2Server } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { createVoice } = require("../../../server/voice/index.js");
@@ -206,7 +206,7 @@ describe("camera grants", () => {
     const { st, a, seats } = await seatedGame(srv, "camquiet");
     await a.must({ type: "raiseHand", seat: seats[0], raised: true });
     await st.must({ type: "enterRoom", room: "tower" });
-    await delay(30);
+    await drain();
     expect(rooms.updateParticipant).not.toHaveBeenCalled();
   });
 });
@@ -233,7 +233,7 @@ describe("the camera backstop", () => {
       participant: { identity: a.me.id },
       track: { sid: "TR_2", type: "AUDIO", source: "MICROPHONE" },
     });
-    await delay(50);
+    await drain();
     expect(rooms.updateParticipant).not.toHaveBeenCalled();
   });
 
@@ -261,9 +261,9 @@ describe("the camera backstop", () => {
     await st.must({ type: "setPhase", time: "night" });
     await vi.waitFor(() => expect(grants().length).toBeGreaterThan(0));
     await st.must({ type: "setPhase", time: "day" });
-    await delay(20);
+    await drain();
     await st.must({ type: "setPhase", time: "night" });
-    await delay(20);
+    await drain();
     rooms.updateParticipant.mockClear();
     participants = [
       // kept a camera (a grant change that failed, say)

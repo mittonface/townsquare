@@ -1,8 +1,11 @@
 // Shared helpers for the multiplayer e2e tests.
 // These drive the app only through what a user can see and do (menus,
-// keyboard shortcuts, dialogs, share links). The only test hook is the live
-// session indicator's `data-status`, which shows useSession()'s connection
-// state.
+// keyboard shortcuts, dialogs, share links). They find things by their
+// `data-test` hooks (and roles and labels), never by layout classes or ids,
+// so restyling the app doesn't break them. State a test checks is in data
+// attributes too: the session indicator's `data-status` (useSession()'s
+// connection state) and `data-role`, a seat's `data-mine` and
+// `data-speaking`, the menu toggle's `aria-expanded`.
 //
 // Live games need an account (ADR 0002): each person gets their own, created
 // through the real accounts API (`createAccount`) in their own browser
@@ -135,13 +138,13 @@ async function shortcut(page, key) {
 
 /** Players in seat order on this client. */
 function seats(page) {
-  return page.locator("#townsquare .circle > li");
+  return page.locator('[data-test="seat"]');
 }
 
 /** The seat whose name label is exactly `name`. */
 function seat(page, name) {
   return seats(page).filter({
-    has: page.locator(".player > div.name > span:first-child", {
+    has: page.locator('[data-test="seat-label"]', {
       hasText: new RegExp(`^\\s*${name}\\s*$`),
     }),
   });
@@ -149,7 +152,7 @@ function seat(page, name) {
 
 /** The top-right live session indicator (shows the connected player count). */
 function sessionIndicator(page) {
-  return page.locator("#controls > span.session");
+  return page.locator('[data-test="session-indicator"]');
 }
 
 /**
@@ -159,25 +162,46 @@ function sessionIndicator(page) {
 async function expectConnected(page, { storyteller }) {
   const indicator = sessionIndicator(page);
   await expect(indicator).toHaveAttribute("data-status", "connected");
-  if (storyteller) await expect(indicator).not.toHaveClass(/spectator/);
-  else await expect(indicator).toHaveClass(/spectator/);
+  await expect(indicator).toHaveAttribute(
+    "data-role",
+    storyteller ? "storyteller" : "player",
+  );
 }
 
-/** Open the menu on one of its tabs (by the tab's icon name). */
+/**
+ * Open or close the menu (the cog), and wait until it is. The toggle's
+ * `aria-expanded` is the menu's state: read it, click if it differs and
+ * check it took, retrying the lot, so a toggle already on its way (the
+ * intro's Menu button opens it too) can't leave it the wrong way round.
+ */
+async function setMenuOpen(page, open) {
+  const toggle = page.locator('[data-test="menu-toggle"]');
+  const want = open ? "true" : "false";
+  await expect(async () => {
+    if ((await toggle.getAttribute("aria-expanded")) !== want) {
+      await toggle.click();
+    }
+    await expect(toggle).toHaveAttribute("aria-expanded", want, {
+      timeout: 1000,
+    });
+  }).toPass();
+}
+
+/**
+ * Open the menu on one of its tabs (grimoire, session, players,
+ * storytellers, characters or help). Resolves to the menu.
+ */
 async function openMenu(page, tab) {
-  const menu = page.locator("#controls .menu");
-  if (!(await menu.evaluate((el) => el.classList.contains("open")))) {
-    await menu.locator("svg.fa-gear").click();
-  }
-  await menu.locator(`li.tabs svg.fa-${tab}`).click();
+  await setMenuOpen(page, true);
+  const menu = page.locator('[data-test="menu"]');
+  const tabButton = menu.locator(`[data-test="menu-tab-${tab}"]`);
+  await tabButton.click();
+  await expect(tabButton).toHaveAttribute("aria-pressed", "true");
   return menu;
 }
 
 async function closeMenu(page) {
-  const menu = page.locator("#controls .menu");
-  if (await menu.evaluate((el) => el.classList.contains("open"))) {
-    await menu.locator("svg.fa-gear").click();
-  }
+  await setMenuOpen(page, false);
 }
 
 /**
@@ -237,7 +261,7 @@ async function registerInForm(page, displayName) {
 
 /** Open the account settings from the menu's Live Session tab. */
 async function openAccountSettings(page) {
-  const menu = await openMenu(page, "tower-broadcast");
+  const menu = await openMenu(page, "session");
   await menu.locator('[data-test="account-menu"]').click();
   await expect(accountForm(page)).toBeVisible();
   return accountForm(page);
@@ -260,8 +284,11 @@ async function addPlayers(page, names) {
     await shortcut(page, "a");
     await expect(seats(page)).toHaveCount(count + 1);
     const added = seats(page).last();
-    await added.locator(".player > div.name").click();
-    await added.locator("ul.menu li", { hasText: "Rename" }).click();
+    await added.locator('[data-test="seat-name"]').click();
+    await added
+      .locator('[data-test="seat-menu"]')
+      .getByRole("button", { name: "Rename" })
+      .click();
     await answerDialog(page, name);
     await expect(seat(page, name)).toHaveCount(1);
   }
@@ -269,10 +296,12 @@ async function addPlayers(page, names) {
 
 /** Storyteller: the "- N +" seat stepper in the menu's Players tab. */
 async function seatStepper(page) {
-  const menu = await openMenu(page, "users");
+  const menu = await openMenu(page, "players");
   return {
     add: () => menu.locator('[data-test="add-seat"]').click(),
     remove: () => menu.locator('[data-test="remove-seat"]').click(),
+    // aria-disabled while there is no empty seat to remove
+    removeButton: menu.locator('[data-test="remove-seat"]'),
     count: menu.locator('[data-test="seat-count"] .count'),
   };
 }
@@ -280,9 +309,11 @@ async function seatStepper(page) {
 /** Open the seat's name menu and pick an entry by its text. */
 async function seatMenu(page, name, entry) {
   const s = seat(page, name);
-  await s.locator(".player > div.name").click();
-  const item = s.locator("ul.menu li", { hasText: entry });
-  await item.click();
+  await s.locator('[data-test="seat-name"]').click();
+  await s
+    .locator('[data-test="seat-menu"]')
+    .getByRole("button", { name: entry })
+    .click();
 }
 
 /** Player: claim the seat with `name` and wait for it to be marked as theirs. */
@@ -290,14 +321,15 @@ async function claimSeat(page, name) {
   // the seats arrive with the first view from the server
   await expect(seat(page, name)).toHaveCount(1);
   await seatMenu(page, name, "Claim seat");
-  await expect(seat(page, name).locator(".player")).toHaveClass(/\byou\b/);
+  await expect(seat(page, name)).toHaveAttribute("data-mine", "true");
 }
 
 /** Text of the character name shown on a seat's token ("" if none). */
 async function roleName(seatLocator) {
-  const token = seatLocator.locator(".player .token-spot > .token");
-  if (!(await token.locator(".icon").count())) return "";
-  return (await token.locator("svg.name text").textContent()).trim();
+  const name = seatLocator.locator(
+    '[data-test="seat-token"] [data-test="token-name"]',
+  );
+  return ((await name.textContent()) ?? "").trim();
 }
 
 /**
@@ -313,10 +345,12 @@ async function passOutCharacters(page, playerCount) {
   // the random selection may include a character that can't be passed out
   // (e.g. the Drunk); reshuffle until it doesn't
   for (let i = 0; i < 30; i++) {
-    if (!(await modal.locator(".illegal.warning").isVisible())) break;
+    if (!(await modal.locator('[data-test="illegal-warning"]').isVisible())) {
+      break;
+    }
     await modal.getByText("Shuffle characters").click();
   }
-  await expect(modal.locator(".illegal.warning")).toBeHidden();
+  await expect(modal.locator('[data-test="illegal-warning"]')).toBeHidden();
   await modal
     .getByText(new RegExp(`Pass out ${playerCount} characters randomly`))
     .click();
@@ -360,7 +394,9 @@ async function openTextChat(page) {
 /** The private chat in the places panel whose members include `name`. */
 function chatWith(panel, name) {
   return panel.locator('[data-test="place-chat"]', {
-    has: panel.page().locator(".names", { hasText: name }),
+    has: panel.page().locator('[data-test="place-members"]', {
+      hasText: name,
+    }),
   });
 }
 
@@ -424,6 +460,7 @@ module.exports = {
   expectConnected,
   openMenu,
   closeMenu,
+  setMenuOpen,
   hostSession,
   joinByLink,
   reload,

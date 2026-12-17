@@ -11,36 +11,45 @@
         {{ member.name }}
         <small v-if="member.id === me">(you)</small>
       </span>
-      <em
+      <button
         v-if="member.id === me"
+        type="button"
+        class="action"
         data-test="step-down"
         @click="stepDown"
         title="Stop being a storyteller (you become a spectator)"
-        >Step down</em
       >
-      <em
+        Step down
+      </button>
+      <button
         v-else
+        type="button"
+        class="action"
         data-test="remove-storyteller"
         @click="remove(member)"
         title="They become a spectator"
-        >Remove</em
+        :aria-label="`Remove ${member.name} as a storyteller`"
       >
+        Remove
+      </button>
     </li>
     <template v-if="candidates.length">
       <li class="headline">Invite</li>
-      <li
-        v-for="member in candidates"
-        :key="member.id"
-        data-test="invite-candidate"
-        @click="invite(member)"
-        :title="`Invite ${member.name} as co-storyteller`"
-      >
-        <span>
-          {{ member.name }}
-          <small v-if="member.kind === 'spectator'">(spectator)</small>
-        </span>
-        <em v-if="invited(member)"><small>Invited</small></em>
-        <em v-else><font-awesome-icon icon="user-group" /></em>
+      <li v-for="member in candidates" :key="member.id" class="row">
+        <button
+          type="button"
+          class="item"
+          data-test="invite-candidate"
+          @click="invite(member)"
+          :title="`Invite ${member.name} as co-storyteller`"
+        >
+          <span>
+            {{ member.name }}
+            <small v-if="member.kind === 'spectator'">(spectator)</small>
+          </span>
+          <em v-if="invited(member)"><small>Invited</small></em>
+          <em v-else><font-awesome-icon icon="user-group" /></em>
+        </button>
       </li>
     </template>
   </template>
@@ -124,20 +133,55 @@ li {
     font-size: 16px;
   }
 
-  &:not(.headline):hover {
-    color: red;
-  }
-
-  em {
+  em,
+  .action {
     flex-grow: 0;
     font-style: normal;
     margin-left: 10px;
     font-size: 80%;
+  }
+
+  // "Step down", "Remove"
+  .action {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-family: inherit;
     cursor: pointer;
   }
 
-  &[data-test="invite-candidate"] {
+  // an invitable member: the whole row is the button
+  &.row {
+    padding: 0;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-grow: 1;
+    align-self: stretch;
+    min-height: 30px;
+    margin: 0;
+    padding: 2px 5px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
+  }
+
+  .action,
+  .item {
+    &:hover,
+    &:focus-visible {
+      color: red;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: -3px;
+    }
   }
 
   &.disconnected span {

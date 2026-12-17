@@ -1,0 +1,230 @@
+// Keyboard access (#169): the menu, the seats and the vote work with Tab,
+// Enter, Space and Escape alone. Setting up a game uses the usual helpers;
+// each flow under test then starts from one focused control (as if tabbed
+// to) and goes on with key presses only, never a click.
+const { test, expect } = require("@playwright/test");
+const {
+  appDialog,
+  claimSeat,
+  hostSession,
+  joinByLink,
+  openPerson,
+  seat,
+  seats,
+  uniqueSessionId,
+  addPlayers,
+} = require("./helpers");
+
+test.afterEach(async ({ browser }) => {
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
+  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
+  for (const context of browser.contexts()) await context.close();
+  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
+  expect(pageErrors, "no uncaught errors").toEqual([]);
+});
+
+/** The element that has focus is `locator`. */
+const expectFocused = (locator) => expect(locator).toBeFocused();
+
+/**
+ * Press Tab until `locator` has focus (at most `max` times), as someone
+ * tabbing through the page would; fails if it never does.
+ */
+async function tabTo(page, locator, max = 40) {
+  for (let i = 0; i < max; i++) {
+    if (await locator.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  await expectFocused(locator);
+}
+
+test("the menu works by keyboard: open, change tab, add seats, close", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  const toggle = st.locator('[data-test="menu-toggle"]');
+  const menu = st.locator('[data-test="menu"]');
+
+  // closed, nothing in the menu is in the tab order
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.focus();
+  await st.keyboard.press("Tab");
+  await expect(
+    menu.locator('[data-test="menu-tab-grimoire"]'),
+  ).not.toBeFocused();
+
+  // Enter opens it; Tab reaches the tabs, Enter picks Players
+  await toggle.focus();
+  await st.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const playersTab = menu.locator('[data-test="menu-tab-players"]');
+  await tabTo(st, playersTab);
+  await st.keyboard.press("Enter");
+  await expect(playersTab).toHaveAttribute("aria-pressed", "true");
+
+  // the seat stepper's "+": Enter and Space each add a seat
+  const add = menu.locator('[data-test="add-seat"]');
+  await tabTo(st, add);
+  await st.keyboard.press("Enter");
+  await expect(seats(st)).toHaveCount(1);
+  await st.keyboard.press(" ");
+  await expect(seats(st)).toHaveCount(2);
+  await expect(menu.locator('[data-test="seat-count"] .count')).toHaveText("2");
+
+  // a menu entry (Grimoire tab: Hide) is a button too
+  await tabTo(st, menu.locator('[data-test="menu-tab-grimoire"]'));
+  await st.keyboard.press("Enter");
+  const hide = menu.getByRole("button", { name: /Hide/ });
+  await tabTo(st, hide);
+  await st.keyboard.press("Enter");
+  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
+    "data-grimoire",
+    "hidden",
+  );
+  await st.keyboard.press("Enter");
+  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
+    "data-grimoire",
+    "shown",
+  );
+
+  // the cog closes it again
+  await toggle.focus();
+  await st.keyboard.press(" ");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a seat works by keyboard: its menu, renaming, the shroud, Escape", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = seat(st, "Alice");
+  const name = alice.locator('[data-test="seat-name"]');
+  const seatMenu = alice.locator('[data-test="seat-menu"]');
+
+  // Enter on the name opens its menu; Escape closes it, focus stays on the name
+  await name.focus();
+  await st.keyboard.press("Enter");
+  await expect(seatMenu).toBeVisible();
+  await expect(name).toHaveAttribute("aria-expanded", "true");
+  await st.keyboard.press("Tab");
+  await expect(seatMenu.getByRole("button").first()).toBeFocused();
+  await st.keyboard.press("Escape");
+  await expect(seatMenu).toHaveCount(0);
+  await expectFocused(name);
+
+  // Rename, by keyboard: the prompt takes the new name and Enter
+  await st.keyboard.press("Enter");
+  await tabTo(st, seatMenu.getByRole("button", { name: "Rename" }));
+  await st.keyboard.press("Enter");
+  await expect(appDialog(st)).toBeVisible();
+  await st.keyboard.press("ControlOrMeta+a");
+  await st.keyboard.type("Alicia");
+  await st.keyboard.press("Enter");
+  await expect(appDialog(st)).toHaveCount(0);
+  const alicia = seat(st, "Alicia");
+  await expect(alicia).toHaveCount(1);
+  // the menu closed with the entry, and focus went back to the name
+  await expect(alicia.locator('[data-test="seat-menu"]')).toHaveCount(0);
+  await expectFocused(alicia.locator('[data-test="seat-name"]'));
+
+  // the shroud: Space marks the seat dead, Enter alive again
+  const shroud = alicia.locator('[data-test="seat-shroud"]');
+  await expect(shroud).toHaveAttribute("role", "button");
+  await expect(shroud).toHaveAccessibleName(/Alicia is alive/);
+  await shroud.focus();
+  await st.keyboard.press(" ");
+  await expect(shroud).toHaveAccessibleName(/Alicia is dead/);
+  await st.keyboard.press("Enter");
+  await expect(shroud).toHaveAccessibleName(/Alicia is alive/);
+
+  // the token opens the role modal
+  const token = alicia.locator('[data-test="seat-token"]');
+  await token.focus();
+  await st.keyboard.press("Enter");
+  const roleModal = st.getByRole("dialog");
+  await expect(roleModal).toBeVisible();
+  // focus is in its search field; Tab reaches its Close button
+  await tabTo(st, roleModal.getByRole("button", { name: "Close" }));
+  await st.keyboard.press("Enter");
+  await expect(st.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a nomination and vote work by keyboard", async ({ browser }) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  await claimSeat(alice, "Alice");
+
+  // ST: Alice's menu, "Nomination", then Bob's nominate target
+  const aliceName = seat(st, "Alice").locator('[data-test="seat-name"]');
+  await aliceName.focus();
+  await st.keyboard.press("Enter");
+  const nominationItem = seat(st, "Alice")
+    .locator('[data-test="seat-menu"]')
+    .getByRole("button", { name: "Nomination" });
+  await tabTo(st, nominationItem);
+  await st.keyboard.press("Enter");
+  // only the targets in play are in the tab order
+  const target = seat(st, "Bob").locator('[data-test="seat-nominate"]');
+  await expect(target).toHaveAttribute("tabindex", "0");
+  await expect(
+    seat(st, "Bob").locator('[data-test="seat-swap"]'),
+  ).not.toHaveAttribute("tabindex");
+  await tabTo(st, target);
+  await st.keyboard.press("Enter");
+  const vote = (page) => page.locator('[data-test="vote"]');
+  await expect(vote(st)).toContainText(/Alice\s+nominated\s+Bob/);
+
+  // Alice: Space on Hand UP votes (and doesn't also raise her hand)
+  const up = vote(alice).getByRole("button", { name: "Hand UP" });
+  await expect(up).toBeVisible();
+  await up.focus();
+  await alice.keyboard.press(" ");
+  await expect(vote(st)).toContainText(/1 vote\s+in favor/);
+  await expect(up).toHaveAttribute("aria-pressed", "true");
+  // and Enter on Hand DOWN takes it back
+  const down = vote(alice).getByRole("button", { name: "Hand DOWN" });
+  await down.focus();
+  await alice.keyboard.press("Enter");
+  await expect(vote(st)).toContainText(/0 votes\s+in favor/);
+
+  // ST: the speed "+" and Close are buttons too
+  const faster = vote(st).locator('[data-test="vote-faster"]');
+  await expect(faster).toHaveAccessibleName("More time per player");
+  await faster.focus();
+  await st.keyboard.press("Enter");
+  await expect(vote(st)).toContainText("1.1s");
+  await vote(st).getByRole("button", { name: "Close" }).focus();
+  await st.keyboard.press("Enter");
+  await expect(vote(st)).toHaveCount(0);
+  await expect(vote(alice)).toHaveCount(0);
+});
+
+test("Space on a focused button presses it, without raising your hand", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  await claimSeat(alice, "Alice");
+
+  const toggle = alice.locator('[data-test="menu-toggle"]');
+  await toggle.focus();
+  await alice.keyboard.press(" ");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // Space elsewhere (on the page) still raises the hand
+  const raised = (page) => seat(page, "Alice");
+  await expect(raised(st)).toHaveAttribute("data-hand", "down");
+  await alice.locator("#app").press(" ");
+  await expect(raised(st)).toHaveAttribute("data-hand", "up");
+  await toggle.focus();
+  await alice.keyboard.press(" ");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(raised(st)).toHaveAttribute("data-hand", "up");
+});

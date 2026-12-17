@@ -182,8 +182,11 @@ function createClient(target, { cookie } = {}) {
   return client;
 }
 
-/** Resolve after ms milliseconds. */
-export const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Resolve once the promise callbacks pending now have run: whatever the
+ * server's calls to a fake LiveKit chained on them has happened.
+ */
+export const drain = () => new Promise((r) => setImmediate(r));
 
 /**
  * A storyteller, two seated players (a, b) and a spectator in `session`.

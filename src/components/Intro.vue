@@ -5,9 +5,14 @@
       Welcome to the (unofficial)
       <b>Virtual Town Square and Grimoire</b> for Blood on the Clocktower!
       Please add more players through the
-      <span class="button" @click="ui.toggleMenu()">
+      <button
+        type="button"
+        class="button"
+        data-test="intro-menu"
+        @click="ui.toggleMenu()"
+      >
         <font-awesome-icon icon="gear" /> Menu
-      </span>
+      </button>
       on the top right or by pressing <b>[A]</b>.<br />
       <div class="footer">
         This project is free and open source and can be found on
@@ -63,6 +68,16 @@ export default defineComponent({
   justify-content: center;
   a {
     color: white;
+  }
+  // App.vue's .button look, on a real button
+  .button {
+    font: inherit;
+    font-weight: bold;
+    line-height: 170%;
+    &:focus-visible {
+      outline: 2px solid #008cf7;
+      outline-offset: 2px;
+    }
   }
   a.redirect {
     display: block;

@@ -25,6 +25,7 @@
     <ul class="tokens">
       <li
         v-for="role in displayedRoles"
+        data-test="role-option"
         :class="[role.team, { match: queryMatches(role.name) }]"
         :key="role.id || ''"
         @click="setRole(role, getAlignmentIndex(role))"

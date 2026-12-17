@@ -104,7 +104,10 @@ test("a panel pops out, is dragged, and is still there after a reload", async ({
   // grimoire)
   const input = win.locator('[data-test="chat-input"]');
   await input.fill("ggg sss");
-  await expect(st.locator("#townsquare")).not.toHaveClass(/public/);
+  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
+    "data-grimoire",
+    "shown",
+  );
 
   await reload(st, { storyteller: true });
   await expect(floating(st, "text")).toBeVisible();
@@ -150,7 +153,7 @@ test("players see the night order tabs only with the setting; storytellers alway
     panel.locator('[data-test="character-ability"]').first(),
   ).toBeVisible();
 
-  const menu = await openMenu(alice, "book-open");
+  const menu = await openMenu(alice, "grimoire");
   await menu.locator('[data-test="show-night-orders"]').click();
   await expect(rightTab(alice, "firstNight")).toBeVisible();
   await expect(rightTab(alice, "otherNights")).toBeVisible();

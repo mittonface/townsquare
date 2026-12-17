@@ -5,6 +5,10 @@
       'inward-' + placement.inward,
       placement.labelAbove ? 'label-above' : 'label-below',
     ]"
+    data-test="seat"
+    :data-mine="isMine ? 'true' : 'false'"
+    :data-speaking="isSpeaking ? 'true' : 'false'"
+    :data-hand="seatState.handRaised ? 'up' : 'down'"
   >
     <div
       ref="player"
@@ -100,8 +104,22 @@
 
       <!-- the character token, overlapping the card on its inner side -->
       <div class="token-spot">
-        <div class="shroud" @click="toggleStatus()"></div>
-        <div class="life" @click="toggleStatus()"></div>
+        <!-- the storyteller's alive / dead toggle: the shroud in the
+             grimoire, the life token in the town square view -->
+        <div
+          class="shroud"
+          data-test="seat-shroud"
+          v-press="isStoryteller && !ui.isPublic && !isNight"
+          :aria-label="statusLabel"
+          @click="toggleStatus()"
+        ></div>
+        <div
+          class="life"
+          data-test="seat-life"
+          v-press="isStoryteller && ui.isPublic"
+          :aria-label="statusLabel"
+          @click="toggleStatus()"
+        ></div>
 
         <div
           class="night-order first"
@@ -123,6 +141,9 @@
         </div>
 
         <Token
+          data-test="seat-token"
+          v-press="canSetRole"
+          :aria-label="canSetRole ? roleLabel : undefined"
           :role="role"
           :alignmentIndex="
             role.team === 'traveller' && ui.isPublic ? 0 : token.alignment
@@ -135,6 +156,8 @@
           icon="chair"
           v-if="seatState.occupant"
           class="seat"
+          data-test="seat-claimed"
+          :data-connected="isConnected ? 'true' : 'false'"
           :class="{
             highlight: isRolesDistributed,
             disconnected: !isConnected,
@@ -147,6 +170,7 @@
           v-if="chat"
           class="in-chat"
           data-test="seat-in-chat"
+          :data-with-me="chat === myChat ? 'true' : 'false'"
           :class="{ 'with-me': chat === myChat }"
           :title="chatTitle"
         />
@@ -155,7 +179,10 @@
         <font-awesome-icon
           icon="check-to-slot"
           class="has-vote"
+          data-test="seat-ghost-vote"
           v-if="seatState.isDead && !seatState.ghostVoteUsed"
+          v-press="isStoryteller && !ui.isPublic"
+          :aria-label="`${displayName} has a ghost vote: mark it used`"
           @click="setGhostVoteUsed(true)"
           title="Ghost vote"
         />
@@ -164,17 +191,23 @@
         <font-awesome-icon
           icon="hands"
           class="two-votes"
+          data-test="seat-two-votes"
           v-if="seatState.hasTwoVotes"
+          v-press="isStoryteller && !ui.isPublic"
+          :aria-label="`${displayName} has two votes: take one away`"
           @click="setTwoVotes(false)"
           title="Has two votes"
         />
 
-        <!-- Overlay icons -->
+        <!-- Overlay icons; only the one in play can be focused -->
         <div class="overlay">
           <font-awesome-icon icon="hand" class="hand" />
           <font-awesome-icon
             icon="hand"
             class="vote first-vote"
+            data-test="seat-vote"
+            v-press="canOverrideVote && !!ballot"
+            :aria-label="`${displayName} votes yes: change their vote`"
             @click="vote()"
           />
           <font-awesome-icon
@@ -182,31 +215,50 @@
             class="vote second-vote"
             @click="vote()"
           />
-          <font-awesome-icon icon="xmark" class="vote" @click="vote()" />
+          <font-awesome-icon
+            icon="xmark"
+            class="vote"
+            data-test="seat-vote-no"
+            v-press="canOverrideVote && !ballot"
+            :aria-label="`${displayName} votes no: change their vote`"
+            @click="vote()"
+          />
           <font-awesome-icon icon="question" class="vote" @click="vote()" />
           <font-awesome-icon
             icon="circle-xmark"
             class="cancel"
+            data-test="seat-cancel"
+            v-press="isFrom && choosing !== 'nominate'"
             title="Cancel"
+            aria-label="Cancel"
             @click="cancel()"
           />
           <font-awesome-icon
             icon="right-left"
             class="swap"
+            data-test="seat-swap"
+            v-press="choosing === 'swap' && !isFrom"
             @click="swapPlayer(seat)"
             title="Swap seats with this player"
+            :aria-label="`Swap seats with ${displayName}`"
           />
           <font-awesome-icon
             icon="rotate-right"
             class="move"
+            data-test="seat-move"
+            v-press="choosing === 'move' && !isFrom"
             @click="movePlayer(seat)"
             title="Move player to this seat"
+            :aria-label="`Move to ${label}`"
           />
           <font-awesome-icon
             icon="hand-point-right"
             class="nominate"
+            data-test="seat-nominate"
+            v-press="choosing === 'nominate'"
             @click="nominatePlayer(seat)"
             title="Nominate this player"
+            :aria-label="`Nominate ${displayName}`"
           />
         </div>
 
@@ -215,12 +267,18 @@
           <font-awesome-icon icon="skull" />
         </div>
       </div>
-      <div
+      <button
+        ref="name"
+        type="button"
         class="name"
+        data-test="seat-name"
+        :aria-expanded="isMenuOpen ? 'true' : 'false'"
+        :aria-controls="menuId"
         @click="isMenuOpen = !isMenuOpen"
         :class="{ active: isMenuOpen, unnamed: !name }"
+        :data-unnamed="name ? 'false' : 'true'"
       >
-        <span class="label-name">{{ label }}</span>
+        <span class="label-name" data-test="seat-label">{{ label }}</span>
         <span class="pronouns" v-if="seatState.pronouns">{{
           seatState.pronouns
         }}</span>
@@ -233,124 +291,161 @@
           data-test="seat-mic-off"
           aria-label="Microphone muted"
         />
-      </div>
+      </button>
 
       <transition name="fold">
-        <ul class="menu" v-if="isMenuOpen">
-          <li
-            @click="raiseHand"
-            class="raise-hand"
-            v-if="isMine && !view.public.nomination"
-          >
-            <font-awesome-icon icon="hand" />
-            Raise Hand
+        <!-- Escape closes it, and focus goes back to the name -->
+        <ul
+          class="menu"
+          data-test="seat-menu"
+          :id="menuId"
+          v-if="isMenuOpen"
+          @keydown.esc.stop="closeMenu()"
+        >
+          <li v-if="isMine && !view.public.nomination">
+            <button type="button" class="raise-hand" @click="raiseHand">
+              <font-awesome-icon icon="hand" />
+              Raise Hand
+            </button>
           </li>
-          <li
-            @click="changeAlignment"
-            class="change-alignment"
-            v-if="isStoryteller ? grimoireRole : token.fromNotebook"
-          >
-            <font-awesome-icon icon="yin-yang" />
-            Change Alignment
+          <li v-if="isStoryteller ? grimoireRole : token.fromNotebook">
+            <button
+              type="button"
+              class="change-alignment"
+              @click="changeAlignment"
+            >
+              <font-awesome-icon icon="yin-yang" />
+              Change Alignment
+            </button>
           </li>
-          <li
-            @click="changePronouns"
-            class="change-pronouns"
-            v-if="isStoryteller || isMine"
-          >
-            <font-awesome-icon icon="venus-mars" />
-            Change Pronouns
+          <li v-if="isStoryteller || isMine">
+            <button
+              type="button"
+              class="change-pronouns"
+              @click="changePronouns"
+            >
+              <font-awesome-icon icon="venus-mars" />
+              Change Pronouns
+            </button>
           </li>
-          <li
-            @click="changeName"
-            class="rename"
-            v-if="isStoryteller && !seatState.occupant"
-          >
-            <font-awesome-icon icon="user-pen" />
-            Rename
+          <li v-if="isStoryteller && !seatState.occupant">
+            <button type="button" class="rename" @click="changeName">
+              <font-awesome-icon icon="user-pen" />
+              Rename
+            </button>
           </li>
           <template v-if="isStoryteller">
-            <li
-              @click="setTwoVotes(!seatState.hasTwoVotes, true)"
-              class="toggle-two-votes"
-              v-if="view.public.settings.twoVotesEnabled"
-            >
-              <font-awesome-icon icon="hands" class="two-votes-icon" />
-              Has Two Votes
+            <li v-if="view.public.settings.twoVotesEnabled">
+              <button
+                type="button"
+                class="toggle-two-votes"
+                :aria-pressed="seatState.hasTwoVotes ? 'true' : 'false'"
+                @click="setTwoVotes(!seatState.hasTwoVotes, true)"
+              >
+                <font-awesome-icon icon="hands" class="two-votes-icon" />
+                Has Two Votes
+              </button>
             </li>
-            <li
-              @click="movePlayer()"
-              class="move-player"
-              :class="{ disabled: isVoting }"
-            >
-              <font-awesome-icon icon="rotate-right" />
-              Move Player
+            <li>
+              <button
+                type="button"
+                class="move-player"
+                :class="{ disabled: isVoting }"
+                :aria-disabled="isVoting ? 'true' : 'false'"
+                @click="movePlayer()"
+              >
+                <font-awesome-icon icon="rotate-right" />
+                Move Player
+              </button>
             </li>
-            <li
-              @click="swapPlayer()"
-              class="swap-player"
-              :class="{ disabled: isVoting }"
-            >
-              <font-awesome-icon icon="right-left" />
-              Swap Seats
+            <li>
+              <button
+                type="button"
+                class="swap-player"
+                :class="{ disabled: isVoting }"
+                :aria-disabled="isVoting ? 'true' : 'false'"
+                @click="swapPlayer()"
+              >
+                <font-awesome-icon icon="right-left" />
+                Swap Seats
+              </button>
             </li>
-            <li
-              @click="removePlayer"
-              class="remove-player"
-              :class="{ disabled: isVoting }"
-            >
-              <font-awesome-icon icon="circle-xmark" />
-              Remove
+            <li>
+              <button
+                type="button"
+                class="remove-player"
+                :class="{ disabled: isVoting }"
+                :aria-disabled="isVoting ? 'true' : 'false'"
+                @click="removePlayer"
+              >
+                <font-awesome-icon icon="circle-xmark" />
+                Remove
+              </button>
             </li>
-            <li @click="emptySeat" v-if="seatState.occupant" class="empty-seat">
-              <font-awesome-icon icon="chair" />
-              Empty Seat
+            <li v-if="seatState.occupant">
+              <button type="button" class="empty-seat" @click="emptySeat">
+                <font-awesome-icon icon="chair" />
+                Empty Seat
+              </button>
             </li>
-            <li
-              @click="toggleCamera"
-              v-if="occupant?.kind === 'player' && voiceAvailable"
-              class="camera-switch"
-              data-test="seat-camera-switch"
-            >
-              <font-awesome-icon
-                :icon="isCameraBlocked ? 'video' : 'video-slash'"
-              />
-              {{ isCameraBlocked ? "Allow Camera" : "Turn Camera Off" }}
+            <li v-if="occupant?.kind === 'player' && voiceAvailable">
+              <button
+                type="button"
+                class="camera-switch"
+                data-test="seat-camera-switch"
+                @click="toggleCamera"
+              >
+                <font-awesome-icon
+                  :icon="isCameraBlocked ? 'video' : 'video-slash'"
+                />
+                {{ isCameraBlocked ? "Allow Camera" : "Turn Camera Off" }}
+              </button>
             </li>
-            <li
-              @click="inviteStoryteller"
-              v-if="seatState.occupant"
-              class="invite-storyteller"
-            >
-              <font-awesome-icon icon="user-group" />
-              Invite as co-storyteller
+            <li v-if="seatState.occupant">
+              <button
+                type="button"
+                class="invite-storyteller"
+                @click="inviteStoryteller"
+              >
+                <font-awesome-icon icon="user-group" />
+                Invite as co-storyteller
+              </button>
             </li>
-            <template v-if="!view.public.nomination">
-              <li @click="nominatePlayer()" class="start-nomination">
+            <li v-if="!view.public.nomination">
+              <button
+                type="button"
+                class="start-nomination"
+                @click="nominatePlayer()"
+              >
                 <font-awesome-icon icon="hand-point-right" />
                 {{ isNominating ? "Cancel Nomination" : "Nomination" }}
-              </li>
-            </template>
+              </button>
+            </li>
           </template>
-          <li
-            @click="inviteToChat"
-            v-if="canInviteToChat"
-            class="invite-to-chat"
-            data-test="seat-invite-to-chat"
-          >
-            <font-awesome-icon icon="comment-dots" />
-            {{ myChat ? "Invite to your chat" : "Invite to private chat" }}
+          <li v-if="canInviteToChat">
+            <button
+              type="button"
+              class="invite-to-chat"
+              data-test="seat-invite-to-chat"
+              @click="inviteToChat"
+            >
+              <font-awesome-icon icon="comment-dots" />
+              {{ myChat ? "Invite to your chat" : "Invite to private chat" }}
+            </button>
           </li>
-          <li
-            @click="claimSeat"
-            v-if="view.me?.kind === 'player'"
-            class="claim-seat"
-            :class="{ disabled: seatState.occupant && !isMine }"
-          >
-            <font-awesome-icon icon="chair" />
-            <template v-if="!seatState.occupant"> Claim seat</template>
-            <template v-else-if="isMine"> Leave Seat </template>
-            <template v-else> Seat Occupied</template>
+          <li v-if="view.me?.kind === 'player'">
+            <button
+              type="button"
+              class="claim-seat"
+              :class="{ disabled: seatState.occupant && !isMine }"
+              :aria-disabled="seatState.occupant && !isMine ? 'true' : 'false'"
+              @click="claimSeat"
+            >
+              <font-awesome-icon icon="chair" />
+              <template v-if="!seatState.occupant"> Claim seat</template>
+              <template v-else-if="isMine"> Leave Seat </template>
+              <template v-else> Seat Occupied</template>
+            </button>
           </li>
         </ul>
       </transition>
@@ -359,9 +454,12 @@
     <div class="reminders">
       <div
         class="reminder"
+        data-test="reminder"
         :key="index + ' ' + reminder.id + ' ' + reminder.name"
         v-for="(reminder, index) in reminders"
         :class="[{ custom: reminder.imageAlt === 'custom' }, reminder.id]"
+        v-press="canEditReminders"
+        :aria-label="`Remove reminder: ${reminder.name}`"
         @click="removeReminder(index)"
       >
         <span
@@ -372,6 +470,9 @@
       </div>
       <div
         class="reminder add"
+        data-test="reminder-add"
+        v-press="canEditReminders"
+        :aria-label="`Add a reminder to ${label}`"
         @click="$emit('trigger', ['openReminderModal'])"
       >
         <span class="icon"></span>
@@ -387,7 +488,9 @@ import { getImage } from "../utils/roleImage";
 import Token from "./Token.vue";
 import VideoTile from "./VideoTile.vue";
 import AvatarImage from "./AvatarImage.vue";
+import { press } from "../utils/press.ts";
 import {
+  canChooseSeatRole,
   chatOf,
   dmThreadWith,
   invitable,
@@ -420,6 +523,7 @@ export default {
     Token,
     VideoTile,
   },
+  directives: { press },
   emits: ["trigger"],
   setup() {
     const game = useGame();
@@ -440,6 +544,15 @@ export default {
     isNominating: {
       type: Boolean,
     },
+    /** The storyteller is choosing a seat to "swap", "move" or "nominate". */
+    choosing: {
+      type: [String, null],
+      default: null,
+    },
+    /** This seat is the one the swap, move or nomination starts from. */
+    isFrom: {
+      type: Boolean,
+    },
   },
   computed: {
     isStoryteller() {
@@ -447,6 +560,43 @@ export default {
     },
     seatState() {
       return this.view.public.seatsById[this.seat];
+    },
+    isNight() {
+      return this.view.public.phase.time === "night";
+    },
+    /** The seat menu's id, for the name button's aria-controls. */
+    menuId() {
+      return `seat-menu-${this.seat}`;
+    },
+    /** What the shroud (or life token) does, for a screen reader. */
+    statusLabel() {
+      const { isDead, ghostVoteUsed } = this.seatState;
+      const name = this.label;
+      if (!isDead) return `${name} is alive: mark them dead`;
+      if (this.ui.isPublic && !ghostVoteUsed) {
+        return `${name} is dead: mark their ghost vote used`;
+      }
+      return `${name} is dead: mark them alive`;
+    },
+    /** The token opens the role modal (a player's own guesses included). */
+    canSetRole() {
+      return !this.ui.isPublic && canChooseSeatRole(this.view, this.seat);
+    },
+    roleLabel() {
+      return this.role.name
+        ? `${this.label}: ${this.role.name}. Change character`
+        : `Choose a character for ${this.label}`;
+    },
+    /** The storyteller can change a locked-in vote on this seat. */
+    canOverrideVote() {
+      return this.isStoryteller && this.voteLocked;
+    },
+    /** Reminders: the storyteller's, or a player's own notes. */
+    canEditReminders() {
+      return (
+        !this.ui.isPublic &&
+        (this.isStoryteller || myNotebook(this.view) !== null)
+      );
     },
     name() {
       return seatName(this.view, this.seat);
@@ -609,7 +759,23 @@ export default {
       isMenuOpen: false,
     };
   },
+  watch: {
+    // an entry that closes the menu takes the focused button with it: focus
+    // goes back to the name rather than to the page
+    isMenuOpen(open) {
+      if (open) return;
+      const menu = this.$el?.querySelector?.(".menu");
+      if (!menu?.contains(document.activeElement)) return;
+      const name = /** @type {HTMLButtonElement | undefined} */ (
+        this.$refs.name
+      );
+      this.$nextTick(() => name?.focus());
+    },
+  },
   methods: {
+    closeMenu() {
+      this.isMenuOpen = false;
+    },
     formatNightReminder,
     cssUrl,
     getImage,
@@ -1415,9 +1581,20 @@ li.move:not(.from) .player .overlay svg.move {
     flex-grow: 1;
   }
 
+  // it's a button
+  margin: 0;
+  color: inherit;
+  font-family: inherit;
+  font-weight: inherit;
+
   &:hover,
-  &.active {
+  &.active,
+  &:focus-visible {
     color: red;
+  }
+  &:focus-visible {
+    outline: 2px solid #008cf7;
+    outline-offset: 2px;
   }
 
   .pronouns {
@@ -1445,6 +1622,8 @@ li.move:not(.from) .player .overlay svg.move {
   position: absolute;
   left: 110%;
   bottom: -5px;
+  // as wide as its longest entry (the entries are 100%-wide buttons)
+  width: max-content;
   text-align: left;
   font-size: 90%;
   white-space: nowrap;
@@ -1468,11 +1647,34 @@ li.move:not(.from) .player .overlay svg.move {
     margin-right: 2px;
   }
 
-  li:hover {
-    color: red;
+  li {
+    list-style: none;
   }
 
-  li.disabled {
+  // each entry is a button the width of the menu
+  button {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      color: red;
+    }
+    &:focus-visible {
+      outline: 2px solid #008cf7;
+    }
+  }
+
+  button.disabled {
     cursor: not-allowed;
     opacity: 0.5;
 
@@ -1667,6 +1869,25 @@ li.from .player .night-order em {
 
 .circle li:hover .reminder.add,
 .circle .reminder.add:focus-visible {
+  opacity: 1;
+}
+
+/***** Keyboard focus on the seat's controls (v-press) *****/
+.circle [data-press]:focus-visible {
+  outline: 2px solid #008cf7;
+  outline-offset: 2px;
+}
+.circle .reminder[data-press]:focus-visible,
+.circle .life[data-press]:focus-visible {
+  border-radius: 50%;
+}
+// the shroud's image is its :before; show it as on hover
+#townsquare:not(.spectator) .player .shroud:focus-visible:before {
+  opacity: 0.5;
+  top: -10px;
+  transform: scale(1);
+}
+#townsquare:not(.spectator) .player.dead .shroud:focus-visible:before {
   opacity: 1;
 }
 

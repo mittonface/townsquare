@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App.vue";
+import Player from "@/components/Player.vue";
 import { isTyping, shortcutBlocked } from "@/utils/shortcuts.ts";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 
@@ -93,6 +94,10 @@ describe("Enter: invite mode", () => {
 
   it("at nightfall a player's bubbles go, leaving only the storyteller to invite", async () => {
     const { wrapper, ui, client } = mountApp({ state: seatedGame(), me: "p1" });
+    // the town square loads on demand
+    await vi.waitFor(() =>
+      expect(wrapper.findComponent(Player).exists()).toBe(true),
+    );
     await press(wrapper, "Enter");
     expect(ui.isInviting).toBe(true);
     expect(

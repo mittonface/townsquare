@@ -1,1 +1,0 @@
-- Writing a finished game to history takes 7 database statements instead of about 200, and deleting an account finds its chat threads by index instead of scanning every message ever sent, and no longer looks the account up in every stored game twice (#157)

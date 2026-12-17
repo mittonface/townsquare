@@ -1,1 +1,0 @@
-- Engine cleanup: shared helpers for member kinds, night, storytellers in a conversation, Travellers and seat resets in `state.ts` instead of copies per slice; `apply()` takes its untrusted command as `unknown`; the engine README and design doc match the code again; and the leak tests check every intermediate state and members joining mid-game (#163)

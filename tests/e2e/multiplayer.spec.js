@@ -78,9 +78,9 @@ async function expectOnlyOwnCharacter(player, own, roles) {
 
 /** A claimed seat, as the storyteller sees it: a chair, connected. */
 async function expectSeated(st, name) {
-  const chair = seat(st, name).locator("svg.seat");
+  const chair = seat(st, name).locator('[data-test="seat-claimed"]');
   await expect(chair).toBeVisible();
-  await expect(chair).not.toHaveClass(/disconnected/);
+  await expect(chair).toHaveAttribute("data-connected", "true");
 }
 
 test.afterEach(async ({ browser }) => {
@@ -105,13 +105,19 @@ test("players claim seats and only see their own distributed character", async (
   // ST sees both players connected in their claimed seats, the rest empty
   await expectSeated(st, "Alice");
   await expectSeated(st, "Bob");
-  await expect(seat(st, "Carol").locator("svg.seat")).toHaveCount(0);
+  await expect(
+    seat(st, "Carol").locator('[data-test="seat-claimed"]'),
+  ).toHaveCount(0);
   // the ST's counter shows everyone connected: the ST and two players
   await expect(sessionIndicator(st)).toHaveText("3");
 
   // players each see the other's seat as taken
-  await expect(seat(alice, "Bob").locator("svg.seat")).toBeVisible();
-  await expect(seat(bob, "Alice").locator("svg.seat")).toBeVisible();
+  await expect(
+    seat(alice, "Bob").locator('[data-test="seat-claimed"]'),
+  ).toBeVisible();
+  await expect(
+    seat(bob, "Alice").locator('[data-test="seat-claimed"]'),
+  ).toBeVisible();
 
   // ST chooses characters and passes them out
   await passOutCharacters(st, NAMES.length);
@@ -130,49 +136,65 @@ test("a nomination and vote are seen consistently by all clients", async ({
 
   // ST: Alice nominates Bob
   await seatMenu(st, "Alice", "Nomination");
-  await seat(st, "Bob").locator(".overlay svg.nominate").click();
+  await seat(st, "Bob").locator('[data-test="seat-nominate"]').click();
 
   for (const page of everyone) {
-    await expect(page.locator("#vote")).toContainText(
+    await expect(page.locator('[data-test="vote"]')).toContainText(
       /Alice\s+nominated\s+Bob/,
     );
-    await expect(page.locator("#vote")).toContainText(/0 votes\s+in favor/);
+    await expect(page.locator('[data-test="vote"]')).toContainText(
+      /0 votes\s+in favor/,
+    );
   }
 
   // both players raise their hand
-  await alice.locator("#vote").getByText("Hand UP").click();
-  await bob.locator("#vote").getByText("Hand UP").click();
+  await alice.locator('[data-test="vote"]').getByText("Hand UP").click();
+  await bob.locator('[data-test="vote"]').getByText("Hand UP").click();
   for (const page of everyone) {
-    await expect(page.locator("#vote")).toContainText(/2 votes\s+in favor/);
+    await expect(page.locator('[data-test="vote"]')).toContainText(
+      /2 votes\s+in favor/,
+    );
   }
 
   // Bob changes his mind; everyone sees the new count
-  await bob.locator("#vote").getByText("Hand DOWN").click();
+  await bob.locator('[data-test="vote"]').getByText("Hand DOWN").click();
   for (const page of everyone) {
-    await expect(page.locator("#vote")).toContainText(/1 vote\s+in favor/);
+    await expect(page.locator('[data-test="vote"]')).toContainText(
+      /1 vote\s+in favor/,
+    );
   }
 
   // ST runs the vote clock (on the server) to the end and closes the vote
-  await st.locator("#vote").getByText("Start", { exact: true }).click();
+  await st
+    .locator('[data-test="vote"]')
+    .getByText("Start", { exact: true })
+    .click();
   // the clock passes every seat (1s each), then offers a restart
   await expect(
-    st.locator("#vote").getByText("Restart", { exact: true }),
+    st.locator('[data-test="vote"]').getByText("Restart", { exact: true }),
   ).toBeVisible({ timeout: 20 * 1000 });
-  await st.locator("#vote").getByText("Close", { exact: true }).click();
+  await st
+    .locator('[data-test="vote"]')
+    .getByText("Close", { exact: true })
+    .click();
 
   // the vote ends for everyone; only the storyteller gets a vote history
   for (const page of everyone) {
-    await expect(page.locator("#vote")).toHaveCount(0);
+    await expect(page.locator('[data-test="vote"]')).toHaveCount(0);
   }
-  await expect(st.locator("#controls .nomlog-summary")).toContainText("1");
+  await expect(st.locator('[data-test="vote-history-toggle"]')).toContainText(
+    "1",
+  );
   await shortcut(st, "v");
-  const row = st.getByRole("dialog").locator("tbody tr");
+  const row = st.getByRole("dialog").locator('[data-test="vote-record"]');
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Alice");
   await expect(row).toContainText("Bob");
 
   for (const player of [alice, bob]) {
-    await expect(player.locator("#controls .nomlog-summary")).toBeHidden();
+    await expect(
+      player.locator('[data-test="vote-history-toggle"]'),
+    ).toBeHidden();
     await shortcut(player, "v");
     await expect(player.getByRole("dialog")).toHaveCount(0);
   }
@@ -187,7 +209,7 @@ test("a nomination and vote are seen consistently by all clients", async ({
   // is recorded on the server, which no client ever hears about)
   await shortcut(st, "v");
   await expect(st.getByRole("dialog")).toHaveCount(0);
-  const menu = await openMenu(st, "tower-broadcast");
+  const menu = await openMenu(st, "session");
   await menu.getByText("End Game: Good Wins").click();
   await answerDialog(st, true);
   for (const page of everyone) {
@@ -224,14 +246,16 @@ test("the storyteller reloads mid-game and keeps seats and characters (#49)", as
   expect(await grimoire(st)).toEqual(roles);
   await expectSeated(st, "Alice");
   await expectSeated(st, "Bob");
-  await expect(seat(st, "Carol").locator("svg.seat")).toHaveCount(0);
+  await expect(
+    seat(st, "Carol").locator('[data-test="seat-claimed"]'),
+  ).toHaveCount(0);
 
   // players kept their seats and characters
   for (const [player, own] of [
     [alice, "Alice"],
     [bob, "Bob"],
   ]) {
-    await expect(seat(player, own).locator(".player")).toHaveClass(/\byou\b/);
+    await expect(seat(player, own)).toHaveAttribute("data-mine", "true");
     await expectOnlyOwnCharacter(player, own, roles);
   }
 
@@ -251,18 +275,22 @@ test("a player reloads and keeps their seat and character", async ({
 
   await reload(alice, { storyteller: false });
 
-  await expect(seat(alice, "Alice").locator(".player")).toHaveClass(/\byou\b/);
+  await expect(seat(alice, "Alice")).toHaveAttribute("data-mine", "true");
   await expectOnlyOwnCharacter(alice, "Alice", roles);
   // the storyteller sees her back in her seat, and nobody else moved
   await expectSeated(st, "Alice");
   await expectSeated(st, "Bob");
-  await expect(seat(bob, "Alice").locator("svg.seat")).toBeVisible();
+  await expect(
+    seat(bob, "Alice").locator('[data-test="seat-claimed"]'),
+  ).toBeVisible();
 
   // she can still act as herself: raise and lower her hand in a vote
   await seatMenu(st, "Bob", "Nomination");
-  await seat(st, "Alice").locator(".overlay svg.nominate").click();
-  await alice.locator("#vote").getByText("Hand UP").click();
-  await expect(st.locator("#vote")).toContainText(/1 vote\s+in favor/);
+  await seat(st, "Alice").locator('[data-test="seat-nominate"]').click();
+  await alice.locator('[data-test="vote"]').getByText("Hand UP").click();
+  await expect(st.locator('[data-test="vote"]')).toContainText(
+    /1 vote\s+in favor/,
+  );
 });
 
 test("a player's view never contains grimoire data", async ({ browser }) => {
@@ -273,29 +301,44 @@ test("a player's view never contains grimoire data", async ({ browser }) => {
   // ST: a demon bluff (in the BLUFFS tab) and a reminder on Bob's seat
   await st.locator('[data-test="bluffs-toggle"]').click();
   await st.locator('[data-test="bluff"]').first().click();
-  await st.getByRole("dialog").locator("ul.tokens li").first().click();
+  await st
+    .getByRole("dialog")
+    .locator('[data-test="role-option"]')
+    .first()
+    .click();
   await expect(
     st.locator('[data-test="bluff"] .token .icon').first(),
   ).toBeVisible();
   await seat(st, "Bob").hover();
-  await seat(st, "Bob").locator(".reminder.add").click({ force: true });
-  await st.getByRole("dialog").locator("ul.reminders li").first().click();
-  await expect(seat(st, "Bob").locator(".reminder:not(.add)")).toHaveCount(1);
+  await seat(st, "Bob")
+    .locator('[data-test="reminder-add"]')
+    .click({ force: true });
+  await st
+    .getByRole("dialog")
+    .locator('[data-test="reminder-option"]')
+    .first()
+    .click();
+  await expect(seat(st, "Bob").locator('[data-test="reminder"]')).toHaveCount(
+    1,
+  );
   // ST: run a vote so the history has an entry
   await seatMenu(st, "Alice", "Nomination");
-  await seat(st, "Bob").locator(".overlay svg.nominate").click();
-  await st.locator("#vote").getByText("Close", { exact: true }).click();
-  await expect(st.locator("#vote")).toHaveCount(0);
+  await seat(st, "Bob").locator('[data-test="seat-nominate"]').click();
+  await st
+    .locator('[data-test="vote"]')
+    .getByText("Close", { exact: true })
+    .click();
+  await expect(st.locator('[data-test="vote"]')).toHaveCount(0);
 
   // the DOM: only Alice's own character, no reminders, no bluffs
   await expectOnlyOwnCharacter(alice, "Alice", roles);
-  await expect(alice.locator("#townsquare .reminder:not(.add)")).toHaveCount(0);
+  await expect(alice.locator('[data-test="reminder"]')).toHaveCount(0);
   await alice.locator('[data-test="bluffs-toggle"]').click();
   await expect(alice.locator('[data-test="bluffs-panel"]')).toBeVisible();
   await expect(alice.locator('[data-test="bluff"] .token .icon')).toHaveCount(
     0,
   );
-  await expect(alice.locator("#controls .nomlog-summary")).toBeHidden();
+  await expect(alice.locator('[data-test="vote-history-toggle"]')).toBeHidden();
 
   // the wire: every view Alice received has no grimoire, and was told only
   // her own character
@@ -334,8 +377,10 @@ test("a player signs up from the share link, then renames mid-game and the story
 
   // mid-game: Alice nominates Carol
   await seatMenu(st, "Alice", "Nomination");
-  await seat(st, "Carol").locator(".overlay svg.nominate").click();
-  await expect(st.locator("#vote")).toContainText(/Alice\s+nominated\s+Carol/);
+  await seat(st, "Carol").locator('[data-test="seat-nominate"]').click();
+  await expect(st.locator('[data-test="vote"]')).toContainText(
+    /Alice\s+nominated\s+Carol/,
+  );
 
   // Alice changes her display name in her account settings
   const form = await openAccountSettings(alice);
@@ -349,9 +394,11 @@ test("a player signs up from the share link, then renames mid-game and the story
   await expect(seat(st, "Alicia")).toHaveCount(1);
   await expect(seat(st, "Alice")).toHaveCount(0);
   await expectSeated(st, "Alicia");
-  await expect(st.locator("#vote")).toContainText(/Alicia\s+nominated\s+Carol/);
+  await expect(st.locator('[data-test="vote"]')).toContainText(
+    /Alicia\s+nominated\s+Carol/,
+  );
   // and so does Alice's own, still in her seat
-  await expect(seat(alice, "Alicia").locator(".player")).toHaveClass(/\byou\b/);
+  await expect(seat(alice, "Alicia")).toHaveAttribute("data-mine", "true");
 });
 
 test("signing out disconnects from the live game", async ({ browser }) => {
@@ -359,7 +406,7 @@ test("signing out disconnects from the live game", async ({ browser }) => {
   await expect(sessionIndicator(st)).toHaveText("3");
 
   // Bob signs out from the menu
-  const menu = await openMenu(bob, "tower-broadcast");
+  const menu = await openMenu(bob, "session");
   await menu.locator('[data-test="sign-out-menu"]').click();
 
   // he is back on the landing page's sign in form, told why
@@ -372,7 +419,9 @@ test("signing out disconnects from the live game", async ({ browser }) => {
 
   // the storyteller sees him disconnected; his seat is kept
   await expect(sessionIndicator(st)).toHaveText("2");
-  await expect(seat(st, "Bob").locator("svg.seat")).toHaveClass(/disconnected/);
+  await expect(
+    seat(st, "Bob").locator('[data-test="seat-claimed"]'),
+  ).toHaveAttribute("data-connected", "false");
   await expectSeated(st, "Alice");
   await expect(sessionIndicator(alice)).toHaveAttribute(
     "data-status",
@@ -423,14 +472,18 @@ test("a player deletes their account mid-game; the storyteller sees them leave a
 
   // the storyteller sees him leave: his seat is empty again
   await expect(sessionIndicator(st)).toHaveText("2");
-  await expect(seat(st, "Bob").locator("svg.seat")).toHaveCount(0);
+  await expect(
+    seat(st, "Bob").locator('[data-test="seat-claimed"]'),
+  ).toHaveCount(0);
   await expectSeated(st, "Alice");
 
   // and the game goes on: Alice nominates Carol, and Alice sees it
   await seatMenu(st, "Alice", "Nomination");
-  await seat(st, "Carol").locator(".overlay svg.nominate").click();
-  await expect(st.locator("#vote")).toContainText(/Alice\s+nominated\s+Carol/);
-  await expect(alice.locator("#vote")).toContainText(
+  await seat(st, "Carol").locator('[data-test="seat-nominate"]').click();
+  await expect(st.locator('[data-test="vote"]')).toContainText(
+    /Alice\s+nominated\s+Carol/,
+  );
+  await expect(alice.locator('[data-test="vote"]')).toContainText(
     /Alice\s+nominated\s+Carol/,
   );
   await expect(sessionIndicator(alice)).toHaveAttribute(
@@ -452,7 +505,9 @@ test("the storyteller adds empty seats; a player claims one and shows their name
 }) => {
   // unnamed empty seats show their number (#148): "Seat 2"
   const empty = (page) =>
-    seats(page).filter({ has: page.locator(".name.unnamed") });
+    seats(page).filter({
+      has: page.locator('[data-test="seat-name"][data-unnamed="true"]'),
+    });
   const st = await openPerson(browser);
   const link = await hostSession(st, uniqueSessionId());
 
@@ -477,13 +532,14 @@ test("the storyteller adds empty seats; a player claims one and shows their name
     await expect(seats(page).nth(1)).toContainText("Zoe");
     await expect(empty(page)).toHaveCount(2);
   }
-  await expect(seat(zoe, "Zoe").locator(".player")).toHaveClass(/\byou\b/);
+  await expect(seat(zoe, "Zoe")).toHaveAttribute("data-mine", "true");
 
-  // "-" removes empty seats only: Zoe keeps hers
-  for (let i = 0; i < 3; i++) await stepper.remove();
+  // "-" removes empty seats only: Zoe keeps hers, and then it is disabled
+  for (let i = 0; i < 2; i++) await stepper.remove();
+  await expect(stepper.removeButton).toBeDisabled();
   await expect(stepper.count).toHaveText("1");
   await expect(seats(zoe)).toHaveCount(1);
-  await expect(seat(zoe, "Zoe").locator(".player")).toHaveClass(/\byou\b/);
+  await expect(seat(zoe, "Zoe")).toHaveAttribute("data-mine", "true");
 
   // and she can leave it again
   await seatMenu(zoe, "Zoe", "Leave Seat");

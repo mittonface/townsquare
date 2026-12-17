@@ -1,1 +1,0 @@
-- Display name and avatar changes are limited per account (20, then 20 an hour), since each one reaches every live game the account is in; and an avatar upload is read in full (within 30 seconds) before it takes one of the server's two image-processing slots, so slow uploads can no longer make everyone else's fail with "Server busy" (#159)

@@ -1,7 +1,7 @@
 /**
  * A token bucket: holds up to `burst` tokens and refills `perSecond` tokens
  * per second. take() spends one token, or returns false if there is none.
- * Used per socket (server.js, every message) and per member (v2.js, chat).
+ * Used per socket (server.js, every message) and per member (hub/protocol.js, chat).
  */
 function createTokenBucket({ burst, perSecond }, now = Date.now) {
   let tokens = burst;

@@ -79,6 +79,10 @@ export async function startServer(options = {}) {
     httpUrl: `http://127.0.0.1:${port}`,
     accounts,
     close: () => server.close(),
+    /** Resolves once every pending session and history write has landed. */
+    idle: () => server.idle(),
+    /** Run a background job now (createServer's runJob). */
+    runJob: (name) => server.runJob(name),
     /**
      * Connect a client to /v2/<session> (or to `path`, relative to the
      * server's root, when given). Resolves once open; rejects if the
@@ -188,6 +192,3 @@ function createClient(target, origin, cookie) {
     },
   };
 }
-
-/** Resolve after ms milliseconds. */
-export const delay = (ms) => new Promise((r) => setTimeout(r, ms));

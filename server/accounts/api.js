@@ -14,6 +14,7 @@
 //   and verifies against a dummy hash for unknown emails so timing matches.
 // - Throttling is in throttle.js.
 const net = require("net");
+const { HttpError, closeIfUnread, readBody } = require("../http");
 const { createAccountStore, hashToken, sessionKey } = require("./store");
 const { deleteAccount } = require("./deletion");
 const { exportAccount } = require("./export");
@@ -90,15 +91,6 @@ const TOO_MANY_ATTEMPTS = {
   message: "Too many attempts. Try again later.",
 };
 
-class HttpError extends Error {
-  constructor(status, error, message, headers = {}) {
-    super(message);
-    this.status = status;
-    this.body = { error, message };
-    this.headers = headers;
-  }
-}
-
 const badRequest = (message, error = "invalid_request") =>
   new HttpError(400, error, message);
 
@@ -114,64 +106,6 @@ function send(res, status, body, headers = {}) {
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.end(JSON.stringify(body));
   }
-}
-
-/**
- * Read at most `limit` bytes of body; a bigger one is a 413. With a
- * `timeout` (ms), a body not complete by then is a 408.
- */
-function readBody(req, limit, timeout) {
-  const declared = Number(req.headers["content-length"]);
-  if (Number.isFinite(declared) && declared > limit) {
-    return Promise.reject(tooLarge());
-  }
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    const timer =
-      timeout === undefined
-        ? null
-        : setTimeout(() => {
-            cleanup();
-            reject(
-              new HttpError(408, "timeout", "The upload took too long", {
-                Connection: "close",
-              }),
-            );
-          }, timeout);
-    function onData(chunk) {
-      size += chunk.length;
-      if (size > limit) {
-        cleanup();
-        reject(tooLarge());
-        return;
-      }
-      chunks.push(chunk);
-    }
-    function onEnd() {
-      cleanup();
-      resolve(Buffer.concat(chunks));
-    }
-    function onError(error) {
-      cleanup();
-      reject(error);
-    }
-    function cleanup() {
-      clearTimeout(timer);
-      req.off("data", onData);
-      req.off("end", onEnd);
-      req.off("error", onError);
-    }
-    req.on("data", onData);
-    req.on("end", onEnd);
-    req.on("error", onError);
-  });
-}
-
-function tooLarge() {
-  return new HttpError(413, "too_large", "Request body too large", {
-    Connection: "close",
-  });
 }
 
 function parseJson(buffer) {
@@ -262,14 +196,6 @@ function clientAddress(req, trustProxy) {
     }
   }
   return req.socket.remoteAddress;
-}
-
-/**
- * Answering before the body was read: close the connection, so the unread
- * bytes can't be taken for the next request on it.
- */
-function closeIfUnread(req) {
-  return req.complete ? {} : { Connection: "close" };
 }
 
 /** The stored value (`builtin:<id>`, `upload:<key>`) of an API account. */

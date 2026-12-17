@@ -72,15 +72,13 @@ describeDb("game history", () => {
 
   /** Resolve once `n` games of the live session are in history. */
   async function recorded(session, n = 1) {
-    for (let i = 0; i < 100; i++) {
-      const [{ count }] = await query(
-        `SELECT count(*)::int FROM games g
+    await server.idle();
+    const [{ count }] = await query(
+      `SELECT count(*)::int FROM games g
            JOIN live_sessions s ON s.id = g.live_session_id WHERE s.name = $1`,
-        [session],
-      );
-      if (count >= n) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
+      [session],
+    );
+    if (count >= n) return;
     throw new Error(`${session}: history was not written`);
   }
 
@@ -520,19 +518,16 @@ describeDb("game history", () => {
     });
     await must(st, { type: "deleteMessage", thread: "public", n: 1 });
     const dm = `dm:${[a.me.id, b.me.id].sort().join(":")}`;
-    let rows = [];
-    for (let i = 0; i < 100 && !rows.some((r) => r.removed_at); i++) {
-      await new Promise((r) => setTimeout(r, 30));
-      rows = await query(
-        `SELECT m.game_number, m.thread, m.ordinal, m.channel,
+    await server.idle();
+    const rows = await query(
+      `SELECT m.game_number, m.thread, m.ordinal, m.channel,
                 m.sender_account_id, m.sender_name, m.sender_kind, m.text,
                 m.phase_time, m.phase_number, m.removed_at,
                 m.removed_by_account_id
          FROM game_messages m JOIN live_sessions s ON s.id = m.live_session_id
          WHERE s.name = $1 ORDER BY m.sent_at, m.id`,
-        ["hchat"],
-      );
-    }
+      ["hchat"],
+    );
     const base = { game_number: 1, phase_time: "day", phase_number: 0 };
     expect(rows).toEqual([
       {
@@ -644,7 +639,13 @@ describeDb("game history", () => {
   it("never sends the record, or anyone's character, to a client", async () => {
     const { st, a, b, spec, clients } = await scriptedGame("hleak");
     await must(st, { type: "endGame", winner: "good" });
-    await new Promise((r) => setTimeout(r, 300));
+    // anything sent to them after it has arrived once their pong has
+    await Promise.all(
+      [a, b, spec].map((c) => {
+        c.send({ t: "ping" });
+        return c.next((m) => m.t === "pong");
+      }),
+    );
     for (const client of [a, b, spec]) {
       const text = client.frames.join("\n");
       expect(text).not.toContain("gameEnded");
@@ -698,7 +699,7 @@ describe("a history write that fails", () => {
       };
       expect((await send({ type: "addSeats", count: 1 })).ok).toBe(true);
       expect((await send({ type: "endGame", winner: "good" })).ok).toBe(true);
-      await new Promise((r) => setTimeout(r, 100));
+      await server.idle();
       expect(attempts).toBe(1);
       expect(errors.map((e) => e.msg)).toContain("writing game history failed");
       // still playable: reset and carry on

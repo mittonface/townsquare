@@ -51,7 +51,7 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { computed } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import {
   invitable,
   isStoryteller,
@@ -62,34 +62,69 @@ import {
   useSession,
 } from "./game";
 import { dialog } from "./utils/dialog";
-import { isTyping, shortcutBlocked } from "./utils/shortcuts";
+import { isTyping, pressesItself, shortcutBlocked } from "./utils/shortcuts";
 import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
 import { version } from "../package.json";
-import TownSquare from "./components/TownSquare.vue";
-import TownInfo from "./components/TownInfo.vue";
-import Menu from "./components/Menu.vue";
-import RolesModal from "./components/modals/RolesModal.vue";
-import EditionModal from "./components/modals/EditionModal.vue";
-import Intro from "./components/Intro.vue";
 import Landing from "./components/Landing.vue";
 import { showsLanding, watchSessionNotices } from "./game/landing.ts";
-import ReferenceModal from "./components/modals/ReferenceModal.vue";
-import Vote from "./components/Vote.vue";
 import Gradients from "./components/Gradients.vue";
-import NightOrderModal from "./components/modals/NightOrderModal.vue";
-import NpcModal from "@/components/modals/NpcModal.vue";
-import VoteHistoryModal from "@/components/modals/VoteHistoryModal.vue";
-import GameStateModal from "@/components/modals/GameStateModal.vue";
 import AppDialog from "@/components/AppDialog.vue";
-import AccountModal from "@/components/modals/AccountModal.vue";
-import StorytellerNotices from "@/components/StorytellerNotices.vue";
-import FocusView from "@/components/FocusView.vue";
-import ConversationNotices from "@/components/ConversationNotices.vue";
-import LeftDock from "@/components/layout/LeftDock.vue";
-import RightDock from "@/components/layout/RightDock.vue";
-import StatusBlock from "@/components/layout/StatusBlock.vue";
+
+// Everything but the landing page loads on demand, so the landing page
+// paints from a small entry chunk (#169)
+const TownSquare = defineAsyncComponent(
+  () => import("./components/TownSquare.vue"),
+);
+const TownInfo = defineAsyncComponent(
+  () => import("./components/TownInfo.vue"),
+);
+const Menu = defineAsyncComponent(() => import("./components/Menu.vue"));
+const RolesModal = defineAsyncComponent(
+  () => import("./components/modals/RolesModal.vue"),
+);
+const EditionModal = defineAsyncComponent(
+  () => import("./components/modals/EditionModal.vue"),
+);
+const Intro = defineAsyncComponent(() => import("./components/Intro.vue"));
+const ReferenceModal = defineAsyncComponent(
+  () => import("./components/modals/ReferenceModal.vue"),
+);
+const Vote = defineAsyncComponent(() => import("./components/Vote.vue"));
+const NightOrderModal = defineAsyncComponent(
+  () => import("./components/modals/NightOrderModal.vue"),
+);
+const NpcModal = defineAsyncComponent(
+  () => import("@/components/modals/NpcModal.vue"),
+);
+const VoteHistoryModal = defineAsyncComponent(
+  () => import("@/components/modals/VoteHistoryModal.vue"),
+);
+const GameStateModal = defineAsyncComponent(
+  () => import("@/components/modals/GameStateModal.vue"),
+);
+const AccountModal = defineAsyncComponent(
+  () => import("@/components/modals/AccountModal.vue"),
+);
+const StorytellerNotices = defineAsyncComponent(
+  () => import("@/components/StorytellerNotices.vue"),
+);
+const FocusView = defineAsyncComponent(
+  () => import("@/components/FocusView.vue"),
+);
+const ConversationNotices = defineAsyncComponent(
+  () => import("@/components/ConversationNotices.vue"),
+);
+const LeftDock = defineAsyncComponent(
+  () => import("@/components/layout/LeftDock.vue"),
+);
+const RightDock = defineAsyncComponent(
+  () => import("@/components/layout/RightDock.vue"),
+);
+const StatusBlock = defineAsyncComponent(
+  () => import("@/components/layout/StatusBlock.vue"),
+);
 
 export default {
   components: {
@@ -251,9 +286,11 @@ export default {
     },
     /** [A]: the menu's "+", one more empty seat for a player to claim. */
     addSeat() {
-      return /** @type {{ addEmptySeat(): unknown }} */ (
+      // (the menu loads on demand: nothing to add to before it has)
+      const menu = /** @type {{ addEmptySeat(): unknown } | undefined} */ (
         this.$refs.menu
-      ).addEmptySeat();
+      );
+      return menu?.addEmptySeat();
     },
     async toggleNight() {
       const night = this.view.public.phase.time !== "night";
@@ -266,6 +303,8 @@ export default {
     /** Raise or lower the viewer's hand, if they have a seat. */
     space(event) {
       if (this.showLanding || isTyping(event?.target)) return;
+      // Space on a focused button presses it, and nothing else
+      if (pressesItself(event?.target)) return;
       const seat = mySeat(this.view);
       if (!seat) return;
       this.send({
@@ -283,19 +322,13 @@ export default {
 
 @font-face {
   font-family: "Papyrus";
-  src: url("assets/fonts/papyrus.eot"); /* IE9*/
-  src:
-    url("assets/fonts/papyrus.eot?#iefix") format("embedded-opentype"),
-    /* IE6-IE8 */ url("assets/fonts/papyrus.woff2") format("woff2"),
-    /* chrome firefox */ url("assets/fonts/papyrus.woff") format("woff"),
-    /* chrome firefox */ url("assets/fonts/papyrus.ttf") format("truetype"),
-    /* chrome firefox opera Safari, Android, iOS 4.2+*/
-      url("assets/fonts/papyrus.svg#PapyrusW01") format("svg"); /* iOS 4.1- */
+  src: url("assets/fonts/papyrus.woff2") format("woff2");
+  font-display: swap;
 }
 
 @font-face {
   font-family: PiratesBay;
-  src: url("assets/fonts/piratesbay.ttf");
+  src: url("assets/fonts/piratesbay.woff2") format("woff2");
   font-display: swap;
 }
 

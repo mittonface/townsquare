@@ -1,6 +1,11 @@
 <template>
   <div class="right-dock" :class="{ narrow: layout.narrow }">
-    <nav v-if="tabs.length" class="edge-tabs right" aria-label="Script">
+    <nav
+      v-if="tabs.length"
+      class="edge-tabs right"
+      data-test="edge-tabs"
+      aria-label="Script"
+    >
       <button
         v-for="panel in tabs"
         :key="panel"

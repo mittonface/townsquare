@@ -75,7 +75,11 @@
           Shuffle characters
         </div>
       </div>
-      <div class="illegal warning" v-if="isIllegalTokenSelected">
+      <div
+        class="illegal warning"
+        data-test="illegal-warning"
+        v-if="isIllegalTokenSelected"
+      >
         <font-awesome-icon icon="triangle-exclamation" />
         <span>
           Warning: there are characters selected cannot be sent to players! You
