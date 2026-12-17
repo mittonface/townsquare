@@ -320,6 +320,12 @@ export default {
     &:hover {
       z-index: 25 !important;
     }
+    // a seat with its menu open sits above the other seats and the bluffs
+    // (z-index 50), which a narrower circle (a side panel open) can put
+    // over the menu
+    &:has(> .player > .menu) {
+      z-index: 55 !important;
+    }
 
     > .player {
       margin-left: -50%;

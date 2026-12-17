@@ -97,15 +97,16 @@
       />
 
       <!-- Invite mode: what you can do with this player from here. Each
-           action is a button in this row; the text-message (DM, #112) envelope
-           goes beside the voice one. -->
+           action is a button in this row: the speech bubbles invite to
+           voice, the envelope opens a text DM (#112) where one is allowed. -->
       <div
-        v-if="isInvitable"
+        v-if="isInvitable || (ui.isInviting && dmThread)"
         class="invite-overlay"
         data-test="seat-invite"
         data-invite-keep
       >
         <button
+          v-if="isInvitable"
           type="button"
           class="invite-action"
           data-test="seat-invite-voice"
@@ -114,6 +115,17 @@
           @click.stop="inviteToChat"
         >
           <font-awesome-icon icon="comments" />
+        </button>
+        <button
+          v-if="dmThread"
+          type="button"
+          class="invite-action"
+          data-test="seat-message"
+          :title="'Message ' + displayName"
+          :aria-label="'Message ' + displayName"
+          @click.stop="openDm"
+        >
+          <font-awesome-icon icon="envelope" />
         </button>
       </div>
 
@@ -340,6 +352,7 @@ import Token from "./Token";
 import VideoTile from "./VideoTile.vue";
 import {
   chatOf,
+  dmThreadWith,
   invitable,
   isStoryteller,
   myLocation,
@@ -468,6 +481,10 @@ export default {
         !!id &&
         invitable(this.view).some((m) => m.id === id)
       );
+    },
+    /** The text DM thread with the occupant, where one is allowed (#112). */
+    dmThread() {
+      return dmThreadWith(this.view, this.seatState.occupant);
     },
     /** "Invite to private chat" in the seat's menu. */
     canInviteToChat() {
@@ -675,6 +692,11 @@ export default {
           `Invited ${this.displayName} to be a co-storyteller`,
         );
       }
+    },
+    /** The envelope: open the text DM with the occupant; invite mode ends. */
+    openDm() {
+      this.ui.isInviting = false;
+      this.ui.openChat(this.dmThread);
     },
     /** Start a private chat with the occupant, or invite them to yours. */
     async inviteToChat() {
