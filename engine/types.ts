@@ -6,6 +6,7 @@
  * can be persisted, sent over the network and deep-compared in tests.
  */
 
+import type { ChatCommand } from "./slices/chat.ts";
 import type { ConversationCommand } from "./slices/conversations.ts";
 import type { EndgameCommand } from "./slices/endgame.ts";
 import type { GameCommand } from "./slices/game.ts";
@@ -283,6 +284,55 @@ export interface Conversations {
   joinRequests: JoinRequest[];
 }
 
+// ---------------------------------------------------------------- text chat
+
+/**
+ * Text chat channels (#112, engine/slices/chat.ts):
+ * - `public`: everyone reads; players and storytellers post.
+ * - `neighbour`: two players in adjacent seats, and every storyteller.
+ * - `storyteller`: one player and every storyteller (one thread per player).
+ * - `spectators`: spectators and storytellers; players never see it.
+ */
+export type ChatChannel = "public" | "neighbour" | "storyteller" | "spectators";
+
+/**
+ * `public`, `spectators`, `st:<player>` or `dm:<a>:<b>` (the two players'
+ * ids, sorted). Derived from who is in the thread, never from a counter, so
+ * an id reveals nothing about threads the viewer can't read.
+ */
+export type ChatThreadId = string;
+
+export interface ChatMessage {
+  /** Its number in its thread (1, 2, ...): per thread, so it counts nothing else. */
+  n: number;
+  /**
+   * Who sent it; null once they left the game (account deletion) or, outside
+   * the spectator room, became a spectator (players never learn spectators).
+   */
+  from: MemberId | null;
+  /** Their name when they sent it; "" once they left the game. */
+  name: string;
+  /** What they were when they sent it. */
+  kind: MemberKind;
+  /** Plain text, trimmed, 1 to MAX_CHAT_TEXT characters; "" once removed. */
+  text: string;
+  /** A storyteller removed it: a tombstone, the text is gone. */
+  removed: boolean;
+  /** The phase it was sent in. */
+  phase: { time: "day" | "night"; number: number };
+}
+
+export interface ChatThread {
+  id: ChatThreadId;
+  channel: ChatChannel;
+  /** `neighbour`: the two players (sorted); `storyteller`: the player; else []. */
+  players: MemberId[];
+  /** The next message's `n`. */
+  next: number;
+  /** The newest MAX_THREAD_MESSAGES, oldest first. */
+  messages: ChatMessage[];
+}
+
 export interface GameState {
   version: number; // +1 per applied command
   nextId: number; // deterministic ids for seats and requests
@@ -303,6 +353,8 @@ export interface GameState {
    * derived from it.
    */
   voiceListeners: VoiceListener[];
+  /** Text chat threads by id. A view holds only those its viewer may read. */
+  chat: Record<ChatThreadId, ChatThread>;
 }
 
 /**
@@ -348,6 +400,8 @@ export interface GameView {
   spectatorLocations: Record<MemberId, ConversationId>;
   /** Null for a viewer who isn't a member. */
   voice: VoiceView | null;
+  /** Only the chat threads this viewer may read (see chatFor in view.ts). */
+  chat: Record<ChatThreadId, ChatThread>;
 }
 
 /**
@@ -379,7 +433,8 @@ export type Command =
   | NotebookCommand
   | StorytellerCommand
   | GameCommand
-  | ConversationCommand;
+  | ConversationCommand
+  | ChatCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
@@ -403,6 +458,24 @@ export type Effect =
   | {
       type: "conversationsChanged";
       locations: Record<MemberId, ConversationId | null>;
+    }
+  // a chat message was sent, for the server's history ("track everything,
+  // don't surface"). It may name spectators and private threads, so hosts
+  // never forward it to clients
+  | ({
+      type: "chatMessage";
+      gameNumber: number;
+      thread: ChatThreadId;
+      channel: ChatChannel;
+      players: MemberId[];
+    } & Omit<ChatMessage, "removed">)
+  // a storyteller removed a message: history marks it (never forwarded)
+  | {
+      type: "chatMessageRemoved";
+      gameNumber: number;
+      thread: ChatThreadId;
+      n: number;
+      by: MemberId;
     };
 
 /** One member's part in a finished game. */

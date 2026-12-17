@@ -1,11 +1,15 @@
+import { mayReadThread } from "./slices/chat.ts";
 import { seatOf } from "./state.ts";
 import { voiceFor } from "./voice.ts";
 import type {
   Ballots,
+  ChatThread,
+  ChatThreadId,
   ConversationId,
   Conversations,
   GameState,
   GameView,
+  Member,
   Grimoire,
   MemberId,
   MemberKind,
@@ -47,6 +51,8 @@ export function view(state: GameState, viewer: MemberId | null): GameView {
     // who may hear the viewer and whom they hear; spectators only as opaque
     // listener ids
     voice: voiceFor(state, viewer),
+    // whole threads, only those the viewer may read: no ids or counts of others
+    chat: chatFor(state, me),
   };
 }
 
@@ -133,6 +139,21 @@ function notebookFor(
   return viewer && Object.hasOwn(state.notebooks, viewer)
     ? copy(state.notebooks[viewer])
     : null;
+}
+
+/**
+ * The chat threads `viewer` may read (engine/slices/chat.ts), whole. Others
+ * are left out entirely: their ids, messages and counts never reach the view.
+ */
+function chatFor(
+  state: GameState,
+  viewer: Member | null,
+): Record<ChatThreadId, ChatThread> {
+  const out: Record<ChatThreadId, ChatThread> = {};
+  for (const [id, thread] of Object.entries(state.chat)) {
+    if (mayReadThread(state.members, viewer, thread)) out[id] = copy(thread);
+  }
+  return out;
 }
 
 function requestsFor(
