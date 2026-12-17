@@ -84,6 +84,18 @@
         :title="chatTitle"
       />
 
+      <!-- Their camera (#129), on a card above the token while it's on -->
+      <VideoTile
+        v-if="hasVideo"
+        class="seat-video"
+        :class="{ below: isCardBelow }"
+        :identity="seatState.occupant"
+        :name="displayName"
+        :speaking="isSpeaking"
+        :mic-muted="isMicMuted"
+        :mirror="isMine"
+      />
+
       <!-- Invite mode: what you can do with this player from here. Each
            action is a button in this row: the speech bubbles invite to
            voice, the envelope opens a text DM (#112) where one is allowed. -->
@@ -263,6 +275,17 @@
               Empty Seat
             </li>
             <li
+              @click="toggleCamera"
+              v-if="occupant?.kind === 'player' && voiceAvailable"
+              class="camera-switch"
+              data-test="seat-camera-switch"
+            >
+              <font-awesome-icon
+                :icon="isCameraBlocked ? 'video' : 'video-slash'"
+              />
+              {{ isCameraBlocked ? "Allow Camera" : "Turn Camera Off" }}
+            </li>
+            <li
               @click="inviteStoryteller"
               v-if="seatState.occupant"
               class="invite-storyteller"
@@ -326,6 +349,7 @@ import formatNightReminder from "../utils/formatNightReminder";
 import cssUrl from "../utils/cssUrl";
 import { getImage } from "../utils/roleImage";
 import Token from "./Token";
+import VideoTile from "./VideoTile.vue";
 import {
   chatOf,
   dmThreadWith,
@@ -355,6 +379,7 @@ import { useVoice } from "../game/voice";
 export default {
   components: {
     Token,
+    VideoTile,
   },
   emits: ["trigger"],
   setup() {
@@ -363,6 +388,9 @@ export default {
       view: game.view,
       ui: useUiStore(),
       speaking: useVoice().speaking,
+      videos: useVoice().videos,
+      voiceState: useVoice().state,
+      voiceAvailable: useVoice().available,
       send: (command) => sendOrToast(game, command),
     };
   },
@@ -406,6 +434,32 @@ export default {
     isSpeaking() {
       const id = this.seatState.occupant;
       return !!id && this.speaking.has(id);
+    },
+    /** The occupant's camera is on and we may see it (#129). */
+    hasVideo() {
+      const id = this.seatState.occupant;
+      return !!id && !!this.videos[id];
+    },
+    /** A storyteller turned this player's camera off. */
+    isCameraBlocked() {
+      const id = this.seatState.occupant;
+      return !!id && this.view.public.cameras.blocked.includes(id);
+    },
+    /**
+     * Seats near the top of the circle show their camera card below the
+     * name instead of above the token, which would leave the screen.
+     */
+    isCardBelow() {
+      const seats = this.view.public.seats;
+      const angle = (seats.indexOf(this.seat) / seats.length) * 360;
+      return angle <= 45 || angle >= 315;
+    },
+    isMicMuted() {
+      const id = this.seatState.occupant;
+      if (!id) return false;
+      return this.isMine
+        ? this.voiceState.muted
+        : this.voiceState.mutedMics.includes(id);
     },
     /** The private chat the occupant is in (null: the town square). */
     chat() {
@@ -614,6 +668,21 @@ export default {
       return this.send({ type: "unseat", seat: this.seat });
     },
     /** Ask the occupant to become a co-storyteller (they accept or decline). */
+    /** A storyteller turns this player's camera off, or allows it again. */
+    async toggleCamera() {
+      this.isMenuOpen = false;
+      const member = this.seatState.occupant;
+      if (!member) return;
+      const blocked = !this.isCameraBlocked;
+      const ok = await this.send({ type: "setCameraBlocked", member, blocked });
+      if (ok) {
+        this.$dialog.toast(
+          blocked
+            ? `Turned ${this.displayName}'s camera off`
+            : `${this.displayName} can use their camera again`,
+        );
+      }
+    },
     async inviteStoryteller() {
       this.isMenuOpen = false;
       const member = this.seatState.occupant;
@@ -1070,6 +1139,25 @@ li.move:not(.from) .player .overlay svg.move {
   &.with-me {
     color: $townsfolk;
     opacity: 1;
+  }
+}
+
+/****** Camera card (#129) ******/
+.player .seat-video {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  width: 110%;
+  margin-bottom: 4px;
+  transform: translateX(-50%);
+  z-index: 5;
+  pointer-events: none;
+  font-size: clamp(8px, 0.9vmin, 13px);
+
+  &.below {
+    bottom: auto;
+    top: 100%;
+    margin: 4px 0 0;
   }
 }
 

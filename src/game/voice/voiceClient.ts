@@ -50,7 +50,10 @@ export const EVENTS = {
   TrackPublished: "trackPublished",
   TrackSubscribed: "trackSubscribed",
   TrackUnsubscribed: "trackUnsubscribed",
+  TrackMuted: "trackMuted",
+  TrackUnmuted: "trackUnmuted",
   ActiveSpeakersChanged: "activeSpeakersChanged",
+  LocalTrackUnpublished: "localTrackUnpublished",
   Reconnecting: "reconnecting",
   Reconnected: "reconnected",
   Disconnected: "disconnected",
@@ -73,6 +76,8 @@ export interface PublicationLike {
   readonly kind: string; // "audio" | "video"
   /** "microphone", "camera", …; cameras are the only video we take. */
   readonly source?: string;
+  /** The publisher muted it. */
+  readonly isMuted?: boolean;
   setSubscribed(subscribed: boolean): void;
 }
 
@@ -192,6 +197,8 @@ export interface VoiceState {
    * outside `view.voice.seeing`), and our own while it's published.
    */
   videos: Readonly<Record<string, MediaTrackLike>>;
+  /** Identities we hear whose microphone is muted, for the video captions. */
+  mutedMics: string[];
 }
 
 const OFF: VoiceState = Object.freeze({
@@ -206,6 +213,7 @@ const OFF: VoiceState = Object.freeze({
   canPublishVideo: false,
   cameraError: null,
   videos: {},
+  mutedMics: [],
 });
 
 /**
@@ -233,6 +241,10 @@ export function trackPermissions(
 /** Is this remote publication a camera? (No other video is taken.) */
 const isCamera = (p: PublicationLike) =>
   p.kind === "video" && p.source === "camera";
+
+/** Retries of a camera LiveKit refused (the grant may be on its way). */
+export const MAX_CAMERA_RETRIES = 5;
+export const CAMERA_RETRY_MS = 1000;
 
 /** How many times we rejoin in a row before giving up. */
 export const MAX_REJOINS = 5;
@@ -279,6 +291,8 @@ export class VoiceClient {
   #wantCamera = false;
   /** A camera publish is under way. */
   #cameraBusy = false;
+  /** Failed camera publishes in a row (#retryCameraLater). */
+  #cameraRetries = 0;
 
   constructor(deps: VoiceDeps) {
     this.#deps = deps;
@@ -309,6 +323,9 @@ export class VoiceClient {
       return;
     }
     if (previous !== voice) {
+      if (voice.canPublishVideo && !previous?.canPublishVideo) {
+        this.#cameraRetries = 0;
+      }
       this.#applyLists();
       void this.#syncCamera();
     }
@@ -321,6 +338,7 @@ export class VoiceClient {
    */
   async setCamera(on: boolean): Promise<void> {
     this.#wantCamera = on;
+    this.#cameraRetries = 0;
     this.#set({ cameraWanted: on, cameraError: null });
     await this.#syncCamera();
   }
@@ -586,9 +604,11 @@ export class VoiceClient {
       });
       if (this.#camera !== camera) return;
       this.#cameraSid = publication?.trackSid ?? null;
+      this.#cameraRetries = 0;
       this.#applyLists();
       this.#set({
         cameraOn: true,
+        cameraError: null,
         videos: { ...this.#state.value.videos, [this.#ownIdentity()]: camera },
       });
     } catch (e) {
@@ -598,6 +618,7 @@ export class VoiceClient {
         camera?.stop();
       }
       this.#set({ cameraError: "camera_unavailable" });
+      this.#retryCameraLater(generation);
     } finally {
       this.#cameraBusy = false;
     }
@@ -605,6 +626,20 @@ export class VoiceClient {
     const still =
       this.#wantCamera && !!this.#voice?.canPublishVideo && this.#room === room;
     if (this.#camera && !still) await this.#stopCamera();
+  }
+
+  /**
+   * LiveKit refused the camera: most likely the view saying we may publish
+   * it arrived before the server's grant reached LiveKit. Try again a few
+   * times, a second apart, while it's still wanted and allowed.
+   */
+  #retryCameraLater(generation: number) {
+    if (this.#cameraRetries >= MAX_CAMERA_RETRIES) return;
+    this.#cameraRetries++;
+    setTimeout(() => {
+      if (generation !== this.#generation) return;
+      void this.#syncCamera();
+    }, CAMERA_RETRY_MS);
   }
 
   /** Unpublish and stop our camera. */
@@ -628,6 +663,16 @@ export class VoiceClient {
 
   #ownIdentity() {
     return this.#joinedAs?.identity ?? "";
+  }
+
+  #setMicMuted(identity: string, muted: boolean) {
+    const list = this.#state.value.mutedMics;
+    if (list.includes(identity) === muted) return;
+    this.#set({
+      mutedMics: muted
+        ? [...list, identity]
+        : list.filter((id) => id !== identity),
+    });
   }
 
   /**
@@ -735,6 +780,7 @@ export class VoiceClient {
           publication.setSubscribed(false);
           return;
         }
+        this.#setMicMuted(p.identity, !!publication.isMuted);
         const element = track.attach();
         element.muted = this.#deafened;
         this.#audio.add(element);
@@ -761,8 +807,19 @@ export class VoiceClient {
           this.#audio.delete(element);
           element.remove();
         }
+        if (p && live()) this.#setMicMuted(p.identity, false);
       },
     );
+    for (const [event, muted] of [
+      [EVENTS.TrackMuted, true],
+      [EVENTS.TrackUnmuted, false],
+    ] as const) {
+      room.on(event, (publication: PublicationLike, p?: ParticipantLike) => {
+        if (!live() || !p || publication.kind !== "audio") return;
+        if (p.identity === this.#ownIdentity()) return;
+        this.#setMicMuted(p.identity, muted && this.#mayHear(p.identity));
+      });
+    }
     room.on(
       EVENTS.ActiveSpeakersChanged,
       (speakers: { identity: string }[]) => {
@@ -775,6 +832,28 @@ export class VoiceClient {
             .map((s) => s.identity)
             .filter((id) => id === me || this.#mayHear(id)),
         });
+      },
+    );
+    // the server took the camera away (its grant): LiveKit unpublished it
+    room.on(
+      EVENTS.LocalTrackUnpublished,
+      (publication: { track?: unknown; trackSid?: string }) => {
+        if (!live() || !this.#camera) return;
+        if (
+          publication.track !== this.#camera &&
+          publication.trackSid !== this.#cameraSid
+        ) {
+          return;
+        }
+        const camera = this.#camera;
+        this.#camera = null;
+        this.#cameraSid = null;
+        camera.stop();
+        const videos = { ...this.#state.value.videos };
+        delete videos[this.#ownIdentity()];
+        this.#set({ cameraOn: false, videos });
+        this.#applyLists();
+        void this.#syncCamera();
       },
     );
     room.on(EVENTS.Reconnecting, () => {
@@ -863,11 +942,9 @@ export class VoiceClient {
     this.#cameraSid = null;
     for (const element of this.#audio) element.remove();
     this.#audio.clear();
-    if (
-      this.#state.value.cameraOn ||
-      Object.keys(this.#state.value.videos).length
-    ) {
-      this.#set({ cameraOn: false, videos: {} });
+    const { cameraOn, videos, mutedMics } = this.#state.value;
+    if (cameraOn || Object.keys(videos).length || mutedMics.length) {
+      this.#set({ cameraOn: false, videos: {}, mutedMics: [] });
     }
     if (room) {
       room.removeAllListeners();

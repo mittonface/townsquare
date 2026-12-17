@@ -290,6 +290,7 @@ const OFF_STATE = computed<VoiceState>(() => ({
   canPublishVideo: false,
   cameraError: null,
   videos: {},
+  mutedMics: [],
 }));
 
 const appVoice: Voice = {

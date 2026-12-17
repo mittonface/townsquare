@@ -26,6 +26,7 @@
       <Vote v-else ref="vote"></Vote>
     </transition>
     <TownSquare></TownSquare>
+    <StorytellerBar />
     <Menu ref="menu"></Menu>
     <EditionModal />
     <NpcModal />
@@ -81,6 +82,7 @@ import AppDialog from "@/components/AppDialog";
 import AccountModal from "@/components/modals/AccountModal";
 import StorytellerNotices from "@/components/StorytellerNotices.vue";
 import VoiceControls from "@/components/VoiceControls.vue";
+import StorytellerBar from "@/components/StorytellerBar.vue";
 import SidePanel from "@/components/SidePanel.vue";
 import TextChatPanel from "@/components/TextChatPanel.vue";
 
@@ -118,6 +120,7 @@ export default {
     EditionModal,
     RolesModal,
     Gradients,
+    StorytellerBar,
   },
   setup() {
     const game = useGame();

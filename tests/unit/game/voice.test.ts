@@ -9,6 +9,7 @@ import {
   MAX_REJOINS,
   REMOVED_WAIT_MS,
   VoiceClient,
+  CAMERA_RETRY_MS,
   trackPermissions,
   type MicrophoneLike,
   type RoomLike,
@@ -956,6 +957,40 @@ describe("the camera (#129)", () => {
       cameraOn: false,
       cameraError: "camera_unavailable",
     });
+  });
+
+  it("a camera refused while the grant is on its way is tried again", async () => {
+    vi.useFakeTimers();
+    const { client } = setup(day());
+    await client.join();
+    room().failPublish.add("camera");
+    await client.setCamera(true);
+    expect(client.state.value.cameraOn).toBe(false);
+    room().failPublish.clear();
+    await vi.advanceTimersByTimeAsync(CAMERA_RETRY_MS);
+    expect(client.state.value).toMatchObject({
+      cameraOn: true,
+      cameraError: null,
+    });
+  });
+
+  it("a camera the server unpublished is let go, and published again once allowed", async () => {
+    const { client, view } = setup(day());
+    await client.join();
+    await client.setCamera(true);
+    const first = cameras[0];
+    // LiveKit took it away (the grant) before the view said so
+    room().failPublish.add("camera");
+    room().emit(EVENTS.LocalTrackUnpublished, { track: first });
+    expect(first.stopped).toBe(true);
+    view(night());
+    await vi.waitFor(() =>
+      expect(client.state.value).toMatchObject({ cameraOn: false }),
+    );
+    room().failPublish.clear();
+    view(day());
+    await vi.waitFor(() => expect(client.state.value.cameraOn).toBe(true));
+    expect(client.state.value.videos.p1).not.toBe(first);
   });
 
   it("a spectator never publishes one", async () => {

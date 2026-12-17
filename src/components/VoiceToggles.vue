@@ -27,13 +27,28 @@
     >
       <font-awesome-icon :icon="state.deafened ? 'volume-mute' : 'volume-up'" />
     </button>
+    <button
+      type="button"
+      class="toggle"
+      :class="{ off: !state.cameraWanted, waiting: cameraWaiting }"
+      data-test="voice-camera"
+      :aria-pressed="state.cameraWanted"
+      :aria-label="cameraLabel"
+      :title="cameraLabel"
+      :disabled="!state.canPublish"
+      @click="voice.setCamera(!state.cameraWanted)"
+    >
+      <font-awesome-icon :icon="state.cameraWanted ? 'video' : 'video-slash'" />
+    </button>
   </span>
 </template>
 
 <script>
-// Two quick toggles beside the settings cog (#126): mute your microphone,
-// and silence everyone else for you only ("deafen", which also mutes your
-// microphone; you can unmute it again while deafened).
+// Quick toggles beside the settings cog (#126): mute your microphone,
+// silence everyone else for you only ("deafen", which also mutes your
+// microphone; you can unmute it again while deafened), and your camera
+// (#129: off until you turn it on; while the game hides cameras, at night
+// or switched off by a storyteller, it waits and comes back by itself).
 import { useVoice } from "../game/voice";
 
 export default {
@@ -51,6 +66,20 @@ export default {
     micLabel() {
       if (!this.state.canPublish) return "Spectators can't speak";
       return this.state.muted ? "Unmute microphone" : "Mute microphone";
+    },
+    /** They want the camera on, but the game hides it now. */
+    cameraWaiting() {
+      return this.state.cameraWanted && !this.state.canPublishVideo;
+    },
+    cameraLabel() {
+      if (!this.state.canPublish) return "Spectators can't show a camera";
+      if (this.state.cameraError === "camera_denied") {
+        return "The camera was refused: allow it in your browser, then try again";
+      }
+      if (this.cameraWaiting) {
+        return "Camera on, hidden for now (night, or turned off by the storyteller)";
+      }
+      return this.state.cameraWanted ? "Turn camera off" : "Turn camera on";
     },
     speakerLabel() {
       return this.state.deafened
@@ -91,6 +120,9 @@ export default {
   }
   &.off {
     color: #ff6b6b;
+  }
+  &.waiting {
+    opacity: 0.6;
   }
 }
 </style>

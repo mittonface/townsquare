@@ -110,15 +110,24 @@ export function moveTo(
   }
 }
 
-/** A conversation may go on: two people, or one waiting for an invitee. */
+const isStoryteller = (state: GameState, id: MemberId) =>
+  kindOf(state, id) === "storyteller";
+
+/**
+ * A conversation may go on: two people, or one waiting for an invitee. At
+ * night only with a storyteller in it, or one player waiting for a
+ * storyteller they invited (#132).
+ */
 function canContinue(state: GameState, c: Conversation): boolean {
-  const waiting =
-    c.members.length === 1 &&
-    state.conversations.invites.some((i) => i.conversation === c.id);
+  const invites = state.conversations.invites.filter(
+    (i) => i.conversation === c.id,
+  );
+  const waiting = c.members.length === 1 && invites.length > 0;
   if (c.members.length < 2 && !waiting) return false;
-  // at night, only conversations with a storyteller
+  if (!isNight(state)) return true;
   return (
-    !isNight(state) || c.members.some((m) => kindOf(state, m) === "storyteller")
+    c.members.some((m) => isStoryteller(state, m)) ||
+    (waiting && invites.some((i) => isStoryteller(state, i.to)))
   );
 }
 
@@ -129,7 +138,7 @@ function canContinue(state: GameState, c: Conversation): boolean {
  *   spectators return to the town square; spectators who became storytellers
  *   join the conversation they were listening to, now visibly
  * - invites and join requests that no longer apply are dropped, including,
- *   at night, every join request and every invite not from a storyteller
+ *   at night, every join request and every invite between two players
  * - conversations that can't continue end, and everyone in them (spectators
  *   included) returns to the town square
  * - members who left the game leave their public room; at night the rooms
@@ -167,7 +176,7 @@ export function settleConversations(state: GameState): void {
       isSpeaker(state, i.from) &&
       isSpeaker(state, i.to) &&
       !isIn(i.conversation, i.to) &&
-      (!night || kindOf(state, i.from) === "storyteller"),
+      (!night || isStoryteller(state, i.from) || isStoryteller(state, i.to)),
   );
   talk.joinRequests = talk.joinRequests.filter(
     (r) =>
@@ -192,10 +201,17 @@ function endConversation(state: GameState, id: ConversationId): void {
   }
 }
 
-/** Storytellers any time; players by day only. */
-const canStart: Rule<unknown> = (state, actor) => {
+/**
+ * Storytellers any time; players by day, and at night only to invite
+ * storytellers (#132: players can always talk to a storyteller).
+ */
+const canStart: Rule<{ with: MemberId[] }> = (state, actor, command) => {
   const kind = actorKind(state, actor);
-  return kind === "storyteller" || (kind === "player" && !isNight(state));
+  if (kind === "storyteller") return true;
+  if (kind !== "player") return false;
+  return (
+    !isNight(state) || command.with.every((id) => isStoryteller(state, id))
+  );
 };
 
 export const conversationSlice: Slice<ConversationCommand> = {
@@ -231,17 +247,18 @@ export const conversationSlice: Slice<ConversationCommand> = {
   },
 
   // Anyone in a conversation invites more people into it: storytellers any
-  // time, players by day (at night only storytellers' invites stand).
+  // time, players by day (at night only storytellers' invites, and players'
+  // invites to a storyteller, stand).
   inviteToConversation: {
     validate: command("inviteToConversation", {
       conversation: validId,
       with: array(validId, { max: MAX_INVITEES }),
     }),
-    allowed: (state, actor, { conversation }) =>
-      canStart(state, actor, { conversation }) &&
+    allowed: (state, actor, command) =>
+      canStart(state, actor, command) &&
       actor.kind === "member" &&
-      Object.hasOwn(state.conversations.byId, conversation) &&
-      state.conversations.byId[conversation].members.includes(actor.id),
+      Object.hasOwn(state.conversations.byId, command.conversation) &&
+      state.conversations.byId[command.conversation].members.includes(actor.id),
     apply({ draft, actor, command }) {
       const me = actorId(actor);
       const c = requireConversation(draft, command.conversation);
