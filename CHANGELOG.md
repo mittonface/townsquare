@@ -1,6 +1,8 @@
 # Release Notes
 
 ### Unreleased
+- When live games are offline (the game server is switched off between game nights), the app says "Live games are offline right now; the offline grimoire still works" instead of offering sign-in or hosting, and a live game keeps retrying until the server is back. The offline grimoire works as always
+- Operators can switch production's backend between on, idle and off from the new Power workflow to save money between game nights; deploys keep the chosen mode (infra/README.md, "Power modes")
 - Quick empty seats: the Players tab has a "- N +" seat stepper. "+" adds an empty, unnamed seat and "-" removes the last empty one, with no names to type and no confirmation; in a live game [A] adds an empty seat too. Players see "Empty seat" and take one with a click on its chair ("Sit here"), after which it shows their account's display name; "Leave Seat" in their seat's menu gets up again. Removing a seat someone sits in now says so and unseats them (they stay in the game). The offline grimoire still has "Add Named Seat [A]" for typing names
 - Co-storytellers: a storyteller can invite a player (from their seat's menu) or a spectator (the new Storytellers tab) to be a co-storyteller; they accept or decline in the app, and a player who accepts leaves their seat. The Storytellers tab lists the storytellers, with "Remove" for the others and "Step down" for yourself. If no storyteller is connected for 5 minutes (`STORYTELLER_GRACE_MS`), anyone in the session can claim the role; the first claim wins and everyone is told who claimed it
 - The offline grimoire has "End Game: Good/Evil Wins" and "New Game" in the Grimoire menu too, and the result shows in the town info. Nothing is recorded, as there is no server

@@ -6,6 +6,11 @@
 #     header that the distribution adds; everything else gets 403. (The
 #     prefix list alone would let any CloudFront distribution, someone
 #     else's included, reach it.)
+#
+# Power (infra/README.md): idle keeps the ALB but answers the app's paths
+# with a 503 "offline" JSON instead of forwarding; off destroys the ALB, its
+# listener, rule and target group (they bill by the hour). The security
+# group and the secret header stay.
 
 locals {
   server_port          = 8001
@@ -21,6 +26,8 @@ resource "random_password" "origin_verify" {
 # secret header keep everyone else out (see above).
 # trivy:ignore:AVD-AWS-0053
 resource "aws_lb" "main" {
+  count = local.alb_enabled ? 1 : 0
+
   name               = local.name
   load_balancer_type = "application"
   internal           = false
@@ -31,10 +38,13 @@ resource "aws_lb" "main" {
   # pings every 30 s)
   idle_timeout               = 3600
   drop_invalid_header_fields = true
-  enable_deletion_protection = var.deletion_protection
+  # lifted while switching off (see local.releasing)
+  enable_deletion_protection = var.deletion_protection && !local.releasing
 }
 
 resource "aws_lb_target_group" "server" {
+  count = local.alb_enabled ? 1 : 0
+
   name        = "${local.name}-server"
   vpc_id      = aws_vpc.main.id
   target_type = "ip"
@@ -62,7 +72,9 @@ resource "aws_lb_target_group" "server" {
 }
 
 resource "aws_lb_listener" "https" {
-  load_balancer_arn = aws_lb.main.arn
+  count = local.alb_enabled ? 1 : 0
+
+  load_balancer_arn = aws_lb.main[0].arn
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
@@ -79,7 +91,9 @@ resource "aws_lb_listener" "https" {
 }
 
 resource "aws_lb_listener_rule" "from_cloudfront" {
-  listener_arn = aws_lb_listener.https.arn
+  count = local.alb_enabled ? 1 : 0
+
+  listener_arn = aws_lb_listener.https[0].arn
   priority     = 10
 
   condition {
@@ -96,8 +110,25 @@ resource "aws_lb_listener_rule" "from_cloudfront" {
     }
   }
 
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.server.arn
+  # idle: no tasks, so say why instead of the ALB's own 503 page. The app
+  # reads the JSON (src/account/api.ts), like the server's own errors.
+  dynamic "action" {
+    for_each = local.server_running ? [] : [1]
+    content {
+      type = "fixed-response"
+      fixed_response {
+        content_type = "application/json"
+        message_body = jsonencode({ error = "offline", message = "Live games are offline right now" })
+        status_code  = "503"
+      }
+    }
+  }
+
+  dynamic "action" {
+    for_each = local.server_running ? [1] : []
+    content {
+      type             = "forward"
+      target_group_arn = aws_lb_target_group.server[0].arn
+    }
   }
 }

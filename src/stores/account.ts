@@ -9,6 +9,7 @@ import { computed, ref, shallowRef } from "vue";
 import {
   ApiError,
   createAccountApi,
+  isServerDown,
   type Account,
   type AccountApi,
 } from "../account/api.ts";
@@ -38,6 +39,11 @@ export const useAccountStore = defineStore("account", () => {
    * unavailable there (503 accounts_unavailable).
    */
   const available = ref(true);
+  /**
+   * True while the game server is switched off or unreachable (the last
+   * GET /api/me found it down). The offline grimoire is unaffected.
+   */
+  const offline = ref(false);
   /** The pending sign-in, while the form is open. */
   const request = shallowRef<SignInRequest | null>(null);
 
@@ -54,9 +60,11 @@ export const useAccountStore = defineStore("account", () => {
     try {
       account.value = await api.me();
       available.value = true;
+      offline.value = false;
     } catch (error) {
       noteUnavailable(error);
-      if (!(error instanceof ApiError && error.code === "network")) {
+      offline.value = isServerDown(error);
+      if (!offline.value) {
         account.value = null;
       }
     } finally {
@@ -73,9 +81,11 @@ export const useAccountStore = defineStore("account", () => {
   async function stillSignedIn(): Promise<boolean> {
     try {
       account.value = await api.me();
+      offline.value = false;
     } catch (error) {
       noteUnavailable(error);
-      // the server unreachable or busy: keep retrying the game
+      offline.value = isServerDown(error);
+      // the server down or busy: keep retrying the game
       return available.value;
     }
     return account.value !== null;
@@ -93,6 +103,16 @@ export const useAccountStore = defineStore("account", () => {
    * straight away when the server has no accounts.
    */
   function ensureSignedIn(reason: SignInReason = "account"): Promise<boolean> {
+    if (account.value) return Promise.resolve(true);
+    if (!available.value) return Promise.resolve(false);
+    if (offline.value) {
+      // re-check once: it may be back up
+      return load().then(() => (offline.value ? false : openForm(reason)));
+    }
+    return openForm(reason);
+  }
+
+  function openForm(reason: SignInReason): Promise<boolean> {
     if (account.value) return Promise.resolve(true);
     if (!available.value) return Promise.resolve(false);
     // a second request replaces the first, which counts as cancelled
@@ -195,6 +215,7 @@ export const useAccountStore = defineStore("account", () => {
     account,
     loaded,
     available,
+    offline,
     signedIn,
     /** Why the form is open, or null when it is closed. */
     signInReason: computed(() => request.value?.reason ?? null),
@@ -219,7 +240,7 @@ export type AccountStore = ReturnType<typeof useAccountStore>;
 /**
  * On load: join the session in the page's `#<session>` share link, signing
  * in first if needed. Nothing happens without a link; a link on a server
- * without accounts, or a closed sign-in form, stays in the offline grimoire.
+ * without accounts or while it is offline, or a closed sign-in form, stays in the offline grimoire.
  */
 export async function resumeFromShareLink(
   store: AccountStore,
@@ -230,6 +251,10 @@ export async function resumeFromShareLink(
   if (!store.loaded) await store.load();
   if (!store.available) {
     await session.leave("accounts_unavailable");
+    return;
+  }
+  if (store.offline) {
+    await session.leave("server_offline");
     return;
   }
   const reason = pending.role === "storyteller" ? "host" : "join";
