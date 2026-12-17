@@ -1,1 +1,0 @@
-- The live game server sends each person a new view only when something they can see has changed (a storyteller's grimoire edit or a private message no longer goes out ~40 times), holds views back from a connection that has fallen behind and then sends only the latest, drops connections that stop reading, and allows at most 5 open connections per account (#158)
