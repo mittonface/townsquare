@@ -165,7 +165,7 @@ describe("session: hosting", () => {
     expect(session.shareUrl()).toBe("https://town.example/app/#abc");
   });
 
-  it("keeps the local grimoire and returns to it on leave", async () => {
+  it("hosts a blank game, keeping the local grimoire and returning to it on leave", async () => {
     await local.send({ type: "addSeats", count: 3 });
     const session = setup();
     const hosting = session.host("abc");
@@ -173,11 +173,8 @@ describe("session: hosting", () => {
     welcome("storyteller");
     await hosting;
     const socket = net.latest;
-    // the new live game is seeded from the local grimoire
-    const [seed] = socket.sentOf("command");
-    expect(seed).toMatchObject({
-      command: { type: "importGame", seats: [{}, {}, {}] },
-    });
+    // the new live game starts blank: nothing of the local grimoire is sent
+    expect(socket.sentOf("command")).toEqual([]);
     await session.leave();
     expect(socket.closedWith?.code).toBe(1000);
     expect(session.state.value).toMatchObject({
@@ -192,51 +189,13 @@ describe("session: hosting", () => {
     expect(session.shareUrl()).toBeNull();
   });
 
-  it("doesn't seed a live game that is already under way, or a player's join", async () => {
-    await local.send({ type: "addSeats", count: 3 });
-    const session = setup();
-    let hosting = session.host("abc");
-    await opened();
-    net.latest.open();
-    net.latest.receive({
-      t: "welcome",
-      protocol: 1,
-      session: "abc",
-      me: { id: ME, kind: "storyteller", name: "x", connected: true },
-    });
-    const live = createGame();
-    const added = apply(
-      live,
-      { kind: "system" },
-      {
-        type: "addMember",
-        member: { id: ME, kind: "storyteller", name: "" },
-      },
+  it("drops a game saved offline by an older version when it starts", () => {
+    storage.data.set(
+      "townsquare.game.v1",
+      JSON.stringify({ version: 1, state: {} }),
     );
-    if (!added.ok) throw new Error(added.error);
-    const seated = apply(
-      added.state,
-      { kind: "member", id: ME },
-      { type: "addSeats", count: 1 },
-    );
-    if (!seated.ok) throw new Error(seated.error);
-    net.latest.receive({ t: "view", view: viewOf(seated.state, ME) });
-    await hosting;
-    expect(net.latest.sentOf("command")).toEqual([]);
-
-    await session.leave();
-    hosting = session.join("abc");
-    await vi.waitFor(() => expect(net.sockets.length).toBe(2));
-    net.latest.open();
-    net.latest.receive({
-      t: "welcome",
-      protocol: 1,
-      session: "abc",
-      me: { id: ME, kind: "player", name: "", connected: true },
-    });
-    net.latest.receive({ t: "view", view: remoteView("player") });
-    await hosting;
-    expect(net.latest.sentOf("command")).toEqual([]);
+    setup();
+    expect(storage.data.has("townsquare.game.v1")).toBe(false);
   });
 
   it("goes back to local with the error when someone else hosts it (4005)", async () => {

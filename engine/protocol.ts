@@ -106,6 +106,12 @@ export const ERROR_CODES = {
    * the client goes back to the offline grimoire.
    */
   ACCOUNT_DELETED: "account_deleted",
+  /**
+   * The session closed for good: nobody was connected to it for the
+   * server's SESSION_TTL (#145). Fatal: joining it again (as anyone) gets
+   * the same answer; its name doesn't start a new game.
+   */
+  SESSION_ENDED: "session_ended",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -118,8 +124,8 @@ export type VoiceTokenError = "voice_disabled" | "not_joined" | "unavailable";
 
 /**
  * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
- * not reconnect automatically after SIGNED_OUT, NOT_STORYTELLER or
- * ACCOUNT_DELETED. An upgrade
+ * not reconnect automatically after SIGNED_OUT, NOT_STORYTELLER,
+ * ACCOUNT_DELETED or SESSION_ENDED. An upgrade
  * without a valid session cookie never opens: it is refused with HTTP 401
  * (503 when the server has no accounts database).
  */
@@ -129,6 +135,7 @@ export const CLOSE_CODES = {
   NO_SESSION: 4004,
   NOT_STORYTELLER: 4005,
   ACCOUNT_DELETED: 4006,
+  SESSION_ENDED: 4007,
 } as const;
 
 // ------------------------------------------------------------------ parsing
