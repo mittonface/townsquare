@@ -10,6 +10,7 @@ import {
   REMOVED_WAIT_MS,
   VoiceClient,
   CAMERA_RETRY_MS,
+  VIDEO_QUALITY,
   trackPermissions,
   type MicrophoneLike,
   type RoomLike,
@@ -991,6 +992,31 @@ describe("the camera (#129)", () => {
     view(day());
     await vi.waitFor(() => expect(client.state.value.cameraOn).toBe(true));
     expect(client.state.value.videos.p1).not.toBe(first);
+  });
+
+  it("takes cameras at the low layer, and the focus view's people at the high one", async () => {
+    const { client } = setup(day({ seeing: ["p2", "p3"] }));
+    await client.join();
+    const r = room();
+    const quality: Record<string, number> = {};
+    const camera = (id: string) => {
+      const p = r.remoteParticipants.get(id)!;
+      const cam = Object.assign(
+        new FakePublication("video", log, id, "camera"),
+        {
+          setVideoQuality: (q: number) => (quality[id] = q),
+        },
+      );
+      p.trackPublications.set(`TR_cam_${id}`, cam);
+      r.emit(EVENTS.TrackPublished, cam, p);
+    };
+    camera("p2");
+    camera("p3");
+    expect(quality).toEqual({ p2: VIDEO_QUALITY.LOW, p3: VIDEO_QUALITY.LOW });
+    client.setFocused(["p1", "p2"]);
+    expect(quality).toEqual({ p2: VIDEO_QUALITY.HIGH, p3: VIDEO_QUALITY.LOW });
+    client.setFocused([]);
+    expect(quality).toEqual({ p2: VIDEO_QUALITY.LOW, p3: VIDEO_QUALITY.LOW });
   });
 
   it("a spectator never publishes one", async () => {

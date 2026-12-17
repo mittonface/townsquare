@@ -203,6 +203,10 @@ test("cameras: cards by day wherever people are, only a storyteller's chat at ni
   // daybreak: everyone again; Alice reloads and her camera comes back
   await shortcut(st, "s");
   await alice.reload();
+  // a reloaded page has had no click yet: voice (and so the camera) starts
+  // at the first one (#125)
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveCount(1);
+  await alice.mouse.click(640, 700);
   await inVoice(alice);
   await expect(alice.locator('[data-test="voice-camera"]')).toHaveAttribute(
     "aria-pressed",

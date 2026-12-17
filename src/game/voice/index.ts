@@ -52,12 +52,13 @@ export const livekitDeps: Pick<
 > = {
   async createRoom() {
     const { Room } = await livekit();
-    // cameras (#129): adaptiveStream takes the simulcast layer that fits
-    // the element a camera is shown in (and pauses it when hidden);
-    // dynacast stops encoding layers nobody takes. Published tracks are
-    // stopped when we leave.
+    // cameras (#129): we take each camera's simulcast layer ourselves
+    // (VoiceClient: low for the cards, high in the focus view), not with
+    // adaptiveStream, whose visibility check could leave a card on screen
+    // paused for good; dynacast stops encoding layers nobody takes.
+    // Published tracks are stopped when we leave.
     return new Room({
-      adaptiveStream: true,
+      adaptiveStream: false,
       dynacast: true,
       stopLocalTrackOnUnpublish: true,
     }) as unknown as RoomLike;
@@ -139,6 +140,8 @@ export interface Voice {
    * it survives reloads and reconnects; it shows whenever the game allows.
    */
   setCamera(on: boolean): Promise<void>;
+  /** The people the focus view shows large: their cameras at high quality. */
+  setFocused(identities: string[]): void;
   /** The cameras to show by identity (yours included while it's on). */
   readonly videos: ComputedRef<Readonly<Record<string, MediaTrackLike>>>;
 }
@@ -258,6 +261,7 @@ export function createVoice(
       rememberCamera(on);
       return client.setCamera(on);
     },
+    setFocused: (ids) => client.setFocused(ids),
     videos,
     stop() {
       stopView();
@@ -303,6 +307,7 @@ const appVoice: Voice = {
   setMuted: (muted) => current.value?.setMuted(muted) ?? Promise.resolve(),
   setDeafened: (d) => current.value?.setDeafened(d) ?? Promise.resolve(),
   setCamera: (on) => current.value?.setCamera(on) ?? Promise.resolve(),
+  setFocused: (ids) => current.value?.setFocused(ids),
   videos: computed(() => current.value?.videos.value ?? {}),
 };
 

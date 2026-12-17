@@ -18,6 +18,7 @@ vi.mock("@/game/voice/index.ts", async (original) => {
       speaking: computed(() => new Set()),
       videos: computed(() => ({})),
       state: ref({ muted: false, mutedMics: [] }),
+      setFocused: vi.fn(),
     }),
   };
 });
