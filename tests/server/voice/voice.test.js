@@ -181,6 +181,29 @@ describe("removeParticipant", () => {
   });
 });
 
+describe("deleteRoom (#145)", () => {
+  it("asks LiveKit to delete the room", async () => {
+    const rooms = { deleteRoom: vi.fn(async () => {}) };
+    const { voice } = setup(rooms);
+    expect(await voice.deleteRoom("abc")).toBe(true);
+    expect(rooms.deleteRoom).toHaveBeenCalledWith("abc");
+  });
+
+  it("treats a room that doesn't exist as deleted, and passes on other failures", async () => {
+    const failing = (error) =>
+      setup({ deleteRoom: vi.fn(async () => Promise.reject(error)) }).voice;
+    const missing = Object.assign(new Error("room not found"), {
+      status: 404,
+      code: "not_found",
+    });
+    expect(await failing(missing).deleteRoom("abc")).toBe(false);
+    const down = Object.assign(new Error("unavailable"), { status: 503 });
+    await expect(failing(down).deleteRoom("abc")).rejects.toThrow(
+      "unavailable",
+    );
+  });
+});
+
 describe("cameras (#129)", () => {
   it("a speaker allowed a camera may publish the microphone and the camera", () => {
     expect(

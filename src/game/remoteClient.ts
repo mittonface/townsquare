@@ -9,7 +9,7 @@
  * Connection lifecycle: open the socket, send `join`, wait for `welcome` and
  * the first `view`. A dropped connection is retried with exponential backoff,
  * except after a fatal close (4002 signed_out, 4005 not_storyteller,
- * 4006 account_deleted), which
+ * 4006 account_deleted, 4007 session_ended), which
  * ends the client with `connection.error` set. An upgrade the server refuses
  * (no valid cookie: HTTP 401) looks like any failed connection to a browser,
  * so the client then asks `stillSignedIn()` and ends with "signed_out" if not.
@@ -66,7 +66,7 @@ export interface ConnectionState {
   ping: number | null;
   /**
    * An error code from engine/protocol.ts ERROR_CODES. Fatal ones
-   * (signed_out, not_storyteller, account_deleted) come with status
+   * (signed_out, not_storyteller, account_deleted, session_ended) come with status
    * "closed"; "no_session"
    * (nobody is hosting yet) is retried and cleared once connected.
    */
@@ -139,6 +139,7 @@ const FATAL_CLOSES: Record<number, string> = {
   [CLOSE_CODES.SIGNED_OUT]: ERROR_CODES.SIGNED_OUT,
   [CLOSE_CODES.NOT_STORYTELLER]: ERROR_CODES.NOT_STORYTELLER,
   [CLOSE_CODES.ACCOUNT_DELETED]: ERROR_CODES.ACCOUNT_DELETED,
+  [CLOSE_CODES.SESSION_ENDED]: ERROR_CODES.SESSION_ENDED,
 };
 
 const FATAL_ERRORS: readonly string[] = Object.values(FATAL_CLOSES);

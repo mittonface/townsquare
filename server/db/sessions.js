@@ -1,13 +1,13 @@
-// The durable SessionStore: live sessions in the live_sessions table
-// (server/migrations/0001_initial_schema.sql). Same interface and behaviour
-// as createMemoryStore() in ../sessions.js.
+// The durable SessionStore: live sessions in the live_sessions table, and
+// the names of closed ones in ended_sessions (server/migrations/0001 and
+// 0004). Same interface and behaviour as createMemoryStore() in
+// ../sessions.js.
 //
 // The engine state is saved whole as JSONB. Writes use optimistic
 // concurrency on `version`: the upsert only replaces a row with an older
-// version (or one that has expired), so a late or duplicate write can't
-// overwrite a newer state; it is rejected with a VersionConflictError.
-// Expiry is compared against the store's `now()`, not the database clock, so
-// the server and the store agree on when a session is gone.
+// version, so a late or duplicate write can't overwrite a newer state; it is
+// rejected with a VersionConflictError. Nothing expires here: the hub
+// decides when a session closes and calls end().
 const { VersionConflictError, checkRecord } = require("../sessions");
 
 const toDate = (ms) => (ms === null ? null : new Date(ms));
@@ -22,42 +22,34 @@ function createPostgresStore(pool, { now = Date.now } = {}) {
   return {
     async get(id) {
       const { rows } = await pool.query(
-        `SELECT state, version, expires_at FROM live_sessions
-          WHERE name = $1 AND (expires_at IS NULL OR expires_at > $2)`,
-        [id, new Date(now())],
+        "SELECT state, version, empty_since FROM live_sessions WHERE name = $1",
+        [id],
       );
       if (!rows.length) return undefined;
       const [row] = rows;
       return {
         state: row.state,
         version: row.version,
-        expiresAt: toMs(row.expires_at),
+        emptySince: toMs(row.empty_since),
       };
     },
 
     async set(id, record) {
       checkRecord(record);
-      // An expired row counts as gone: a new session under the same name
-      // replaces it (with a new id) whatever its version.
       const { rowCount } = await pool.query(
-        `INSERT INTO live_sessions (name, state, version, expires_at, updated_at)
+        `INSERT INTO live_sessions (name, state, version, empty_since, updated_at)
          VALUES ($1, $2::jsonb, $3, $4, $5)
          ON CONFLICT (name) DO UPDATE SET
-           id = CASE WHEN live_sessions.expires_at <= EXCLUDED.updated_at
-                     THEN gen_random_uuid() ELSE live_sessions.id END,
-           created_at = CASE WHEN live_sessions.expires_at <= EXCLUDED.updated_at
-                     THEN EXCLUDED.updated_at ELSE live_sessions.created_at END,
            state = EXCLUDED.state,
            version = EXCLUDED.version,
-           expires_at = EXCLUDED.expires_at,
+           empty_since = EXCLUDED.empty_since,
            updated_at = EXCLUDED.updated_at
-         WHERE live_sessions.version < EXCLUDED.version
-            OR live_sessions.expires_at <= EXCLUDED.updated_at`,
+         WHERE live_sessions.version < EXCLUDED.version`,
         [
           id,
           JSON.stringify(record.state),
           record.version,
-          toDate(record.expiresAt),
+          toDate(record.emptySince),
           new Date(now()),
         ],
       );
@@ -70,22 +62,44 @@ function createPostgresStore(pool, { now = Date.now } = {}) {
 
     async list() {
       const { rows } = await pool.query(
-        `SELECT name, version, expires_at FROM live_sessions
-          WHERE expires_at IS NULL OR expires_at > $1
-          ORDER BY name`,
-        [new Date(now())],
+        "SELECT name, version, empty_since FROM live_sessions ORDER BY name",
       );
       return rows.map((row) => ({
         id: row.name,
         version: row.version,
-        expiresAt: toMs(row.expires_at),
+        emptySince: toMs(row.empty_since),
       }));
     },
 
-    async deleteExpired() {
+    async end(id, { version, at }) {
+      // one statement: the row goes and the name is remembered together
       const { rowCount } = await pool.query(
-        "DELETE FROM live_sessions WHERE expires_at <= $1",
-        [new Date(now())],
+        `WITH gone AS (
+           DELETE FROM live_sessions WHERE name = $1 AND version <= $2
+           RETURNING name, id
+         )
+         INSERT INTO ended_sessions (name, live_session_id, ended_at)
+         SELECT name, id, $3 FROM gone
+         ON CONFLICT (name) DO UPDATE SET
+           live_session_id = EXCLUDED.live_session_id,
+           ended_at = EXCLUDED.ended_at`,
+        [id, version, new Date(at)],
+      );
+      return rowCount > 0;
+    },
+
+    async endedAt(id) {
+      const { rows } = await pool.query(
+        "SELECT ended_at FROM ended_sessions WHERE name = $1",
+        [id],
+      );
+      return rows.length ? rows[0].ended_at.getTime() : undefined;
+    },
+
+    async forgetEnded(before) {
+      const { rowCount } = await pool.query(
+        "DELETE FROM ended_sessions WHERE ended_at < $1",
+        [new Date(before)],
       );
       return rowCount;
     },

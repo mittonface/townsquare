@@ -141,7 +141,10 @@ Rules that follow:
   every storyteller disconnects, players see "Storyteller reconnecting…" and can keep chatting.
   The grace period is long enough (minutes, not seconds) that an ordinary network drop never
   opens the storyteller role to claims.
-- **Expiry:** a session with nobody connected is deleted after a TTL (e.g. 24 hours).
+- **Expiry:** a session with nobody connected is deleted after a TTL (e.g. 24 hours). *Amended
+  (#145):* it closes after 10 minutes with nobody at all connected (`SESSION_TTL`), never in the
+  server's startup grace; its name then answers "session ended" (server/README.md, "Closing
+  empty sessions").
 - **Durable store:** the engine state is saved to DynamoDB (with a TTL) or Redis after each
   change, so ECS deploys and restarts don't lose games. The server holds state in memory for
   speed, and a restart reloads it from the store.

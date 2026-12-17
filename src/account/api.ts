@@ -158,7 +158,7 @@ export function isServerDown(error: unknown): boolean {
 }
 
 export const OFFLINE_TEXT =
-  "Live games are offline right now; the offline grimoire still works.";
+  "Live games are offline right now. Try again in a little while.";
 
 /** "45 seconds", "2 minutes": how long to wait, rounded up. */
 export function waitText(seconds: number): string {
@@ -200,7 +200,7 @@ export function describeError(
     case "email_taken":
       return "An account with this email already exists. Sign in instead.";
     case "accounts_unavailable":
-      return "Accounts aren't available on this server, so live games are off. The offline grimoire still works.";
+      return "Accounts aren't available on this server, so live games are off.";
     case "busy":
       return error.retryAfter
         ? `The server is busy. Try again in ${waitText(error.retryAfter)}.`

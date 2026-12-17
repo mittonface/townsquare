@@ -84,36 +84,18 @@ async function expectConnected(page, { storyteller }) {
   else await expect(indicator).toHaveClass(/spectator/);
 }
 
-async function openMenu(page, tab) {
-  const menu = page.locator("#controls .menu");
-  if (!(await menu.evaluate((el) => el.classList.contains("open")))) {
-    await menu.locator("svg.fa-cog").click();
-  }
-  await menu.locator(`li.tabs svg.fa-${tab}`).click();
-  return menu;
-}
-
-async function closeMenu(page) {
-  const menu = page.locator("#controls .menu");
-  if (await menu.evaluate((el) => el.classList.contains("open"))) {
-    await menu.locator("svg.fa-cog").click();
-  }
-}
-
 /**
- * Storyteller: host a live session from the menu. Resolves with the share
- * link the app copies to the clipboard.
+ * Storyteller: host a live session from the landing page. Resolves with the
+ * share link the app copies to the clipboard.
  */
 async function hostSession(page, sessionId) {
-  const menu = await openMenu(page, "broadcast-tower");
-  await menu.locator("li", { hasText: "Host (Storyteller)" }).click();
+  await page.locator('[data-test="host-button"]').click();
   const dialog = page.locator('[data-test="dialog"]');
   await expect(dialog).toBeVisible();
   await dialog.locator('[data-test="dialog-input"]').fill(sessionId);
   await dialog.locator('[data-test="dialog-ok"]').click();
   await expect(dialog).toHaveCount(0);
   await expectConnected(page, { storyteller: true });
-  await closeMenu(page);
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toMatch(new RegExp(`#${sessionId}$`));
   return link;

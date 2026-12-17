@@ -87,7 +87,7 @@ once a new instance is up.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
 | `RATE_LIMIT_PER_SECOND` | `10` | Sustained messages per second per socket |
-| `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
+| `SESSION_TTL` | `600000` (10 min) | ms with nobody at all connected (players, storytellers, spectators) after which a live session closes for good; see [Closing empty sessions](#closing-empty-sessions) |
 | `STORYTELLER_GRACE_MS` | `300000` (5 min) | ms with no storyteller connected before anyone in the session may claim the role |
 | `DATABASE_URL` | unset (no accounts, no live games) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps accounts and sessions there; see [Database](#database). Needed for [accounts](#accounts-api), and so for live games |
 | `LIVEKIT_URL` | unset (voice off) | The LiveKit server browsers connect to, `ws://` or `wss://`; the server calls its API on the same host over `http(s)`. Set all three `LIVEKIT_*` or none; see [Voice](#voice) |
@@ -153,9 +153,10 @@ Server to client:
 | `{ t: "error", code, message }` | A protocol error (below). |
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
-(a command before joining), `already_joined`, and three that end the
+(a command before joining), `already_joined`, and five that end the
 connection: `signed_out` (close 4002), `no_session` (4004),
-`not_storyteller` (4005) and `account_deleted` (4006).
+`not_storyteller` (4005), `account_deleted` (4006) and `session_ended`
+(4007).
 
 **What the server does with a command.** It runs `apply(state, actor,
 command)` with the actor set to the socket's authenticated member; a client
@@ -353,8 +354,41 @@ changes reach live games at once:
 A member is connected while at least one of their sockets is open (several
 tabs or devices are fine). When the last one closes the server applies
 `setConnected false`; the member, their seat and everything else stay. When
-nobody at all is connected, the session expires after `SESSION_TTL` and is
-deleted; a storyteller can then start a new game under the same name.
+nobody at all is connected, the session closes after `SESSION_TTL` (below).
+
+#### Closing empty sessions
+
+A live session closes for good when nobody at all (players, storytellers,
+spectators) has been connected to it for `SESSION_TTL`, 10 minutes by
+default (#145). Any connection in that time, even one that hasn't joined
+yet, keeps it open, and the 10 minutes start again when the last socket
+closes.
+
+- **When.** The stored record keeps `emptySince` (`live_sessions.empty_since`):
+  set when the last socket for the session closes (a server shutting down
+  writes it as it closes its sockets), cleared when someone joins. Every 30
+  seconds the server checks the sessions it holds and those only in the
+  store; a session whose `emptySince` is `SESSION_TTL` or more ago, with no
+  socket open, closes. A record stored while someone was connected (a server
+  that stopped without closing its sockets) counts from this server's start.
+- **Restarts.** Nothing closes in the first 2 minutes after the server starts
+  (`startupGrace`), so clients have time to reconnect: a session whose 10
+  minutes ran out while the server was down closes at the end of that grace
+  unless someone is back. A restart in the middle of the 10 minutes doesn't
+  extend them.
+- **Closing.** The session leaves memory and the store (`end`: its row is
+  deleted and its name kept in `ended_sessions`); its LiveKit room is
+  deleted (`RoomService.deleteRoom`) when voice is configured. Game history
+  stays: finished games are already recorded, and a game in progress records
+  no result. Chat messages already sent stay in `game_messages`.
+- **Afterwards.** Joining it, as anyone, is refused with `session_ended`
+  and close code 4007, so a client that reconnects after a long sleep
+  doesn't silently start an empty game under the old name. The name is
+  forgotten after 7 days (the hourly sweep) and can then start a new game.
+- The log line is `session closed` (with `emptyMs`); `voice room deleted`
+  follows when there was one. Closing assumes one server task per session,
+  like voice enforcement: `end` refuses a session whose stored version is
+  newer than the one checked (`session not closed: written elsewhere`).
 
 When no storyteller is connected (the last one disconnected, stepped down or
 was removed), a grace timer starts. If no storyteller is back after
@@ -366,8 +400,8 @@ first cancels the timer, or closes claims that are already open.
 #### Storage
 
 Active sessions live in memory and are written through to a `SessionStore`
-(`server/sessions.js`) after every change: `{ state, expiresAt, version }`,
-where `expiresAt` is set only while nobody is connected and `version` grows
+(`server/sessions.js`) after every change: `{ state, emptySince, version }`,
+where `emptySince` is set only while nobody is connected and `version` grows
 by one with every write. A store rejects a write whose version isn't newer
 than the stored one (`VersionConflictError`), so a late write never
 overwrites a newer state; the server logs it as `stale session write
@@ -382,9 +416,11 @@ which):
 - **In memory** otherwise: lost on restart. Only the protocol tests use it
   now: without a database there are no accounts, so no live games.
 
-A store implements `get`, `set`, `delete`, `list` and `deleteExpired`;
-another one can be passed as `createServer({ store })`. Every hour the server
-deletes sessions that expired while no server held them.
+A store implements `get`, `set`, `delete`, `list`, `end`, `endedAt` and
+`forgetEnded`; another one can be passed as `createServer({ store })`. A
+store never expires anything itself: the server decides when a session
+closes ([Closing empty sessions](#closing-empty-sessions)). Every hour the
+server forgets the names of sessions that closed over 7 days ago.
 `tests/server/sessionStore.test.js` runs the same contract tests against both
 stores.
 
@@ -422,7 +458,8 @@ phases only add code:
 | `auth_sessions` | Cookie token hashes; deleted with the account |
 | `login_throttle` | Login and registration limits per email, email and network, IP, account, or across all clients |
 | `known_devices` | Browsers that have logged in to an account (the device cookie's SHA-256); deleted with the account (migration 0002) |
-| `live_sessions` | The session store: engine state as JSONB, `version`, `expires_at` |
+| `live_sessions` | The session store: engine state as JSONB, `version`, `empty_since` (renamed from `expires_at` by migration 0004) |
+| `ended_sessions` | Names of sessions that closed in the last 7 days, so joining them answers `session_ended` (migration 0004) |
 | `games`, `game_participants`, `game_votes`, `game_ballots` | Finished games. Deleting an account sets `game_participants.account_id` to null and keeps the rows |
 | `game_messages` | Every chat message, as sent ([Chat history](#chat-history)). Deleting an account anonymises its rows and keeps them |
 
@@ -480,6 +517,7 @@ stays open. The server closes sockets with these codes:
 | 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
 | 4006 | The account was deleted         | Leaves, shows "account deleted" |
+| 4007 | The session has ended (closed after nobody was connected for `SESSION_TTL`) | Leaves, shows "this session has ended" |
 
 4001 (the relay's "channel already has a host") is no longer used.
 
@@ -487,7 +525,7 @@ stays open. The server closes sockets with these codes:
 
 The server writes one JSON object per line to stdout. `info` logs connection
 lifecycle events (connected, disconnected, rejected, rate limited, timeouts),
-sessions created, loaded and expired, and members joining and leaving (by
+sessions created, loaded and closed, and members joining and leaving (by
 kind, not id); `debug` adds each command's name and whether it was applied,
 and the size of dropped messages. Message payloads (which contain secret
 role assignments) and client IP addresses are never logged.

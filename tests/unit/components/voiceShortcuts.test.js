@@ -3,6 +3,13 @@ import App from "@/App.vue";
 import { isTyping, shortcutBlocked } from "@/utils/shortcuts.ts";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 
+// the app opens on the landing page unless a live game is open; these tests
+// drive the game itself
+vi.mock("@/game/landing.ts", async (importOriginal) => ({
+  ...(await importOriginal()),
+  showsLanding: () => false,
+}));
+
 // Enter starts and stops invite mode, Backspace leaves the private chat or
 // public room; neither fires while typing, with a modifier or in a modal.
 

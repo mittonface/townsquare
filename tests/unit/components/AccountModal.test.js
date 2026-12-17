@@ -294,7 +294,7 @@ describe("AccountModal: your data", () => {
       expect(account.signedIn).toBe(false);
       expect(wrapper.find('[data-test="account"]').exists()).toBe(false);
       expect(toasts()).toContain(
-        "Your account was deleted. You're signed out, and the offline grimoire still works.",
+        "Your account was deleted. You're signed out.",
       );
     });
   });

@@ -359,13 +359,13 @@ test("signing out disconnects from the live game", async ({ browser }) => {
   const menu = await openMenu(bob, "broadcast-tower");
   await menu.locator('[data-test="sign-out-menu"]').click();
 
-  // he is back in the offline grimoire, told why
+  // he is back on the landing page's sign in form, told why
   await expect(sessionIndicator(bob)).toHaveCount(0);
   await expect(
     bob.locator('[data-test="toast"]', { hasText: "You were signed out" }),
   ).toBeVisible();
   await expect(bob).not.toHaveURL(/#/);
-  await expect(menu.locator('[data-test="sign-in-menu"]')).toBeVisible();
+  await expect(accountForm(bob)).toBeVisible();
 
   // the storyteller sees him disconnected; his seat is kept
   await expect(sessionIndicator(st)).toHaveText("1");
@@ -407,15 +407,16 @@ test("a player deletes their account mid-game; the storyteller sees them leave a
     .fill(bob.account.email);
   await ok.click();
 
-  // he is back in the offline grimoire, signed out, told why
+  // he is back on the landing page's sign in form, told why
   await expect(dialog).toHaveCount(0);
   await expect(sessionIndicator(bob)).toHaveCount(0);
   await expect(
     bob.locator('[data-test="toast"]', { hasText: "account was deleted" }),
   ).toBeVisible();
-  await expect(accountForm(bob)).toBeHidden();
-  const menu = await openMenu(bob, "broadcast-tower");
-  await expect(menu.locator('[data-test="sign-in-menu"]')).toBeVisible();
+  // (the account window fades out first: only the landing page's form is left)
+  await expect(accountForm(bob)).toHaveCount(1);
+  await expect(accountForm(bob)).toBeVisible();
+  await expect(bob.locator('[data-test="landing"]')).toBeVisible();
 
   // the storyteller sees him leave: his seat is empty again
   await expect(sessionIndicator(st)).toHaveText("1");

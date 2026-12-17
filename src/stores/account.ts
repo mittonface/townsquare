@@ -20,6 +20,8 @@ export type SignInReason = "host" | "join" | "account";
 
 interface SignInRequest {
   reason: SignInReason;
+  /** The landing page shows the form on the page, so no window opens. */
+  inline: boolean;
   resolve: (signedIn: boolean) => void;
 }
 
@@ -102,23 +104,28 @@ export const useAccountStore = defineStore("account", () => {
    * signs in or registers in the form (false if they close it). False
    * straight away when the server has no accounts.
    */
-  function ensureSignedIn(reason: SignInReason = "account"): Promise<boolean> {
+  function ensureSignedIn(
+    reason: SignInReason = "account",
+    inline = false,
+  ): Promise<boolean> {
     if (account.value) return Promise.resolve(true);
     if (!available.value) return Promise.resolve(false);
     if (offline.value) {
       // re-check once: it may be back up
-      return load().then(() => (offline.value ? false : openForm(reason)));
+      return load().then(() =>
+        offline.value ? false : openForm(reason, inline),
+      );
     }
-    return openForm(reason);
+    return openForm(reason, inline);
   }
 
-  function openForm(reason: SignInReason): Promise<boolean> {
+  function openForm(reason: SignInReason, inline: boolean): Promise<boolean> {
     if (account.value) return Promise.resolve(true);
     if (!available.value) return Promise.resolve(false);
     // a second request replaces the first, which counts as cancelled
     finish(false);
     return new Promise((resolve) => {
-      request.value = { reason, resolve };
+      request.value = { reason, inline, resolve };
     });
   }
 
@@ -130,7 +137,7 @@ export const useAccountStore = defineStore("account", () => {
   /** Open the form for signing in or the account settings (menu). */
   function openAccount() {
     if (account.value) {
-      request.value = { reason: "account", resolve: () => {} };
+      request.value = { reason: "account", inline: false, resolve: () => {} };
     } else {
       void ensureSignedIn("account");
     }
@@ -219,6 +226,8 @@ export const useAccountStore = defineStore("account", () => {
     signedIn,
     /** Why the form is open, or null when it is closed. */
     signInReason: computed(() => request.value?.reason ?? null),
+    /** The open form is the landing page's own, not a window. */
+    signInInline: computed(() => request.value?.inline ?? false),
     load,
     stillSignedIn,
     ensureSignedIn,
@@ -240,7 +249,7 @@ export type AccountStore = ReturnType<typeof useAccountStore>;
 /**
  * On load: join the session in the page's `#<session>` share link, signing
  * in first if needed. Nothing happens without a link; a link on a server
- * without accounts or while it is offline, or a closed sign-in form, stays in the offline grimoire.
+ * without accounts or while it is offline stays on the landing page.
  */
 export async function resumeFromShareLink(
   store: AccountStore,
@@ -258,6 +267,7 @@ export async function resumeFromShareLink(
     return;
   }
   const reason = pending.role === "storyteller" ? "host" : "join";
-  if (!(await store.ensureSignedIn(reason))) return;
+  // the landing page shows the form, so it needn't open a window over it
+  if (!(await store.ensureSignedIn(reason, true))) return;
   await session.resumeFromUrl();
 }
