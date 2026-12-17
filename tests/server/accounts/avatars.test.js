@@ -5,11 +5,17 @@
 // seeing a change at once while spectators' avatars never reach players.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { createTestDatabase, describeDb } from "../db/helpers.js";
-import { register, request, startAccountsServer } from "./helpers.js";
+import {
+  ALLOWED_ORIGIN,
+  register,
+  request,
+  startAccountsServer,
+} from "./helpers.js";
 import { animatedGif, animatedWebp, metadata, png } from "./avatarFixtures.js";
 
 const require = createRequire(import.meta.url);
@@ -439,5 +445,143 @@ describeDb("avatars", () => {
       expect(all).not.toContain(sp.account.id);
       expect(all).not.toContain("mask.svg");
     });
+  });
+});
+
+// #159: profile changes fan out to every live game the account is in, so
+// they are limited per account; and an upload holds one of the server's
+// image-processing slots only while its image is processed, never while a
+// (possibly slow) client is still sending it.
+describeDb("profile edit limits and upload slots (#159)", () => {
+  let db;
+  let server;
+  let dir;
+  const api = (...args) => server.api(...args);
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "avatars-limits-test-"));
+    server = await startAccountsServer(db, {
+      server: { avatarStorage: createLocalStorage(dir) },
+      avatarLimits: { maxBytes: 64 * 1024, maxFrames: 10 },
+      avatarReadTimeout: 300,
+      limits: { profileEdit: { burst: 3, interval: 60 * 60 * 1000 } },
+    });
+  });
+  afterAll(async () => {
+    await server?.stop();
+    await db?.drop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const upload = (token, body) =>
+    api("POST", "/api/me/avatar", {
+      raw: body,
+      cookie: token,
+      headers: { "Content-Type": "image/png" },
+    });
+
+  /**
+   * An upload that sends its headers and a few bytes, then stalls.
+   * `response` resolves with the server's answer, if it ever sends one.
+   */
+  function stalledUpload(token) {
+    let req;
+    const response = new Promise((resolve, reject) => {
+      req = http.request(
+        {
+          host: "127.0.0.1",
+          port: server.port,
+          method: "POST",
+          path: "/api/me/avatar",
+          headers: {
+            Origin: ALLOWED_ORIGIN,
+            "Content-Type": "image/png",
+            "Content-Length": 4096,
+            Cookie: cookie(token),
+          },
+        },
+        (res) => {
+          const chunks = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () =>
+            resolve({
+              status: res.statusCode,
+              json: JSON.parse(Buffer.concat(chunks).toString() || "null"),
+            }),
+          );
+        },
+      );
+      req.on("error", reject);
+      req.write(Buffer.alloc(16));
+    });
+    response.catch(() => {});
+    return { response, abort: () => req.destroy() };
+  }
+
+  /** Wait until the account's upload has been counted, so it is reading. */
+  async function counted(accountId) {
+    for (let i = 0; i < 200; i++) {
+      const { rowCount } = await db.pool.query(
+        "SELECT 1 FROM login_throttle WHERE key = $1",
+        [`account:${accountId} avatar`],
+      );
+      if (rowCount > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error("the upload was never counted");
+  }
+
+  it("limits display name and avatar changes per account, together", async () => {
+    const { token } = await register(server);
+    const edits = [
+      () =>
+        api("PATCH", "/api/me", { body: { displayName: "A" }, cookie: token }),
+      () =>
+        api("PUT", "/api/me/avatar", {
+          body: { builtin: "cat" },
+          cookie: token,
+        }),
+      () => api("DELETE", "/api/me/avatar", { body: {}, cookie: token }),
+    ];
+    for (const edit of edits) expect((await edit()).status).toBe(200);
+    for (const edit of [...edits, () => upload(token, Buffer.alloc(8))]) {
+      const res = await edit();
+      expect(res.status).toBe(429);
+      expect(res.json.error).toBe("too_many_attempts");
+      expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+    }
+    // another account isn't affected
+    const other = await register(server);
+    const res = await api("PATCH", "/api/me", {
+      body: { displayName: "B" },
+      cookie: other.token,
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("doesn't let slow uploads hold the processing slots", async () => {
+    const slow = [await register(server), await register(server)];
+    const stalled = slow.map(({ token }) => stalledUpload(token));
+    try {
+      for (const { account } of slow) await counted(account.id);
+      const { token } = await register(server);
+      const res = await upload(token, await png({ width: 20, height: 20 }));
+      expect(res.status).toBe(200);
+    } finally {
+      for (const s of stalled) s.abort();
+    }
+  });
+
+  it("gives up on an upload that stops sending, with 408", async () => {
+    const { token, account } = await register(server);
+    const res = await stalledUpload(token).response;
+    expect(res.status).toBe(408);
+    expect(res.json.error).toBe("timeout");
+    const { rows } = await db.pool.query(
+      "SELECT avatar FROM accounts WHERE id = $1",
+      [account.id],
+    );
+    expect(rows[0].avatar).toBeNull();
   });
 });
