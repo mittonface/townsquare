@@ -25,8 +25,12 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Amazon RDS certificate authorities, so DATABASE_URL can use
-# sslmode=verify-full (RDS for PostgreSQL 17 requires TLS)
-ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+# sslmode=verify-full (RDS for PostgreSQL 17 requires TLS). Checked against
+# the bundle as published on 2026-10-14 (#174): a changed bundle fails the
+# build instead of going into the image unseen. When AWS publishes a new one,
+# check it and update the checksum (shasum -a 256 global-bundle.pem).
+ADD --chmod=644 --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b \
+    https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 
 ENV NODE_ENV=production \
     NODE_EXTRA_CA_CERTS=/etc/ssl/certs/rds-global-bundle.pem \

@@ -66,7 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-terraform-cache
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
@@ -103,7 +103,7 @@ jobs:
 
       - uses: ./.github/actions/setup-terraform-cache
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
@@ -111,7 +111,7 @@ jobs:
       - name: AWS credentials (read-only plan role)
         id: aws
         continue-on-error: true # reported in the comment
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -174,9 +174,12 @@ jobs:
           stage plan terraform plan -input=false -no-color -lock=false -out=tfplan
 
           # the outputs as they'd be after the apply (unknown ones are left
-          # out); the plan file holds secrets, so only this leaves it
-          terraform show -json tfplan \
-            | jq '(.planned_values.outputs // {}) | map_values(.value)' > "$logs/outputs.json"
+          # out); the plan file holds secrets, so only this leaves it. A
+          # stage too, so a failure here is reported, not a comment built
+          # from a partial file (#174)
+          stage outputs bash -o pipefail -c \
+            'terraform show -json tfplan | jq "(.planned_values.outputs // {}) | map_values(.value)" > "$1"' \
+            _ "$logs/outputs.json"
 
       - name: Build the comment
         if: always()

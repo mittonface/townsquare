@@ -400,8 +400,9 @@ one is never cancelled (concurrency group `deploy-production`).
 Not set up yet, to keep costs down (add when needed): AWS WAF on CloudFront
 (about USD 6+/month; the accounts API already rate-limits logins and
 registrations per IP and per email), CloudFront access logs, VPC flow logs,
-customer managed KMS keys, Container Insights. `trivy config infra` passes
-with these recorded as inline `trivy:ignore` comments.
+customer managed KMS keys, Container Insights. `trivy config infra` passed
+with these recorded as inline `trivy:ignore` comments when last run by hand;
+no workflow runs `trivy` or `tflint` yet (#174).
 
 ### Secrets
 

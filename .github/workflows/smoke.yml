@@ -8,6 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
+        # inputs can't default to a repository variable: keep this in step
+        # with SITE_URL (deploy.yml)
         description: The deployment to check
         required: true
         default: https://play.ottawaplaysbotc.com

@@ -1,0 +1,1 @@
+- Deploys check the live site after every release with power on (the site, the server's health and the accounts API), report a failure reading Terraform's outputs instead of summarising partial ones, pin third-party GitHub Actions by commit, and verify the RDS certificate bundle's checksum when building the server image (#174)
