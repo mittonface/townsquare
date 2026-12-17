@@ -13,12 +13,37 @@ const { createHistoryWriter } = require("../../../server/history/writer.js");
 const cookie = (token) => `__Host-ts_session=${token}`;
 const ENDED_AT = 1_700_000_000_000;
 
+/**
+ * The hub's timers, run by the test: the vote clock ticks when told to
+ * rather than every 500 ms of real time (#160).
+ */
+function manualTimers() {
+  const pending = new Set();
+  return {
+    setTimeout(fn) {
+      const timer = { fn, unref() {} };
+      pending.add(timer);
+      return timer;
+    },
+    clearTimeout(timer) {
+      pending.delete(timer);
+    },
+    /** Run every timer due now (all of them). */
+    runAll() {
+      const due = [...pending];
+      pending.clear();
+      for (const timer of due) timer.fn();
+    },
+  };
+}
+
 describeDb("game history", () => {
   let db;
   let server;
+  const timers = manualTimers();
   beforeAll(async () => {
     db = await createTestDatabase();
-    server = await startAccountsServer(db);
+    server = await startAccountsServer(db, { server: { timers } });
   });
   afterAll(async () => {
     await server?.stop();
@@ -110,6 +135,7 @@ describeDb("game history", () => {
     await must(st, { type: "vote", seat: seats[2], value: 1 });
     await must(st, { type: "startVote", countdown: false });
     for (;;) {
+      timers.runAll();
       const { view } = await st.next((m) => m.t === "view");
       if (view.public.nomination?.lockedUpTo > 3) break;
     }

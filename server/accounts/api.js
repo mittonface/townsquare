@@ -272,10 +272,6 @@ function closeIfUnread(req) {
   return req.complete ? {} : { Connection: "close" };
 }
 
-/**
- * The /api handler when there is no database: every endpoint is 503, and so
- * is every /v2 upgrade (live games need accounts).
- */
 /** The stored value (`builtin:<id>`, `upload:<key>`) of an API account. */
 function avatarValueOf(account) {
   const avatar = account?.avatar;
@@ -285,6 +281,10 @@ function avatarValueOf(account) {
   return match ? `upload:${match[1]}` : null;
 }
 
+/**
+ * The /api handler when there is no database: every endpoint is 503, and so
+ * is every /v2 upgrade (live games need accounts).
+ */
 function createUnavailableApi() {
   return {
     available: false,

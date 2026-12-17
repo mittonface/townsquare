@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
-import { startServer, delay } from "./helpers.js";
+import { startServer } from "./helpers.js";
 
 const require = createRequire(import.meta.url);
 const { createTokenBucket } = require("../../server/server.js");
@@ -14,10 +14,13 @@ const PER_SECOND = 20;
 let server;
 let n = 0;
 const session = () => `rate${++n}`;
+// the server's clock: buckets refill only when a test moves it (#160)
+let t = 1_000_000;
 
 beforeAll(async () => {
   server = await startServer({
     rateLimit: { burst: BURST, perSecond: PER_SECOND },
+    now: () => t,
   });
 });
 afterAll(async () => {
@@ -94,9 +97,9 @@ describe("rate limit", () => {
     const total = BURST * 3;
     for (let i = 0; i < total; i++) {
       ping(a);
-      await delay(1000 / (PER_SECOND / 2));
+      await pongs(a, 1);
+      t += 1000 / (PER_SECOND / 2);
     }
-    await pongs(a, total);
     expect(a.isOpen).toBe(true);
   });
 

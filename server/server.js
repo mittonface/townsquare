@@ -47,21 +47,12 @@ const DEFAULTS = {
   endedSessionMemory: 7 * 24 * 60 * 60 * 1000,
 };
 
-/**
- * Application close codes (engine/protocol.ts CLOSE_CODES). The client stops
- * on SIGNED_OUT, NOT_STORYTELLER, ACCOUNT_DELETED and SESSION_ENDED and
- * shows the reason; it reconnects on
- * anything else except 1000 (a normal close). 4001 was the old relay's
- * duplicate host and is not reused.
- */
-const CLOSE_CODES = {
-  SIGNED_OUT: 4002,
-  RATE_LIMITED: 4003,
-  NO_SESSION: 4004,
-  NOT_STORYTELLER: 4005,
-  ACCOUNT_DELETED: 4006,
-  SESSION_ENDED: 4007,
-};
+// Application close codes: the engine protocol's, the one list (#160). The
+// client stops on SIGNED_OUT, NOT_STORYTELLER, ACCOUNT_DELETED and
+// SESSION_ENDED and shows the reason; it reconnects on anything else except
+// 1000 (a normal close). 4001 was the old relay's duplicate host and is not
+// reused.
+const { CLOSE_CODES } = require("../engine/protocol.ts");
 
 function noop() {}
 
@@ -110,7 +101,8 @@ function isAuthorized(header, token) {
  *   session's name keeps answering "session ended" before it can be used
  *   again
  * @param {() => number} [options.now] **tests only**: the clock for
- *   closing sessions (and the hub's other timestamps)
+ *   closing sessions, the per-socket rate limit and the hub's other
+ *   timestamps
  * @param {number} [options.storytellerGrace=300000] ms with no storyteller
  *   connected before anyone in the session may claim the role
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
@@ -344,6 +336,21 @@ async function createServer(options = {}) {
       help: "Finished games written to history",
       registers: [register],
     }),
+    chat_history_failures: new client.Counter({
+      name: "chat_history_failures",
+      help: "Chat messages (or removals) that could not be recorded in history",
+      registers: [register],
+    }),
+    voice_remove_failures: new client.Counter({
+      name: "voice_remove_failures",
+      help: "Removals from a voice room that failed, after a retry",
+      registers: [register],
+    }),
+    voice_camera_failures: new client.Counter({
+      name: "voice_camera_failures",
+      help: "Camera permission changes in a voice room that failed, after a retry",
+      registers: [register],
+    }),
     history_write_failures: new client.Counter({
       name: "history_write_failures",
       help: "Finished games whose history could not be written",
@@ -414,6 +421,10 @@ async function createServer(options = {}) {
       sessionWriteFailed: () => metrics.session_write_failures.inc(),
       outgoing: () => metrics.messages_outgoing.inc(),
       applied: () => metrics.commands_applied.inc(),
+      // called by the hub but never defined until #160
+      chatFailed: () => metrics.chat_history_failures.inc(),
+      voiceRemoveFailed: () => metrics.voice_remove_failures.inc(),
+      voiceCameraFailed: () => metrics.voice_camera_failures.inc(),
       rejected: () => metrics.commands_rejected.inc(),
       failed: (where) => metrics.internal_errors.inc({ where }),
       terminatedBacklog: () => metrics.connection_terminated_backlog.inc(),
@@ -459,7 +470,10 @@ async function createServer(options = {}) {
    */
   function watch(ws, fields, onText) {
     ws.isAlive = true;
-    const bucket = createTokenBucket({ ...DEFAULTS.rateLimit, ...rateLimit });
+    const bucket = createTokenBucket(
+      { ...DEFAULTS.rateLimit, ...rateLimit },
+      now,
+    );
     ws.ping(noop);
     ws.on("pong", heartbeat);
     ws.on("message", function incoming(data, isBinary) {
