@@ -60,6 +60,7 @@
       >
         {{ statusText }}
       </span>
+      <span class="voice-place" data-test="voice-place">{{ placeText }}</span>
     </template>
   </div>
 </template>
@@ -68,7 +69,7 @@
 // Voice chat controls (#38): a small button in the corner of a live game.
 // Join (asks for the microphone once), mute or unmute, leave. Who is
 // speaking shows on the seats (Player.vue).
-import { useGame } from "../game";
+import { myLocation, placeName, useGame } from "../game";
 import { useVoice } from "../game/voice";
 import { dialog } from "../utils/dialog";
 
@@ -106,6 +107,10 @@ export default {
     },
     isSpeaker() {
       return !!this.view.voice?.canPublish;
+    },
+    /** Where you are, so who you hear: the town square or a private chat. */
+    placeText() {
+      return placeName(this.view, myLocation(this.view));
     },
     statusText() {
       switch (this.status) {
@@ -185,6 +190,13 @@ export default {
 
 .on:not(.muted) .voice-button[data-test="voice-mute"] {
   background: rgba(31, 101, 255, 0.7);
+}
+
+.voice-place {
+  font-size: 65%;
+  opacity: 0.7;
+  text-shadow: 0 0 3px black;
+  white-space: nowrap;
 }
 
 .voice-status {

@@ -139,6 +139,88 @@ describe("starting a conversation", () => {
   });
 });
 
+describe("inviting more people", () => {
+  const more = (
+    who: string,
+    conversation: string,
+    ...others: string[]
+  ): [Actor, Command] => [
+    as(who),
+    { type: "inviteToConversation", conversation, with: others },
+  ];
+
+  it("any member invites someone else, who moves only when they accept", () => {
+    // p2 didn't start it, and still can
+    let s = run(p1AndP2(), more("p2", "c5", "p3"));
+    expect(s.conversations.invites).toEqual([
+      { id: "i7", conversation: "c5", from: "p2", to: "p3" },
+    ]);
+    expect(where(s, "p3")).toBeNull();
+    s = run(s, respond("p3", "i7"));
+    expect(membersOf(s, "c5")).toEqual(["p1", "p2", "p3"]);
+  });
+
+  it("a storyteller in the conversation invites, day or night", () => {
+    let s = run(seatedGame(), start("st", "p1"), respond("p1", "i6"));
+    s = run(s, phase("night"), more("st", "c5", "p2"));
+    expect(s.conversations.invites.map((i) => [i.from, i.to])).toEqual([
+      ["st", "p2"],
+    ]);
+    s = run(s, respond("p2", "i7"));
+    expect(membersOf(s, "c5")).toEqual(["st", "p1", "p2"]);
+  });
+
+  it("only members of the conversation; players not at night", () => {
+    const s = p1AndP2();
+    refused(s, ...more("p3", "c5", "st")); // not a member
+    refused(s, ...more("st", "c5", "p3")); // nor the storyteller outside it
+    refused(s, ...more("spec", "c5", "p3"));
+    const withSt = run(s, enter("st", "c5"), phase("night"));
+    refused(withSt, ...more("p1", "c5", "p3")); // a player, at night
+    expect(apply(withSt, as("st"), more("st", "c5", "p3")[1]).ok).toBe(true);
+  });
+
+  it("refuses invites that make no sense", () => {
+    const s = run(p1AndP2(), more("p1", "c5", "p3"));
+    refused(s, ...more("p1", "c5")); // nobody
+    refused(s, ...more("p1", "c5", "p1")); // yourself
+    refused(s, ...more("p1", "c5", "p2")); // already there
+    refused(s, ...more("p2", "c5", "p3")); // already invited
+    refused(s, ...more("p1", "c5", "spec")); // spectators just listen
+    refused(s, ...more("p1", "c5", "nobody"));
+    refused(s, ...more("p1", "c99", "st"));
+  });
+
+  it("a player can't tell a spectator from nobody by inviting them", () => {
+    const s = p1AndP2();
+    const error = (command: Command) => {
+      const result = apply(s, as("p1"), command);
+      expect(result.ok).toBe(false);
+      return result.ok ? "" : result.error;
+    };
+    for (const kind of ["inviteToConversation", "startConversation"] as const) {
+      const invite = (id: string): Command =>
+        kind === "startConversation"
+          ? { type: kind, with: [id] }
+          : { type: kind, conversation: "c5", with: [id] };
+      expect(error(invite("spec"))).toBe(error(invite("nobody")));
+      expect(error(invite("spec"))).not.toMatch(/spec/);
+    }
+  });
+
+  it("shows the invite to the invitee and the conversation, nobody else", () => {
+    const s = run(p1AndP2(), more("p1", "c5", "p3"));
+    const invites = (viewer: string) =>
+      view(s, viewer).conversations.invites.map((i) => i.to);
+    expect(invites("p1")).toEqual(["p3"]);
+    expect(invites("p2")).toEqual(["p3"]);
+    expect(invites("p3")).toEqual(["p3"]);
+    expect(invites("st")).toEqual(["p3"]); // storytellers see everything
+    expect(invites("spec")).toEqual([]);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+});
+
 describe("joining", () => {
   it("needs a join request that any one current member approves", () => {
     let s = run(p1AndP2(), ask("p3", "c5"));

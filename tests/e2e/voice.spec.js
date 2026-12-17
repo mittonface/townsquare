@@ -18,12 +18,20 @@
 const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
+  answerChatInvite,
+  answerDialog,
   claimSeat,
+  closeMenu,
+  expectConnected,
   hostSession,
   joinByLink,
+  openMenu,
   openPerson,
+  openPlaces,
   receivedViews,
   seat,
+  seatMenu,
+  startChat,
   uniqueSessionId,
 } = require("./helpers");
 
@@ -63,44 +71,6 @@ function playing(page) {
   );
 }
 
-/**
- * Send an engine command over a second socket of the page's own account
- * (the app has no conversation UI yet). `build(view, arg)` turns the
- * member's view into the command; it runs in the page, so it can't use
- * variables from here: pass them as `arg`.
- */
-async function sendAs(page, session, build, arg = null) {
-  const result = await page.evaluate(
-    async ({ session, build, arg }) => {
-      const make = new Function("view", "arg", `return (${build})(view, arg)`);
-      const url = location.origin.replace(/^http/, "ws") + "/v2/" + session;
-      const ws = new WebSocket(url);
-      await new Promise((resolve, reject) => {
-        ws.onopen = resolve;
-        ws.onerror = reject;
-      });
-      const next = (predicate) =>
-        new Promise((resolve) => {
-          ws.onmessage = (event) => {
-            const message = JSON.parse(event.data);
-            if (predicate(message)) resolve(message);
-          };
-        });
-      const first = next((m) => m.t === "view");
-      ws.send(JSON.stringify({ t: "join", as: "player" }));
-      const { view } = await first;
-      const answer = next((m) => m.t === "result");
-      const command = make(view, arg);
-      ws.send(JSON.stringify({ t: "command", id: 1, command }));
-      const result = await answer;
-      ws.close();
-      return result;
-    },
-    { session, build: build.toString(), arg },
-  );
-  expect(result.ok, result.error).toBe(true);
-}
-
 /** Press the voice button and wait until joined. */
 async function joinVoice(page) {
   await page.locator('[data-test="voice-join"]').click();
@@ -113,12 +83,11 @@ async function joinVoice(page) {
 test("players and the storyteller talk in the square; a private conversation is private", async ({
   browser,
 }) => {
-  const session = uniqueSessionId();
   const st = await openPerson(browser, "/", {
     name: "Storyteller",
     ...voiceOptions,
   });
-  const link = await hostSession(st, session);
+  const link = await hostSession(st, uniqueSessionId());
   await addPlayers(st, ["Alice", "Bob"]);
   const alice = await joinByLink(browser, link, "Alice", voiceOptions);
   const bob = await joinByLink(browser, link, "Bob", voiceOptions);
@@ -154,18 +123,15 @@ test("players and the storyteller talk in the square; a private conversation is 
   await bob.locator('[data-test="voice-mute"]').click();
   await expect(bob.locator('[data-test="voice-status"]')).toHaveText("Live");
 
-  // Alice takes Bob aside: the storyteller hears neither, they hear each other
-  await sendAs(
-    alice,
-    session,
-    (view, bobId) => ({ type: "startConversation", with: [bobId] }),
-    bob.account.id,
-  );
-  await sendAs(bob, session, (view) => ({
-    type: "respondToInvite",
-    invite: view.conversations.invites.find((i) => i.to === view.me.id).id,
-    accept: true,
-  }));
+  // Alice takes Bob aside from the places panel: the storyteller hears
+  // neither, they hear each other
+  await startChat(alice, ["Bob"]);
+  await answerChatInvite(bob);
+  for (const page of [alice, bob]) {
+    await expect(page.locator('[data-test="voice-place"]')).toHaveText(
+      "Private chat 1",
+    );
+  }
   await expect.poll(() => playing(st)).toBe(0);
   await expect.poll(() => playing(alice)).toBe(1);
   await expect.poll(() => playing(bob)).toBe(1);
@@ -175,31 +141,41 @@ test("players and the storyteller talk in the square; a private conversation is 
   await expect(seat(st, "Bob").locator(".player")).not.toHaveClass(/speaking/);
   await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/);
 
+  // the mic still works after the move: Bob mutes and Alice stops seeing him
+  await bob.locator('[data-test="voice-mute"]').click();
+  await expect(bob.locator('[data-test="voice-status"]')).toHaveText("Muted");
+  await expect(seat(alice, "Bob").locator(".player")).not.toHaveClass(
+    /speaking/,
+    { timeout: 15_000 },
+  );
+  await bob.locator('[data-test="voice-mute"]').click();
+  await expect(bob.locator('[data-test="voice-status"]')).toHaveText("Live");
+  await expect(seat(alice, "Bob").locator(".player")).toHaveClass(/speaking/, {
+    timeout: 15_000,
+  });
+
   // back to the square: everyone again
-  await sendAs(alice, session, () => ({ type: "leaveConversation" }));
+  const alicePanel = await openPlaces(alice);
+  await alicePanel.locator('[data-test="chat-leave"]').click();
   for (const page of [st, alice, bob]) {
     await expect.poll(() => playing(page)).toBe(2);
+    await expect(page.locator('[data-test="voice-place"]')).toHaveText(
+      "Town square",
+    );
   }
 
   // Bob becomes a storyteller and the storyteller steps down to spectate:
   // the server removes the old speaker from the room and their client does
   // not rejoin by itself (that would link the new listener id to them);
   // pressing the button again joins as a hidden listener
-  await sendAs(
-    st,
-    session,
-    (view, id) => ({
-      type: "requestPromotion",
-      member: id,
-    }),
-    bob.account.id,
-  );
-  await sendAs(bob, session, (view) => ({
-    type: "respondToPromotion",
-    request: view.requests.find((r) => r.to === view.me.id).id,
-    accept: true,
-  }));
-  await sendAs(st, session, () => ({ type: "stepDown" }));
+  await seatMenu(st, "Bob", "Invite as co-storyteller");
+  await bob.locator('[data-test="promotion-accept"]').click();
+  await expectConnected(bob, { storyteller: true });
+  const menu = await openMenu(st, "user-friends");
+  await menu.locator('[data-test="step-down"]').click();
+  await answerDialog(st, true);
+  await expectConnected(st, { storyteller: false });
+  await closeMenu(st);
   await expect(st.locator('[data-test="voice-join"]')).toBeVisible();
   await expect.poll(() => playing(st)).toBe(0);
   await expect.poll(() => playing(alice)).toBe(1);

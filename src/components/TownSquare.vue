@@ -153,11 +153,31 @@ export default {
       nominate: null,
       isBluffsOpen: true,
       isNpcsOpen: true,
+      // the bluffs were folded because the side panel opened in portrait
+      bluffsFoldedForPanel: false,
     };
+  },
+  watch: {
+    // on a phone held upright the side panel takes the space under the
+    // circle, so the bluffs fold away while it is open (and come back after)
+    "ui.isPanelOpen"(open) {
+      if (open) {
+        const portrait =
+          typeof window !== "undefined" &&
+          window.matchMedia?.("(orientation: portrait)").matches;
+        if (!portrait || !this.isBluffsOpen) return;
+        this.isBluffsOpen = false;
+        this.bluffsFoldedForPanel = true;
+      } else if (this.bluffsFoldedForPanel) {
+        this.isBluffsOpen = true;
+        this.bluffsFoldedForPanel = false;
+      }
+    },
   },
   methods: {
     formatNightReminder,
     toggleBluffs() {
+      this.bluffsFoldedForPanel = false;
       this.isBluffsOpen = !this.isBluffsOpen;
     },
     toggleNpcs() {

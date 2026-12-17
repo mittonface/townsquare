@@ -74,6 +74,32 @@
         @click="claimSeat"
       />
 
+      <!-- Away in a private chat (yours, or another) -->
+      <font-awesome-icon
+        icon="comment-dots"
+        v-if="chat"
+        class="in-chat"
+        data-test="seat-in-chat"
+        :class="{ 'with-me': chat === myChat }"
+        :title="chatTitle"
+      />
+
+      <!-- Picking people for a private chat: click a seat to pick it -->
+      <button
+        v-if="isPickable"
+        type="button"
+        class="chat-pick"
+        data-test="seat-chat-pick"
+        :class="{ picked: isPicked }"
+        :aria-pressed="isPicked"
+        :title="
+          isPicked ? 'Picked for the private chat' : 'Pick for a private chat'
+        "
+        @click.stop="togglePick"
+      >
+        <font-awesome-icon :icon="isPicked ? 'check' : 'user-plus'" />
+      </button>
+
       <!-- Ghost vote icon -->
       <font-awesome-icon
         icon="vote-yea"
@@ -235,6 +261,15 @@
             </template>
           </template>
           <li
+            @click="inviteToChat"
+            v-if="canInviteToChat"
+            class="invite-to-chat"
+            data-test="seat-invite-to-chat"
+          >
+            <font-awesome-icon icon="comment-dots" />
+            {{ myChat ? "Invite to your chat" : "Invite to private chat" }}
+          </li>
+          <li
             @click="claimSeat"
             v-if="view.me?.kind === 'player'"
             class="claim-seat"
@@ -275,8 +310,14 @@ import cssUrl from "../utils/cssUrl";
 import { getImage } from "../utils/roleImage";
 import Token from "./Token";
 import {
+  canInviteMore,
+  canStartChat,
+  chatOf,
+  inviteCandidates,
   isStoryteller,
+  myLocation,
   myNotebook,
+  placeName,
   mySeat,
   nextAlignment,
   notebookWithRole,
@@ -348,6 +389,42 @@ export default {
     isSpeaking() {
       const id = this.seatState.occupant;
       return !!id && this.speaking.has(id);
+    },
+    /** The private chat the occupant is in (null: the town square). */
+    chat() {
+      return chatOf(this.view, this.seatState.occupant);
+    },
+    myChat() {
+      return myLocation(this.view);
+    },
+    chatTitle() {
+      if (!this.chat) return "";
+      if (this.chat === this.myChat) return "In your private chat";
+      return `Away in ${placeName(this.view, this.chat)}`;
+    },
+    /** A seat to pick while choosing people for a private chat. */
+    isPickable() {
+      const picker = this.ui.chatPicker;
+      const id = this.seatState.occupant;
+      if (!picker || !id) return false;
+      return inviteCandidates(this.view, picker.conversation).some(
+        (m) => m.id === id,
+      );
+    },
+    isPicked() {
+      return !!this.ui.chatPicker?.selected.includes(this.seatState.occupant);
+    },
+    /** "Invite to private chat" in the seat's menu. */
+    canInviteToChat() {
+      const id = this.seatState.occupant;
+      if (!id || id === this.view.me?.id) return false;
+      if (this.myChat) {
+        return (
+          canInviteMore(this.view) &&
+          inviteCandidates(this.view, this.myChat).some((m) => m.id === id)
+        );
+      }
+      return canStartChat(this.view);
     },
     token() {
       return seatToken(this.view, this.seat);
@@ -534,6 +611,29 @@ export default {
         this.$dialog.toast(
           `Invited ${this.displayName} to be a co-storyteller`,
         );
+      }
+    },
+    togglePick() {
+      const picker = this.ui.chatPicker;
+      const id = this.seatState.occupant;
+      if (!picker || !id) return;
+      picker.selected = picker.selected.includes(id)
+        ? picker.selected.filter((m) => m !== id)
+        : [...picker.selected, id];
+    },
+    /** Start a private chat with the occupant, or invite them to yours. */
+    async inviteToChat() {
+      this.isMenuOpen = false;
+      const member = this.seatState.occupant;
+      if (!member) return;
+      const conversation = this.myChat;
+      const ok = await this.send(
+        conversation
+          ? { type: "inviteToConversation", conversation, with: [member] }
+          : { type: "startConversation", with: [member] },
+      );
+      if (ok) {
+        this.$dialog.toast(`Invited ${this.displayName} to a private chat`);
       }
     },
     removePlayer() {
@@ -951,6 +1051,51 @@ li.move:not(.from) .player .overlay svg.move {
   outline: 3px solid rgba(255, 255, 255, 0.85);
   outline-offset: 2px;
   transition: outline-color 150ms;
+}
+
+/****** Away in a private chat ******/
+.player .in-chat {
+  position: absolute;
+  top: 2%;
+  right: 2%;
+  z-index: 3;
+  color: white;
+  opacity: 0.85;
+  filter: drop-shadow(0 0 3px black);
+  pointer-events: auto;
+
+  &.with-me {
+    color: $townsfolk;
+    opacity: 1;
+  }
+}
+
+/****** Picking seats for a private chat ******/
+.player .chat-pick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  z-index: 30;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: white;
+  font-size: 2em;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 200ms;
+
+  &:hover {
+    color: $townsfolk;
+  }
+  &.picked {
+    background: rgba(31, 101, 255, 0.55);
+    color: white;
+  }
 }
 
 /****** Marked icon ******/

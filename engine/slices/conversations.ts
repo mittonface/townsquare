@@ -24,6 +24,11 @@ import type {
  */
 export type ConversationCommand =
   | { type: "startConversation"; with: MemberId[] }
+  | {
+      type: "inviteToConversation";
+      conversation: ConversationId;
+      with: MemberId[];
+    }
   | { type: "respondToInvite"; invite: RequestId; accept: boolean }
   | { type: "requestToJoin"; conversation: ConversationId }
   | { type: "respondToJoinRequest"; request: RequestId; accept: boolean }
@@ -172,7 +177,7 @@ export const conversationSlice: Slice<ConversationCommand> = {
       if (invitees.length === 0) reject("invite someone");
       for (const id of invitees) {
         if (id === me) reject("you can't invite yourself");
-        if (!isSpeaker(draft, id)) reject(`can't invite ${id}`);
+        if (!isSpeaker(draft, id)) reject("can't invite them");
       }
       const id = `c${draft.nextId++}`;
       draft.conversations.byId[id] = { id, members: [], createdBy: me };
@@ -181,6 +186,44 @@ export const conversationSlice: Slice<ConversationCommand> = {
         draft.conversations.invites.push({
           id: `i${draft.nextId++}`,
           conversation: id,
+          from: me,
+          to,
+        });
+      }
+      settleConversations(draft);
+    },
+  },
+
+  // Anyone in a conversation invites more people into it: storytellers any
+  // time, players by day (at night only storytellers' invites stand).
+  inviteToConversation: {
+    validate: command("inviteToConversation", {
+      conversation: validId,
+      with: array(validId, { max: MAX_INVITEES }),
+    }),
+    allowed: (state, actor, { conversation }) =>
+      canStart(state, actor, { conversation }) &&
+      actor.kind === "member" &&
+      Object.hasOwn(state.conversations.byId, conversation) &&
+      state.conversations.byId[conversation].members.includes(actor.id),
+    apply({ draft, actor, command }) {
+      const me = actorId(actor);
+      const c = requireConversation(draft, command.conversation);
+      const talk = draft.conversations;
+      const invitees = [...new Set(command.with)];
+      if (invitees.length === 0) reject("invite someone");
+      for (const id of invitees) {
+        if (id === me) reject("you can't invite yourself");
+        if (!isSpeaker(draft, id)) reject("can't invite them");
+        if (c.members.includes(id)) reject("they're already there");
+        if (talk.invites.some((i) => i.conversation === c.id && i.to === id)) {
+          reject("already invited");
+        }
+      }
+      for (const to of invitees) {
+        talk.invites.push({
+          id: `i${draft.nextId++}`,
+          conversation: c.id,
           from: me,
           to,
         });
