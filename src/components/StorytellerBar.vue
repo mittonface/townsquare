@@ -130,6 +130,21 @@ export default {
   pointer-events: none;
 }
 
+// The text chat panel (TextChatPanel.vue) takes the right edge from 60px
+// down when it's open beside the circle: the tiles move to its left, into
+// the gutter the app keeps for it (#app.chat-open's padding), where the
+// round circle leaves the corner free. On a phone held upright the panel
+// is a sheet at the bottom, so they stay at the edge.
+@media (orientation: landscape) {
+  :global(#app.chat-open .storyteller-bar) {
+    right: calc(#{$panel-width} + 22px);
+    top: 60px;
+  }
+  :global(#app.chat-open .storyteller-tile) {
+    width: clamp(72px, 9vmin, 120px);
+  }
+}
+
 .storyteller-tile {
   width: clamp(80px, 11vmin, 150px);
   font-size: clamp(9px, 1.2vmin, 13px);

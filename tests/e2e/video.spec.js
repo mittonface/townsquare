@@ -173,7 +173,7 @@ test("cameras: cards by day wherever people are, only a storyteller's chat at ni
   // #132: Cara invites the storyteller at night, from the storyteller's tile
   await cara.locator("#app").press("Enter");
   await expect(
-    seat(cara, "Alice").locator('[data-test="seat-invite"]'),
+    seat(cara, "Alice").locator('[data-test="seat-invite-voice"]'),
   ).toHaveCount(0);
   await cara.locator('[data-test="storyteller-invite-voice"]').click();
   await answerChatInvite(st);
