@@ -83,6 +83,10 @@ export const useUiStore = defineStore("ui", () => {
    * the Chats panel's "Request Private Chat"). Seats and the panel share it.
    */
   const isInviting = ref(false);
+  /** The text chat panel (TextChatPanel.vue, at the right edge) is open. */
+  const isChatOpen = ref(false);
+  /** The text chat thread the panel shows (null: the public chat). */
+  const chatThread = ref<string | null>(null);
   const isMuted = ref(read(FLAGS.isMuted) !== null);
   const isStatic = ref(read(FLAGS.isStatic) !== null);
   const isArtUnofficial = ref(read(FLAGS.isArtUnofficial) !== null);
@@ -134,6 +138,8 @@ export const useUiStore = defineStore("ui", () => {
     isNightOrder,
     isPanelOpen,
     isInviting,
+    isChatOpen,
+    chatThread,
     isMuted,
     isStatic,
     isArtUnofficial,
@@ -148,6 +154,12 @@ export const useUiStore = defineStore("ui", () => {
     toggleNightOrder: toggler(isNightOrder),
     togglePanel: toggler(isPanelOpen),
     toggleInviting: toggler(isInviting),
+    toggleChat: toggler(isChatOpen),
+    /** Open the text chat panel on a thread (it may have no messages yet). */
+    openChat(thread: string) {
+      chatThread.value = thread;
+      isChatOpen.value = true;
+    },
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),
     toggleUnofficial: toggler(isArtUnofficial),

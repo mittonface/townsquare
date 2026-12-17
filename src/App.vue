@@ -8,6 +8,7 @@
       night: view.public.phase.time === 'night',
       static: ui.isStatic,
       'panel-open': ui.isPanelOpen,
+      'chat-open': ui.isChatOpen,
     }"
     :style="{ backgroundImage }"
   >
@@ -37,6 +38,7 @@
     <Gradients />
     <StorytellerNotices />
     <SidePanel />
+    <TextChatPanel />
     <VoiceControls />
     <AppDialog />
     <span id="version">v{{ version }}</span>
@@ -79,6 +81,7 @@ import AccountModal from "@/components/modals/AccountModal";
 import StorytellerNotices from "@/components/StorytellerNotices.vue";
 import VoiceControls from "@/components/VoiceControls.vue";
 import SidePanel from "@/components/SidePanel.vue";
+import TextChatPanel from "@/components/TextChatPanel.vue";
 
 /** What to tell the person when a live game ends with an error. */
 export const SESSION_ERRORS = {
@@ -98,6 +101,7 @@ export default {
     AccountModal,
     StorytellerNotices,
     SidePanel,
+    TextChatPanel,
     VoiceControls,
     AppDialog,
     GameStateModal,
@@ -362,6 +366,14 @@ ul {
     padding-left: calc(#{$panel-width} + 64px);
     @media (orientation: portrait) {
       padding-left: 0;
+      padding-bottom: calc(#{$panel-height} + 82px);
+    }
+  }
+  // and for the text chat panel (TextChatPanel.vue) at the right edge
+  &.chat-open {
+    padding-right: calc(#{$panel-width} + 64px);
+    @media (orientation: portrait) {
+      padding-right: 0;
       padding-bottom: calc(#{$panel-height} + 82px);
     }
   }
