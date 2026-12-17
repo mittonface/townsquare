@@ -86,7 +86,7 @@ describe("PlacesPanel", () => {
     expect(client.view.value.roomOccupants).toEqual({ p2: "tower" });
   });
 
-  it("never shows players a spectator or storyteller in a room", () => {
+  it("shows everyone the storytellers and players in a room, never a spectator", () => {
     const state = run(
       seatedGame(),
       ["p2", { type: "enterRoom", room: "tower" }],
@@ -94,7 +94,9 @@ describe("PlacesPanel", () => {
       ["st", { type: "enterRoom", room: "tower" }],
     );
     const player = mountWithGame(PlacesPanel, { state, me: "p1" }).wrapper;
-    expect(player.find('[data-place="tower"] .occupants').text()).toBe("Bob");
+    expect(player.find('[data-place="tower"] .occupants').text()).toBe(
+      "Bob, Storyteller",
+    );
     const st = mountWithGame(PlacesPanel, { state, me: "st" }).wrapper;
     expect(st.find('[data-place="tower"] .occupants').text()).toContain(
       "Storyteller",

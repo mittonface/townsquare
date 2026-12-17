@@ -362,8 +362,8 @@ export interface GameState {
   spectatorLocations: Record<MemberId, ConversationId>;
   /**
    * Who is in which public room (absent: the town square or a private
-   * conversation), whatever their kind. Players see only players here
-   * (view.ts): spectators and storytellers in a room are hidden from them.
+   * conversation), whatever their kind. Only storytellers see the
+   * spectators here (view.ts).
    */
   roomOccupants: Record<MemberId, RoomId>;
   /**
@@ -419,7 +419,7 @@ export interface GameView {
   spectatorLocations: Record<MemberId, ConversationId>;
   /**
    * Who is in which public room: everyone for a storyteller; for anyone
-   * else the players there, and the viewer themselves.
+   * else the storytellers and players there, and the viewer themselves.
    */
   roomOccupants: Record<MemberId, RoomId>;
   /** Null for a viewer who isn't a member. */

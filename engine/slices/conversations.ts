@@ -26,11 +26,11 @@ import type {
  * public room.
  *
  * Public rooms (#125) are fixed places anyone walks into by day, no invite
- * needed. Players there are seen by everyone. Spectators and storytellers
- * there are hidden from everyone but storytellers (view.ts) and can't be
- * heard there: to everyone else a storyteller in a room is still in the
- * town square, and is heard there (engine/voice.ts). At nightfall the rooms
- * close and everyone in them goes back to the town square.
+ * needed. Storytellers and players there are seen by everyone and talk
+ * there, as in any place. Spectators there listen only, and are hidden from
+ * everyone but storytellers (view.ts), as in private conversations. At
+ * nightfall the rooms close and everyone in them goes back to the town
+ * square.
  */
 export type ConversationCommand =
   | { type: "startConversation"; with: MemberId[] }
@@ -354,8 +354,8 @@ export const conversationSlice: Slice<ConversationCommand> = {
     },
   },
 
-  // Anyone, by day, no invite (the rooms close at night). Spectators and
-  // storytellers go unseen by players.
+  // Anyone, by day, no invite (the rooms close at night). Spectators go
+  // unseen by players and listen only.
   enterRoom: {
     validate: command("enterRoom", { room: literal(...ROOM_IDS) }),
     allowed: (state, actor) =>

@@ -298,12 +298,6 @@
       <p v-if="view.me?.kind === 'spectator'" class="hint">
         <small>Spectators listen without being seen or heard.</small>
       </p>
-      <p v-if="view.me?.kind === 'storyteller'" class="hint">
-        <small
-          >In a public room you listen unseen: players still see you in the town
-          square, and hear you there.</small
-        >
-      </p>
     </div>
   </div>
 </template>

@@ -254,32 +254,33 @@ test("players and the storyteller talk in the square; a private conversation is 
     .click();
   await expect(alice.locator('[data-test="voice-place"]')).toHaveText("Tower");
   await expect.poll(() => playing(alice)).toBe(0);
-  // the storyteller (Bob now) listens in unseen: he hears her, she doesn't
-  // hear him, and the spectator in the square still does
+  // the storyteller (Bob now) follows, listed like anyone: they hear each
+  // other, and the spectator left in the square hears neither
   const bobRooms = await openPlaces(bob);
   await bobRooms
     .locator('[data-place="tower"] [data-test="room-enter"]')
     .click();
-  await expect.poll(() => playing(bob)).toBe(1);
-  await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/);
-  await expect.poll(() => playing(st)).toBe(1);
   await expect(
     aliceRooms.locator('[data-place="tower"] .occupants'),
-  ).toHaveText("Alice");
-  expect(await playing(alice)).toBe(0);
+  ).toHaveText("Alice, Bob");
+  await expect.poll(() => playing(bob)).toBe(1);
+  await expect.poll(() => playing(alice)).toBe(1);
+  await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/);
+  await expect.poll(() => playing(st)).toBe(0);
   // the spectator follows (rejoining under a new listener id by itself):
-  // hears Alice, unheard and unseen
+  // hears both, unheard and unseen
   const stRooms = await openPlaces(st);
   await stRooms
     .locator('[data-place="tower"] [data-test="room-enter"]')
     .click();
   await expect(st.locator('[data-test="voice-place"]')).toHaveText("Tower");
   await inVoice(st);
+  await expect.poll(() => playing(st)).toBe(2);
   await expect(seat(st, "Alice").locator(".player")).toHaveClass(/speaking/);
   await expect.poll(() => listeners(alice).length).toBe(1);
   await expect(
     aliceRooms.locator('[data-place="tower"] .occupants'),
-  ).toHaveText("Alice");
+  ).toHaveText("Alice, Bob");
 
   for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
 });

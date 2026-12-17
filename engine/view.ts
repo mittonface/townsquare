@@ -100,8 +100,8 @@ function spectatorLocationsFor(
 
 /**
  * Who is in which public room: storytellers see everyone; anyone else sees
- * the players there and themselves, never a spectator or a storyteller
- * (to them, a storyteller in a room is in the town square).
+ * the storytellers and players there and themselves, never another
+ * spectator.
  */
 function roomOccupantsFor(
   state: GameState,
@@ -110,7 +110,11 @@ function roomOccupantsFor(
 ): Record<MemberId, RoomId> {
   const out: Record<MemberId, RoomId> = {};
   for (const [member, room] of Object.entries(state.roomOccupants)) {
-    if (isST || member === viewer || state.members[member]?.kind === "player") {
+    if (
+      isST ||
+      member === viewer ||
+      state.members[member]?.kind !== "spectator"
+    ) {
       out[member] = room;
     }
   }

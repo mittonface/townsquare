@@ -178,7 +178,7 @@ describe("who sees whom in a room", () => {
       room("st", "tower"),
     );
 
-  it("everyone sees the players; only storytellers see spectators and storytellers there", () => {
+  it("everyone sees the storytellers and players there; only storytellers see spectators", () => {
     const s = busy();
     expect(view(s, "st").roomOccupants).toEqual({
       p1: "tower",
@@ -186,48 +186,35 @@ describe("who sees whom in a room", () => {
       st: "tower",
     });
     for (const viewer of ["p1", "p2", "p3", "nobody"]) {
-      expect(view(s, viewer).roomOccupants, viewer).toEqual({ p1: "tower" });
+      expect(view(s, viewer).roomOccupants, viewer).toEqual({
+        p1: "tower",
+        st: "tower",
+      });
     }
-    // a spectator sees themselves (and never the storyteller)
+    // a spectator sees themselves, and the people listed
     expect(view(s, "spec").roomOccupants).toEqual({
       p1: "tower",
       spec: "tower",
+      st: "tower",
     });
   });
 
-  it("a storyteller or spectator in a room looks, to players and spectators, exactly like one in the town square", () => {
+  it("a spectator in a room looks, to players and other spectators, exactly like one in the town square", () => {
     const square = seatedGame();
-    for (const who of ["st", "spec"]) {
-      for (const r of PUBLIC_ROOMS) {
-        const inRoom = run(square, room(who, r.id));
-        for (const viewer of ["p1", "p2", "p3", "spec", "nobody"]) {
-          if (viewer === who) continue;
-          expect(seen(inRoom, viewer), `${who} in ${r.id}, ${viewer}`).toEqual(
-            seen(square, viewer),
-          );
-        }
+    for (const r of PUBLIC_ROOMS) {
+      const inRoom = run(square, room("spec", r.id));
+      for (const viewer of ["p1", "p2", "p3", "nobody"]) {
+        expect(seen(inRoom, viewer), `${r.id}, ${viewer}`).toEqual(
+          seen(square, viewer),
+        );
       }
-    }
-  });
-
-  it("...even with players in the room, and the storyteller moving between rooms", () => {
-    const base = run(seatedGame(), room("p1", "tower"), room("p2", "campfire"));
-    const places: (RoomId | null)[] = [null, "tower", "campfire", "riverside"];
-    const states = places.map((p) =>
-      p === null
-        ? run(base, room("st", "cathedral"), leave("st"))
-        : run(base, room("st", p)),
-    );
-    for (const viewer of ["p1", "p2", "p3", "spec"]) {
-      const [first, ...rest] = states.map((s) => seen(s, viewer));
-      for (const other of rest) expect(other, viewer).toEqual(first);
     }
   });
 });
 
 describe("voice in a room", () => {
-  // p1 and p2 in the Tower with the storyteller and the spectator; p3 in
-  // the town square
+  // p1, p2 and the storyteller in the Tower with the spectator; p3 in the
+  // town square
   const tower = () =>
     run(
       seatedGame(),
@@ -237,42 +224,38 @@ describe("voice in a room", () => {
       room("st", "tower"),
     );
 
-  it("players in a room hear each other, not the town square", () => {
+  it("everyone in a room hears everyone else there, storytellers included, and nobody in the town square", () => {
     const s = tower();
     expect(voiceFor(s, "p1")).toEqual({
       identity: "p1",
       canPublish: true,
-      // every storyteller may listen in on a room, wherever they are
       hearers: ["p2", "st"],
-      hearing: ["p2"],
+      hearing: ["p2", "st"],
     });
+    expect(voiceFor(s, "st")).toEqual({
+      identity: "st",
+      canPublish: true,
+      hearers: ["p1", "p2"],
+      hearing: ["p1", "p2"],
+    });
+    // the town square lost them all
     expect(voiceFor(s, "p3")).toEqual({
       identity: "p3",
       canPublish: true,
-      // to p3 the storyteller is in the square
-      hearers: ["st"],
-      hearing: ["st"],
+      hearers: [],
+      hearing: [],
     });
   });
 
-  it("a storyteller hears the room, and is heard only in the town square", () => {
-    expect(voiceFor(tower(), "st")).toEqual({
-      identity: "st",
-      canPublish: true,
-      hearers: ["p3"],
-      hearing: ["p1", "p2"],
-    });
-  });
-
-  it("a spectator in a room hears its players and can't publish", () => {
+  it("a spectator in a room hears its storytellers and players, and can't publish", () => {
     let s = tower();
     expect(voiceFor(s, "spec")).toEqual({
       identity: null,
       canPublish: false,
       hearers: [],
-      hearing: ["p1", "p2"],
+      hearing: ["p1", "p2", "st"],
     });
-    // joined voice: the players there allow its listener id
+    // joined voice: the speakers there allow its listener id
     s = run(s, [
       SYSTEM,
       { type: "assignListener", member: "spec", listener: "listener:abcdefgh" },
@@ -283,8 +266,7 @@ describe("voice in a room", () => {
       "p2",
       "st",
     ]);
-    expect(voiceFor(s, "p3")?.hearers).toEqual(["st"]);
-    expect(voiceFor(s, "st")?.hearers).toEqual(["p3"]);
+    expect(voiceFor(s, "p3")?.hearers).toEqual([]);
     // moving retires the id where it was
     s = run(s, room("spec", "campfire"));
     expect(voiceFor(s, "spec")?.identity).toBeNull();
@@ -293,32 +275,32 @@ describe("voice in a room", () => {
     ]);
   });
 
-  it("a player's allow list in a room is the same wherever the storyteller is", () => {
-    const base = run(seatedGame(), room("p1", "tower"), room("p2", "tower"));
-    const lists = [
-      base,
-      run(base, room("st", "tower")),
-      run(base, room("st", "riverside")),
-      run(base, [as("st"), { type: "startConversation", with: ["p3"] }]),
-    ].map((s) => voiceFor(s, "p1"));
-    for (const list of lists) expect(list).toEqual(lists[0]);
+  it("a storyteller in another room isn't heard, and doesn't hear", () => {
+    const s = run(tower(), room("st", "riverside"));
+    expect(voiceFor(s, "p1")?.hearing).toEqual(["p2"]);
+    expect(voiceFor(s, "p1")?.hearers).toEqual(["p2"]);
+    expect(voiceFor(s, "st")).toMatchObject({ hearers: [], hearing: [] });
   });
 });
 
 describe("changing kind in a room", () => {
-  it("a spectator promoted in a room is seen there; a player who becomes a storyteller is hidden", () => {
+  it("a spectator promoted in a room is seen there now", () => {
     let s = run(seatedGame(), room("spec", "tower"), room("p1", "tower"), [
       as("st"),
       { type: "requestPromotion", member: "spec" },
     ]);
+    expect(view(s, "p2").roomOccupants).toEqual({ p1: "tower" });
     s = run(s, [
       as("spec"),
       { type: "respondToPromotion", request: "r5", accept: true },
     ]);
     expect(s.members.spec.kind).toBe("storyteller");
     expect(where(s, "spec")).toBe("tower");
-    // a storyteller now: still hidden from players
-    expect(view(s, "p2").roomOccupants).toEqual({ p1: "tower" });
+    expect(view(s, "p2").roomOccupants).toEqual({
+      p1: "tower",
+      spec: "tower",
+    });
+    expect(voiceFor(s, "p1")?.hearing).toEqual(["spec"]);
     expect(checkInvariants(s)).toEqual([]);
   });
 });

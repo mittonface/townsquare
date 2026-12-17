@@ -132,11 +132,11 @@ function checkView(state: GameState, viewer: string) {
   expect(Object.keys(v.spectatorLocations).every((k) => k === viewer)).toBe(
     true,
   );
-  // public rooms: exactly the players in them, and the viewer; never a
-  // spectator or a storyteller (to players, they're in the town square)
+  // public rooms: exactly the storytellers and players in them, and the
+  // viewer; never another spectator
   const rooms = Object.fromEntries(
     Object.entries(state.roomOccupants).filter(
-      ([m]) => m === viewer || state.members[m]?.kind === "player",
+      ([m]) => m === viewer || state.members[m]?.kind !== "spectator",
     ),
   );
   expect(v.roomOccupants).toEqual(rooms);
@@ -226,27 +226,6 @@ function checkVoice(state: GameState, viewer: string, v: GameView) {
     expect(voice.canPublish).toBe(true);
   }
   for (const id of voice.hearing) expect(visible.has(id), id).toBe(true);
-  // nothing in the lists says where a storyteller is, if their view puts
-  // them in the town square: a storyteller in a public room is heard
-  // wherever their view would place them, and every room allows them all
-  const storytellers = Object.values(state.members)
-    .filter((m) => m.kind === "storyteller")
-    .map((m) => m.id);
-  const shownHere = (id: string) =>
-    (Object.values(v.conversations.byId).find((c) => c.members.includes(id))
-      ?.id ?? null) === here;
-  for (const st of storytellers) {
-    if (st === viewer) continue;
-    if (Object.hasOwn(v.roomOccupants, viewer)) {
-      // in a room: every storyteller may listen; none is heard
-      if (member.kind !== "spectator") {
-        expect(voice.hearers, st).toContain(st);
-      }
-      expect(voice.hearing, st).not.toContain(st);
-    } else {
-      expect(voice.hearing.includes(st), st).toBe(shownHere(st));
-    }
-  }
   for (const id of voice.hearers) {
     expect(visible.has(id) || listenersHere.has(id), id).toBe(true);
   }
@@ -455,7 +434,7 @@ describe("views never leak", () => {
       invite: 0,
       moreInvited: 0,
       room: 0,
-      // a spectator or storyteller in a room: hidden from players
+      // a spectator in a room: hidden from players
       hiddenInRoom: 0,
     };
     const samples = fc.sample(
@@ -469,7 +448,7 @@ describe("views never leak", () => {
       if (Object.keys(state.spectatorLocations).length) seen.spectator++;
       const inRooms = Object.keys(state.roomOccupants);
       if (inRooms.length) seen.room++;
-      if (inRooms.some((m) => state.members[m].kind !== "player")) {
+      if (inRooms.some((m) => state.members[m].kind === "spectator")) {
         seen.hiddenInRoom++;
       }
       if (talk.length && state.public.phase.time === "night") seen.night++;

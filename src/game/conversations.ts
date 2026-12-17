@@ -79,8 +79,7 @@ function bySeat(view: GameView, members: Member[]): Member[] {
 
 /**
  * Where the view places a member: a chat or a room id, or null for the town
- * square. To players, spectators are nowhere and storytellers in a room are
- * in the town square (the view leaves them out of the room).
+ * square. To players, spectators are nowhere (the view leaves them out).
  */
 function placeOf(view: GameView, m: Member): PlaceId | null {
   if (Object.hasOwn(view.roomOccupants, m.id)) return view.roomOccupants[m.id];

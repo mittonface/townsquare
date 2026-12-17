@@ -214,20 +214,23 @@ describe("voice on", () => {
     await a.viewWhere((v) => Object.keys(v.conversations.byId).length === 0);
   });
 
-  it("follows public rooms (#125): players there hear each other; a spectator only listens; nobody sees them or the storyteller there", async () => {
+  it("follows public rooms (#125): everyone listed there hears each other; a spectator only listens, unseen", async () => {
     const { st, a, b, spec } = game;
     for (const c of [a, b, spec, st]) {
       await c.must({ type: "enterRoom", room: "tower" });
     }
     const av = await a.viewWhere(
-      (v) => v.voice.hearing.length === 1 && v.voice.hearers.includes(st.me.id),
+      (v) => Object.keys(v.roomOccupants).length === 3,
     );
-    expect(av.voice.hearing).toEqual([b.me.id]);
+    expect(av.voice.hearing).toEqual([b.me.id, st.me.id].sort());
     expect(av.roomOccupants).toEqual({
       [a.me.id]: "tower",
       [b.me.id]: "tower",
+      [st.me.id]: "tower",
     });
-    const sv = await st.viewWhere((v) => v.voice.hearing.length === 2);
+    const sv = await st.viewWhere(
+      (v) => Object.keys(v.roomOccupants).length === 4,
+    );
     expect(sv.voice.hearing).toEqual([a.me.id, b.me.id].sort());
     // the spectator: listen-only and hidden in LiveKit, allowed by the room
     const reply = await voiceToken(spec);
@@ -241,7 +244,7 @@ describe("voice on", () => {
       (v) => v.voice.identity === reply.identity,
     );
     expect(specView.voice).toMatchObject({ canPublish: false, hearers: [] });
-    expect(specView.voice.hearing).toEqual([a.me.id, b.me.id].sort());
+    expect(specView.voice.hearing).toEqual([a.me.id, b.me.id, st.me.id].sort());
     // back to the square for the next tests
     for (const c of [a, b, spec, st])
       await c.must({ type: "leaveConversation" });

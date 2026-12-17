@@ -108,11 +108,10 @@ open day and night) or one private conversation.
   `enterConversation`, day or night. `leaveConversation` returns you to the town square.
 - **Public rooms (#125):** five fixed places (`PUBLIC_ROOMS`: Potion Shop, Tower, Cathedral,
   Campfire, Riverside) anyone walks into by day with `enterRoom { room }`, no invite; still one
-  place per member (`roomOccupants`, member to room). Players there are seen by everyone.
-  Spectators and storytellers there are hidden from everyone but storytellers, and can't be
-  heard there: a storyteller in a room hears its players, and to everyone else is still in the
-  town square and heard there (`voiceFor`); players in a room allow every storyteller, wherever
-  they are, so no allow list reveals one listening. Nightfall closes the rooms: everyone in them
+  place per member (`roomOccupants`, member to room). A room is a place like any other:
+  storytellers and players there are listed to everyone, hear each other and leave the town
+  square's audio (`voiceFor`). Spectators there listen only and are hidden from everyone but
+  storytellers, as in private conversations. Nightfall closes the rooms: everyone in them
   returns to the town square, and `enterRoom` is refused until day.
 - **Ending:** a conversation needs two people, or one waiting on a pending invite. At night it
   also needs a storyteller: nightfall ends player-only conversations (their members, spectators

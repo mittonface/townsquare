@@ -129,7 +129,7 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   await expect(stPanel.locator('[data-test="chat-start"]')).toBeVisible();
 });
 
-test("public rooms: walk in with a click, see who is there, never the storyteller; they close at nightfall", async ({
+test("public rooms: walk in with a click, see who is there, storytellers included; they close at nightfall", async ({
   browser,
 }) => {
   const st = await openPerson(browser);
@@ -171,7 +171,7 @@ test("public rooms: walk in with a click, see who is there, never the storytelle
     "Alice",
   );
 
-  // the storyteller listens in unseen: only storytellers see them there
+  // the storyteller walks in too, listed like anyone
   const stPanel = await openPlaces(st);
   await stPanel
     .locator('[data-place="tower"] [data-test="room-enter"]')
@@ -179,13 +179,15 @@ test("public rooms: walk in with a click, see who is there, never the storytelle
   await expect(occupants(stPanel, "tower")).toHaveText(
     "Alice, Bob, Storyteller",
   );
-  await expect(occupants(bobPanel, "tower")).toHaveText("Alice, Bob");
+  await expect(occupants(bobPanel, "tower")).toHaveText(
+    "Alice, Bob, Storyteller",
+  );
 
   // Bob moves on to the Campfire
   await bobPanel
     .locator('[data-place="campfire"] [data-test="room-enter"]')
     .click();
-  await expect(occupants(alicePanel, "tower")).toHaveText("Alice");
+  await expect(occupants(alicePanel, "tower")).toHaveText("Alice, Storyteller");
   await expect(occupants(alicePanel, "campfire")).toHaveText("Bob");
 
   // nightfall closes the rooms: everyone back in the town square

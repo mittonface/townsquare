@@ -3,7 +3,6 @@ import fc from "fast-check";
 import {
   apply,
   checkInvariants,
-  isRoom,
   normalizeState,
   view,
   voiceFor,
@@ -399,14 +398,6 @@ function states(steps: Step[]): GameState[] {
   return out;
 }
 
-/** A storyteller in a public room: listening in, unseen by players. */
-const lurks = (s: GameState, id: string) =>
-  s.members[id]?.kind === "storyteller" && isRoom(locationOf(s, id));
-
-/** Where everyone but storytellers places `id` (null: the town square). */
-const shownAt = (s: GameState, id: string) =>
-  lurks(s, id) ? null : locationOf(s, id);
-
 /** The listener ids (not member ids) in a viewer's allow list. */
 const listenersIn = (s: GameState, viewer: string) =>
   (voiceFor(s, viewer)?.hearers ?? []).filter((id) =>
@@ -429,28 +420,15 @@ describe("voice: properties", () => {
             for (const b of members) {
               if (a === b) continue;
               const vb = voice(s, b);
-              // where others hear a (a storyteller in a public room: the
-              // town square, where players still see them)
-              const heardAt = shownAt(s, a);
+              const together = locationOf(s, a) === locationOf(s, b);
               // b may hear a exactly when a speaks, b has an identity, and
-              // b is (as others see it) where a is heard, or a is heard in
-              // a room and b is a storyteller (who may listen in on any)
-              const mayHear =
-                heardAt === shownAt(s, b) ||
-                (isRoom(heardAt) && s.members[b].kind === "storyteller");
+              // they're together (town square, private chat or public
+              // room); b subscribes to a exactly when a speaks and they're
+              // together
               expect(
                 vb.identity !== null && va.hearers.includes(vb.identity),
-              ).toBe(aSpeaks && mayHear && vb.identity !== null);
-              // b subscribes to a when a speaks and is heard where b is; a
-              // storyteller in a room hears whoever is really there
-              const hears = lurks(s, b)
-                ? locationOf(s, a) === locationOf(s, b)
-                : heardAt === locationOf(s, b);
-              expect(vb.hearing.includes(a)).toBe(aSpeaks && hears);
-              // and is always allowed to
-              if (hears && aSpeaks && vb.identity !== null) {
-                expect(va.hearers).toContain(vb.identity);
-              }
+              ).toBe(aSpeaks && together && vb.identity !== null);
+              expect(vb.hearing.includes(a)).toBe(aSpeaks && together);
             }
           }
         },
