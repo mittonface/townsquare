@@ -121,6 +121,8 @@ function isAuthorized(header, token) {
  *   createVoice(options.voice), e.g. with a fake RoomService
  * @param {number} [options.voiceSweepMs=20000] ms between checks of every
  *   voice room's participants against the games
+ * @param {number} [options.voiceStartupGrace=120000] **tests only**: ms
+ *   after start during which the sweep and webhook remove nobody
  * @returns {Promise<{port: number, close: () => Promise<void>}>}
  */
 async function createServer(options = {}) {
@@ -303,6 +305,7 @@ async function createServer(options = {}) {
     // and the wait before retrying a failed removal
     voiceGrace: options.voiceGrace,
     voiceRetryMs: options.voiceRetryMs,
+    voiceStartupGrace: options.voiceStartupGrace,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),

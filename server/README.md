@@ -239,6 +239,18 @@ the app hides voice.
   Without webhooks, the sweep alone still removes such clients within 20
   seconds.
 
+  **One server task per session.** The sweep and the webhook only act on
+  rooms whose session is loaded in *this* process, and on nothing in the
+  first 2 minutes after it starts. During a deploy the new task runs
+  beside the old one without the sessions, and a webhook can reach either
+  task; after a restart, members are still reconnecting. Acting then would
+  end everyone's voice, so neither does. This assumes each session lives
+  in one task at a time, as it does today (sessions are held in memory by
+  the task their sockets reach). Running several tasks for the same
+  sessions would need sessions to be sticky to a task (and LiveKit
+  webhooks routed to that task, or forwarded), or the voice check to read
+  presence from shared state such as Postgres or Redis.
+
 **Local LiveKit.** Run a dev server (key `devkey`, secret `secret`) with
 Docker:
 

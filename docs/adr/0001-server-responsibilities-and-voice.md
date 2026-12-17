@@ -235,6 +235,13 @@ watches their allow list can still notice a listener appear shortly after someon
 disappear shortly after a spectator was promoted, and guess they are the same person. Nothing in the
 data links them; the delay is the person's own.
 
+**Removal is enforced by the server task holding the session.** Whoever is in a voice room must be a
+member's current identity with a live socket; the task that holds the session checks LiveKit's
+`participant_joined` webhook and sweeps its rooms. Tasks ignore rooms they don't hold and do nothing
+for 2 minutes after starting, so a deploy or restart never ends anyone's voice. This assumes **one
+server task per session**. Scaling to several tasks per session needs sticky routing (sockets and
+webhooks to the task that holds the session) or presence in shared state.
+
 Implications for the control plane:
 - Conversations are part of the engine state: an id, a member list, pending invites and join
   requests.

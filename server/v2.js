@@ -68,6 +68,8 @@ function memberName(displayName) {
  *   gone before they are removed from the voice room too
  * @param {number} [options.voiceRetryMs] wait before retrying a failed
  *   removal from the voice room
+ * @param {number} [options.voiceStartupGrace] ms after start during which
+ *   the voice sweep and webhook remove nobody
  */
 function createHub({
   store,
@@ -81,7 +83,11 @@ function createHub({
   voice = null,
   voiceGrace = 45 * 1000,
   voiceRetryMs = 1000,
+  voiceStartupGrace = 2 * 60 * 1000,
 }) {
+  const startedAt = now();
+  /** A sweep is running (sweepVoice): the next one waits its turn. */
+  let sweeping = false;
   /**
    * session id -> { id, state, version, sockets, voteTimer, expiryTimer,
    * graceTimer, expiresAt, saving }. `version` is the store version of the
@@ -347,12 +353,9 @@ function createHub({
    * identity of a member who has a socket in the session, or whose last
    * socket closed less than `voiceGrace` ago. Retired listener ids, old
    * role identities, signed-out members and anyone unknown may not.
+   * `session` is the room's session, loaded in this process.
    */
-  function mayBeInVoice(room, identity) {
-    // still loading (after a restart): its members are coming back
-    if (loading.has(room)) return true;
-    const session = live.get(room);
-    if (!session) return false;
+  function mayBeInVoice(session, identity) {
     for (const member of Object.keys(session.state.members)) {
       if (voiceIdentity(session.state, member) !== identity) continue;
       return present(session, member) || session.voiceExits.has(member);
@@ -360,9 +363,59 @@ function createHub({
     return false;
   }
 
-  /** Remove `identity` from `room` unless it may be there (mayBeInVoice). */
+  /**
+   * Remove `identity` from `room` unless it may be there (mayBeInVoice).
+   * Only for rooms whose session is loaded here, and not in the first
+   * `voiceStartupGrace` after start: during a deploy another task holds
+   * the sessions, and after a restart members are still coming back, so
+   * acting then would end everyone's voice. Voice enforcement assumes one
+   * server task per session (server/README.md, "Voice").
+   */
   function checkVoiceParticipant(room, identity, why) {
-    if (!mayBeInVoice(room, identity)) removeFromVoice(room, identity, why);
+    if (now() - startedAt < voiceStartupGrace) {
+      logger.debug("voice check skipped: starting up", { session: room });
+      return;
+    }
+    const session = live.get(room);
+    if (!session) {
+      logger.debug("voice check skipped: session not loaded here", {
+        session: room,
+      });
+      return;
+    }
+    if (!mayBeInVoice(session, identity)) {
+      removeFromVoice(room, identity, why);
+    }
+  }
+
+  /**
+   * One sweep: check the participants of every voice room whose session is
+   * loaded here. Failures are logged.
+   */
+  async function sweepRooms() {
+    let rooms;
+    try {
+      rooms = await voice.listRooms();
+    } catch (error) {
+      logger.warn("listing voice rooms failed", { error });
+      return;
+    }
+    await Promise.all(
+      rooms
+        .filter((room) => live.has(room))
+        .map(async (room) => {
+          try {
+            for (const p of await voice.listParticipants(room)) {
+              checkVoiceParticipant(room, p.identity, "swept");
+            }
+          } catch (error) {
+            logger.warn("listing voice participants failed", {
+              session: room,
+              error,
+            });
+          }
+        }),
+    );
   }
 
   /**
@@ -924,33 +977,20 @@ function createHub({
     },
 
     /**
-     * The backstop for missed webhooks: list every voice room's
-     * participants and remove whoever may not be there. Resolves once
-     * every room is checked; failures are logged.
+     * The backstop for missed webhooks: list the participants of every
+     * voice room whose session is loaded here and remove whoever may not
+     * be there. Nothing in the startup grace; one sweep at a time (a
+     * call while one runs returns at once).
      */
     async sweepVoice() {
-      if (!voice || closed) return;
-      let rooms;
+      if (!voice || closed || sweeping) return;
+      if (now() - startedAt < voiceStartupGrace) return;
+      sweeping = true;
       try {
-        rooms = await voice.listRooms();
-      } catch (error) {
-        logger.warn("listing voice rooms failed", { error });
-        return;
+        await sweepRooms();
+      } finally {
+        sweeping = false;
       }
-      await Promise.all(
-        rooms.map(async (room) => {
-          try {
-            for (const p of await voice.listParticipants(room)) {
-              checkVoiceParticipant(room, p.identity, "swept");
-            }
-          } catch (error) {
-            logger.warn("listing voice participants failed", {
-              session: room,
-              error,
-            });
-          }
-        }),
-      );
     },
 
     /** Stop all timers. Sessions stay in the store. */

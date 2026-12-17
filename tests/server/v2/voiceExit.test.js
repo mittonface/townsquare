@@ -58,6 +58,7 @@ beforeEach(() => {
     voice,
     voiceGrace: GRACE,
     voiceRetryMs: RETRY,
+    voiceStartupGrace: 0,
   });
   return () => {
     hub.close();
@@ -235,21 +236,29 @@ describe("reconciling the voice room with the game", () => {
     expect(voice.removeParticipant).not.toHaveBeenCalled();
   });
 
-  it("removes anyone else: unknown identities, rooms with no game, signed-out members", async () => {
+  it("removes anyone else: unknown identities, signed-out members", async () => {
     await join("r2", "storyteller", "st");
     await join("r2", "player", "alice", "alice-key");
     hub.voiceParticipantJoined("r2", "mallory");
-    hub.voiceParticipantJoined("nogame", "st");
     hub.revokeSessions(["alice-key"]);
     // a modified client rejoining with the token it kept
     hub.voiceParticipantJoined("r2", "alice");
     await vi.advanceTimersByTimeAsync(0);
     expect(removed()).toEqual([
       "r2/mallory",
-      "nogame/st",
       "r2/alice", // signing out
       "r2/alice", // and again when it came back
     ]);
+  });
+
+  it("leaves rooms whose session isn't loaded here alone (another task's, during a deploy)", async () => {
+    await join("mine", "storyteller", "st");
+    hub.voiceParticipantJoined("elsewhere", "anyone");
+    voice.rooms = { elsewhere: ["anyone", "listener:whoever"] };
+    await hub.sweepVoice();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(voice.removeParticipant).not.toHaveBeenCalled();
+    expect(voice.listParticipants).not.toHaveBeenCalled();
   });
 
   it("removes a moved spectator rejoining under their retired listener id", async () => {
@@ -298,7 +307,24 @@ describe("reconciling the voice room with the game", () => {
     voice.rooms = { s1: ["st", "alice", "listener:ghost-000"], gone: ["x"] };
     await hub.sweepVoice();
     await vi.advanceTimersByTimeAsync(0);
-    expect(removed()).toEqual(["s1/listener:ghost-000", "gone/x"]);
+    expect(removed()).toEqual(["s1/listener:ghost-000"]);
+  });
+
+  it("runs one sweep at a time", async () => {
+    await join("s2", "storyteller", "st");
+    voice.rooms = { s2: ["st"] };
+    let release;
+    voice.listParticipants.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve([]))),
+    );
+    const first = hub.sweepVoice();
+    await vi.advanceTimersByTimeAsync(0);
+    await hub.sweepVoice(); // skipped: the first is still waiting
+    expect(voice.listRooms).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+    await hub.sweepVoice();
+    expect(voice.listRooms).toHaveBeenCalledTimes(2);
   });
 
   it("a sweep that can't reach LiveKit logs it and changes nothing", async () => {
@@ -309,5 +335,30 @@ describe("reconciling the voice room with the game", () => {
       "listing voice rooms failed",
       expect.anything(),
     );
+  });
+});
+
+describe("starting up", () => {
+  it("removes nobody by sweep or webhook in the first minutes after start", async () => {
+    hub.close();
+    let t = 1_000_000;
+    hub = createHub({
+      store: createMemoryStore(),
+      sessionTtl: 60_000,
+      logger,
+      count: { outgoing() {}, applied() {}, rejected() {} },
+      voice,
+      now: () => t,
+    });
+    await join("u1", "storyteller", "st");
+    voice.rooms = { u1: ["st", "stranger"] };
+    hub.voiceParticipantJoined("u1", "stranger");
+    await hub.sweepVoice();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(voice.removeParticipant).not.toHaveBeenCalled();
+    t += 2 * 60 * 1000;
+    await hub.sweepVoice();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(removed()).toEqual(["u1/stranger"]);
   });
 });

@@ -79,7 +79,8 @@ const ERRORS = {
   joined_elsewhere: "You joined voice chat in another tab or device.",
   role_changed:
     "Your role changed, so you left voice chat. Press the voice button to join again.",
-  removed: "You were removed from voice chat.",
+  removed:
+    "You left voice chat: you were signed out or away from the game too long. Press the voice button to join again.",
   unavailable: "Voice chat is unavailable right now.",
   disconnected: "Lost the voice chat connection.",
   not_connected: "Not connected to the live game.",

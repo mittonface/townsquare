@@ -40,6 +40,7 @@ beforeAll(async () => {
       roomService: rooms,
     }),
     voiceSweepMs: 200,
+    voiceStartupGrace: 0,
   });
   base = `http://127.0.0.1:${srv.port}/livekit/webhook`;
   game = await seatedGame(srv, "hook");
@@ -71,6 +72,17 @@ describe("the voice webhook", () => {
     expect(res.status).toBe(200);
     await vi.waitFor(() =>
       expect(rooms.removeParticipant).toHaveBeenCalledWith("hook", "mallory"),
+    );
+  });
+
+  it("ignores rooms whose session isn't loaded here", async () => {
+    rooms.removeParticipant.mockClear();
+    const res = await webhook("othertask", "someone");
+    expect(res.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(rooms.removeParticipant).not.toHaveBeenCalledWith(
+      "othertask",
+      "someone",
     );
   });
 
