@@ -3,10 +3,13 @@
 // See README.md for the variables and their defaults.
 const { createServer } = require("./server");
 const { loadConfig } = require("./config");
+const { installCrashHandlers } = require("./crashHandlers");
 
 async function main() {
   const config = loadConfig(process.env);
   const { logger } = config;
+  // log anything nothing else caught before the process goes (#154)
+  installCrashHandlers({ logger });
   const server = await createServer(config);
   logger.info("listening", { port: server.port, tls: !!config.tls });
 
