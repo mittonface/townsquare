@@ -20,28 +20,31 @@
       loop
     ></video>
     <div class="backdrop"></div>
-    <transition name="blur">
-      <Intro v-if="!view.public.seats.length"></Intro>
-      <TownInfo v-else-if="!view.public.nomination"></TownInfo>
-      <Vote v-else ref="vote"></Vote>
-    </transition>
-    <TownSquare></TownSquare>
-    <StorytellerBar />
-    <FocusView />
-    <Menu ref="menu"></Menu>
-    <EditionModal />
-    <NpcModal />
-    <RolesModal />
-    <ReferenceModal />
-    <NightOrderModal />
-    <VoteHistoryModal />
-    <GameStateModal />
+    <Landing v-if="showLanding" />
+    <template v-else>
+      <transition name="blur">
+        <Intro v-if="!view.public.seats.length"></Intro>
+        <TownInfo v-else-if="!view.public.nomination"></TownInfo>
+        <Vote v-else ref="vote"></Vote>
+      </transition>
+      <TownSquare></TownSquare>
+      <StorytellerBar />
+      <FocusView />
+      <Menu ref="menu"></Menu>
+      <EditionModal />
+      <NpcModal />
+      <RolesModal />
+      <ReferenceModal />
+      <NightOrderModal />
+      <VoteHistoryModal />
+      <GameStateModal />
+      <StorytellerNotices />
+      <SidePanel />
+      <TextChatPanel />
+      <VoiceControls />
+    </template>
     <AccountModal />
     <Gradients />
-    <StorytellerNotices />
-    <SidePanel />
-    <TextChatPanel />
-    <VoiceControls />
     <AppDialog />
     <span id="version">v{{ version }}</span>
   </div>
@@ -49,7 +52,7 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { watch } from "vue";
+import { computed, watch } from "vue";
 import {
   chatAvailable as isChatAvailable,
   invitable,
@@ -72,6 +75,8 @@ import Menu from "./components/Menu";
 import RolesModal from "./components/modals/RolesModal";
 import EditionModal from "./components/modals/EditionModal";
 import Intro from "./components/Intro";
+import Landing from "./components/Landing.vue";
+import { showsLanding } from "./game/landing.ts";
 import ReferenceModal from "./components/modals/ReferenceModal";
 import Vote from "./components/Vote";
 import Gradients from "./components/Gradients";
@@ -91,8 +96,7 @@ import TextChatPanel from "@/components/TextChatPanel.vue";
 /** What to tell the person when a live game ends with an error. */
 export const SESSION_ERRORS = {
   signed_out: "You were signed out, so you left the live game.",
-  account_deleted:
-    "Your account was deleted, so you left the live game. The offline grimoire still works.",
+  account_deleted: "Your account was deleted, so you left the live game.",
   not_storyteller:
     "This session already has a storyteller. Join it as a player instead.",
   invalid_session: "That isn't a session name: use 1 to 10 letters or digits.",
@@ -118,6 +122,7 @@ export default {
     Vote,
     ReferenceModal,
     Intro,
+    Landing,
     TownInfo,
     TownSquare,
     Menu,
@@ -148,6 +153,8 @@ export default {
       },
     );
     return {
+      session,
+      landingShown: computed(() => showsLanding(session)),
       ui: useUiStore(),
       view: game.view,
       send: (command) => sendOrToast(game, command),
@@ -159,6 +166,14 @@ export default {
     };
   },
   computed: {
+    /**
+     * The landing page (sign in, then join or host) shows whenever no live
+     * game is open, and while one is being joined. The offline grimoire has
+     * no way in from there.
+     */
+    showLanding() {
+      return this.landingShown;
+    },
     /** The text chat panel shows (and so takes room when open). */
     chatAvailable() {
       return isChatAvailable(this.view);
@@ -193,6 +208,7 @@ export default {
   },
   methods: {
     keyup(event) {
+      if (this.showLanding) return;
       const { key, ctrlKey, metaKey } = event;
       if (ctrlKey || metaKey) return;
       const storytellerOnly = (action) => this.isStoryteller && action();
@@ -277,6 +293,7 @@ export default {
     },
     /** Raise or lower the viewer's hand, if they have a seat. */
     space() {
+      if (this.showLanding) return;
       const seat = mySeat(this.view);
       if (!seat) return;
       this.send({

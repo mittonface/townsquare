@@ -8,8 +8,7 @@
       <span class="button" @click="ui.toggleMenu()">
         <font-awesome-icon icon="cog" /> Menu
       </span>
-      on the top right or by pressing <b>[A]</b>. You can also join a game
-      session by pressing <b>[J]</b>.<br />
+      on the top right or by pressing <b>[A]</b>.<br />
       <div class="footer">
         This project is free and open source and can be found on
         <a href="https://github.com/nicholas-eden/townsquare" target="_blank"

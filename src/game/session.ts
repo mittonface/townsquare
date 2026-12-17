@@ -13,9 +13,9 @@
  * its display name. Components ask the account store to sign in first.
  */
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
-import { exportGame, type GameView } from "../../engine/index.ts";
+import { type GameView } from "../../engine/index.ts";
 import type { GameClient } from "./client.ts";
-import type { StorageLike } from "./localClient.ts";
+import { STORAGE_KEY, type StorageLike } from "./localClient.ts";
 import {
   RemoteGameClient,
   type RemoteGameClientOptions,
@@ -164,6 +164,14 @@ export function createSession(options: SessionOptions): Session {
   const location = () => options.location ?? window.location;
   const setHash = options.setHash ?? defaultSetHash;
 
+  // a new live game always starts blank: the offline grimoire is gone from
+  // the app, so a game saved by an older version is dropped, not carried over
+  try {
+    storage?.removeItem(STORAGE_KEY);
+  } catch {
+    // nothing to clean up
+  }
+
   // the interim identity is gone: accounts replaced it (ADR 0002 section 9)
   for (const key of OLD_IDENTITY_KEYS) {
     try {
@@ -244,9 +252,6 @@ export function createSession(options: SessionOptions): Session {
       return;
     }
     close(null);
-    // the offline grimoire, to seed a new live game with (it stays saved in
-    // the LocalGameClient either way and comes back on leave())
-    const local = game.view.value;
     const client = new RemoteGameClient({
       ...options.remote,
       url: options.url,
@@ -277,26 +282,6 @@ export function createSession(options: SessionOptions): Session {
     };
     await client.ready;
     if (client.connection.value.status === "closed") return ended(client);
-    // not awaited: host() resolves once connected; the import is sent first
-    if (as === "storyteller") void seed(client, local);
-  }
-
-  /**
-   * The server starts every session with an empty game. A host who arrives at
-   * one (no seats yet) brings their local grimoire along: its script, seats
-   * and grimoire (not the vote history). A game already under way is left
-   * alone, e.g. when the host reloads the page.
-   */
-  async function seed(client: RemoteGameClient, local: GameView) {
-    const live = client.view.value;
-    if (!local.grimoire || !live.grimoire || live.public.seats.length) return;
-    const result = await client.send({
-      type: "importGame",
-      ...exportGame(local),
-    });
-    if (!result.ok) {
-      console.warn("Couldn't seed the live game from the grimoire", result);
-    }
   }
 
   /** The session in the page's hash, and the role to resume it as. */

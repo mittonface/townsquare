@@ -7,6 +7,13 @@ import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
 import { useAccountStore } from "@/stores/account";
 
+// the app opens on the landing page unless a live game is open; these tests
+// drive the game itself
+vi.mock("@/game/landing.ts", async (importOriginal) => ({
+  ...(await importOriginal()),
+  showsLanding: () => false,
+}));
+
 // The live session is another agent's work: Menu codes against the contract.
 const live = vi.hoisted(() => ({
   state: null,
@@ -388,7 +395,7 @@ describe("Menu: accounts gate live games", () => {
     expect(await wrapper.vm.signInFor("host")).toBe(false);
     expect(prompt).not.toHaveBeenCalled();
     expect(dialogs.toasts.map((t) => t.message)).toContain(
-      "Live games are offline right now; the offline grimoire still works.",
+      "Live games are offline right now. Try again in a little while.",
     );
   });
 

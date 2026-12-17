@@ -108,34 +108,17 @@ describe("browser client against the /v2 server", () => {
     expect(st.session.shareUrl()).toBe("http://localhost:8080/#game1");
   });
 
-  it("hosting seeds the live game from the local grimoire, once", async () => {
+  it("hosting starts a blank game, whatever the local grimoire holds", async () => {
     const st = browser();
     await st.local.send({ type: "setEdition", editionId: "bmr" });
     await st.local.send({ type: "addSeats", count: 3 });
-    const [first] = st.local.view.value.public.seats;
-    await st.local.send({ type: "assignRole", seat: first, roleId: "imp" });
-    await st.local.send({ type: "setBluff", index: 1, roleId: "chef" });
     await st.session.host("game1");
-
-    const live = await viewWhere(st, (v) => v.public.seats.length === 3);
-    expect(live.public.script.edition.id).toBe("bmr");
-    expect(live.public.seats).toEqual(st.local.view.value.public.seats);
-    expect(live.grimoire.roles[first].roleId).toBe("imp");
-    expect(live.grimoire.bluffs[1]).toBe("chef");
-
-    // a player sees the seats, but nothing of the grimoire
-    const p = browser("Pat");
-    await p.session.join("game1", "player");
-    await viewWhere(p, (v) => v.public.seats.length === 3);
-    expect(p.game.view.value.grimoire).toBeNull();
-
-    // coming back to a game already under way doesn't overwrite it
-    await must(st, { type: "addSeats", count: 1 });
-    await st.local.send({ type: "clearSeats" });
-    await st.session.leave();
-    await st.session.host("game1");
-    await delay(100);
-    expect(st.game.view.value.public.seats).toHaveLength(4);
+    await viewWhere(st, (v) => v.grimoire !== null);
+    await delay(200);
+    expect(st.game.view.value.public.seats).toHaveLength(0);
+    expect(st.game.view.value.public.script.edition.id).not.toBe("bmr");
+    // the local grimoire itself is untouched
+    expect(st.local.view.value.public.seats).toHaveLength(3);
   });
 
   it("clears the vote history in a live game", async () => {
@@ -245,7 +228,7 @@ describe("browser client against the /v2 server", () => {
     const st = browser();
     await st.local.send({ type: "addSeats", count: 4 });
     await st.session.host("game1");
-    await viewWhere(st, (v) => v.public.seats.length === 4);
+    await viewWhere(st, (v) => v.grimoire !== null);
     await st.session.leave();
     expect(st.game.active).toBe(st.local);
     expect(st.game.view.value.public.seats).toHaveLength(4);

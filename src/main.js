@@ -8,6 +8,7 @@ import {
   resolveServerUrl,
   SwitchableGameClient,
 } from "./game";
+import { leaveIfUnjoinable } from "./game/landing.ts";
 import { configureVoice } from "./game/voice";
 import { resumeFromShareLink, useAccountStore } from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
@@ -92,8 +93,8 @@ library.add(
 
 const pinia = createPinia();
 const ui = useUiStore(pinia);
-// the signed-in account (GET /api/me); live games need one, the offline
-// grimoire doesn't
+// the signed-in account (GET /api/me); live games need one, and the
+// landing page asks for it first
 const account = useAccountStore(pinia);
 // the offline grimoire, and the client components use: it follows the live
 // session (a RemoteGameClient) while one is hosted or joined
@@ -113,8 +114,13 @@ const session = configureSession({
 });
 // voice chat in live games whose server has it (#38)
 configureVoice(game, session);
-// a share link (#<session>) joins that game, once signed in
-account.load().then(() => resumeFromShareLink(account, session));
+// a share link (#<session>) joins that game, once signed in; a game that
+// isn't there (anymore) is explained on the landing page
+const hasShareLink = !!session.pendingFromUrl();
+account
+  .load()
+  .then(() => resumeFromShareLink(account, session))
+  .then(() => hasShareLink && leaveIfUnjoinable(session));
 
 createApp(App)
   .component("font-awesome-icon", FontAwesomeIcon)

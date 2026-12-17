@@ -6,6 +6,13 @@ import Token from "@/components/Token.vue";
 import { state as dialogs, settle } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 
+// the app opens on the landing page unless a live game is open; these tests
+// drive the game itself
+vi.mock("@/game/landing.ts", async (importOriginal) => ({
+  ...(await importOriginal()),
+  showsLanding: () => false,
+}));
+
 // The converted shell (App, Intro, TownInfo, Token) reads the engine view and
 // the Pinia UI store.
 

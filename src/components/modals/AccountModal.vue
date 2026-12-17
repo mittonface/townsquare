@@ -110,102 +110,15 @@
       </template>
 
       <!-- signed out: sign in or register -->
-      <template v-else>
-        <h3>{{ mode === "register" ? "Create an account" : "Sign in" }}</h3>
-        <p class="note" data-test="account-reason">{{ reasonText }}</p>
-        <p v-if="!account.available" class="error" role="alert">
-          Live games aren't available on this server (it has no accounts
-          database). The offline grimoire still works.
-        </p>
-        <p
-          v-else-if="account.offline"
-          class="error"
-          role="alert"
-          data-test="offline"
-        >
-          {{ offlineText }}
-        </p>
-        <form v-else @submit.prevent="submit" data-test="sign-in-form">
-          <label>
-            Email
-            <input
-              ref="email"
-              v-model="email"
-              class="input"
-              type="email"
-              autocomplete="email"
-              required
-              data-test="email"
-            />
-          </label>
-          <label>
-            Password
-            <input
-              v-model="password"
-              class="input"
-              type="password"
-              :autocomplete="
-                mode === 'register' ? 'new-password' : 'current-password'
-              "
-              required
-              data-test="password"
-            />
-          </label>
-          <label v-if="mode === 'register'">
-            Display name
-            <input
-              v-model="displayName"
-              class="input"
-              type="text"
-              maxlength="40"
-              autocomplete="nickname"
-              required
-              data-test="display-name"
-            />
-          </label>
-          <p v-if="mode === 'register'" class="note">
-            At least 8 characters. Your display name is what other players see.
-          </p>
-          <p v-if="error" class="error" role="alert" data-test="account-error">
-            {{ error }}
-          </p>
-          <button
-            type="submit"
-            class="button townsfolk"
-            :disabled="busy"
-            data-test="account-submit"
-          >
-            {{ mode === "register" ? "Create account" : "Sign in" }}
-          </button>
-        </form>
-        <p v-if="account.available" class="switch">
-          <template v-if="mode === 'register'">
-            Already have an account?
-            <a
-              href="#"
-              data-test="to-sign-in"
-              @click.prevent="switchTo('signIn')"
-              >Sign in</a
-            >
-          </template>
-          <template v-else>
-            New here?
-            <a
-              href="#"
-              data-test="to-register"
-              @click.prevent="switchTo('register')"
-              >Create an account</a
-            >
-          </template>
-        </p>
-      </template>
+      <SignInForm v-else :reason="account.signInReason" />
     </div>
   </Modal>
 </template>
 
 <script>
 import Modal from "./Modal";
-import { describeError, OFFLINE_TEXT } from "../../account/api.ts";
+import SignInForm from "../SignInForm.vue";
+import { describeError } from "../../account/api.ts";
 import { useSession } from "../../game/session.ts";
 import { useAccountStore } from "../../stores/account.ts";
 
@@ -235,23 +148,13 @@ function saveJson(data, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-const REASONS = {
-  host: "Sign in to host a live game. The offline grimoire works without an account.",
-  join: "Sign in to join the live game. Your display name is what the other players see.",
-  account:
-    "You need an account to host or join live games. The offline grimoire works without one.",
-};
-
 export default {
-  components: { Modal },
+  components: { Modal, SignInForm },
   setup() {
     return { account: useAccountStore() };
   },
   data() {
     return {
-      mode: "signIn",
-      email: "",
-      password: "",
       displayName: "",
       currentPassword: "",
       newPassword: "",
@@ -260,33 +163,22 @@ export default {
     };
   },
   computed: {
-    offlineText: () => OFFLINE_TEXT,
     open() {
-      return this.account.signInReason !== null;
-    },
-    reasonText() {
-      return REASONS[this.account.signInReason] ?? REASONS.account;
+      // the landing page shows the form itself (`inline`)
+      return this.account.signInReason !== null && !this.account.signInInline;
     },
   },
   watch: {
     open(open) {
-      if (!open) return;
-      this.reset();
-      this.$nextTick(() => this.$refs.email?.focus());
+      if (open) this.reset();
     },
   },
   methods: {
     reset() {
-      this.mode = "signIn";
-      this.password = "";
       this.currentPassword = "";
       this.newPassword = "";
       this.error = "";
       this.displayName = this.account.account?.displayName ?? "";
-    },
-    switchTo(mode) {
-      this.mode = mode;
-      this.error = "";
     },
     close() {
       if (this.account.signedIn) this.account.closeAccount();
@@ -303,30 +195,6 @@ export default {
       } finally {
         this.busy = false;
       }
-    },
-    submit() {
-      const email = this.email.trim();
-      if (this.mode === "register") {
-        return this.run(
-          () =>
-            this.account.register({
-              email,
-              password: this.password,
-              displayName: this.displayName,
-            }),
-          "register",
-          () => this.signedIn(),
-        );
-      }
-      return this.run(
-        () => this.account.login({ email, password: this.password }),
-        "login",
-        () => this.signedIn(),
-      );
-    },
-    signedIn() {
-      this.password = "";
-      this.$dialog.toast(`Signed in as ${this.account.account.displayName}`);
     },
     saveName() {
       return this.run(
@@ -391,9 +259,7 @@ export default {
         () => {
           this.account.cancelSignIn();
           if (!live) {
-            this.$dialog.toast(
-              "Your account was deleted. You're signed out, and the offline grimoire still works.",
-            );
+            this.$dialog.toast("Your account was deleted. You're signed out.");
           }
         },
       );
