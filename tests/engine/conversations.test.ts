@@ -552,9 +552,15 @@ describe("what players see at night", () => {
     expect(seen(s, "p2")).toEqual(before);
     s = run(s, respond("p3", "i7", false));
     expect(seen(s, "p2")).toEqual(before);
+    // st, left alone, stays (#188): still "busy", so p2 can't tell that
+    // anyone left
     s = run(s, leave("p1"));
-    // st is alone: the conversation ended and st is back in the square
+    expect(membersOf(s, "c5")).toEqual(["st"]);
+    expect(seen(s, "p2")).toEqual(before);
+    // only the storyteller's own move shows: back in the square
+    s = run(s, leave("st"));
     expect(view(s, "p2").conversations.byId).toEqual({});
+    expect(view(s, "p2").voice?.hearing).toContain("st");
   });
 
   it("hides a player waiting for a storyteller (#132), and who invited them", () => {
