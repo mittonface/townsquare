@@ -4,10 +4,10 @@ const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
   claimSeat,
-  closeMenu,
   hostSession,
   joinByLink,
-  openMenu,
+  openSettings,
+  closeSettings,
   openPerson,
   reload,
   uniqueSessionId,
@@ -153,11 +153,11 @@ test("players see the night order tabs only with the setting; storytellers alway
     panel.locator('[data-test="character-ability"]').first(),
   ).toBeVisible();
 
-  const menu = await openMenu(alice, "grimoire");
-  await menu.locator('[data-test="show-night-orders"]').click();
+  const settings = await openSettings(alice);
+  await settings.locator('[data-test="show-night-orders"]').click();
   await expect(rightTab(alice, "firstNight")).toBeVisible();
   await expect(rightTab(alice, "otherNights")).toBeVisible();
-  await closeMenu(alice);
+  await closeSettings(alice);
   await rightTab(alice, "firstNight").click();
   await expect(panel.locator('[data-test="night-row"]').first()).toBeVisible();
 
@@ -180,7 +180,7 @@ test("the status block shows the phase, who is alive and the connection", async 
   await expect(
     status.locator('[data-test="status-connection"]'),
   ).toHaveAttribute("data-status", "connected");
-  await st.locator("#app").press("s");
+  await st.locator("#app").press("n");
   await expect(status.locator('[data-test="status-phase"]')).toHaveText(
     "Night 1",
   );

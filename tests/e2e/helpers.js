@@ -188,8 +188,9 @@ async function setMenuOpen(page, open) {
 }
 
 /**
- * Open the menu on one of its tabs (grimoire, session, players,
- * storytellers, characters or help). Resolves to the menu.
+ * Open the menu on one of its tabs (new-game, during-game or app, #240).
+ * Resolves to the menu; its rows are `menu-item-<id>` (src/components/menu/
+ * menuRows.ts).
  */
 async function openMenu(page, tab) {
   await setMenuOpen(page, true);
@@ -202,6 +203,33 @@ async function openMenu(page, tab) {
 
 async function closeMenu(page) {
   await setMenuOpen(page, false);
+}
+
+/**
+ * Open Settings ([Q], or App > Settings): everything the menu's lists don't
+ * hold. Resolves to its content.
+ */
+async function openSettings(page) {
+  const settings = page.locator('[data-test="settings"]');
+  if (!(await settings.isVisible())) await shortcut(page, "q");
+  await expect(settings).toBeVisible();
+  return settings;
+}
+
+/** Close Settings (Escape closes any modal). */
+async function closeSettings(page) {
+  const settings = page.locator('[data-test="settings"]');
+  if (await settings.isVisible()) await shortcut(page, "Escape");
+  await expect(settings).toBeHidden();
+}
+
+/** Storyteller: one more empty seat (Settings' seat stepper). */
+async function addSeat(page) {
+  const count = await seats(page).count();
+  const settings = await openSettings(page);
+  await settings.locator('[data-test="add-seat"]').click();
+  await expect(seats(page)).toHaveCount(count + 1);
+  await closeSettings(page);
 }
 
 /**
@@ -259,10 +287,10 @@ async function registerInForm(page, displayName) {
   page.account = { email, password: PASSWORD, displayName };
 }
 
-/** Open the account settings from the menu's Live Session tab. */
+/** Open the account settings from Settings. */
 async function openAccountSettings(page) {
-  const menu = await openMenu(page, "session");
-  await menu.locator('[data-test="account-menu"]').click();
+  const settings = await openSettings(page);
+  await settings.locator('[data-test="account-menu"]').click();
   await expect(accountForm(page)).toBeVisible();
   return accountForm(page);
 }
@@ -276,13 +304,11 @@ async function reload(page, { storyteller }) {
 
 /**
  * Storyteller in a live game: add seats labelled `names`, so tests can find
- * them by name. [A] adds an empty, unnamed seat; "Rename" labels it.
+ * them by name. `addSeat` adds an empty, unnamed seat; "Rename" labels it.
  */
 async function addPlayers(page, names) {
   for (const name of names) {
-    const count = await seats(page).count();
-    await shortcut(page, "a");
-    await expect(seats(page)).toHaveCount(count + 1);
+    await addSeat(page);
     const added = seats(page).last();
     await added.locator('[data-test="seat-name"]').click();
     await added
@@ -294,15 +320,15 @@ async function addPlayers(page, names) {
   }
 }
 
-/** Storyteller: the "- N +" seat stepper in the menu's Players tab. */
+/** Storyteller: the "- N +" seat stepper in Settings. */
 async function seatStepper(page) {
-  const menu = await openMenu(page, "players");
+  const settings = await openSettings(page);
   return {
-    add: () => menu.locator('[data-test="add-seat"]').click(),
-    remove: () => menu.locator('[data-test="remove-seat"]').click(),
+    add: () => settings.locator('[data-test="add-seat"]').click(),
+    remove: () => settings.locator('[data-test="remove-seat"]').click(),
     // aria-disabled while there is no empty seat to remove
-    removeButton: menu.locator('[data-test="remove-seat"]'),
-    count: menu.locator('[data-test="seat-count"] .count'),
+    removeButton: settings.locator('[data-test="remove-seat"]'),
+    count: settings.locator('[data-test="seat-count"] .count'),
   };
 }
 
@@ -333,11 +359,11 @@ async function roleName(seatLocator) {
 }
 
 /**
- * Storyteller: choose characters for every seat in the roles modal ([C]) and
+ * Storyteller: choose characters for every seat in the roles modal ([5]) and
  * pass them out, which also sends each seated player their own.
  */
 async function passOutCharacters(page, playerCount) {
-  await shortcut(page, "c");
+  await shortcut(page, "5");
   const modal = page.getByRole("dialog");
   await expect(modal).toContainText(
     `Select the characters for ${playerCount} players`,
@@ -461,6 +487,9 @@ module.exports = {
   openMenu,
   closeMenu,
   setMenuOpen,
+  openSettings,
+  closeSettings,
+  addSeat,
   hostSession,
   joinByLink,
   reload,

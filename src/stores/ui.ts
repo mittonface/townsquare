@@ -17,6 +17,7 @@ export const MODALS = [
   "reminder",
   "role",
   "roles",
+  "settings",
   "voteHistory",
 ] as const;
 export type ModalName = (typeof MODALS)[number];
@@ -63,6 +64,21 @@ const toggler = (flag: { value: boolean }) => (value?: unknown) => {
 
 const pageTitle = (isPublic: boolean) =>
   `Blood on the Clocktower ${isPublic ? "Town Square" : "Grimoire"}`;
+
+/**
+ * Menu rows whose windows other work builds (#240): Reveal Grimoire (#242),
+ * Show Town Square (#243) and Set Timer (#245). While a flag is true its row
+ * is greyed and its shortcut does nothing; the work that builds the window
+ * sets it false and fills in the matching action below (`openReveal`,
+ * `openTownSquareCounts`, `openTimer`).
+ */
+export const UPCOMING: Readonly<
+  Record<"reveal" | "townSquareCounts" | "timer", boolean>
+> = {
+  reveal: true,
+  townSquareCounts: true,
+  timer: true,
+};
 
 export const useUiStore = defineStore("ui", () => {
   const zoom = ref(parseFloat(read("zoom") ?? "") || 0);
@@ -165,6 +181,12 @@ export const useUiStore = defineStore("ui", () => {
       chatThread.value = thread;
       useLayoutStore().openLeft("text");
     },
+    /** Reveal Grimoire [G], storytellers (#242): not built yet (UPCOMING). */
+    openReveal() {},
+    /** Show Town Square [T], anyone (#243): not built yet (UPCOMING). */
+    openTownSquareCounts() {},
+    /** Set Timer [Z], storytellers (#245): not built yet (UPCOMING). */
+    openTimer() {},
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),
     toggleUnofficial: toggler(isArtUnofficial),

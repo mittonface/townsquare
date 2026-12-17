@@ -39,7 +39,7 @@ async function tabTo(page, locator, max = 40) {
   await expectFocused(locator);
 }
 
-test("the menu works by keyboard: open, change tab, add seats, close", async ({
+test("the menu works by keyboard: open, change tab, run a row, close", async ({
   browser,
 }) => {
   const st = await openPerson(browser);
@@ -52,47 +52,65 @@ test("the menu works by keyboard: open, change tab, add seats, close", async ({
   await toggle.focus();
   await st.keyboard.press("Tab");
   await expect(
-    menu.locator('[data-test="menu-tab-grimoire"]'),
+    menu.locator('[data-test="menu-tab-new-game"]'),
   ).not.toBeFocused();
 
-  // Enter opens it; Tab reaches the tabs, Enter picks Players
+  // Enter opens it; Tab reaches the tabs, Enter picks During Game
   await toggle.focus();
   await st.keyboard.press("Enter");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const playersTab = menu.locator('[data-test="menu-tab-players"]');
-  await tabTo(st, playersTab);
+  const duringTab = menu.locator('[data-test="menu-tab-during-game"]');
+  await tabTo(st, duringTab);
   await st.keyboard.press("Enter");
-  await expect(playersTab).toHaveAttribute("aria-pressed", "true");
+  await expect(duringTab).toHaveAttribute("aria-pressed", "true");
+  await expect(menu.locator('[data-test="menu-title"]')).toHaveText(
+    "During Game",
+  );
 
-  // the seat stepper's "+": Enter and Space each add a seat
-  const add = menu.locator('[data-test="add-seat"]');
-  await tabTo(st, add);
+  // a row is a button: Enter and Space each run it
+  const phase = menu.locator('[data-test="menu-item-phase"]');
+  await tabTo(st, phase);
   await st.keyboard.press("Enter");
-  await expect(seats(st)).toHaveCount(1);
+  await expect(phase).toContainText("Go to Day Phase");
   await st.keyboard.press(" ");
-  await expect(seats(st)).toHaveCount(2);
-  await expect(menu.locator('[data-test="seat-count"] .count')).toHaveText("2");
-
-  // a menu entry (Grimoire tab: Hide) is a button too
-  await tabTo(st, menu.locator('[data-test="menu-tab-grimoire"]'));
-  await st.keyboard.press("Enter");
-  const hide = menu.getByRole("button", { name: /Hide/ });
-  await tabTo(st, hide);
-  await st.keyboard.press("Enter");
-  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
-    "data-grimoire",
-    "hidden",
-  );
-  await st.keyboard.press("Enter");
-  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
-    "data-grimoire",
-    "shown",
-  );
+  await expect(phase).toContainText("Go to Night Phase");
+  // greyed rows are out of the tab order
+  await expect(menu.locator('[data-test="menu-item-timer"]')).toBeDisabled();
 
   // the cog closes it again
   await toggle.focus();
   await st.keyboard.press(" ");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("the menu's keys (#240): Q opens Settings, N turns night, 2 the editions", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const app = st.locator("#app");
+  const settings = st.locator('[data-test="settings"]');
+  await app.press("q");
+  await expect(settings).toBeVisible();
+  await st.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  await app.press("n");
+  await expect(
+    st.locator('[data-test="status-block"] [data-test="status-phase"]'),
+  ).toHaveText("Night 1");
+  await app.press("2");
+  await expect(st.getByRole("dialog")).toBeVisible();
+  await st.keyboard.press("Escape");
+  await expect(st.getByRole("dialog")).toHaveCount(0);
+  // the old keys are gone: A added a seat, G hid the grimoire
+  await app.press("a");
+  await app.press("g");
+  await expect(seats(st)).toHaveCount(1);
+  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
+    "data-grimoire",
+    "shown",
+  );
 });
 
 test("a seat works by keyboard: its menu, renaming, the shroud, Escape", async ({
