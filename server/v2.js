@@ -606,6 +606,28 @@ function createHub({
   }
 
   /**
+   * Make a change public: everyone gets their view, then its effects are
+   * performed. `origin` is the socket that sent the command, if any.
+   */
+  function publish(session, effects, origin = null) {
+    broadcastViews(session);
+    perform(session, effects, origin);
+  }
+
+  /**
+   * Apply a command and, if it took, publish it (views, then effects): a
+   * member's command, the vote clock's tick, and the system's own changes
+   * (an account's name, avatar or deletion, a listener id, a pruned one,
+   * claims opening). The system's commands have no effects a client hears
+   * of today; they go through perform all the same.
+   */
+  function changeAndPublish(session, actor, command, origin = null) {
+    const result = change(session, actor, command);
+    if (result.ok) publish(session, result.effects, origin);
+    return result;
+  }
+
+  /**
    * Retired listener ids (engine/voice.ts) are dropped only by
    * `pruneListeners`, in an update that does nothing else, so no id ever
    * vanishes as another appears (#161). One pending timer per session while
@@ -619,9 +641,7 @@ function createHub({
       () => {
         session.pruneTimer = null;
         if (live.get(session.id) !== session) return;
-        if (change(session, SYSTEM, { type: "pruneListeners" }).ok) {
-          broadcastViews(session);
-        }
+        changeAndPublish(session, SYSTEM, { type: "pruneListeners" });
       },
       listenerPruneMs - (now() % listenerPruneMs),
     );
@@ -631,36 +651,46 @@ function createHub({
   // ---------------------------------------------------------------- voice
 
   /**
+   * Call `fn` (a LiveKit request) and pass its result to `done`. A failure
+   * is retried once after `voiceRetryMs` (timer `name`); a second one goes
+   * to `failed`. Not awaited.
+   */
+  function retryOnce(name, room, fn, done, failed) {
+    const attempt = (retry) =>
+      fn().then(done, (error) => {
+        if (!retry) return failed(error);
+        const timer = timers.setTimeout(
+          timerBody(name, { id: room }, () => attempt(false)),
+          voiceRetryMs,
+        );
+        timer?.unref?.();
+        return undefined;
+      });
+    attempt(true);
+  }
+
+  /**
    * Remove `identity` from the session's voice room. A failure is retried
-   * once after `voiceRetryMs`, then logged. Not awaited.
+   * once, then logged (retryOnce).
    */
   function removeFromVoice(room, identity, why) {
     if (!voice) return;
-    const attempt = (retry) =>
-      voice.removeParticipant(room, identity).then(
-        (removed) => {
-          if (removed) {
-            logger.info("removed from voice", { session: room, why });
-          }
-        },
-        (error) => {
-          if (retry) {
-            const timer = timers.setTimeout(
-              timerBody("voice retry", { id: room }, () => attempt(false)),
-              voiceRetryMs,
-            );
-            timer?.unref?.();
-            return;
-          }
-          count.voiceRemoveFailed?.();
-          logger.warn("removing from voice failed", {
-            session: room,
-            why,
-            error,
-          });
-        },
-      );
-    attempt(true);
+    retryOnce(
+      "voice retry",
+      room,
+      () => voice.removeParticipant(room, identity),
+      (removed) => {
+        if (removed) logger.info("removed from voice", { session: room, why });
+      },
+      (error) => {
+        count.voiceRemoveFailed?.();
+        logger.warn("removing from voice failed", {
+          session: room,
+          why,
+          error,
+        });
+      },
+    );
   }
 
   /**
@@ -688,40 +718,29 @@ function createHub({
 
   /**
    * Grant or take away `identity`'s camera in the voice room (#129). A
-   * failure is retried once after `voiceRetryMs`, then logged. Not awaited.
+   * failure is retried once, then logged (retryOnce).
    */
   function setCamera(room, identity, allowed, why) {
     if (!voice) return;
-    const attempt = (retry) =>
-      voice.setCameraAllowed(room, identity, allowed).then(
-        (done) => {
-          if (done) {
-            logger.info("camera grant changed", {
-              session: room,
-              allowed,
-              why,
-            });
-          }
-        },
-        (error) => {
-          if (retry) {
-            const timer = timers.setTimeout(
-              timerBody("camera retry", { id: room }, () => attempt(false)),
-              voiceRetryMs,
-            );
-            timer?.unref?.();
-            return;
-          }
-          count.voiceCameraFailed?.();
-          logger.warn("changing a camera grant failed", {
-            session: room,
-            allowed,
-            why,
-            error,
-          });
-        },
-      );
-    attempt(true);
+    retryOnce(
+      "camera retry",
+      room,
+      () => voice.setCameraAllowed(room, identity, allowed),
+      (done) => {
+        if (done) {
+          logger.info("camera grant changed", { session: room, allowed, why });
+        }
+      },
+      (error) => {
+        count.voiceCameraFailed?.();
+        logger.warn("changing a camera grant failed", {
+          session: room,
+          allowed,
+          why,
+          error,
+        });
+      },
+    );
   }
 
   /**
@@ -904,13 +923,12 @@ function createHub({
       member.kind === "spectator" &&
       voiceIdentity(session.state, member.id) === null
     ) {
-      const result = change(session, SYSTEM, {
+      const result = changeAndPublish(session, SYSTEM, {
         type: "assignListener",
         member: member.id,
         listener: `listener:${crypto.randomBytes(12).toString("base64url")}`,
       });
       if (!result.ok) return refuse("unavailable");
-      broadcastViews(session);
     }
     const identity = voiceIdentity(session.state, member.id);
     const canPublish = member.kind !== "spectator";
@@ -965,12 +983,11 @@ function createHub({
       timerBody("grace", session, () => {
         session.graceTimer = null;
         if (live.get(session.id) !== session) return;
-        const result = change(session, SYSTEM, {
+        const result = changeAndPublish(session, SYSTEM, {
           type: "openStorytellerClaims",
         });
         if (!result.ok) return;
         logger.info("storyteller role open to claims", { session: session.id });
-        broadcastViews(session);
       }),
       storytellerGrace,
     );
@@ -1178,10 +1195,7 @@ function createHub({
         () => {
           session.voteTimer = null;
           if (live.get(session.id) !== session) return;
-          const result = change(session, SYSTEM, { type: "tickVote" });
-          if (!result.ok) return;
-          broadcastViews(session);
-          perform(session, result.effects);
+          changeAndPublish(session, SYSTEM, { type: "tickVote" });
         },
         // no further ticks: the storyteller can still pause, resume or end
         // the vote
@@ -1285,33 +1299,27 @@ function createHub({
     // the name and avatar as they are now (the upgrade's, or a change since)
     const name = memberName(ws.account.displayName);
     const avatar = ws.account.avatar;
+    // published together once the welcome is out
     let changed = false;
+    const effects = [];
+    const joinChange = (command) => {
+      const result = change(session, SYSTEM, command);
+      if (!result.ok) return;
+      changed = true;
+      effects.push(...result.effects);
+    };
     if (!existing) {
-      changed = change(session, SYSTEM, {
-        type: "addMember",
-        member: { id, kind: as, name, avatar },
-      }).ok;
+      joinChange({ type: "addMember", member: { id, kind: as, name, avatar } });
     } else {
       if (!existing.connected) {
-        changed = change(session, SYSTEM, {
-          type: "setConnected",
-          member: id,
-          connected: true,
-        }).ok;
+        joinChange({ type: "setConnected", member: id, connected: true });
       }
       // renamed while this session wasn't loaded: correct it now
       if (existing.name !== name) {
-        changed =
-          change(session, SYSTEM, { type: "setMemberName", member: id, name })
-            .ok || changed;
+        joinChange({ type: "setMemberName", member: id, name });
       }
       if (!sameAvatar(existing.avatar, avatar)) {
-        changed =
-          change(session, SYSTEM, {
-            type: "setMemberAvatar",
-            member: id,
-            avatar,
-          }).ok || changed;
+        joinChange({ type: "setMemberAvatar", member: id, avatar });
       }
     }
     ws.memberId = id;
@@ -1333,7 +1341,7 @@ function createHub({
       me,
       voice: !!voice,
     });
-    if (changed) broadcastViews(session);
+    if (changed) publish(session, effects);
     else sendView(ws, session);
   }
 
@@ -1354,10 +1362,11 @@ function createHub({
       });
     }
     // every command is applied as the authenticated member (#1)
-    const result = change(
+    const result = changeAndPublish(
       session,
       { kind: "member", id: ws.memberId },
       command,
+      ws,
     );
     const kind = session.state.members[ws.memberId]?.kind;
     logger.debug("command", {
@@ -1368,8 +1377,6 @@ function createHub({
     });
     if (result.ok) {
       count.applied();
-      broadcastViews(session);
-      perform(session, result.effects, ws);
       send(ws, { t: "result", id, ok: true });
     } else {
       count.rejected();
@@ -1439,7 +1446,7 @@ function createHub({
           "disconnect",
           "handling a disconnect failed",
           { session: session.id },
-          () => broadcastViews(session),
+          () => publish(session, result.effects),
         );
       }
       scheduleVoiceExit(session, ws.memberId);
@@ -1546,14 +1553,13 @@ function createHub({
       for (const session of live.values()) {
         const member = session.state.members[id];
         if (!member || member.name === name) continue;
-        accountEvent(session, () => {
-          const result = change(session, SYSTEM, {
+        accountEvent(session, () =>
+          changeAndPublish(session, SYSTEM, {
             type: "setMemberName",
             member: id,
             name,
-          });
-          if (result.ok) broadcastViews(session);
-        });
+          }),
+        );
       }
     },
 
@@ -1568,14 +1574,13 @@ function createHub({
       for (const session of live.values()) {
         const member = session.state.members[id];
         if (!member || sameAvatar(member.avatar, next)) continue;
-        accountEvent(session, () => {
-          const result = change(session, SYSTEM, {
+        accountEvent(session, () =>
+          changeAndPublish(session, SYSTEM, {
             type: "setMemberAvatar",
             member: id,
             avatar: next,
-          });
-          if (result.ok) broadcastViews(session);
-        });
+          }),
+        );
       }
     },
 
@@ -1656,11 +1661,10 @@ function createHub({
       for (const session of sessions) {
         if (!Object.hasOwn(session.state.members, id)) continue;
         accountEvent(session, () => {
-          const result = change(session, SYSTEM, {
+          changeAndPublish(session, SYSTEM, {
             type: "removeMember",
             member: id,
           });
-          if (result.ok) broadcastViews(session);
           logger.info("removed a deleted account", { session: session.id });
         });
       }
