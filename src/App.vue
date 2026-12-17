@@ -408,6 +408,10 @@ ul {
       padding-left: $edge-tab-width;
       padding-right: $edge-tab-width;
       padding-bottom: calc(#{$panel-height} + 20px);
+      // the sheet takes the bottom corner: the status block steps aside
+      .status-block {
+        display: none;
+      }
     }
   }
 

@@ -450,6 +450,9 @@ test("a player deletes their account mid-game; the storyteller sees them leave a
 test("the storyteller adds empty seats; a player claims one and shows their name", async ({
   browser,
 }) => {
+  // unnamed empty seats show their number (#148): "Seat 2"
+  const empty = (page) =>
+    seats(page).filter({ has: page.locator(".name.unnamed") });
   const st = await openPerson(browser);
   const link = await hostSession(st, uniqueSessionId());
 
@@ -458,19 +461,21 @@ test("the storyteller adds empty seats; a player claims one and shows their name
   for (let i = 0; i < 3; i++) await stepper.add();
   await expect(stepper.count).toHaveText("3");
   await expect(seats(st)).toHaveCount(3);
-  await expect(seat(st, "Empty seat")).toHaveCount(3);
+  await expect(empty(st)).toHaveCount(3);
+  await expect(seat(st, "Seat 2")).toHaveCount(1);
   await expect(appDialog(st)).toHaveCount(0);
 
   // a player joins and takes the second seat with one click
   const zoe = await joinByLink(browser, link, "Zoe");
-  await expect(seat(zoe, "Empty seat")).toHaveCount(3);
+  await expect(empty(zoe)).toHaveCount(3);
+  await expect(seats(zoe).nth(1)).toContainText("Click to claim");
   await seats(zoe).nth(1).locator('[data-test="claim-seat"]').click();
 
   // everyone sees her account's display name on that seat
   for (const page of [st, zoe]) {
     await expect(seat(page, "Zoe")).toHaveCount(1);
     await expect(seats(page).nth(1)).toContainText("Zoe");
-    await expect(seat(page, "Empty seat")).toHaveCount(2);
+    await expect(empty(page)).toHaveCount(2);
   }
   await expect(seat(zoe, "Zoe").locator(".player")).toHaveClass(/\byou\b/);
 
@@ -482,5 +487,5 @@ test("the storyteller adds empty seats; a player claims one and shows their name
 
   // and she can leave it again
   await seatMenu(zoe, "Zoe", "Leave Seat");
-  await expect(seat(st, "Empty seat")).toHaveCount(1);
+  await expect(empty(st)).toHaveCount(1);
 });
