@@ -32,12 +32,17 @@ updates:
       vite-vitest:
         patterns: ["vite", "vitest", "@vitest/*", "@vitejs/*"]
       lint:
-        # ESLint 9+ needs the flat-config migration: one pull request for all
+        # ESLint and its plugins (eslint.config.js) check each other's
+        # versions: one pull request for all, so a new major arrives whole
         patterns:
           - "eslint"
           - "eslint-*"
+          - "@eslint/*"
+          - "typescript-eslint"
           - "@typescript-eslint/*"
           - "@vue/eslint-config-*"
+          - "vue-eslint-parser"
+          - "globals"
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: npm

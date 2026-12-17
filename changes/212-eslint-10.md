@@ -1,0 +1,1 @@
+- Development: linting moved to ESLint 10 with a flat config (`eslint.config.js`), with eslint-plugin-vue 10 and typescript-eslint 8; this drops the old glob 7 from the dependency tree and clears its Dependabot security alert (dev-only). No change for players (#212)

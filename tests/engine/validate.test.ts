@@ -122,6 +122,7 @@ describe("validator toolkit", () => {
   });
 
   it("infers the type it checks", () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- only its type is checked
     const v = object({
       a: literal("x", "y"),
       b: optional(nullable(integer({ min: 0, max: 1 }))),
