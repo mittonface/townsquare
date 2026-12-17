@@ -4,6 +4,7 @@ import type { Actor, Command } from "../../engine/index.ts";
 import { slices } from "../../engine/slices/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
 import { ACTORS, type ActorName } from "./matrix/shared.ts";
+import * as chat from "./matrix/chat.ts";
 import * as conversations from "./matrix/conversations.ts";
 import * as endgame from "./matrix/endgame.ts";
 import * as game from "./matrix/game.ts";
@@ -37,6 +38,7 @@ const ROWS_BY_SLICE: Record<
   storytellers: storytellers.rows,
   game: game.rows,
   conversations: conversations.rows,
+  chat: chat.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));

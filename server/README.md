@@ -404,6 +404,7 @@ phases only add code:
 | `known_devices` | Browsers that have logged in to an account (the device cookie's SHA-256); deleted with the account (migration 0002) |
 | `live_sessions` | The session store: engine state as JSONB, `version`, `expires_at` |
 | `games`, `game_participants`, `game_votes`, `game_ballots` | Finished games. Deleting an account sets `game_participants.account_id` to null and keeps the rows |
+| `game_messages` | Every chat message, as sent ([Chat history](#chat-history)). Deleting an account anonymises its rows and keeps them |
 
 #### Game history
 
@@ -422,11 +423,33 @@ write is logged (`writing game history failed`), counted in the
 `history_write_failures` metric, and never affects the live game. Without
 `DATABASE_URL` nothing is written (a debug log line).
 
+#### Chat history
+
+Text chat (#112) is recorded as it happens, not at `endGame`: every applied
+`sendMessage` emits a `chatMessage` effect, which the hub hands to the
+writer's `chatMessage` (a row in `game_messages`, migration 0003), and a
+storyteller's `deleteMessage` emits `chatMessageRemoved`, which sets
+`removed_at` and `removed_by_account_id` (the text stays in history; the live
+game drops it). Both effects name private threads and spectators, so they are
+**never forwarded to a client**. So history has every message, even after the
+live game keeps only each thread's newest 200, and also for games that never
+end. Writes are chained per session after its pending save; a failure is
+logged (`recording a chat message failed`) and the message stays in the game.
+The account export lists the messages the account sent (no thread ids or
+recipients); deleting an account keeps its messages' text under "Deleted
+player" and replaces its id in thread names with `deleted-<random>`. A
+message is unique per (live session, game, thread, number): if the server
+lost a session write and the game reuses a number, the new message replaces
+the lost one, so a removal marks exactly one row.
+
 ### Rate limit and close codes
 
 Each socket has a token bucket: it may send `RATE_LIMIT_BURST` messages at
-once, refilled at `RATE_LIMIT_PER_SECOND`. The server closes sockets with
-these codes:
+once, refilled at `RATE_LIMIT_PER_SECOND`. On top of it, each member has a
+chat bucket per session, shared by all their sockets: 8 `sendMessage`
+commands at once, then one every 2 seconds. A chat message past it is
+refused with the result error `slow down: too many chat messages`; the socket
+stays open. The server closes sockets with these codes:
 
 | Code | Meaning                         | Client                       |
 | ---- | ------------------------------- | ---------------------------- |

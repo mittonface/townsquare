@@ -56,6 +56,7 @@ interface GameState {
   conversations: Conversations;           // who is talking with whom; never holds a spectator
   spectatorLocations: Record<MemberId, ConversationId>; // storytellers only
   voiceListeners: Record<MemberId, string>; // spectators' opaque voice ids; never sent
+  chat: Record<ChatThreadId, ChatThread>; // text chat (#112); whole threads per viewer
   nextListener: number;
 }
 
@@ -144,6 +145,9 @@ interface Notebook {                      // a player's own grimoire; private by
 | `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
 | spectator list and `spectatorLocations` | ✔ | ✘ | own location only |
 | `voice` (derived: who may hear X, whom X hears) | own lists | own lists; spectators only as opaque listener ids | own lists |
+| `chat` threads (#112): `public` | ✔ | ✔ | ✔ |
+| `chat`: `st:X`, `dm:X:Y` | ✔ (all) | own only (a DM while the other player is still a player or storyteller) | ✘ |
+| `chat`: `spectators` | ✔ | ✘ (never learns it exists) | ✔ |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
 partition with its own tests. **Vote history is storyteller-only** (it lives in the grimoire).

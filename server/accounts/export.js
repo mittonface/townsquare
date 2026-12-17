@@ -10,14 +10,17 @@
 //   recorded with their role and seat (no account id, character, alignment or
 //   result: the ADR exports only their names), and the votes it nominated,
 //   was nominated in or voted in. A vote's ballots are all listed if the vote
-//   was open (everyone saw the hands), only its own if the vote was secret.
+//   was open (everyone saw the hands), only its own if the vote was secret;
+// - every chat message it sent (#112): game number, channel, text, phase,
+//   when, and whether a storyteller removed it. Not the thread or the
+//   recipients (they name other accounts), nor messages others sent it.
 //
 // Never in it: the password hash, session tokens or their hashes, the
 // notebook key columns, live-session state, other accounts' ids, or other
 // participants' characters, told characters, alignments or results.
 
 /** Bumped when the shape changes, so a reader can tell. */
-const EXPORT_VERSION = 1;
+const EXPORT_VERSION = 2; // 2: chatMessages
 
 const iso = (date) => (date ? date.toISOString() : null);
 
@@ -75,6 +78,15 @@ async function exportAccount(db, accountId, { currentSessionHash } = {}) {
     [gameIds],
   );
 
+  // chat (#112): only the messages the account sent, in the order sent
+  const messages = await db.query(
+    `SELECT game_number, channel, sender_name, sender_kind, text, phase_time,
+            phase_number, sent_at, removed_at
+     FROM game_messages WHERE sender_account_id = $1
+     ORDER BY sent_at, live_session_id, thread, ordinal`,
+    [accountId],
+  );
+
   const byGame = (rows) => {
     const map = new Map();
     for (const row of rows) {
@@ -111,6 +123,17 @@ async function exportAccount(db, accountId, { currentSessionHash } = {}) {
         ballotsOf.get(game.id) ?? [],
       ),
     ),
+    // no thread ids or recipients: those name other accounts
+    chatMessages: messages.rows.map((m) => ({
+      gameNumber: m.game_number,
+      channel: m.channel,
+      name: m.sender_name,
+      kind: m.sender_kind,
+      text: m.text,
+      phase: { time: m.phase_time, number: m.phase_number },
+      sentAt: iso(m.sent_at),
+      removedAt: iso(m.removed_at),
+    })),
   };
 }
 

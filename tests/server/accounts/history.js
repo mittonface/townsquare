@@ -98,6 +98,38 @@ export async function seedGame(
   return { gameId, participantIds };
 }
 
+/**
+ * Insert one chat message, as the writer does when it is sent (#112).
+ *
+ * @param {import("pg").Pool} pool
+ * @param {{liveSessionId?: string, gameNumber?: number, thread: string,
+ *   ordinal: number, channel: string, senderId?: string|null,
+ *   senderName: string, senderKind?: string, text: string,
+ *   sentAt?: Date, removedAt?: Date|null, removedBy?: string|null}} message
+ */
+export async function seedMessage(pool, m) {
+  await pool.query(
+    `INSERT INTO game_messages (live_session_id, game_number, thread, ordinal,
+       channel, sender_account_id, sender_name, sender_kind, text, phase_time,
+       phase_number, sent_at, removed_at, removed_by_account_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'day', 1, $10, $11, $12)`,
+    [
+      m.liveSessionId ?? crypto.randomUUID(),
+      m.gameNumber ?? 1,
+      m.thread,
+      m.ordinal,
+      m.channel,
+      m.senderId ?? null,
+      m.senderName,
+      m.senderKind ?? "player",
+      m.text,
+      m.sentAt ?? new Date("2026-01-01T19:00:00Z"),
+      m.removedAt ?? null,
+      m.removedBy ?? null,
+    ],
+  );
+}
+
 /** Every history row of `gameIds`, for before/after comparisons. */
 export async function historyRows(pool, gameIds) {
   const q = (sql) => pool.query(sql, [gameIds]).then((r) => r.rows);

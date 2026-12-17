@@ -48,6 +48,7 @@ offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are
 | `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
 | `conversationsChanged` | `locations`: where every member now is (a conversation id, or `null` for the town square), spectators included. For the voice layer to recompute who hears whom. It reveals spectators, so it is never sent to clients; the server drops it for now and the offline grimoire ignores it |
 | `storytellerChanged` | Someone became a storyteller (promoted, or claiming the role). Public; the server logs it. Clients show `public.storytellerNotice`, which carries the same news |
+| `chatMessage`, `chatMessageRemoved` | A chat message was sent, or a storyteller removed one: the server records it in history (`game_messages`). They name private threads and spectators, so they are never sent to clients; the offline grimoire ignores them |
 
 ### Claiming the storyteller role
 
@@ -85,6 +86,7 @@ can rename anyone.
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
 | `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `leaveConversation` (and `settleConversations`, which other slices call) |
+| `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 
 ### Conversations
 
@@ -114,6 +116,50 @@ open day and night) or one private conversation.
   the town square (and is forgotten as `createdBy`); a player or spectator who becomes a
   storyteller (promoted or claiming) stays where they were, now listed. Seats don't
   matter: conversations are between members, so leaving a seat changes nothing.
+
+### Text chat
+
+Text chat in live games (#112, `slices/chat.ts`). Night changes nothing, and private threads
+are never revealed, not even at the end of the game. Voice conversations have no text thread.
+
+| Channel | Thread id | Who posts | Who reads |
+| --- | --- | --- | --- |
+| `public` | `public` | players, storytellers | everyone (spectators too) |
+| `neighbour` | `dm:<a>:<b>` (sorted) | a player, to the occupant of a seat **adjacent now** | the two players, storytellers |
+| `storyteller` | `st:<player>` | the player (no `to`), any storyteller (`to`: the player) | that player, storytellers |
+| `spectators` | `spectators` | spectators, storytellers | spectators, storytellers; **never players** |
+
+- **Neighbours** (`chatNeighbours(public, member)`) are the occupants of the two seats beside
+  yours, living or dead. An empty seat isn't skipped: that side has no partner. Without a seat
+  you have none. Refusals say the same thing whoever `to` is, so they reveal nothing.
+- **Seats change** (#66): a thread stays readable by both players and the storytellers whatever
+  happens to the seats; a new message needs them to be neighbours **now**. Moving back continues
+  the same thread.
+- **Visibility** (`mayReadThread`, used by `view`): a view holds only the whole threads its viewer
+  may read. Thread ids are derived from who is in them and message numbers (`n`) count per thread,
+  so no id or count reveals another thread. A neighbour thread leaves a player's view when the
+  other player leaves the game or becomes a spectator (storytellers keep it).
+- **Settling** (`settleChat`, run by `apply` after every command): a sender players can no longer
+  see (they left the game, were removed, or became a spectator) loses their id and keeps their
+  name: `{ from: null, name }`. The three cases look exactly alike to players, so nothing reveals
+  that someone became a hidden spectator (the leak test checks this). Only the spectator room keeps
+  a spectator's id; spectators in the room see each other there, and only there (the leak test's
+  one exception). History, not the live game, turns a deleted account into "Deleted player".
+- **Removed members' ids stay in thread keys** (`st:<id>`, `dm:<a>:<b>`), as they stay in the
+  vote history: only storytellers' views and the stored session hold them, because a player's view
+  drops a DM whose partner is gone and never holds another player's `st:` thread (tested).
+- **Text:** plain text, never HTML: line breaks become `\n`; other control characters, bidi
+  overrides and isolates (U+202A-202E, U+2066-2069) and zero-width characters (U+200B-200D,
+  U+2060, U+FEFF) are removed, then it's trimmed; 1 to `MAX_CHAT_TEXT` (500) characters (code points). Clients render
+  it as text.
+- **Caps:** each thread keeps its newest `MAX_THREAD_MESSAGES` (200), oldest dropped first. The cap
+  is per thread, not per game, so one thread's traffic never changes what another's readers see.
+  History has every message (the server writes each as it's sent). The server rate-limits
+  `sendMessage` per member.
+- **Moderation:** `deleteMessage { thread, n }` (storytellers, any thread) leaves a **tombstone**:
+  `removed: true`, text `""`. Readers see that something was removed and the numbering has no
+  silent gaps; the text is gone from the game (history keeps it, marked removed).
+- **A new game** (`resetGame`) starts with an empty chat.
 
 ### Voice
 

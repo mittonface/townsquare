@@ -7,6 +7,17 @@ export { permissions, isAllowed } from "./permissions.ts";
 export { createGame, seatDisplayName } from "./state.ts";
 export { gameRecord, playerResult, resolveAlignment } from "./result.ts";
 export { exportGame } from "./slices/game.ts";
+export {
+  chatNeighbours,
+  cleanChatText,
+  chatLength,
+  mayReadThread,
+  neighbourThreadId,
+  storytellerThreadId,
+  MAX_CHAT_TEXT,
+  MAX_THREAD_MESSAGES,
+} from "./slices/chat.ts";
+export type { ChatCommand } from "./slices/chat.ts";
 export type {
   ExportedGame,
   ExportedGrimoire,
