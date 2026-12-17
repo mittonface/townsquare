@@ -5,6 +5,7 @@
  * here only decide which buttons to offer, and the engine has the last word.
  */
 import { PUBLIC_ROOMS } from "../../engine/index.ts";
+import { memoByView } from "./memo.ts";
 import type {
   Conversation,
   ConversationId,
@@ -91,9 +92,11 @@ function placeOf(view: GameView, m: Member): PlaceId | null {
 
 /**
  * The town square, every private chat and the five public rooms, with who
- * is where.
+ * is where. Answered once per view (#168); don't change the answer.
  */
-export function places(view: GameView): Place[] {
+export const places = memoByView(placesOf);
+
+function placesOf(view: GameView): Place[] {
   const here = myLocation(view);
   const chats = conversationsInOrder(view);
   // a storyteller sees every spectator; a spectator only themselves
@@ -189,9 +192,12 @@ export function myChat(view: GameView): ConversationId | null {
 /**
  * Who the invite-mode overlay can offer a voice invite to: nobody for
  * spectators, and at night players only the storytellers (#132; the engine
- * enforces it too).
+ * enforces it too). Answered once per view, as every seat asks (#168);
+ * don't change the answer.
  */
-export function invitable(view: GameView): Member[] {
+export const invitable = memoByView(invitableOf);
+
+function invitableOf(view: GameView): Member[] {
   const kind = view.me?.kind;
   if (kind !== "storyteller" && kind !== "player") return [];
   const candidates = inviteCandidates(view, myChat(view));

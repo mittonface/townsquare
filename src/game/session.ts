@@ -52,8 +52,6 @@ export interface SessionState {
    * while retrying, and cleared on joining.
    */
   error: string | null;
-  /** Connected players in the live game (0 when local). */
-  playerCount: number;
   /** The live game's server has voice chat (LiveKit configured). */
   voice: boolean;
 }
@@ -139,7 +137,6 @@ const LOCAL_STATE: SessionState = Object.freeze({
   reconnecting: false,
   ping: null,
   error: null,
-  playerCount: 0,
   voice: false,
 });
 
@@ -207,7 +204,6 @@ export function createSession(options: SessionOptions): Session {
       reconnecting: c.status === "reconnecting",
       ping: c.ping,
       error: c.error ?? base.value.error,
-      playerCount: connectedPlayers(game.view.value),
       voice: c.voice,
     };
   });
