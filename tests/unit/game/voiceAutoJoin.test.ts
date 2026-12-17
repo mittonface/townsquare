@@ -1,0 +1,144 @@
+// Joining the game joins voice (#125, src/game/voice/index.ts): no join
+// button. Voice starts at once if the page has had a user gesture, or else
+// at the next one; once per session, and not again by itself after it
+// stopped.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { nextTick, shallowRef } from "vue";
+import { createVoice, type Gesture } from "@/game/voice";
+import type { GameClient } from "@/game/client";
+import type { Session } from "@/game/session";
+import type { VoiceView } from "../../../engine/index.ts";
+
+const speaker: VoiceView = {
+  identity: "p1",
+  canPublish: false, // no microphone to fake
+  hearers: [],
+  hearing: [],
+};
+
+function setup({
+  gestured = false,
+  voice = speaker as VoiceView | null,
+  serverVoice = true,
+} = {}) {
+  const view = shallowRef({ voice });
+  const state = shallowRef({
+    mode: "remote",
+    connected: true,
+    voice: serverVoice,
+    sessionId: "abc",
+  });
+  // the server says no: voice stops (off), which is all these tests need
+  const voiceToken = vi.fn(async () => ({
+    ok: false as const,
+    error: "voice_disabled",
+  }));
+  let pending: (() => void) | null = null;
+  let activated = gestured;
+  const gesture: Gesture = {
+    happened: () => activated,
+    next(fn) {
+      pending = fn;
+      return () => {
+        pending = null;
+      };
+    },
+  };
+  const voiceApi = createVoice(
+    { view } as unknown as GameClient,
+    { state, voiceToken } as unknown as Session,
+    { createRoom: vi.fn(), createMicrophone: vi.fn() },
+    gesture,
+  );
+  return {
+    voice: voiceApi,
+    view,
+    state,
+    voiceToken,
+    /** The person clicks somewhere. */
+    click() {
+      activated = true;
+      const fn = pending;
+      pending = null;
+      fn?.();
+    },
+    get waitingForGesture() {
+      return pending !== null;
+    },
+  };
+}
+
+const flush = async () => {
+  await nextTick();
+  await new Promise((r) => setTimeout(r));
+};
+
+let stops: (() => void)[] = [];
+afterEach(() => {
+  for (const stop of stops) stop();
+  stops = [];
+});
+
+describe("joining the game joins voice", () => {
+  it("starts at once when the page already had a gesture (the click that joined)", async () => {
+    const t = setup({ gestured: true });
+    stops.push(t.voice.stop);
+    await flush();
+    expect(t.voiceToken).toHaveBeenCalledTimes(1);
+    expect(t.voice.waiting.value).toBe(false);
+  });
+
+  it("otherwise waits for the next click, e.g. claiming a seat", async () => {
+    const t = setup();
+    stops.push(t.voice.stop);
+    await flush();
+    expect(t.voiceToken).not.toHaveBeenCalled();
+    expect(t.voice.waiting.value).toBe(true);
+    expect(t.waitingForGesture).toBe(true);
+    t.click();
+    await flush();
+    expect(t.voiceToken).toHaveBeenCalledTimes(1);
+    expect(t.voice.waiting.value).toBe(false);
+  });
+
+  it("waits to be a member (a view with voice lists)", async () => {
+    const t = setup({ gestured: true, voice: null });
+    stops.push(t.voice.stop);
+    await flush();
+    expect(t.voiceToken).not.toHaveBeenCalled();
+    t.view.value = { voice: speaker };
+    await flush();
+    expect(t.voiceToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't start again by itself once voice stopped; join() rejoins", async () => {
+    const t = setup({ gestured: true });
+    stops.push(t.voice.stop);
+    await flush();
+    expect(t.voice.state.value.status).toBe("off");
+    t.view.value = { voice: { ...speaker, hearing: ["p2"] } };
+    await flush();
+    expect(t.voiceToken).toHaveBeenCalledTimes(1);
+    await t.voice.join();
+    expect(t.voiceToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts again in the next session", async () => {
+    const t = setup({ gestured: true });
+    stops.push(t.voice.stop);
+    await flush();
+    t.state.value = { ...t.state.value, sessionId: "xyz" };
+    await flush();
+    expect(t.voiceToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("does nothing without voice on the server", async () => {
+    const t = setup({ gestured: true, serverVoice: false });
+    stops.push(t.voice.stop);
+    await flush();
+    t.view.value = { voice: { ...speaker } };
+    await flush();
+    expect(t.voiceToken).not.toHaveBeenCalled();
+    expect(t.voice.waiting.value).toBe(false);
+  });
+});

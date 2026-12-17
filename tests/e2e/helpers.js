@@ -332,8 +332,8 @@ function toast(page, text) {
 }
 
 /**
- * Open the side panel's "Voice & places" tab (if it isn't open) and return
- * it.
+ * Open the Chats panel (the "Voice" tab at the left edge) if it isn't open,
+ * and return it.
  */
 async function openPlaces(page) {
   const panel = page.locator('[data-test="side-panel"]');
@@ -347,7 +347,7 @@ async function openPlaces(page) {
 /** The private chat in the places panel whose members include `name`. */
 function chatWith(panel, name) {
   return panel.locator('[data-test="place-chat"]', {
-    has: panel.page().locator(".members li", { hasText: name }),
+    has: panel.page().locator(".names", { hasText: name }),
   });
 }
 

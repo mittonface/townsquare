@@ -1,8 +1,9 @@
-// Private chats (ADR 0001 section 7) from the side panel's "Voice & places"
-// tab: a player starts a chat by clicking a seat and the other accepts, a
+// Private chats (ADR 0001 section 7) and public rooms (#125) from the Chats
+// panel: a player starts a chat by clicking a seat and the other accepts, a
 // third asks to join and is let in, the storyteller enters, and nightfall
-// ends the chat once it's players only. No voice server needed: these are
-// engine commands, and voice follows them (voice.spec.js).
+// ends the chat once it's players only; players walk into public rooms,
+// which close at nightfall. No voice server needed: these are engine
+// commands, and voice follows them (voice.spec.js).
 const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
@@ -29,13 +30,15 @@ test.afterEach(async ({ browser }) => {
   expect(pageErrors, "no uncaught errors").toEqual([]);
 });
 
-/** The names listed in a place, in order. */
+/** The names listed in a private chat, in order. */
 const members = (place) =>
   place
-    .locator(".members li:not(.invited):not(.empty)")
-    .evaluateAll((items) =>
-      items.map((li) => li.firstChild.textContent.trim()),
-    );
+    .locator(".names > span:not(.invited):not(.spectator)")
+    .evaluateAll((items) => items.map((span) => span.textContent.trim()));
+
+/** The names listed in a public room. */
+const occupants = (panel, room) =>
+  panel.locator(`[data-place="${room}"] .occupants`);
 
 test("start a chat, accept, ask to join, the storyteller enters, nightfall ends it", async ({
   browser,
@@ -101,8 +104,8 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
     .toEqual(["Alice", "Bob", "Cara", "Storyteller"]);
   // and steps back out to the square
   await stPanel.locator('[data-test="chat-leave"]').click();
-  await expect(stPanel.locator('[data-test="place-square"]')).toHaveClass(
-    /mine/,
+  await expect(stPanel.locator('[data-test="place-here"]')).toHaveText(
+    "You're in the town square",
   );
 
   // 4. nightfall: the chat is players only, so it ends and they're told
@@ -113,8 +116,8 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
     ).toBeVisible();
     const panel = await openPlaces(page);
     await expect(panel.locator('[data-test="place-chat"]')).toHaveCount(0);
-    await expect(panel.locator('[data-test="place-square"]')).toHaveClass(
-      /mine/,
+    await expect(panel.locator('[data-test="place-here"]')).toHaveText(
+      "You're in the town square",
     );
     // at night players can't start one
     await expect(panel.locator('[data-test="chat-start"]')).toHaveCount(0);
@@ -124,6 +127,87 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   ).toHaveCount(0);
   // the storyteller still can
   await expect(stPanel.locator('[data-test="chat-start"]')).toBeVisible();
+});
+
+test("public rooms: walk in with a click, see who is there, storytellers included; they close at nightfall", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  const bob = await joinByLink(browser, link, "Bob");
+  await claimSeat(alice, "Alice");
+  await claimSeat(bob, "Bob");
+
+  // the panel opens from the VOICE tab at the left edge
+  const toggle = alice.locator('[data-test="panel-toggle"]');
+  await expect(toggle).toContainText(/voice/i);
+  const box = await toggle.boundingBox();
+  expect(box.x).toBeLessThan(20);
+  const alicePanel = await openPlaces(alice);
+  await expect(
+    alicePanel.locator('[data-test="place-room"] .room-name'),
+  ).toHaveText(["Potion Shop", "Tower", "Cathedral", "Campfire", "Riverside"]);
+  await expect(alicePanel.locator('[data-test="chat-start"]')).toHaveText(
+    /Request Private Chat/,
+  );
+
+  // Alice walks into the Tower; Bob sees her there and follows
+  await alicePanel
+    .locator('[data-place="tower"] [data-test="room-enter"]')
+    .click();
+  await expect(alicePanel.locator('[data-place="tower"]')).toHaveClass(/mine/);
+  await expect(alicePanel.locator('[data-test="place-here"]')).toHaveText(
+    "You're in the Tower",
+  );
+  const bobPanel = await openPlaces(bob);
+  await expect(occupants(bobPanel, "tower")).toHaveText("Alice");
+  await bobPanel
+    .locator('[data-place="tower"] [data-test="room-enter"]')
+    .click();
+  await expect(occupants(alicePanel, "tower")).toHaveText("Alice, Bob");
+  await expect(occupants(alicePanel, "tower").locator(".me")).toHaveText(
+    "Alice",
+  );
+
+  // the storyteller walks in too, listed like anyone
+  const stPanel = await openPlaces(st);
+  await stPanel
+    .locator('[data-place="tower"] [data-test="room-enter"]')
+    .click();
+  await expect(occupants(stPanel, "tower")).toHaveText(
+    "Alice, Bob, Storyteller",
+  );
+  await expect(occupants(bobPanel, "tower")).toHaveText(
+    "Alice, Bob, Storyteller",
+  );
+
+  // Bob moves on to the Campfire
+  await bobPanel
+    .locator('[data-place="campfire"] [data-test="room-enter"]')
+    .click();
+  await expect(occupants(alicePanel, "tower")).toHaveText("Alice, Storyteller");
+  await expect(occupants(alicePanel, "campfire")).toHaveText("Bob");
+
+  // nightfall closes the rooms: everyone back in the town square
+  await shortcut(st, "s");
+  for (const [page, panel] of [
+    [alice, alicePanel],
+    [bob, bobPanel],
+  ]) {
+    await expect(
+      toast(page, "Night falls: the public rooms close"),
+    ).toBeVisible();
+    await expect(panel.locator('[data-test="place-here"]')).toHaveText(
+      "You're in the town square",
+    );
+    await expect(panel).toContainText("closed at night");
+    await expect(
+      panel.locator('[data-place="tower"] [data-test="room-enter"]'),
+    ).toBeDisabled();
+  }
+  await expect(occupants(stPanel, "tower")).toHaveText("empty");
 });
 
 test("on a phone held upright the panel covers no seat, and Escape closes it", async ({

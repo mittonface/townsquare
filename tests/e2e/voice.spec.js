@@ -83,9 +83,8 @@ function audible(page) {
   );
 }
 
-/** Press the voice button and wait until joined. */
-async function joinVoice(page) {
-  await page.locator('[data-test="voice-join"]').click();
+/** Wait until the page is in voice. */
+async function inVoice(page) {
   await expect(page.locator('[data-test="voice-status"]')).toHaveAttribute(
     "data-status",
     "on",
@@ -106,13 +105,12 @@ test("players and the storyteller talk in the square; a private conversation is 
   await claimSeat(alice, "Alice");
   await claimSeat(bob, "Bob");
 
-  // offered, but nothing is asked for until someone presses the button
+  // joining the game joined voice: no button, the click that hosted (or,
+  // after opening the link, the click that claimed a seat) was enough
   for (const page of [st, alice, bob]) {
-    await expect(page.locator('[data-test="voice-join"]')).toBeVisible();
-    expect(await page.evaluate(() => window.__micRequests ?? 0)).toBe(0);
+    await expect(page.locator('[data-test="voice-join"]')).toHaveCount(0);
+    await inVoice(page);
   }
-
-  for (const page of [st, alice, bob]) await joinVoice(page);
   for (const page of [st, alice, bob]) {
     expect(await page.evaluate(() => window.__micRequests)).toBe(1);
   }
@@ -220,7 +218,7 @@ test("players and the storyteller talk in the square; a private conversation is 
   // Bob becomes a storyteller and the storyteller steps down to spectate:
   // the server removes the old speaker from the room and their client does
   // not rejoin by itself (that would link the new listener id to them);
-  // pressing the button again joins as a hidden listener
+  // pressing "rejoin" joins as a hidden listener
   await seatMenu(st, "Bob", "Invite as co-storyteller");
   await bob.locator('[data-test="promotion-accept"]').click();
   await expectConnected(bob, { storyteller: true });
@@ -229,7 +227,7 @@ test("players and the storyteller talk in the square; a private conversation is 
   await answerDialog(st, true);
   await expectConnected(st, { storyteller: false });
   await closeMenu(st);
-  await expect(st.locator('[data-test="voice-join"]')).toBeVisible();
+  await expect(st.locator('[data-test="voice-rejoin"]')).toBeVisible();
   await expect.poll(() => playing(st)).toBe(0);
   await expect.poll(() => playing(alice)).toBe(1);
   // no listener id in the players' lists until the spectator joins voice
@@ -238,7 +236,8 @@ test("players and the storyteller talk in the square; a private conversation is 
       .at(-1)
       .voice.hearers.filter((id) => id.startsWith("listener:"));
   expect(listeners(alice)).toEqual([]);
-  await joinVoice(st);
+  await st.locator('[data-test="voice-rejoin"]').click();
+  await inVoice(st);
   await expect.poll(() => listeners(alice).length).toBe(1);
   await expect(st.locator('[data-test="voice-mute"]')).toBeDisabled();
   await expect(st.locator('[data-test="voice-status"]')).toHaveText(
@@ -248,11 +247,40 @@ test("players and the storyteller talk in the square; a private conversation is 
   await expect.poll(() => playing(alice)).toBe(1);
   await expect.poll(() => playing(bob)).toBe(1);
 
-  // leaving voice stops the audio and releases the microphone
-  await alice.locator('[data-test="voice-leave"]').click();
-  await expect(alice.locator('[data-test="voice-join"]')).toBeVisible();
-  expect(await playing(alice)).toBe(0);
-  await expect.poll(() => playing(st)).toBe(1);
+  // public rooms (#125): Alice walks into the Tower and hears nobody there
+  const aliceRooms = await openPlaces(alice);
+  await aliceRooms
+    .locator('[data-place="tower"] [data-test="room-enter"]')
+    .click();
+  await expect(alice.locator('[data-test="voice-place"]')).toHaveText("Tower");
+  await expect.poll(() => playing(alice)).toBe(0);
+  // the storyteller (Bob now) follows, listed like anyone: they hear each
+  // other, and the spectator left in the square hears neither
+  const bobRooms = await openPlaces(bob);
+  await bobRooms
+    .locator('[data-place="tower"] [data-test="room-enter"]')
+    .click();
+  await expect(
+    aliceRooms.locator('[data-place="tower"] .occupants'),
+  ).toHaveText("Alice, Bob");
+  await expect.poll(() => playing(bob)).toBe(1);
+  await expect.poll(() => playing(alice)).toBe(1);
+  await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/);
+  await expect.poll(() => playing(st)).toBe(0);
+  // the spectator follows (rejoining under a new listener id by itself):
+  // hears both, unheard and unseen
+  const stRooms = await openPlaces(st);
+  await stRooms
+    .locator('[data-place="tower"] [data-test="room-enter"]')
+    .click();
+  await expect(st.locator('[data-test="voice-place"]')).toHaveText("Tower");
+  await inVoice(st);
+  await expect.poll(() => playing(st)).toBe(2);
+  await expect(seat(st, "Alice").locator(".player")).toHaveClass(/speaking/);
+  await expect.poll(() => listeners(alice).length).toBe(1);
+  await expect(
+    aliceRooms.locator('[data-place="tower"] .occupants'),
+  ).toHaveText("Alice, Bob");
 
   for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
 });
