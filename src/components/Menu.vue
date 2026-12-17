@@ -263,7 +263,31 @@
         <template v-if="tab === 'players' && isStoryteller">
           <!-- Users -->
           <li class="headline">Players</li>
-          <li @click="addPlayer" v-if="seats.length < 20">Add<em>[A]</em></li>
+          <!-- the quick seat count: empty seats, no names to type -->
+          <li class="seat-count" data-test="seat-count">
+            Seats
+            <em>
+              <font-awesome-icon
+                icon="minus-circle"
+                data-test="remove-seat"
+                title="Remove an empty seat"
+                :class="{ disabled: !hasEmptySeat }"
+                @click.stop="removeEmptySeat"
+              />
+              <span class="count">{{ seats.length }}</span>
+              <font-awesome-icon
+                icon="plus-circle"
+                data-test="add-seat"
+                :title="isLive ? 'Add an empty seat [A]' : 'Add an empty seat'"
+                :class="{ disabled: seats.length >= maxSeats }"
+                @click.stop="addEmptySeat"
+              />
+            </em>
+          </li>
+          <!-- offline there are no accounts, so seats are named by hand -->
+          <li @click="addPlayer" v-if="!isLive && seats.length < maxSeats">
+            Add Named Seat<em>[A]</em>
+          </li>
           <li @click="lowerHands" v-if="seats.length">
             Lower All Hands
             <em><font-awesome-icon icon="sign-language" /></em>
@@ -368,6 +392,7 @@
 import {
   isStoryteller,
   myNotebook,
+  lastEmptySeat,
   npcsInPlay,
   sendOrToast,
   useGame,
@@ -421,6 +446,13 @@ export default {
     },
     seats() {
       return this.view.public.seats;
+    },
+    maxSeats() {
+      return MAX_SEATS;
+    },
+    /** Whether "-" has a seat to remove (as the engine's removeEmptySeat). */
+    hasEmptySeat() {
+      return !this.view.public.nomination && lastEmptySeat(this.view) !== null;
     },
     isNight() {
       return this.view.public.phase.time === "night";
@@ -580,17 +612,35 @@ export default {
         }
       }
     },
-    /** Add an empty seat, labelled with the name the storyteller types. */
+    /** "+": one more empty, unnamed seat for a player to claim. */
+    async addEmptySeat() {
+      if (!this.isStoryteller) return;
+      if (this.view.public.seats.length >= MAX_SEATS) return;
+      await this.send({ type: "addSeat" });
+    },
+    /** "-": the last empty seat goes; occupied seats stay. */
+    async removeEmptySeat() {
+      if (!this.isStoryteller || !this.hasEmptySeat) return;
+      await this.send({ type: "removeEmptySeat" });
+    },
+    /**
+     * [A]. Live, an empty seat that a player claims (names come from
+     * accounts). Offline, a seat labelled with the name the storyteller types.
+     */
     async addPlayer() {
       if (!this.isStoryteller) return;
       const { seats } = this.view.public;
       if (seats.length >= MAX_SEATS) return;
+      if (this.isLive) return this.addEmptySeat();
       const label = await this.$dialog.prompt(
         "Player name",
         "Player " + (seats.length + 1),
       );
-      if (!label || this.view.public.seats.length >= MAX_SEATS) return;
-      await this.send({ type: "addSeat", label });
+      if (label === null || this.view.public.seats.length >= MAX_SEATS) return;
+      // a blank name adds an unnamed seat
+      await this.send(
+        label.trim() ? { type: "addSeat", label } : { type: "addSeat" },
+      );
     },
     async lowerHands() {
       if (!this.isStoryteller) return;
@@ -824,7 +874,7 @@ export default {
         }
       }
 
-      &:not(.headline):not(.tabs):hover {
+      &:not(.headline):not(.tabs):not(.seat-count):hover {
         cursor: pointer;
         color: red;
       }
@@ -834,6 +884,31 @@ export default {
         font-style: normal;
         margin-left: 10px;
         font-size: 80%;
+      }
+
+      // the "- N +" seat stepper
+      &.seat-count em {
+        display: flex;
+        align-items: center;
+        font-size: 100%;
+        .count {
+          min-width: 2em;
+          text-align: center;
+        }
+        svg {
+          cursor: pointer;
+          transition: color 250ms;
+          &:hover {
+            color: red;
+          }
+          &.disabled {
+            opacity: 0.3;
+            cursor: default;
+            &:hover {
+              color: inherit;
+            }
+          }
+        }
       }
     }
 

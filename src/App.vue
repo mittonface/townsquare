@@ -42,7 +42,6 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { MAX_SEATS } from "../engine/index.ts";
 import { watch } from "vue";
 import {
   isStoryteller,
@@ -195,20 +194,9 @@ export default {
           break;
       }
     },
-    /** Add an empty seat, labelled with the name the storyteller types. */
-    async addSeat() {
-      const { seats } = this.view.public;
-      if (seats.length >= MAX_SEATS) return;
-      const label = await this.$dialog.prompt(
-        "Player name",
-        "Player " + (seats.length + 1),
-      );
-      if (label === null) return;
-      if (!(await this.send({ type: "addSeat" }))) return;
-      // two commands, not atomic: see "addSeat with a label" in the gaps of
-      // docs/design/ui-engine-migration.md
-      const seat = this.view.public.seats.at(-1);
-      if (label.trim()) await this.send({ type: "setSeatLabel", seat, label });
+    /** [A]: the menu's "add a seat" (empty live, named offline). */
+    addSeat() {
+      return this.$refs.menu.addPlayer();
     },
     async toggleNight() {
       const night = this.view.public.phase.time !== "night";

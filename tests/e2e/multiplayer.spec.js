@@ -21,6 +21,7 @@ const {
   joinByLink,
   reload,
   addPlayers,
+  seatStepper,
   seatMenu,
   claimSeat,
   roleName,
@@ -440,4 +441,42 @@ test("a player deletes their account mid-game; the storyteller sees them leave a
     headers: { Origin: origin },
   });
   expect(login.status()).toBe(401);
+});
+
+test("the storyteller adds empty seats; a player claims one and shows their name", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+
+  // three quick clicks, no names typed
+  const stepper = await seatStepper(st);
+  for (let i = 0; i < 3; i++) await stepper.add();
+  await expect(stepper.count).toHaveText("3");
+  await expect(seats(st)).toHaveCount(3);
+  await expect(seat(st, "Empty seat")).toHaveCount(3);
+  await expect(appDialog(st)).toHaveCount(0);
+
+  // a player joins and takes the second seat with one click
+  const zoe = await joinByLink(browser, link, "Zoe");
+  await expect(seat(zoe, "Empty seat")).toHaveCount(3);
+  await seats(zoe).nth(1).locator('[data-test="claim-seat"]').click();
+
+  // everyone sees her account's display name on that seat
+  for (const page of [st, zoe]) {
+    await expect(seat(page, "Zoe")).toHaveCount(1);
+    await expect(seats(page).nth(1)).toContainText("Zoe");
+    await expect(seat(page, "Empty seat")).toHaveCount(2);
+  }
+  await expect(seat(zoe, "Zoe").locator(".player")).toHaveClass(/\byou\b/);
+
+  // "-" removes empty seats only: Zoe keeps hers
+  for (let i = 0; i < 3; i++) await stepper.remove();
+  await expect(stepper.count).toHaveText("1");
+  await expect(seats(zoe)).toHaveCount(1);
+  await expect(seat(zoe, "Zoe").locator(".player")).toHaveClass(/\byou\b/);
+
+  // and she can leave it again
+  await seatMenu(zoe, "Zoe", "Leave Seat");
+  await expect(seat(st, "Empty seat")).toHaveCount(1);
 });
