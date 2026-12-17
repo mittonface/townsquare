@@ -208,6 +208,24 @@ then runs the smoke suite (`tests/smoke`) against the live site (or
 `SMOKE_BASE_URL`). It registers and deletes two throwaway accounts per run.
 **Actions → Smoke test → Run workflow** still runs it by hand.
 
+With `SMOKE_ENABLED` on, a deploy also runs the **Voice smoke test** job when
+power is `on` and LiveKit is running (it is skipped otherwise). It logs in to
+the game server as a dedicated smoke-test account, hosts a throwaway live game,
+asks for a voice token as the app does, and connects to LiveKit's signalling
+(`wss://livekit.ottawaplaysbotc.com`) with it, waiting for LiveKit's join
+answer ([`voice-smoke.mjs`](../.github/scripts/voice-smoke.mjs)). If any step
+fails, the job fails and the run's summary says which. To set it up:
+
+1. Register an account for it in the app (any email you control, a long random
+   password, display name "Smoke test"). It is never deleted: each run leaves
+   one tiny stored game behind.
+2. Add two **repository secrets** (Settings → Secrets and variables →
+   Actions): **`SMOKE_EMAIL`** and **`SMOKE_PASSWORD`** for that account.
+   Without them the job only warns ("skipped") and the deploy stays green.
+
+Run it locally with `SMOKE_BASE_URL=... SMOKE_EMAIL=... SMOKE_PASSWORD=...
+node .github/scripts/voice-smoke.mjs`.
+
 ## Cloudflare DNS (optional)
 
 If `ottawaplaysbotc.com` is on Cloudflare, Terraform can manage every record
@@ -284,7 +302,8 @@ with the token, not through AWS.
    immutable and never deleted, `index.html` last with `no-cache`) and
    invalidate CloudFront.
 5. **`smoke`** (if `SMOKE_ENABLED` is `true` and power is `on`, after the
-   server and the app).
+   server and the app), and **`voice-smoke`** (the same, and LiveKit running,
+   after the server and the LiveKit job: [step 8](#8-check-and-turn-on-the-smoke-tests)).
 
 One deploy (or [Power](#power-modes) switch) runs at a time, and a running
 one is never cancelled (concurrency group `deploy-production`).
