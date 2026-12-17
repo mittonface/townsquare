@@ -35,6 +35,7 @@
       <font-awesome-icon icon="broadcast-tower" />
       {{ playerCount + " " }}
     </span>
+    <VoiceToggles />
     <div class="menu" :class="{ open: ui.isMenuOpen }">
       <font-awesome-icon icon="cog" @click="ui.toggleMenu()" />
       <ul>
@@ -403,6 +404,7 @@ import { useUiStore } from "../stores/ui";
 import { generateSessionId } from "../utils/sessionId";
 import { describeError, OFFLINE_TEXT } from "../account/api.ts";
 import StorytellerList from "./StorytellerList.vue";
+import VoiceToggles from "./VoiceToggles.vue";
 
 const MAX_SEATS = 20;
 
@@ -417,7 +419,7 @@ const shuffled = (list) => {
 };
 
 export default {
-  components: { StorytellerList },
+  components: { StorytellerList, VoiceToggles },
   setup() {
     const game = useGame();
     const session = useSession();

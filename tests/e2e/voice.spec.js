@@ -71,6 +71,18 @@ function playing(page) {
   );
 }
 
+/** The speakers this page plays out loud: live and not muted. */
+function audible(page) {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll("audio")].filter(
+        (a) =>
+          !a.muted &&
+          a.srcObject?.getAudioTracks().some((t) => t.readyState === "live"),
+      ).length,
+  );
+}
+
 /** Press the voice button and wait until joined. */
 async function joinVoice(page) {
   await page.locator('[data-test="voice-join"]').click();
@@ -122,6 +134,47 @@ test("players and the storyteller talk in the square; a private conversation is 
   );
   await bob.locator('[data-test="voice-mute"]').click();
   await expect(bob.locator('[data-test="voice-status"]')).toHaveText("Live");
+
+  // the quick toggles next to the cog: the mic toggle shows its state
+  const micToggle = bob.locator('[data-test="voice-mute"]');
+  await expect(micToggle).toHaveAttribute("aria-pressed", "false");
+  await micToggle.focus();
+  await bob.keyboard.press("Enter");
+  await expect(micToggle).toHaveAttribute("aria-pressed", "true");
+  await bob.keyboard.press("Enter");
+  await expect(micToggle).toHaveAttribute("aria-pressed", "false");
+
+  // deafen: Alice stops hearing everyone, and her mic is muted too; nobody
+  // else's audio changes
+  const aliceDeafen = alice.locator('[data-test="voice-deafen"]');
+  await expect(aliceDeafen).toHaveAttribute("aria-pressed", "false");
+  await aliceDeafen.click();
+  await expect(aliceDeafen).toHaveAttribute("aria-pressed", "true");
+  await expect(alice.locator('[data-test="voice-mute"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Muted");
+  await expect.poll(() => audible(alice)).toBe(0);
+  await expect(seat(bob, "Alice").locator(".player")).not.toHaveClass(
+    /speaking/,
+    { timeout: 15_000 },
+  );
+  await expect.poll(() => audible(bob)).toBe(2);
+  await expect.poll(() => audible(st)).toBe(2);
+  // she can unmute while staying deafened
+  await alice.locator('[data-test="voice-mute"]').click();
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
+  await expect(aliceDeafen).toHaveAttribute("aria-pressed", "true");
+  await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/, {
+    timeout: 15_000,
+  });
+  expect(await audible(alice)).toBe(0);
+  // undeafening restores hearing and leaves her mic as she set it
+  await aliceDeafen.click();
+  await expect(aliceDeafen).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => audible(alice)).toBe(2);
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
 
   // Alice takes Bob aside from the places panel: the storyteller hears
   // neither, they hear each other
@@ -187,7 +240,7 @@ test("players and the storyteller talk in the square; a private conversation is 
   expect(listeners(alice)).toEqual([]);
   await joinVoice(st);
   await expect.poll(() => listeners(alice).length).toBe(1);
-  await expect(st.locator('[data-test="voice-mute"]')).toHaveCount(0);
+  await expect(st.locator('[data-test="voice-mute"]')).toBeDisabled();
   await expect(st.locator('[data-test="voice-status"]')).toHaveText(
     "Listening",
   );
