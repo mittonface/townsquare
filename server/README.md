@@ -561,10 +561,10 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
 | `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
 | `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
-| `PATCH /api/me` | `{ displayName }` | `200` the account; the member is renamed in every live game |
-| `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `413 too_large`; `429` past the upload limit; `503 avatars_unavailable` without storage |
-| `PUT /api/me/avatar` | `{ builtin }` | `200` the account; `400 invalid_avatar` for an unknown id |
-| `DELETE /api/me/avatar` | `{}` | `200` the account, with no avatar |
+| `PATCH /api/me` | `{ displayName }` | `200` the account; the member is renamed in every live game. `429` past the profile edit limit |
+| `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `408 timeout` if the image takes over 30 s to arrive; `413 too_large`; `429` past the upload or profile edit limit; `503 avatars_unavailable` without storage, `503 busy` when both processing slots are taken |
+| `PUT /api/me/avatar` | `{ builtin }` | `200` the account; `400 invalid_avatar` for an unknown id; `429` past the profile edit limit |
+| `DELETE /api/me/avatar` | `{}` | `200` the account, with no avatar; `429` past the profile edit limit |
 | `POST /api/me/password` | `{ currentPassword, newPassword }` | `204` and a new session cookie: every other auth session is revoked, and its sockets closed (4002), and this one's token is replaced. `403` for a wrong current password |
 | `GET /api/me/export` | | `200`, a JSON download (`Content-Disposition: attachment`) of the account's data; see [export and deletion](#export-and-deletion) |
 | `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, limited per account and IP |
@@ -616,6 +616,7 @@ address or an IPv6 /48 (a routed /48 holds 65,536 /64s).
 | `ip:<client>`, and `ip:<network>` for IPv6 | Logins (and signed-in password checks): 10 a minute, burst 20, per client; 30 a minute, burst 60, per /48. Successful or not |
 | `account:<id>` | Password checks by a signed-in account (password change, deletion): 10, then 10 an hour |
 | `account:<id> avatar` | Avatar uploads: 10, then 10 an hour |
+| `account:<id> profile` | Display name and avatar changes of every kind, together (#159): 20, then 20 an hour. Each reaches every live game the account is in |
 | `ip:register:<client>`, `ip:register:<network>` | Registrations: 10 an hour per client (a deploy smoke test registers 2 a run), 20 an hour per /48 |
 | `global:register` | 300 registrations an hour from all clients: a safety ceiling far above a real sign-up burst (a game group of 20) |
 | `global:email-taken` | 100 `409 email_taken` answers an hour from all clients; past it, a taken email gets `429` instead |
@@ -691,7 +692,9 @@ every live game it is in gets them at once (above). Code:
   id and the encoded image, so it changes with the content (the objects
   are `Cache-Control: public, max-age=31536000, immutable`) and accounts
   never share an object. At most 2 uploads are decoded at once per server
-  (`503 busy` past that), each within 15 seconds.
+  (`503 busy` past that), each within 15 seconds. The whole image is read
+  first, within 30 seconds (`408 timeout`), so a slow client never holds a
+  decoding slot (#159).
 - **Where**: with `AVATAR_BUCKET`, a private S3 bucket, key
   `avatars/<name>`, served by CloudFront's `/avatars/*` behaviour on the
   site's own origin (`infra/site/avatars.tf`), so the CSP's `img-src 'self'`

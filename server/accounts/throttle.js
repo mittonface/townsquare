@@ -22,7 +22,9 @@
 //   - `account:<id>`: wrong-password guesses on signed-in requests (password
 //     change, deletion), which never touch the email's keys;
 //   - `account:<id> avatar`: avatar uploads (#150), which decode and
-//     re-encode images, so cost CPU.
+//     re-encode images, so cost CPU;
+//   - `account:<id> profile`: display name and avatar changes of every kind
+//     (#159), each of which reaches every live game the account is in.
 // - **Email locks**, keyed `email:<normalized> net:<network>` (a network is
 //   an IPv4 address or an IPv6 prefix): `failures` counts failed logins to
 //   that email from that network. From the 5th on, each one locks the pair
@@ -65,6 +67,10 @@ const DEFAULT_LIMITS = Object.freeze({
   account: { burst: 10, interval: HOUR / 10 },
   // per account, avatar uploads (#150): 10, then 10 an hour
   avatarUpload: { burst: 10, interval: HOUR / 10 },
+  // per account, display name and avatar changes together (#159): 20, then
+  // 20 an hour. Each one is a change, a write and a broadcast in every live
+  // game the account is in.
+  profileEdit: { burst: 20, interval: HOUR / 20 },
   // per email and network: 5 failures, then 1 min doubling to at most 15 min
   email: {
     failures: 5,
@@ -163,6 +169,7 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
     emailGlobal: { ...DEFAULT_LIMITS.emailGlobal, ...limits.emailGlobal },
     account: { ...DEFAULT_LIMITS.account, ...limits.account },
     avatarUpload: { ...DEFAULT_LIMITS.avatarUpload, ...limits.avatarUpload },
+    profileEdit: { ...DEFAULT_LIMITS.profileEdit, ...limits.profileEdit },
     email: { ...DEFAULT_LIMITS.email, ...limits.email },
   };
 
@@ -268,11 +275,26 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
         [`account:${accountId}`]: (row, t) => stepBucket(row, t, L.account),
       });
     },
-    /** Count an avatar upload by an account (#150). */
+    /**
+     * Count an avatar upload by an account (#150): against its uploads and
+     * its profile edits.
+     */
     avatarUpload({ accountId }) {
       return attempt({
         [`account:${accountId} avatar`]: (row, t) =>
           stepBucket(row, t, L.avatarUpload),
+        [`account:${accountId} profile`]: (row, t) =>
+          stepBucket(row, t, L.profileEdit),
+      });
+    },
+    /**
+     * Count a display name or avatar change by an account (#159): each one
+     * reaches every live game the account is in.
+     */
+    profileEdit({ accountId }) {
+      return attempt({
+        [`account:${accountId} profile`]: (row, t) =>
+          stepBucket(row, t, L.profileEdit),
       });
     },
     /** Count a registration from client `ip` on network `net`. */

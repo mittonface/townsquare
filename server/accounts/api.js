@@ -73,6 +73,12 @@ const JSON_TYPE = /^application\/json\s*(;\s*charset="?utf-8"?\s*)?$/i;
 const IMAGE_TYPE = /^image\/(png|jpeg|gif|webp)\s*(;.*)?$/i;
 /** Avatar uploads decoded at once, across the server (CPU and memory). */
 const MAX_AVATAR_JOBS = 2;
+/**
+ * How long an avatar upload's body may take to arrive (2 MB is under 2 s
+ * at 10 Mbit/s). It is read before taking a processing slot (#159), so a
+ * slow client holds only its own request, and only this long.
+ */
+const AVATAR_READ_TIMEOUT = 30 * 1000;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const INVALID_CREDENTIALS = {
@@ -110,8 +116,11 @@ function send(res, status, body, headers = {}) {
   }
 }
 
-/** Read at most `limit` bytes of body; a bigger one is a 413. */
-function readBody(req, limit) {
+/**
+ * Read at most `limit` bytes of body; a bigger one is a 413. With a
+ * `timeout` (ms), a body not complete by then is a 408.
+ */
+function readBody(req, limit, timeout) {
   const declared = Number(req.headers["content-length"]);
   if (Number.isFinite(declared) && declared > limit) {
     return Promise.reject(tooLarge());
@@ -119,6 +128,17 @@ function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    const timer =
+      timeout === undefined
+        ? null
+        : setTimeout(() => {
+            cleanup();
+            reject(
+              new HttpError(408, "timeout", "The upload took too long", {
+                Connection: "close",
+              }),
+            );
+          }, timeout);
     function onData(chunk) {
       size += chunk.length;
       if (size > limit) {
@@ -137,6 +157,7 @@ function readBody(req, limit) {
       reject(error);
     }
     function cleanup() {
+      clearTimeout(timer);
       req.off("data", onData);
       req.off("end", onEnd);
       req.off("error", onError);
@@ -303,6 +324,8 @@ function createUnavailableApi() {
  *   built-ins still work
  * @param {object} [options.avatarLimits] **tests only**: overrides of
  *   avatarImage.js LIMITS
+ * @param {number} [options.avatarReadTimeout] **tests only**: overrides
+ *   AVATAR_READ_TIMEOUT
  */
 function createAccountsApi({
   pool,
@@ -318,6 +341,7 @@ function createAccountsApi({
   events,
   avatarStorage = null,
   avatarLimits,
+  avatarReadTimeout = AVATAR_READ_TIMEOUT,
 }) {
   events = { ...NO_EVENTS, ...events };
   trustProxy = Math.max(0, Math.floor(trustProxy));
@@ -409,6 +433,12 @@ function createAccountsApi({
       await removeStoredAvatar(avatarStorage, before, logger);
     }
     return updated.account;
+  }
+
+  /** Count a display name or avatar change (#159), or throw a 429. */
+  async function countProfileEdit(account) {
+    const allowed = await throttle.profileEdit({ accountId: account.id });
+    if (!allowed.ok) throw throttled(allowed.retryAfter);
   }
 
   function check(body, fields) {
@@ -636,6 +666,7 @@ function createAccountsApi({
             "invalid_display_name",
           );
         }
+        await countProfileEdit(account);
         const updated = await store.setDisplayName(account.id, displayName);
         // everyone in the account's live games sees the new name at once
         if (updated) events.displayNameChanged(updated);
@@ -663,6 +694,23 @@ function createAccountsApi({
             accountId: account.id,
           });
           if (!allowed.ok) throw throttled(allowed.retryAfter);
+          // the whole body first: a processing slot is held only while the
+          // image is processed, never while a slow client sends it (#159)
+          let input;
+          try {
+            const limit = avatarLimits?.maxBytes ?? LIMITS.maxBytes;
+            input = await readBody(req, limit, avatarReadTimeout);
+          } catch (error) {
+            if (error instanceof HttpError && error.status === 413) {
+              throw new HttpError(
+                413,
+                "too_large",
+                "Images must be 2 MB or smaller",
+                error.headers,
+              );
+            }
+            throw error;
+          }
           if (avatarJobs >= MAX_AVATAR_JOBS) {
             throw new HttpError(503, "busy", "Server busy, try again shortly", {
               "Retry-After": "5",
@@ -671,8 +719,6 @@ function createAccountsApi({
           avatarJobs += 1;
           let encoded;
           try {
-            const limit = avatarLimits?.maxBytes ?? LIMITS.maxBytes;
-            const input = await readBody(req, limit);
             encoded = await processAvatar(input, avatarLimits);
           } catch (error) {
             if (error instanceof AvatarImageError) {
@@ -680,14 +726,6 @@ function createAccountsApi({
                 error.code === "too_large" ? 413 : 400,
                 error.code,
                 error.message,
-              );
-            }
-            if (error instanceof HttpError && error.status === 413) {
-              throw new HttpError(
-                413,
-                "too_large",
-                "Images must be 2 MB or smaller",
-                error.headers,
               );
             }
             throw error;
@@ -718,6 +756,7 @@ function createAccountsApi({
         if (!isBuiltinAvatar(body.builtin)) {
           throw badRequest("No such built-in avatar", "invalid_avatar");
         }
+        await countProfileEdit(account);
         const updated = await avatarSet(
           await store.setAvatar(account.id, `builtin:${body.builtin}`),
         );
@@ -727,6 +766,7 @@ function createAccountsApi({
       async DELETE(req, res, body) {
         const { account } = await requireAccount(req, res);
         check(body, []);
+        await countProfileEdit(account);
         const updated = await avatarSet(
           await store.setAvatar(account.id, null),
         );
