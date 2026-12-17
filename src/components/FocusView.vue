@@ -51,8 +51,8 @@
 // square stays visible, dimmed, behind; in a public room up to six people
 // are shown as a grid (the rest stay on their cards by the tokens). Each
 // tile grows out of the person's token on the way in and shrinks back to it
-// on the way out. Shown only in a live game with voice, and never to
-// anyone alone (a player waiting for an invitee).
+// on the way out. Shown only in a live game with voice; someone alone in a
+// chat or room sees just their own tile (#188).
 import VideoTile from "./VideoTile.vue";
 import Token from "./Token.vue";
 import { myLocation, places, seatToken, useGame } from "../game";
@@ -88,7 +88,7 @@ export default {
     people() {
       if (!this.available || !this.place || !this.view.me) return [];
       const members = this.place.members;
-      if (members.length < 2) return [];
+      if (!members.length) return [];
       const me = this.view.me.id;
       const ordered = [
         ...members.filter((m) => m.id === me),

@@ -199,8 +199,8 @@ acting on their own seat.
 | Conversations | `leaveConversation` | any member (back to the town square) |
 
 **Conversations** (step 4, ADR 0001 "Conversation rules"; details in `engine/README.md`): each
-member is in the town square or one private conversation. Conversations need two people (or one
-waiting on an invite) and, at night, a storyteller: nightfall ends player-only conversations and
+member is in the town square or one private conversation. Conversations last while anyone is in
+them (#188) and, at night, need a storyteller: nightfall ends player-only conversations and
 drops join requests and players' invites. `settleConversations` restores these rules after
 `removeMember`, `setPhase` and storyteller changes. The partitions keep spectators out of
 everything players receive: conversations list only storytellers and players, and spectators'

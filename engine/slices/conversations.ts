@@ -114,16 +114,16 @@ const isStoryteller = (state: GameState, id: MemberId) =>
   kindOf(state, id) === "storyteller";
 
 /**
- * A conversation may go on: two people, or one waiting for an invitee. At
- * night only with a storyteller in it, or one player waiting for a
- * storyteller they invited (#132).
+ * A conversation may go on while anyone is in it: someone left alone stays
+ * until they leave (#188). At night only with a storyteller in it, or one
+ * player waiting for a storyteller they invited (#132).
  */
 function canContinue(state: GameState, c: Conversation): boolean {
   const invites = state.conversations.invites.filter(
     (i) => i.conversation === c.id,
   );
   const waiting = c.members.length === 1 && invites.length > 0;
-  if (c.members.length < 2 && !waiting) return false;
+  if (c.members.length === 0) return false;
   if (!isNight(state)) return true;
   return (
     c.members.some((m) => isStoryteller(state, m)) ||

@@ -158,7 +158,8 @@ describe("Backspace: leave the chat", () => {
   it("leaves your private chat for the town square", async () => {
     const { wrapper, client } = mountApp({ state: inChat(), me: "p1" });
     await press(wrapper, "Backspace");
-    expect(client.view.value.conversations.byId).toEqual({});
+    // p2 stays in it (#188); p1 is back in the square
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p2"]);
   });
 
   it("leaves a public room", async () => {

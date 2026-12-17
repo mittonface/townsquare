@@ -229,6 +229,7 @@ Decided on 2026-12-16. The control plane enforces all of these; clients only dis
 | Storytellers | Can **enter any private conversation at any time without a request**, and are visible to its members when they do. Storytellers can hold private conversations with each other, day or night. |
 | Night | The town square stays open. The **only** private conversations allowed are ones a **storyteller** starts (with players or with other storytellers). Players accept the invite. Players can't start private conversations or send join requests at night. |
 | Nightfall | Player-only conversations end when night starts, and their members return to the town square. Conversations that include the storyteller continue. |
+| Last one left | When everyone else leaves a private conversation, whoever is left **stays in it** until they leave; it ends only when nobody is in it (#188, decided 2026-12-17). Nightfall still ends player-only conversations. |
 | Dead players | Exactly the same conversation abilities as living players. |
 | Visibility | Players can see every private conversation and who is in it, so they can request to join. |
 | Spectators | Hear the town square by default and can **jump into any conversation** without a request. They are **listen-only and can never be heard by players**: their token has no publish permission. They are **never shown to players in the app; their presence may be inferable from network traffic** (accepted 2026-12-16, below). |

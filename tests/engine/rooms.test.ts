@@ -97,7 +97,7 @@ describe("public rooms", () => {
     refused(seatedGame(), as("p1"), { type: "leaveConversation" });
   });
 
-  it("leaving a private conversation for a room may end it", () => {
+  it("leaving a private conversation for a room leaves the other there (#188)", () => {
     let s = run(
       seatedGame(),
       [as("p1"), { type: "startConversation", with: ["p2"] }],
@@ -105,9 +105,11 @@ describe("public rooms", () => {
     );
     expect(s.conversations.byId.c5.members).toEqual(["p1", "p2"]);
     s = run(s, room("p1", "tower"));
-    expect(s.conversations.byId).toEqual({});
+    expect(s.conversations.byId.c5.members).toEqual(["p2"]);
     expect(where(s, "p1")).toBe("tower");
-    expect(where(s, "p2")).toBeNull();
+    expect(where(s, "p2")).toBe("c5");
+    s = run(s, room("p2", "tower"));
+    expect(s.conversations.byId).toEqual({});
   });
 
   it("a private conversation started (or an invite accepted) from a room takes you out of it", () => {
