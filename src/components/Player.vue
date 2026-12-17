@@ -3,6 +3,7 @@
     <div
       ref="player"
       class="player"
+      :data-member="seatState.occupant || undefined"
       :class="[
         {
           dead: seatState.isDead,
