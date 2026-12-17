@@ -1,7 +1,8 @@
 # Game engine
 
-A pure TypeScript module that owns the game state. The same code runs in the browser (the
-offline grimoire, `src/game/localClient.ts`) and on the server (live games, `server/v2.js`).
+A pure TypeScript module that owns the game state. It runs on the server (live games,
+`server/v2.js`) and in the component tests' harness (`tests/helpers/localClient.ts`, once the
+offline grimoire, which the app no longer has). The browser app only uses its views and types.
 See [ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md) and the
 [engine design](../docs/design/game-engine.md); progress is tracked in #60.
 
@@ -39,7 +40,8 @@ const myView = view(state, "p1"); // only what p1 may see
 ### Effects
 
 `apply` returns effects for the host to perform; the engine never performs them itself. The
-offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are the hosts:
+server (`server/v2.js`) and the test harness (`tests/helpers/localClient.ts`, "the offline
+grimoire" below) are the hosts:
 
 | Effect | Who performs it |
 | --- | --- |

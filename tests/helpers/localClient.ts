@@ -1,7 +1,8 @@
 /**
- * The offline grimoire: the whole game lives in this browser. The local user
- * is the only storyteller; every command runs through the engine as that
- * member, and the state is saved to localStorage under a single key.
+ * The component-test harness (it was the offline grimoire, which the app no
+ * longer has, #166): the whole game lives in memory and every command runs
+ * through the engine as the client's member, synchronously. It can save to a
+ * Storage under a single key, as the offline grimoire did.
  */
 import { shallowReadonly, shallowRef, type Ref } from "vue";
 import {
@@ -17,9 +18,13 @@ import {
   type MemberId,
 } from "../../engine/index.ts";
 import { COUNTDOWN_MS } from "../../engine/slices/voting.ts";
-import { createAnalytics, type AnalyticsEffect } from "./analytics.ts";
-import rolesNotifySound from "../assets/sounds/roles-notify.mp3";
-import type { GameClient, SendResult } from "./client.ts";
+import {
+  createAnalytics,
+  type AnalyticsEffect,
+} from "../../src/game/analytics.ts";
+import type { GameClient, SendResult } from "../../src/game/client.ts";
+import { deepFreeze, playNotifySound } from "../../src/game/clientShared.ts";
+import type { StorageLike } from "../../src/game/session.ts";
 
 /** The localStorage key holding `{ version: STORAGE_VERSION, state }`. */
 export const STORAGE_KEY = "townsquare.game.v1";
@@ -30,8 +35,7 @@ export const LOCAL_STORYTELLER: MemberId = "storyteller";
 
 const SYSTEM: Actor = { kind: "system" };
 
-/** The part of the Storage API the client uses (localStorage, or a fake in tests). */
-export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type { StorageLike };
 
 export interface LocalGameClientOptions {
   /** Where to save the game. Defaults to window.localStorage; null disables saving. */
@@ -137,33 +141,11 @@ export function loadGame(
   return undefined;
 }
 
-export function deepFreeze<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
-  }
-  return value;
-}
-
 const defaultStorage = (): StorageLike | null => {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;
   } catch {
     return null;
-  }
-};
-
-let notifyAudio: HTMLAudioElement | undefined;
-/** Plays the role notification sound (shared with the remote client). */
-export const playNotifySound = () => {
-  try {
-    notifyAudio ??= new Audio(rolesNotifySound);
-    notifyAudio.currentTime = 0;
-    notifyAudio.play().catch((err) => {
-      console.warn("Couldn't play the notification sound", err);
-    });
-  } catch (err) {
-    console.warn("Couldn't play the notification sound", err);
   }
 };
 
