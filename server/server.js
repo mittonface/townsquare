@@ -225,9 +225,12 @@ async function createServer(options = {}) {
   const avatarStorage =
     options.avatarStorage ?? createAvatarStorage(options.avatars);
   logger.info("avatars", { storage: avatarStorage?.kind ?? "none" });
+  // this server in account notifications: it skips the ones it sent (#157)
+  const origin = crypto.randomUUID();
   const accounts = pool
     ? createAccountsApi({
         ...options.accounts,
+        origin,
         pool,
         isAllowedOrigin,
         logger,
@@ -431,6 +434,7 @@ async function createServer(options = {}) {
               ),
             ),
           onRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
+          origin,
         },
         logger,
       )

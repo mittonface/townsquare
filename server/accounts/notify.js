@@ -4,9 +4,11 @@
 // a request may be served by another one, so changes that must close sockets
 // are announced in the database and every server LISTENs:
 //
-// - `account_deleted` `{ id, sessionKeys }`: an account was deleted
+// - `account_deleted` `{ id, sessionKeys, origin? }`: an account was deleted
 //   (deletion.js); the server closes its sockets (4006) and removes its
-//   member from its live games.
+//   member from its live games. `origin` is the id of the server that
+//   deleted it through the API, which has done that already and so skips
+//   its own notification (#157); the operator tool sends none.
 // - `sessions_revoked` `{ sessionKeys, reason }`: these auth sessions were
 //   deleted (the operator's password reset); the server closes their
 //   sockets (4002).
@@ -48,16 +50,17 @@ async function notifySessionsRevoked(db, sessionKeys, reason) {
 /**
  * Hear about account events from any process on a dedicated connection:
  * `onDeleted({ id, sessionKeys })` and `onRevoked(sessionKeys, reason)`.
+ * `origin` is this server's id: deletions it announced itself are skipped.
  * Reconnects after a lost connection. Resolves to `{ close() }`.
  *
  * @param {import("pg").Pool} pool
- * @param {{onDeleted: Function, onRevoked: Function}} handlers
+ * @param {{onDeleted: Function, onRevoked: Function, origin?: string}} handlers
  * @param {object} logger
  * @param {number} [retryMs=5000]
  */
 async function listenForAccountEvents(
   pool,
-  { onDeleted, onRevoked },
+  { onDeleted, onRevoked, origin },
   logger,
   retryMs = 5000,
 ) {
@@ -77,6 +80,8 @@ async function listenForAccountEvents(
       : [];
     if (message.channel === DELETED_CHANNEL) {
       if (typeof payload?.id !== "string") return;
+      // ours: the API request that deleted it has removed it already
+      if (origin && payload.origin === origin) return;
       onDeleted({ id: payload.id, sessionKeys });
     } else if (message.channel === REVOKED_CHANNEL) {
       const reason =

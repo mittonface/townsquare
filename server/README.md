@@ -351,6 +351,9 @@ changes reach live games at once:
   `NOTIFY account_deleted`, which the server `LISTEN`s for on a dedicated
   connection (`server/accounts/notify.js`, with `sessions_revoked`), so a
   deletion by the operator tool (another process) reaches live games too.
+  The notification names the server that deleted the account through the
+  API (`origin`, a random id per process), which skips its own: it has
+  removed the member already (#157).
 - **Expired or otherwise deleted auth sessions**: on every heartbeat
   (`PING_INTERVAL`) the server checks the auth sessions of its open sockets
   in one query, and closes (4002, "Signed out") those that expired (30
@@ -502,7 +505,8 @@ phases only add code:
 
 When a storyteller sends `endGame`, the engine emits a `gameEnded` effect and
 the hub (`perform` in `v2.js`) hands it to `server/history/writer.js`, which
-writes the game, its participants, votes and ballots in one transaction. The
+writes the game, its participants, votes and ballots in one transaction (one
+multi-row INSERT per table, #157). The
 effect holds every character, so it is **never forwarded to a client**. The
 write waits for the session's row to be stored (history points at its
 `live_sessions` row), which matters only for a brand-new session. `games` is unique on (live session, game number), so a
@@ -529,7 +533,9 @@ end. Writes are chained per session after its pending save; a failure is
 logged (`recording a chat message failed`) and the message stays in the game.
 The account export lists the messages the account sent (no thread ids or
 recipients); deleting an account keeps its messages' text under "Deleted
-player" and replaces its id in thread names with `deleted-<random>`. A
+player" and replaces its id in thread names with `deleted-<random>`, finding
+those threads by `thread_members` (the ids in the thread name, a generated
+column with a GIN index, migration 0006) rather than scanning every message. A
 message is unique per (live session, game, thread, number): if the server
 lost a session write and the game reuses a number, the new message replaces
 the lost one, so a removal marks exactly one row.

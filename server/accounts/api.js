@@ -322,6 +322,8 @@ function createUnavailableApi() {
  * @param {import("./avatarStorage").AvatarStorage | null} [options.avatarStorage]
  *   where uploaded avatars go (#150); without it uploads answer 503 and
  *   built-ins still work
+ * @param {string} [options.origin] this server's id in account
+ *   notifications (notify.js), so it skips its own
  * @param {object} [options.avatarLimits] **tests only**: overrides of
  *   avatarImage.js LIMITS
  * @param {number} [options.avatarReadTimeout] **tests only**: overrides
@@ -340,6 +342,7 @@ function createAccountsApi({
   maxBodyBytes = MAX_BODY_BYTES,
   events,
   avatarStorage = null,
+  origin,
   avatarLimits,
   avatarReadTimeout = AVATAR_READ_TIMEOUT,
 }) {
@@ -631,7 +634,7 @@ function createAccountsApi({
         const client = await pool.connect();
         let deleted;
         try {
-          deleted = await deleteAccount(client, { id: account.id });
+          deleted = await deleteAccount(client, { id: account.id }, { origin });
         } finally {
           client.release();
         }
