@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reactive } from "vue";
 import { view } from "../../../engine/index.ts";
-import { LocalGameClient } from "@/game/localClient";
+import { LocalGameClient } from "../../helpers/localClient.ts";
 import {
   canPostIn,
   chatThreads,

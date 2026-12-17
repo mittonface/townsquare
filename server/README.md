@@ -69,8 +69,11 @@ reboot, use [pm2](https://pm2.keymetrics.io/) with the provided
 `ecosystem.config.js`.
 
 The server shuts down gracefully on `SIGTERM`/`SIGINT`: it stops accepting
-connections and closes every socket with code 1001, so clients reconnect
-once a new instance is up.
+connections and changes, writes each session anyone is connected to once
+more (everyone disconnected), waits for that write, and only then closes
+every socket with code 1001, so clients reconnect to the new instance and
+find the last state there. It closes the database once the remaining
+writes, sessions being closed, sweeps and account checks have finished.
 
 ### Configuration
 
@@ -204,7 +207,10 @@ the app hides voice.
 - **Listener ids** are random (`assignListener`, issued when a spectator
   without one asks for a token; everyone gets the views with it before the
   token goes out) and change with every move: the server removes the old
-  one from the room, and the client asks for a new token.
+  one from the room, and the client asks for a new token. The old id stays
+  in the lists, retired, until the server's prune timer (every minute, on
+  the minute, while a session has any) drops all retired ids with
+  `pruneListeners`, in an update of their own (#161).
 - **Removal from the room.** The server calls LiveKit's `RemoveParticipant`
   (retried once after a second, then logged) when a member's identity or
   right to speak changes (promoted, stepped down, removed from the game),
@@ -412,8 +418,12 @@ where `emptySince` is set only while nobody is connected and `version` grows
 by one with every write. A store rejects a write whose version isn't newer
 than the stored one (`VersionConflictError`), so a late write never
 overwrites a newer state; the server logs it as `stale session write
-rejected`. A session loaded from the store marks every member disconnected
-and restarts a running vote clock.
+rejected`. The exception is a server that the session's clients are
+connected to: its state is the one they see, so it takes the stored version
+and writes its own over it (`session written elsewhere: keeping ours`). A
+session loaded from the store marks every member disconnected and restarts
+a running vote clock. Once a session has closed, nothing changes or writes
+it again (a late write would bring its stored row back).
 
 There are two stores, chosen at start (the log line `session store` says
 which):
@@ -614,7 +624,9 @@ A refused attempt gets `429 too_many_attempts` with `Retry-After`, the
 same for known and unknown emails, and its password isn't checked. An
 attempt is counted before the password is verified, with the rows locked,
 so parallel guesses can't slip past the limit. Stale rows, expired auth
-sessions and known devices unused for a year are swept hourly. All of these
+sessions and known devices unused for a year are swept hourly, and a
+minute after the server starts (deploys may come more often than hourly).
+All of these
 can be overridden with `createServer({ accounts: { limits } })` (tests).
 
 **Nobody can keep someone else locked out** (security review). The
@@ -778,8 +790,15 @@ over a channel you trust, and ask them to change it.
   only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise):
   `players_concurrent` (open sockets), `sessions_concurrent`,
   `messages_incoming`, `messages_outgoing`, `commands_applied`,
-  `commands_rejected`, `connection_terminated_spam` and
-  `connection_terminated_timeout`. The relay's `channels_concurrent`,
+  `commands_rejected`, `connection_terminated_spam`,
+  `connection_terminated_timeout`, `internal_errors` (bugs caught
+  instead of crashing the server, labelled `where`: `message`,
+  `disconnect`, `timer`, `account`, `voice` or `shutdown`; each closes only the socket
+  concerned with 1011, or drops the timer),
+  `background_job_duration_seconds` and `background_job_failures` (labelled
+  `job`: `heartbeat`, `auth sessions`, `hourly sweep`, `session sweep`,
+  `voice sweep`; server/scheduler.js runs them, never two runs of one job
+  at once). The relay's `channels_concurrent`,
   `channel_sockets`, `connection_terminated_host` and
   `connection_terminated_player_validate` are gone.
 - Everything else: 404.

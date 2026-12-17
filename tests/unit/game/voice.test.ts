@@ -18,6 +18,8 @@ import {
   type VoiceDeps,
 } from "@/game/voice/voiceClient";
 import type { VoiceTokenResult } from "@/game/remoteClient";
+import { view as viewOf } from "../../../engine/index.ts";
+import { as, must, seatedGame } from "../../helpers/game.ts";
 
 type Log = string[];
 
@@ -1067,5 +1069,106 @@ describe("the camera (#129)", () => {
       cameraWanted: true,
       videos: {},
     });
+  });
+});
+
+describe("views that change nothing for voice (#168)", () => {
+  /** Real engine views: p1's voice lists before and after chat messages. */
+  const chatViews = (messages: number) => {
+    let state = seatedGame();
+    const views = [viewOf(state, "p1").voice!];
+    for (let i = 0; i < messages; i++) {
+      state = must(state, as("p2"), {
+        type: "sendMessage",
+        channel: "public",
+        text: `hello ${i}`,
+      });
+      views.push(viewOf(state, "p1").voice!);
+    }
+    return views;
+  };
+
+  it("sends no subscription permissions for a chat message", async () => {
+    const [first, ...later] = chatViews(5);
+    // every view brings a new voice object, with the same lists
+    expect(later[0]).not.toBe(first);
+    expect(later[0]).toEqual(first);
+    const { client, view } = setup(first);
+    await client.join();
+    const r = room();
+    const sent = r.permissions.length;
+    const subscribes = log.filter((l) => l.startsWith("subscribe")).length;
+    const state = client.state.value;
+    for (const voice of later) view(voice);
+    // setTrackSubscriptionPermissions calls for 5 chat messages: 0 (was 5)
+    expect(r.permissions.length - sent).toBe(0);
+    expect(log.filter((l) => l.startsWith("subscribe")).length).toBe(
+      subscribes,
+    );
+    // and the state (with its speaking list) is the same object
+    expect(client.state.value).toBe(state);
+  });
+
+  it("still sends them when a list changes", async () => {
+    const { client, view } = setup(player());
+    await client.join();
+    const sent = room().permissions.length;
+    view(player());
+    view(player({ hearers: ["p2", "st"] }));
+    expect(room().permissions.length - sent).toBe(1);
+    expect(room().permissions.at(-1)).toEqual(["p2", "st"]);
+  });
+
+  it("keeps the state when LiveKit reports the same speakers again", async () => {
+    const { client } = setup(player());
+    await client.join();
+    room().emit(EVENTS.ActiveSpeakersChanged, [{ identity: "p2" }]);
+    const state = client.state.value;
+    room().emit(EVENTS.ActiveSpeakersChanged, [{ identity: "p2" }]);
+    // p3 is not someone we hear: the shown list is unchanged
+    room().emit(EVENTS.ActiveSpeakersChanged, [
+      { identity: "p2" },
+      { identity: "p3" },
+    ]);
+    expect(client.state.value).toBe(state);
+  });
+});
+
+describe("lifecycle gaps (#168)", () => {
+  it("leaving cancels a pending camera retry", async () => {
+    vi.useFakeTimers();
+    const { client } = setup(
+      player({ canPublishVideo: true, viewers: ["p2"], seeing: ["p2"] }),
+    );
+    await client.join();
+    room().failPublish.add("camera");
+    await client.setCamera(true);
+    expect(vi.getTimerCount()).toBe(1);
+    client.leave();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("doesn't unmute the microphone while reconnecting, when undeafened then", async () => {
+    const { client } = setup(player());
+    await client.join();
+    await client.setDeafened(true);
+    room().emit(EVENTS.Reconnecting);
+    await client.setDeafened(false);
+    // the allow list hasn't been sent again yet: stay silent
+    expect(mics[0].isMuted).toBe(true);
+    room().emit(EVENTS.Reconnected);
+    await vi.waitFor(() => expect(mics[0].isMuted).toBe(false));
+    expect(client.state.value.muted).toBe(false);
+  });
+
+  it("shows the microphone muted after a reconnect if deafened meanwhile", async () => {
+    const { client } = setup(player());
+    await client.join();
+    room().emit(EVENTS.Reconnecting);
+    await client.setDeafened(true);
+    room().emit(EVENTS.Reconnected);
+    await Promise.resolve();
+    expect(mics[0].isMuted).toBe(true);
+    expect(client.state.value).toMatchObject({ status: "on", muted: true });
   });
 });

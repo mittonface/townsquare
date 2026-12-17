@@ -28,6 +28,7 @@ import type {
   RoleId,
   SeatId,
 } from "../../engine/index.ts";
+import { memoByView } from "./memo.ts";
 
 function asState(view: GameView): GameState {
   return {
@@ -58,13 +59,13 @@ export function viewNightOrder(view: GameView): NightOrder {
 
 /**
  * Each character's night order badge numbers (see engine nightNumbers).
- * Empty without the grimoire: badges are for storytellers.
+ * Empty without the grimoire: badges are for storytellers. Answered once
+ * per view, as every seat asks (#168); don't change the answer.
  */
-export function viewNightNumbers(
-  view: GameView,
-): Record<RoleId, { first: number; other: number }> {
-  return view.grimoire ? nightNumbers(viewNightOrder(view)) : {};
-}
+export const viewNightNumbers = memoByView(
+  (view: GameView): Record<RoleId, { first: number; other: number }> =>
+    view.grimoire ? nightNumbers(viewNightOrder(view)) : {},
+);
 
 export interface VoteTally {
   /** Votes counted so far (a two-vote seat counts 2). */

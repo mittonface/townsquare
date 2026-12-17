@@ -19,7 +19,7 @@ import {
 } from "../validate.ts";
 import { validAvatar, type Avatar } from "../avatars.ts";
 import { locationOf } from "../state.ts";
-import { LISTENER_PATTERN } from "../voice.ts";
+import { LISTENER_PATTERN, pruneRetired } from "../voice.ts";
 import { settleConversations } from "./conversations.ts";
 
 /** Issued by the host when people connect. */
@@ -40,7 +40,10 @@ export type MembershipCommand =
   | { type: "removeMember"; member: MemberId }
   // a spectator joins voice: the host picks a random listener id for where
   // they are now (engine/voice.ts)
-  | { type: "assignListener"; member: MemberId; listener: string };
+  | { type: "assignListener"; member: MemberId; listener: string }
+  // the host's timer drops retired listener ids, in an update that does
+  // nothing else (engine/voice.ts, #161)
+  | { type: "pruneListeners" };
 
 const cleanName = (name: string) => {
   const n = name.trim();
@@ -122,6 +125,14 @@ export const membershipSlice: Slice<MembershipCommand> = {
         member,
         at: locationOf(draft, member),
       });
+    },
+  },
+
+  pruneListeners: {
+    validate: command("pruneListeners", {}),
+    allowed: system,
+    apply({ draft }) {
+      if (!pruneRetired(draft)) reject("no retired listener ids");
     },
   },
 

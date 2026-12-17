@@ -12,13 +12,7 @@ export {
   type RemoteGameClientOptions,
 } from "./remoteClient.ts";
 export { SwitchableGameClient } from "./switchableClient.ts";
-export {
-  LocalGameClient,
-  LOCAL_STORYTELLER,
-  STORAGE_KEY,
-  type LocalGameClientOptions,
-  type StorageLike,
-} from "./localClient.ts";
+export { PlaceholderGameClient } from "./clientShared.ts";
 export { createGamePlugin, sendOrToast, useGame } from "./plugin.ts";
 export * from "./helpers.ts";
 export * from "./viewQueries.ts";
@@ -30,6 +24,7 @@ export {
   type Session,
   type SessionRole,
   type SessionState,
+  type StorageLike,
 } from "./session.ts";
 export * from "./voting.ts";
 export * from "./gameState.ts";

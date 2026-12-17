@@ -23,7 +23,6 @@ const state = (over: Partial<SessionState> = {}): SessionState => ({
   reconnecting: false,
   ping: null,
   error: null,
-  playerCount: 0,
   voice: false,
   ...over,
 });

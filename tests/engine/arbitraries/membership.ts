@@ -43,4 +43,9 @@ export const arbitraries: Weighted<MembershipCommand>[] = [
     }),
     weight: 2,
   },
+  // the host's timer drops retired listener ids (#161)
+  {
+    arbitrary: fc.constant({ type: "pruneListeners" as const }),
+    weight: 1,
+  },
 ];

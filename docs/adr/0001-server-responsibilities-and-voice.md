@@ -240,8 +240,10 @@ inspecting their own browser could infer that an unnamed listener is permitted. 
 
 To keep listener ids from being linked to anyone (#38 review), a spectator gets a random listener id
 only when they join voice, a new one every time they move, and a role change to or from spectator
-ends that person's voice until they join again by hand. A retired id disappears only in an update in
-which no named member appears or disappears. **Also accepted: timing correlation.** A player who
+ends that person's voice until they join again by hand. A retired id disappears only in an update of
+its own (`pruneListeners`, which the server sends on a timer), so ids never appear and disappear in
+the same update, and never as a named member appears or disappears or as the scope of the camera
+lists changes (#161). **Also accepted: timing correlation.** A player who
 watches their allow list can still notice a listener appear shortly after someone stepped down, or
 disappear shortly after a spectator was promoted, and guess they are the same person. Nothing in the
 data links them; the delay is the person's own.
