@@ -100,11 +100,28 @@ describe("voice on", () => {
     expect((await claims(reply.token)).video.canPublish).toBe(true);
   });
 
-  it("gives a spectator a hidden, listen-only token under an opaque id", async () => {
-    const { spec } = game;
+  it("gives a spectator a hidden, listen-only token under a new random id, announced in the views first", async () => {
+    const { a, spec } = game;
+    // no listener id until they join voice: nobody's list holds one
+    expect(spec.view.voice.identity).toBeNull();
+    expect(a.view.voice.hearers.some((id) => id.startsWith("listener:"))).toBe(
+      false,
+    );
     const reply = await voiceToken(spec);
     expect(reply.ok).toBe(true);
-    expect(reply.identity).toMatch(/^listener:\d+$/);
+    expect(reply.identity).toMatch(/^listener:[A-Za-z0-9_-]{16}$/);
+    // the view naming it reached the spectator before the token
+    const frames = spec.raw.map((text) => JSON.parse(text));
+    const viewAt = frames.findIndex(
+      (m) => m.t === "view" && m.view.voice?.identity === reply.identity,
+    );
+    const tokenAt = frames.findIndex(
+      (m) => m.t === "voiceToken" && m.token === reply.token,
+    );
+    expect(viewAt).toBeGreaterThanOrEqual(0);
+    expect(viewAt).toBeLessThan(tokenAt);
+    // asking again keeps it
+    expect((await voiceToken(spec)).identity).toBe(reply.identity);
     expect(reply.identity).not.toContain(spec.me.id);
     const c = await claims(reply.token);
     expect(c.sub).toBe(reply.identity);
@@ -165,9 +182,41 @@ describe("voice on", () => {
     await a.must({ type: "leaveConversation" });
   });
 
+  it("retires a spectator's id when they move: removed from the room, and the next token is a new id", async () => {
+    const { st, a, spec } = game;
+    const old = (await voiceToken(spec)).identity;
+    await st.must({ type: "startConversation", with: [a.me.id] });
+    const view = await a.viewWhere((v) => v.conversations.invites.length > 0);
+    await a.must({
+      type: "respondToInvite",
+      invite: view.conversations.invites[0].id,
+      accept: true,
+    });
+    rooms.removeParticipant.mockClear();
+    await spec.must({
+      type: "enterConversation",
+      conversation: Object.keys(view.conversations.byId)[0],
+    });
+    await vi.waitFor(() =>
+      expect(rooms.removeParticipant).toHaveBeenCalledWith("voice", old),
+    );
+    const moved = await spec.viewWhere((v) => v.voice.identity === null);
+    expect(moved.voice.hearing).toEqual([a.me.id, st.me.id].sort());
+    const fresh = await voiceToken(spec);
+    expect(fresh.identity).not.toBe(old);
+    const av = await a.viewWhere((v) =>
+      v.voice.hearers.includes(fresh.identity),
+    );
+    expect(av.voice.hearers).not.toContain(old);
+    // back to the square for the next tests
+    await spec.must({ type: "leaveConversation" });
+    await st.must({ type: "leaveConversation" });
+    await a.viewWhere((v) => Object.keys(v.conversations.byId).length === 0);
+  });
+
   it("removes a member from the room when their role changes, and their new identity gets a new token", async () => {
     const { st, spec } = game;
-    const old = spec.view.voice.identity;
+    const old = (await voiceToken(spec)).identity;
     rooms.removeParticipant.mockClear();
     await st.must({ type: "requestPromotion", member: spec.me.id });
     const req = await spec.viewWhere((v) => v.requests.length > 0);

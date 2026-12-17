@@ -12,6 +12,7 @@
 // SessionStore after every change. Node runs everything below on one thread,
 // and state changes are synchronous, so commands in a session are applied in
 // arrival order without locks. The only await is loading a session.
+const crypto = require("crypto");
 const WebSocket = require("ws");
 const {
   apply,
@@ -63,6 +64,10 @@ function memberName(displayName) {
  *   the grace timer's clock (tests replace it)
  * @param {ReturnType<typeof import("./voice").createVoice> | null} [options.voice]
  *   mints LiveKit tokens (#38); null: voice is off
+ * @param {number} [options.voiceGrace] ms a member's last socket may be
+ *   gone before they are removed from the voice room too
+ * @param {number} [options.voiceRetryMs] wait before retrying a failed
+ *   removal from the voice room
  */
 function createHub({
   store,
@@ -74,6 +79,8 @@ function createHub({
   storytellerGrace = 5 * 60 * 1000,
   timers = { setTimeout, clearTimeout },
   voice = null,
+  voiceGrace = 45 * 1000,
+  voiceRetryMs = 1000,
 }) {
   /**
    * session id -> { id, state, version, sockets, voteTimer, expiryTimer,
@@ -131,6 +138,8 @@ function createHub({
       expiresAt: null,
       saving: Promise.resolve(),
       recording: Promise.resolve(),
+      /** member -> timer that removes them from voice (scheduleVoiceExit) */
+      voiceExits: new Map(),
     };
     live.set(id, session);
     return session;
@@ -268,10 +277,42 @@ function createHub({
   // ---------------------------------------------------------------- voice
 
   /**
-   * Disconnect from the voice room everyone whose voice identity or right to
-   * speak changed with the last command, or who left the game. Their token
-   * named the old identity and grant; a client still in the game rejoins
-   * with a new token (view.voice tells it to). Not awaited.
+   * Remove `identity` from the session's voice room. A failure is retried
+   * once after `voiceRetryMs`, then logged. Not awaited.
+   */
+  function removeFromVoice(session, identity, why) {
+    if (!voice) return;
+    const attempt = (retry) =>
+      voice.removeParticipant(session.id, identity).then(
+        (removed) => {
+          if (removed) {
+            logger.info("removed from voice", { session: session.id, why });
+          }
+        },
+        (error) => {
+          if (retry) {
+            const timer = timers.setTimeout(() => attempt(false), voiceRetryMs);
+            timer?.unref?.();
+            return;
+          }
+          count.voiceRemoveFailed?.();
+          logger.warn("removing from voice failed", {
+            session: session.id,
+            why,
+            error,
+          });
+        },
+      );
+    attempt(true);
+  }
+
+  /**
+   * Remove from the voice room everyone whose voice identity or right to
+   * speak changed with the last command (a role change, a spectator moving,
+   * leaving the game). Their token named the old identity and grant. Their
+   * client sees the new view.voice: a spectator who moved asks for a new
+   * listener id; anyone whose role changed has to join voice again
+   * themselves (ADR 0001 section 7).
    */
   function leaveVoice(session, before) {
     if (!voice) return;
@@ -284,27 +325,72 @@ function createHub({
         Object.hasOwn(session.state.members, id) &&
         session.state.members[id].kind !== "spectator";
       if (now === was && spoke === speaks) continue;
-      voice.removeParticipant(session.id, was).then(
-        (removed) =>
-          removed && logger.info("removed from voice", { session: session.id }),
-        (error) =>
-          logger.warn("removing from voice failed", {
-            session: session.id,
-            error,
-          }),
-      );
+      removeFromVoice(session, was, "changed");
     }
   }
 
-  /** A token for the socket's member to join the session's voice room. */
+  /** Does `member` have an open socket in `session`, other than `except`? */
+  function connectedHere(session, member, except = new Set()) {
+    return [...session.sockets].some(
+      (ws) =>
+        ws.memberId === member &&
+        !except.has(ws) &&
+        ws.readyState === WebSocket.OPEN,
+    );
+  }
+
+  /**
+   * `member`'s last socket closed: unless one is back within `voiceGrace`,
+   * take them out of the voice room too (LiveKit would otherwise keep them
+   * in, refreshing their token).
+   */
+  function scheduleVoiceExit(session, member) {
+    if (!voice || closed) return;
+    cancelVoiceExit(session, member);
+    const timer = timers.setTimeout(() => {
+      session.voiceExits.delete(member);
+      if (live.get(session.id) !== session) return;
+      if (connectedHere(session, member)) return;
+      const identity = voiceIdentity(session.state, member);
+      if (identity) removeFromVoice(session, identity, "disconnected");
+    }, voiceGrace);
+    timer?.unref?.();
+    session.voiceExits.set(member, timer);
+  }
+
+  function cancelVoiceExit(session, member) {
+    const timer = session.voiceExits.get(member);
+    if (timer === undefined) return;
+    timers.clearTimeout(timer);
+    session.voiceExits.delete(member);
+  }
+
+  /**
+   * A token for the socket's member to join the session's voice room. A
+   * spectator without a listener id gets a new random one first; everyone
+   * receives the views with it before the token is sent.
+   */
   async function voiceToken(ws, { id }) {
     const refuse = (error) =>
       send(ws, { t: "voiceToken", id, ok: false, error });
     if (!voice) return refuse("voice_disabled");
     const session = ws.memberId && live.get(ws.session);
-    const identity = session && voiceIdentity(session.state, ws.memberId);
-    if (!identity) return refuse("not_joined");
-    const canPublish = session.state.members[ws.memberId].kind !== "spectator";
+    const member = session && session.state.members[ws.memberId];
+    if (!member) return refuse("not_joined");
+    if (
+      member.kind === "spectator" &&
+      voiceIdentity(session.state, member.id) === null
+    ) {
+      const result = change(session, SYSTEM, {
+        type: "assignListener",
+        member: member.id,
+        listener: `listener:${crypto.randomBytes(12).toString("base64url")}`,
+      });
+      if (!result.ok) return refuse("unavailable");
+      broadcastViews(session);
+    }
+    const identity = voiceIdentity(session.state, member.id);
+    const canPublish = member.kind !== "spectator";
     let token;
     try {
       token = await voice.mintToken({
@@ -555,6 +641,7 @@ function createHub({
     }
     ws.memberId = id;
     session.sockets.add(ws);
+    cancelVoiceExit(session, id);
     stopExpiry(session);
     persist(session);
 
@@ -659,12 +746,27 @@ function createHub({
       for (const [key, at] of revoked) {
         if (t - at > REVOKED_MEMORY) revoked.delete(key);
       }
+      const closing = new Set();
       for (const key of keys) {
         revoked.set(key, t);
         for (const ws of byAuthSession.get(key) ?? []) {
           logger.info("closed a signed-out socket", { session: ws.session });
           fail(ws, ERROR_CODES.SIGNED_OUT, reason, CLOSE_CODES.SIGNED_OUT);
+          closing.add(ws);
         }
+      }
+      // signed out: out of voice at once, wherever this was their last
+      // socket (LiveKit would keep them in, refreshing their token)
+      const done = new Set();
+      for (const ws of closing) {
+        const session = live.get(ws.session);
+        const key = `${ws.session}\n${ws.memberId}`;
+        if (!session || !ws.memberId || done.has(key)) continue;
+        done.add(key);
+        if (connectedHere(session, ws.memberId, closing)) continue;
+        cancelVoiceExit(session, ws.memberId);
+        const identity = voiceIdentity(session.state, ws.memberId);
+        if (identity) removeFromVoice(session, identity, "signed out");
       }
     },
 
@@ -760,6 +862,7 @@ function createHub({
           connected: false,
         });
         if (result.ok) broadcastViews(session);
+        scheduleVoiceExit(session, ws.memberId);
       }
       logger.info("left", { session: session.id });
       if (!session.sockets.size) startExpiry(session, now() + sessionTtl);
@@ -772,6 +875,9 @@ function createHub({
         clearTimeout(session.voteTimer);
         clearTimeout(session.expiryTimer);
         cancelGrace(session);
+        for (const member of [...session.voiceExits.keys()]) {
+          cancelVoiceExit(session, member);
+        }
       }
     },
 

@@ -292,6 +292,10 @@ async function createServer(options = {}) {
     voice: options.voice
       ? options.voiceClient ?? createVoice(options.voice)
       : null,
+    // **tests only**: how long before a disconnected member leaves voice,
+    // and the wait before retrying a failed removal
+    voiceGrace: options.voiceGrace,
+    voiceRetryMs: options.voiceRetryMs,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),

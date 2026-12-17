@@ -25,9 +25,11 @@ const {
 /**
  * Token lifetime. A token only matters for (re)joining: LiveKit hands a
  * connected client refresh tokens of its own (10 minutes each), so a short
- * TTL can't revoke anyone. removeParticipant() does that.
+ * TTL can't revoke anyone: removeParticipant() does that (server/v2.js
+ * calls it on role changes, sign-out and disconnects). Short anyway, so a
+ * token that leaks is soon useless for joining.
  */
-const TOKEN_TTL_SECONDS = 10 * 60;
+const TOKEN_TTL_SECONDS = 5 * 60;
 
 /**
  * The voice settings from the environment, or null when voice is off.

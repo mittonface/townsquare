@@ -190,16 +190,25 @@ the app hides voice.
   `spikes/livekit/RESULTS.md`). The accepted gaps: a modified client can
   expose its own voice, and a speaker's slow client keeps an old listener
   for as long as it takes to apply the new list.
-- **Tokens** (`server/voice/`) last 10 minutes (LiveKit refreshes them for
+- **Tokens** (`server/voice/`) last 5 minutes (LiveKit refreshes them for
   connected clients), name no display name, and allow subscribing, never
   data or metadata. Storytellers and players are their member id and may
   publish their microphone only. Spectators are **hidden** (no player's
   client hears of them from LiveKit), can't publish, and join as an opaque
-  `listener:<n>` id: players' allow lists hold that id, never who it is.
-- When a member's identity or right to speak changes (promoted, stepped
-  down, removed from the game), the server removes their old identity from
-  the room; their client sees the new `view.voice` and rejoins with a new
-  token.
+  listener id: players' allow lists hold that id, never who it is.
+- **Listener ids** are random (`assignListener`, issued when a spectator
+  without one asks for a token; everyone gets the views with it before the
+  token goes out) and change with every move: the server removes the old
+  one from the room, and the client asks for a new token.
+- **Removal from the room.** The server calls LiveKit's `RemoveParticipant`
+  (retried once after a second, then logged) when a member's identity or
+  right to speak changes (promoted, stepped down, removed from the game),
+  at once when they sign out (or their password changes) and it was their
+  last socket in the session, and 45 seconds after their last socket
+  closes unless they are back. After a role change the client doesn't
+  rejoin by itself: the person presses the voice button again, so their
+  new identity can't be matched to the old one by timing alone (ADR 0001
+  section 7).
 
 **Local LiveKit.** Run a dev server (key `devkey`, secret `secret`) with
 Docker:
