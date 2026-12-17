@@ -1,0 +1,1 @@
+- Live sessions are written to the database far less often: writes are coalesced (one in flight and one queued per session, at most 4 a second), so a burst of 300 chat messages is one write instead of 301 and a slow database no longer queues a copy of the game per change; database connections and statements now time out instead of hanging (#157)
