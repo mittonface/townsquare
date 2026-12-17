@@ -12,6 +12,8 @@ import {
   MAX_TEXT,
 } from "./core.ts";
 import { isTraveller } from "./scripts.ts";
+import { LISTENER_PATTERN } from "./voice.ts";
+import { locationOf } from "./state.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
 import type { GameState } from "./types.ts";
@@ -223,8 +225,42 @@ export function checkInvariants(state: GameState): string[] {
   check(Object.keys(pub.settings).length === 2, "unknown settings");
 
   checkConversations(state, check);
+  checkVoiceListeners(state, check);
 
   return problems;
+}
+
+/**
+ * Listener ids (engine/voice.ts): well formed and distinct; an owned one
+ * belongs to a spectator, at most one each, at the place they are now.
+ */
+function checkVoiceListeners(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const { members, voiceListeners } = state;
+  if (!Array.isArray(voiceListeners)) {
+    check(false, "voiceListeners is not a list");
+    return;
+  }
+  const ids = new Set<string>();
+  const owners = new Set<string>();
+  for (const e of voiceListeners) {
+    check(LISTENER_PATTERN.test(e.id), `listener id ${e.id} is malformed`);
+    check(!ids.has(e.id), `listener id ${e.id} is used twice`);
+    ids.add(e.id);
+    if (e.member === null) continue;
+    check(
+      has(members, e.member) && members[e.member].kind === "spectator",
+      `${e.member} has a listener id but isn't a spectator`,
+    );
+    check(!owners.has(e.member), `${e.member} has two listener ids`);
+    owners.add(e.member);
+    check(
+      locationOf(state, e.member) === e.at,
+      `${e.member}'s listener id is for another place`,
+    );
+  }
 }
 
 /**

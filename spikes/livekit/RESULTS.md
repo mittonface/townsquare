@@ -257,7 +257,9 @@ enforced** (ADR 0001 §6):
 4. **Re-test on Fargate** with the validation plan's items 1 and 5 (real
    networks, TURN/TLS on 443) before committing to the launch type.
 
-`server/voice/` implements this:
+`server/voice/` implemented this during the spike (now `spikes/livekit/controlPlane.js`;
+the server mints tokens in `server/voice/` and the engine computes allow lists in
+`engine/voice.ts`):
 
 - `mintToken`: the grants above.
 - `allowLists`: inverts "who hears whom" into per-publisher allow lists.

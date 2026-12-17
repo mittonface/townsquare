@@ -111,6 +111,12 @@ For further details on the JSON structure, see the official app's [JSON Schema](
 Run `npm install`, then `npm run dev`. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and an
 overview of the architecture.
 
+Live games run on the game server (`npm run dev:server`, see [server/README.md](server/README.md)).
+Voice chat in live games needs a [LiveKit](https://livekit.io/) server; for development, run
+`livekit-server --dev` (Docker or Homebrew) and start the game server with the `LIVEKIT_*`
+variables from [`server/.env.example`](server/.env.example). See
+[Voice](server/README.md#voice).
+
 ## [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## [Contributing](CONTRIBUTING.md)

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import fc from "fast-check";
 import { apply, checkInvariants, view } from "../../engine/index.ts";
 import type { Command, GameState, GameView } from "../../engine/index.ts";
+import { locationOf } from "../../engine/state.ts";
 import { as, seatedGame } from "./fixtures.ts";
 import {
   actorArb,
@@ -107,6 +108,8 @@ function checkView(state: GameState, viewer: string) {
   for (const id of spectators)
     expect(seen, `spectator ${id}`).not.toContain(id);
 
+  checkVoice(state, viewer, v);
+
   // conversations: invites and join requests only if they concern you,
   // spectator locations only your own
   const mine = (c: string) =>
@@ -135,6 +138,49 @@ function checkView(state: GameState, viewer: string) {
     );
     expect(Object.keys(v.ballots.votes).every((s) => s === mySeat)).toBe(true);
   }
+}
+
+/**
+ * Voice lists (engine/voice.ts): a non-storyteller's lists name only
+ * storytellers and players their view already lists, plus the opaque
+ * listener ids of spectators in the same place, and only in `hearers`.
+ * Listener ids appear nowhere else in the view.
+ */
+function checkVoice(state: GameState, viewer: string, v: GameView) {
+  const member = state.members[viewer];
+  if (!member) {
+    expect(v.voice).toBeNull();
+    return;
+  }
+  const voice = v.voice!;
+  const visible = new Set(
+    v.members.filter((m) => m.kind !== "spectator").map((m) => m.id),
+  );
+  const here = locationOf(state, viewer);
+  const own = state.voiceListeners.find((e) => e.member === viewer);
+  const listenersHere = new Set(
+    state.voiceListeners
+      .filter((e) => e.at === here && e.member !== viewer)
+      .map((e) => e.id),
+  );
+  if (member.kind === "spectator") {
+    expect(voice.identity).toBe(own?.id ?? null);
+    expect(voice.canPublish).toBe(false);
+    expect(voice.hearers).toEqual([]);
+  } else {
+    expect(voice.identity).toBe(viewer);
+    expect(voice.canPublish).toBe(true);
+  }
+  for (const id of voice.hearing) expect(visible.has(id), id).toBe(true);
+  for (const id of voice.hearers) {
+    expect(visible.has(id) || listenersHere.has(id), id).toBe(true);
+  }
+  // other listener ids only ever in the allow list
+  const others = state.voiceListeners
+    .map((e) => e.id)
+    .filter((id) => id !== voice.identity);
+  const rest = [...stringsIn({ ...v, voice: { ...voice, hearers: [] } })];
+  for (const id of others) expect(rest, id).not.toContain(id);
 }
 
 describe("views never leak", () => {

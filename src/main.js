@@ -8,6 +8,7 @@ import {
   resolveServerUrl,
   SwitchableGameClient,
 } from "./game";
+import { configureVoice } from "./game/voice";
 import { resumeFromShareLink, useAccountStore } from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
 import DialogPlugin from "./utils/dialog";
@@ -35,11 +36,15 @@ const faIcons = [
   "FileUpload",
   "HandPaper",
   "HandPointRight",
+  "Headphones",
   "Heartbeat",
   "Image",
   "Link",
+  "Microphone",
+  "MicrophoneSlash",
   "MinusCircle",
   "PeopleArrows",
+  "PhoneSlash",
   "PlusCircle",
   "Question",
   "Random",
@@ -96,6 +101,8 @@ const session = configureSession({
     stillSignedIn: () => account.stillSignedIn(),
   },
 });
+// voice chat in live games whose server has it (#38)
+configureVoice(game, session);
 // a share link (#<session>) joins that game, once signed in
 account.load().then(() => resumeFromShareLink(account, session));
 

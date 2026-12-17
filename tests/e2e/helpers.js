@@ -60,13 +60,20 @@ function uniqueSessionId() {
  * would be a regression: it is dismissed and recorded in
  * `page.nativeDialogs`, which `test.afterEach` in the specs checks is empty.
  * Uncaught page errors are recorded in `page.pageErrors`, and every text
- * frame the page receives on a WebSocket in `page.wsFrames`.
+ * frame the page receives on a WebSocket in `page.wsFrames`. `permissions`
+ * are granted to the context on top of the clipboard, and `initScript` runs
+ * before the page's own scripts (e.g. a fake microphone).
  */
-async function openPerson(browser, url = "/", { name = "Storyteller" } = {}) {
+async function openPerson(
+  browser,
+  url = "/",
+  { name = "Storyteller", permissions = [], initScript = null } = {},
+) {
   // hosting copies the player link to the clipboard
   const context = await browser.newContext({
-    permissions: ["clipboard-read", "clipboard-write"],
+    permissions: ["clipboard-read", "clipboard-write", ...permissions],
   });
+  if (initScript) await context.addInitScript(initScript);
   const account = name === null ? null : await createAccount(context, name);
   // keep tests hermetic: only talk to localhost (no analytics, web fonts, ...)
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
@@ -185,8 +192,8 @@ async function hostSession(page, sessionId) {
  * Player: open the share link in a new browser context, signed in as a new
  * account named `name`, and wait to be in.
  */
-async function joinByLink(browser, link, name) {
-  const page = await openPerson(browser, link, { name });
+async function joinByLink(browser, link, name, options = {}) {
+  const page = await openPerson(browser, link, { ...options, name });
   await expectConnected(page, { storyteller: false });
   return page;
 }

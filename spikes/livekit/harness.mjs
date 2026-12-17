@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-export const { createVoice, hearingFromConversations } = require("../../server/voice/index.js");
+export const { createVoice, hearingFromConversations } = require("./controlPlane.js");
 const { AccessToken, TrackSource } = require("livekit-server-sdk");
 
 export const here = path.dirname(fileURLToPath(import.meta.url));

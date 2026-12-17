@@ -294,6 +294,22 @@ const cases: Cases = {
       { type: "removeMember", member: "x".repeat(65) },
     ],
   },
+  assignListener: {
+    valid: [
+      { type: "assignListener", member: "spec", listener: "listener:abcd-123" },
+    ],
+    invalid: [
+      { type: "assignListener", member: "spec" },
+      { type: "assignListener", member: "spec", listener: "abcdefgh" },
+      { type: "assignListener", member: "spec", listener: "listener:short" },
+      {
+        type: "assignListener",
+        member: "spec",
+        listener: "listener:a b c d e",
+      },
+      { type: "assignListener", member: "", listener: "listener:abcdefgh" },
+    ],
+  },
   setMemberName: {
     valid: [{ type: "setMemberName", member: "p1", name: "Al" }],
     invalid: [

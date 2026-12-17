@@ -297,6 +297,40 @@ export interface GameState {
   conversations: Conversations;
   /** Spectators in a private conversation (absent: the town square). Storytellers only. */
   spectatorLocations: Record<MemberId, ConversationId>;
+  /**
+   * Spectators' opaque identities in the voice room (engine/voice.ts), and
+   * retired ones. Never sent to anyone: views hold only the voice lists
+   * derived from it.
+   */
+  voiceListeners: VoiceListener[];
+}
+
+/**
+ * A listener id in the voice room: whose it is (null once retired) and the
+ * place whose speakers allow it (null: the town square).
+ */
+export interface VoiceListener {
+  id: string;
+  member: MemberId | null;
+  at: ConversationId | null;
+}
+
+/**
+ * A viewer's voice instructions (engine/voice.ts). Identities are member
+ * ids, except spectators', which are opaque listener ids.
+ */
+export interface VoiceView {
+  /**
+   * The viewer's identity in the session's voice room; null for a
+   * spectator who hasn't one yet (the server assigns it with their token).
+   */
+  identity: string | null;
+  /** False for spectators: they listen only. */
+  canPublish: boolean;
+  /** Who may subscribe to the viewer's microphone (their allow list). */
+  hearers: string[];
+  /** Whose microphones the viewer should subscribe to. */
+  hearing: string[];
 }
 
 /** What one viewer is allowed to see. Built from whole partitions. */
@@ -312,6 +346,8 @@ export interface GameView {
   requests: Request[];
   conversations: Conversations;
   spectatorLocations: Record<MemberId, ConversationId>;
+  /** Null for a viewer who isn't a member. */
+  voice: VoiceView | null;
 }
 
 /**

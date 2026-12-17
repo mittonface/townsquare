@@ -1,4 +1,5 @@
 import { seatOf } from "./state.ts";
+import { voiceFor } from "./voice.ts";
 import type {
   Ballots,
   ConversationId,
@@ -43,6 +44,9 @@ export function view(state: GameState, viewer: MemberId | null): GameView {
     requests: requestsFor(state, viewer, isST),
     conversations: conversationsFor(state, viewer, isST),
     spectatorLocations: spectatorLocationsFor(state, viewer, isST),
+    // who may hear the viewer and whom they hear; spectators only as opaque
+    // listener ids
+    voice: voiceFor(state, viewer),
   };
 }
 

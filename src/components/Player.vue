@@ -17,6 +17,7 @@
           'vote-twice': ballot === 2,
           'vote-hidden': isVoteHidden,
           'vote-lock': voteLocked,
+          speaking: isSpeaking,
         },
         role.team,
         'alignment-' + token.alignment,
@@ -291,6 +292,7 @@ import {
   viewNightNumbers,
 } from "../game";
 import { useUiStore } from "../stores/ui";
+import { useVoice } from "../game/voice";
 
 export default {
   components: {
@@ -302,6 +304,7 @@ export default {
     return {
       view: game.view,
       ui: useUiStore(),
+      speaking: useVoice().speaking,
       send: (command) => sendOrToast(game, command),
     };
   },
@@ -340,6 +343,11 @@ export default {
     /** A player looking at a seat nobody sits in. */
     canClaim() {
       return this.view.me?.kind === "player" && !this.seatState.occupant;
+    },
+    /** The occupant is talking in voice chat, and we can hear them. */
+    isSpeaking() {
+      const id = this.seatState.occupant;
+      return !!id && this.speaking.has(id);
     },
     token() {
       return seatToken(this.view, this.seat);
@@ -936,6 +944,13 @@ li.move:not(.from) .player .overlay svg.move {
 
 .player.you .token {
   animation: townsfolk-glow 5s ease-in-out infinite;
+}
+
+/****** Speaking in voice chat ******/
+.player.speaking .token {
+  outline: 3px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
+  transition: outline-color 150ms;
 }
 
 /****** Marked icon ******/

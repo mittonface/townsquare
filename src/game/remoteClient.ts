@@ -29,6 +29,7 @@ import {
   PROTOCOL_VERSION,
   type JoinAs,
   type ServerMessage,
+  type VoiceTokenError,
 } from "../../engine/protocol.ts";
 import type { GameClient, SendResult } from "./client.ts";
 import { createAnalytics, type AnalyticsEffect } from "./analytics.ts";
@@ -72,7 +73,14 @@ export interface ConnectionState {
   error: string | null;
   /** Reconnect attempts since the last successful join. */
   attempts: number;
+  /** The server can mint voice tokens (from `welcome`). */
+  voice: boolean;
 }
+
+/** A voice token for this member (see `RemoteGameClient.voiceToken`). */
+export type VoiceTokenResult =
+  | { ok: true; url: string; token: string; identity: string }
+  | { ok: false; error: VoiceTokenError | "not_connected" };
 
 export interface Backoff {
   /** Delay before the first retry. */
@@ -184,6 +192,7 @@ export class RemoteGameClient implements GameClient {
     ping: null,
     error: null,
     attempts: 0,
+    voice: false,
   });
   readonly #options: RemoteGameClientOptions;
   readonly #backoff: Backoff;
@@ -191,6 +200,10 @@ export class RemoteGameClient implements GameClient {
   readonly #now: () => number;
   readonly #random: () => number;
   readonly #pending = new Map<number, Pending>();
+  readonly #voicePending = new Map<
+    number,
+    (result: VoiceTokenResult) => void
+  >();
   readonly #analytics: (effect: AnalyticsEffect) => void;
   #socket: SocketLike | null = null;
   /** Whether the current socket ever opened (else the upgrade failed). */
@@ -246,6 +259,46 @@ export class RemoteGameClient implements GameClient {
         this.#finish(id, { ok: false, error: "couldn't reach the server" });
       }
     });
+  }
+
+  /**
+   * Ask the server for a token to join this session's voice room as our
+   * member. Never throws; fails with "not_connected" when the socket isn't
+   * joined, and when the connection drops before the answer.
+   */
+  voiceToken(): Promise<VoiceTokenResult> {
+    const socket = this.#socket;
+    if (
+      this.#disposed ||
+      !socket ||
+      !this.#welcomed ||
+      socket.readyState !== OPEN
+    ) {
+      return Promise.resolve({ ok: false, error: "not_connected" });
+    }
+    const id = this.#nextCommandId++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.#voicePending.delete(id);
+        resolve({ ok: false, error: "unavailable" });
+      }, this.#options.commandTimeoutMs ?? 10_000);
+      this.#voicePending.set(id, (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+      try {
+        socket.send(JSON.stringify({ t: "voiceToken", id }));
+      } catch {
+        this.#finishVoice(id, { ok: false, error: "not_connected" });
+      }
+    });
+  }
+
+  #finishVoice(id: number, result: VoiceTokenResult) {
+    const resolve = this.#voicePending.get(id);
+    if (!resolve) return;
+    this.#voicePending.delete(id);
+    resolve(result);
   }
 
   dispose(): void {
@@ -382,7 +435,7 @@ export class RemoteGameClient implements GameClient {
           );
         }
         this.#me.value = message.me.id;
-        this.#update({ member: message.me });
+        this.#update({ member: message.me, voice: !!message.voice });
         break;
       case "view":
         this.#view.value = deepFreeze(message.view);
@@ -414,6 +467,21 @@ export class RemoteGameClient implements GameClient {
           (this.#options.playSound ?? playNotifySound)();
         }
         break;
+      case "voiceToken":
+        if (typeof message.id === "number") {
+          this.#finishVoice(
+            message.id,
+            message.ok
+              ? {
+                  ok: true,
+                  url: message.url,
+                  token: message.token,
+                  identity: message.identity,
+                }
+              : { ok: false, error: message.error },
+          );
+        }
+        break;
       case "pong":
         if (this.#pingSentAt !== null) {
           this.#update({ ping: this.#now() - this.#pingSentAt });
@@ -440,6 +508,9 @@ export class RemoteGameClient implements GameClient {
   #failPending(error: string) {
     for (const id of [...this.#pending.keys()]) {
       this.#finish(id, { ok: false, error });
+    }
+    for (const id of [...this.#voicePending.keys()]) {
+      this.#finishVoice(id, { ok: false, error: "not_connected" });
     }
   }
 

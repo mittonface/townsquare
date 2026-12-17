@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isAllowed, permissions } from "../../engine/index.ts";
+import { isAllowed, permissions, voiceFor } from "../../engine/index.ts";
 import type { Actor, Command } from "../../engine/index.ts";
 import { slices } from "../../engine/slices/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
@@ -76,5 +76,51 @@ describe("permission matrix", () => {
         expect(isAllowed(state, ACTORS[name], command)).toBe(expected);
       });
     }
+  }
+});
+
+/**
+ * Voice by role, in the same fixture: st and p2 talk privately (c6), p1's
+ * invite is pending and p3 asked to join, so p1, p3 and the spectator are
+ * in the town square. Who may hear each actor (`hearers`, their allow list)
+ * and whom they hear. The spectator hasn't joined voice, so has no listener
+ * id yet and is in nobody's list.
+ */
+describe("voice matrix", () => {
+  const expected: Record<ActorName, ReturnType<typeof voiceFor>> = {
+    system: null,
+    storyteller: {
+      identity: "st",
+      canPublish: true,
+      hearers: ["p2"],
+      hearing: ["p2"],
+    },
+    ownSeatPlayer: {
+      identity: "p1",
+      canPublish: true,
+      hearers: ["p3"],
+      hearing: ["p3"],
+    },
+    otherPlayer: {
+      identity: "p2",
+      canPublish: true,
+      hearers: ["st"],
+      hearing: ["st"],
+    },
+    spectator: {
+      // no listener id until they join voice
+      identity: null,
+      canPublish: false,
+      hearers: [],
+      hearing: ["p1", "p3"],
+    },
+    stranger: null,
+  };
+  for (const name of Object.keys(ACTORS) as ActorName[]) {
+    it(`${name}`, () => {
+      const actor = ACTORS[name];
+      const id = actor.kind === "member" ? actor.id : null;
+      expect(voiceFor(state, id)).toEqual(expected[name]);
+    });
   }
 });

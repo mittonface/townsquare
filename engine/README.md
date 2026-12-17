@@ -113,6 +113,24 @@ open day and night) or one private conversation.
   storyteller (promoted or claiming) stays where they were, now listed. Seats don't
   matter: conversations are between members, so leaving a seat changes nothing.
 
+### Voice
+
+Who hears whom in the session's voice room (`engine/voice.ts`, #38). Everyone in the same place
+hears every storyteller and player there; spectators listen only. Each view carries the
+viewer's `voice`: their room `identity`, `canPublish`, `hearers` (the allow list their client
+passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to subscribe to).
+
+- Storytellers and players are their member id. Spectators are an opaque **listener id**
+  (`listener:<random>`, in `voiceListeners`, never sent to anyone as such): the host assigns one
+  with `assignListener` when the spectator joins voice. A move, leaving the game or a role
+  change **retires** it (owner null; still allowed where it was), so the next one is new and an
+  id never follows anyone between places. Retired ids are dropped only in an update in which no
+  storyteller or player appears or disappears, so an id never changes together with a named
+  member (ADR 0001 section 7).
+- A player's lists name only people their view already lists, plus the listener ids of
+  spectators in the same place: a player can tell an unnamed listener is there, never who
+  (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.
+
 ### Voting rules
 
 - **Ghost votes:** a player can't vote for a dead seat that has used its ghost vote, unless the

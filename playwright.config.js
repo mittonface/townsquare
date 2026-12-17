@@ -33,7 +33,22 @@ module.exports = defineConfig({
     screenshot: "only-on-failure",
     viewport: { width: 1400, height: 1000 },
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // voice: no microphone prompt, and audio may play without a click
+        launchOptions: {
+          args: [
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+            "--autoplay-policy=no-user-gesture-required",
+          ],
+        },
+      },
+    },
+  ],
   webServer: [
     {
       command: "node server/index.js",
@@ -50,6 +65,15 @@ module.exports = defineConfig({
         // a short grace before the storyteller role opens to claims, so
         // tests/e2e/storytellers.spec.js needn't wait 5 minutes
         STORYTELLER_GRACE_MS: "3000",
+        // voice (tests/e2e/voice.spec.js) only with a LiveKit server
+        ...(process.env.E2E_LIVEKIT_URL
+          ? {
+              LIVEKIT_URL: process.env.E2E_LIVEKIT_URL,
+              LIVEKIT_API_KEY: process.env.E2E_LIVEKIT_API_KEY || "devkey",
+              LIVEKIT_API_SECRET:
+                process.env.E2E_LIVEKIT_API_SECRET || "secret",
+            }
+          : {}),
       },
       port: WS_PORT,
       reuseExistingServer: !process.env.CI,
