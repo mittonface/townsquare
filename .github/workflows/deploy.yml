@@ -7,10 +7,11 @@
 #              production environment. Its outputs feed the jobs below; the
 #              DNS records to add go to the job summary.
 #   server     build the ARM64 image, push it to ECR, register a task
-#              definition revision and roll the ECS service.
+#              definition revision, roll the ECS service and wait for that
+#              deployment.
 #   app-build  build the app (no AWS credentials at all).
-#   app        sync it to S3 and invalidate CloudFront, after the server, so
-#              the new app never talks to an old API.
+#   app        sync it to S3 and invalidate CloudFront, once infra is
+#              applied (not after the server rollout).
 #   smoke      the smoke suite against the live site, if SMOKE_ENABLED.
 #
 # server and app run only once the site exists (site_enabled = true in
@@ -228,42 +229,12 @@ jobs:
           provenance: false
           tags: ${{ steps.image.outputs.uri }}
 
-      - name: Register a task definition with the new image
-        id: taskdef
-        env:
-          IMAGE: ${{ steps.image.outputs.uri }}
-        run: |
-          # the newest revision carries Terraform's settings (infra/site/ecs.tf)
-          aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" \
-            --query taskDefinition --output json > current.json
-          jq --arg image "$IMAGE" --arg container "$ECS_CONTAINER" '
-            .containerDefinitions |= map(if .name == $container then .image = $image else . end)
-            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
-                  .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
-          ' current.json > next.json
-          arn=$(aws ecs register-task-definition --cli-input-json file://next.json \
-            --query taskDefinition.taskDefinitionArn --output text)
-          echo "arn=$arn" >> "$GITHUB_OUTPUT"
-          echo "Registered $arn"
-
+      # Register a revision with the new image, point the service at it and
+      # wait for that deployment (.github/scripts/ecs-roll.sh).
       - name: Roll the service
         env:
-          TASK_DEFINITION: ${{ steps.taskdef.outputs.arn }}
-        run: |
-          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
-            --task-definition "$TASK_DEFINITION" >/dev/null
-          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
-          # stable also after the circuit breaker rolled back: check what runs
-          read -r running state < <(aws ecs describe-services \
-            --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-            --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" \
-            --output text)
-          echo "Running $running ($state)"
-          if [ "$running" != "$TASK_DEFINITION" ] || [ "$state" != "COMPLETED" ]; then
-            echo "::error::The deployment did not complete (rolled back?). See the ECS service events and the server logs."
-            exit 1
-          fi
-          printf "### Server\n\nRunning \`%s\` (image \`%s\`).\n" "$running" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          IMAGE: ${{ steps.image.outputs.uri }}
+        run: .github/scripts/ecs-roll.sh "$IMAGE"
 
   app-build:
     name: Build the app
@@ -305,8 +276,10 @@ jobs:
 
   app:
     name: App to S3 and CloudFront
-    # after the server, so the new app never talks to an old API
-    needs: [infra, server, app-build]
+    # Not after the server rollout (#104): a slow or failed rollout no
+    # longer holds back the app. The two land within minutes of each other
+    # either way.
+    needs: [infra, app-build]
     if: needs.infra.outputs.site_enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -353,7 +326,7 @@ jobs:
   smoke:
     name: Smoke test
     # opt in once the site answers on its domain (DNS in place)
-    needs: [infra, app]
+    needs: [infra, server, app]
     if: vars.SMOKE_ENABLED == 'true' && needs.infra.outputs.site_enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
