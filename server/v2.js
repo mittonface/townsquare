@@ -72,8 +72,8 @@ function memberName(displayName) {
  * @param {{outgoing: () => void, applied: () => void, rejected: () => void,
  *   historyWritten?: () => void, historyFailed?: () => void,
  *   failed?: (where: string) => void}} options.count `failed`: a bug was
- *   caught (#154) in a "message", "disconnect", "timer", "account" change
- *   or "voice" webhook
+ *   caught (#154) in a "message", "disconnect", "timer", "account" change,
+ *   "voice" webhook or "shutdown" write
  * @param {() => number} [options.now]
  * @param {number} [options.storytellerGrace] ms with no storyteller
  *   connected before the role opens to claims (ADR 0001 section 3)
@@ -111,8 +111,8 @@ function createHub({
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
   let sweeping = false;
-  /** A session sweep is running (sweepSessions): likewise. */
-  let sweepingSessions = false;
+  /** The session sweep running now (sweepSessions), if any. */
+  let sessionSweep = null;
   /**
    * session id -> { id, state, version, sockets, voteTimer, graceTimer,
    * emptySince, saving }. `version` is the store version of the last write.
@@ -227,6 +227,8 @@ function createHub({
   // ------------------------------------------------------------- sessions
 
   function newSession(id, state, version = 0) {
+    // two would split the game (and collide on `version`): callers check
+    if (live.has(id)) throw new Error("session already live");
     const session = {
       id,
       state,
@@ -290,7 +292,29 @@ function createHub({
     return loading.get(id);
   }
 
+  /**
+   * May `session` still change and be written? Not once it has closed (a
+   * write would bring its stored row back) or the hub has (its last state
+   * is written by close(), before the server closes its sockets) (#155).
+   */
+  function writable(session) {
+    return !closed && live.get(session.id) === session;
+  }
+
+  /**
+   * Is this server the one `session`'s clients are connected to? Then its
+   * state is the one they see, and the one to keep.
+   */
+  function holding(session) {
+    return writable(session) && session.sockets.size > 0;
+  }
+
+  /** Write the session through to the store, unless it may no longer change. */
   function persist(session) {
+    if (writable(session)) write(session);
+  }
+
+  function write(session) {
     session.version += 1;
     const record = {
       state: session.state,
@@ -301,8 +325,13 @@ function createHub({
       .then(() => store.set(session.id, record))
       .catch((error) => {
         if (error.code === "version_conflict") {
-          // someone else (another server process) wrote a newer state; theirs
-          // is kept
+          // another server task wrote a newer state: during a deploy, the
+          // old task still finishing. While the clients are connected here,
+          // ours is what they see: write it over theirs (#155). The latest
+          // write here does it; earlier queued ones are superseded anyway.
+          if (holding(session) && record.version === session.version) {
+            return adopt(session);
+          }
           logger.warn("stale session write rejected", {
             session: session.id,
             version: record.version,
@@ -313,7 +342,24 @@ function createHub({
             error,
           });
         }
+        return undefined;
       });
+  }
+
+  /**
+   * Take the stored version of `session` as ours and write our state over
+   * it (see write). Not if it was ended meanwhile: that would bring it back.
+   */
+  async function adopt(session) {
+    const stored = await store.get(session.id);
+    if (!stored || !holding(session)) return;
+    logger.warn("session written elsewhere: keeping ours", {
+      session: session.id,
+      ours: session.version,
+      theirs: stored.version,
+    });
+    session.version = Math.max(session.version, stored.version);
+    write(session);
   }
 
   // ------------------------------------------------------ closing (#145)
@@ -412,6 +458,9 @@ function createHub({
    * performed, so callers can send views first.
    */
   function change(session, actor, command) {
+    // closed meanwhile (an await between finding it and changing it), or
+    // shutting down: the change would be lost, or bring the session back
+    if (!writable(session)) return { ok: false, error: "session closed" };
     let result;
     try {
       result = apply(session.state, actor, command);
@@ -981,6 +1030,13 @@ function createHub({
     }
     ws.joining = false;
     if (ws.readyState !== WebSocket.OPEN || closed) return;
+    // created meanwhile by another join that was waiting too (a double
+    // click, a second tab, a reconnect during creation): join that one
+    // (#155)
+    if (!session && live.has(ws.session)) {
+      session = live.get(ws.session);
+      endedAt = undefined;
+    }
 
     let created = false;
     if (!session && endedAt !== undefined) {
@@ -1140,6 +1196,9 @@ function createHub({
 
   /** A socket closed (disconnect() has unindexed it already). */
   function disconnected(ws) {
+    // shutting down: close() has written everyone disconnected already, once
+    // per session, rather than twice per member here (#155)
+    if (closed) return;
     const session = live.get(ws.session);
     if (!ws.memberId || !session || !session.sockets.delete(ws)) {
       // a socket that never joined was someone connected too
@@ -1180,6 +1239,51 @@ function createHub({
     }
     logger.info("left", { session: session.id });
     markEmpty(session);
+  }
+
+  /** One sweepSessions(): see there. */
+  async function sweepStoredSessions() {
+    for (const session of [...live.values()]) {
+      if (due(session.id, session.emptySince)) closeSession(session);
+    }
+    let stored = [];
+    try {
+      stored = await store.list();
+    } catch (error) {
+      logger.error("listing sessions failed", { error });
+    }
+    for (const { id, version, emptySince } of stored) {
+      if (closed || live.has(id) || loading.has(id) || ending.has(id)) {
+        continue;
+      }
+      const since = emptySince ?? startedAt;
+      if (due(id, since)) end(id, version, since);
+    }
+    await Promise.all(ending.values());
+  }
+
+  /**
+   * The last write of a session on shutdown (close): everyone connected is
+   * marked disconnected and it is empty from now, in one write. Nothing to
+   * write if nobody was connected.
+   */
+  function writeLast(session) {
+    const connected = Object.values(session.state.members).filter(
+      (m) => m.connected,
+    );
+    if (!connected.length && session.emptySince !== null) return;
+    let { state } = session;
+    for (const member of connected) {
+      const result = apply(state, SYSTEM, {
+        type: "setConnected",
+        member: member.id,
+        connected: false,
+      });
+      if (result.ok) state = result.state;
+    }
+    session.state = state;
+    session.emptySince = now();
+    write(session);
   }
 
   return {
@@ -1439,35 +1543,25 @@ function createHub({
      * `startupGrace` after start; one sweep at a time. Resolves once the
      * store has ended them.
      */
-    async sweepSessions() {
-      if (closed || sweepingSessions) return;
-      if (now() - startedAt < startupGrace) return;
-      sweepingSessions = true;
-      try {
-        for (const session of [...live.values()]) {
-          if (due(session.id, session.emptySince)) closeSession(session);
-        }
-        let stored = [];
-        try {
-          stored = await store.list();
-        } catch (error) {
-          logger.error("listing sessions failed", { error });
-        }
-        for (const { id, version, emptySince } of stored) {
-          if (closed || live.has(id) || loading.has(id) || ending.has(id)) {
-            continue;
-          }
-          const since = emptySince ?? startedAt;
-          if (due(id, since)) end(id, version, since);
-        }
-        await Promise.all(ending.values());
-      } finally {
-        sweepingSessions = false;
-      }
+    sweepSessions() {
+      if (closed || sessionSweep) return Promise.resolve();
+      if (now() - startedAt < startupGrace) return Promise.resolve();
+      sessionSweep = sweepStoredSessions().finally(() => {
+        sessionSweep = null;
+      });
+      return sessionSweep;
     },
 
-    /** Stop all timers. Sessions stay in the store. */
+    /**
+     * Stop all timers and accept no more changes, then write each session
+     * that anyone is connected to once more, with everyone disconnected and
+     * empty from now (#155). The server awaits flush() before it closes the
+     * sockets, so clients reconnecting to a new task load this last state,
+     * and nothing from here overwrites what they do there. Sessions stay in
+     * the store.
+     */
     close() {
+      if (closed) return;
       closed = true;
       for (const session of live.values()) {
         clearTimeout(session.voteTimer);
@@ -1475,14 +1569,37 @@ function createHub({
         for (const member of [...session.voiceExits.keys()]) {
           cancelVoiceExit(session, member);
         }
+        guarded(
+          "shutdown",
+          "writing a session on shutdown failed",
+          {
+            session: session.id,
+          },
+          () => writeLast(session),
+        );
       }
     },
 
-    /** Resolves once every pending store write has finished (for shutdown and tests). */
-    flush() {
-      return Promise.all(
-        [...live.values()].flatMap((s) => [s.saving, s.recording]),
-      );
+    /**
+     * Resolves once every pending store write has finished, sessions being
+     * closed and a sweep included, and nothing new started meanwhile (for
+     * shutdown and tests).
+     */
+    async flush() {
+      let pending = [];
+      for (;;) {
+        const current = [
+          ...[...live.values()].flatMap((s) => [s.saving, s.recording]),
+          ...ending.values(),
+          ...(sessionSweep ? [sessionSweep] : []),
+        ];
+        const same =
+          current.length === pending.length &&
+          current.every((p, i) => p === pending[i]);
+        if (same) return;
+        pending = current;
+        await Promise.all(pending);
+      }
     },
   };
 }

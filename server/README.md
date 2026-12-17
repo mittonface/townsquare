@@ -69,8 +69,11 @@ reboot, use [pm2](https://pm2.keymetrics.io/) with the provided
 `ecosystem.config.js`.
 
 The server shuts down gracefully on `SIGTERM`/`SIGINT`: it stops accepting
-connections and closes every socket with code 1001, so clients reconnect
-once a new instance is up.
+connections and changes, writes each session anyone is connected to once
+more (everyone disconnected), waits for that write, and only then closes
+every socket with code 1001, so clients reconnect to the new instance and
+find the last state there. It closes the database once the remaining
+writes, sessions being closed, sweeps and account checks have finished.
 
 ### Configuration
 
@@ -412,8 +415,12 @@ where `emptySince` is set only while nobody is connected and `version` grows
 by one with every write. A store rejects a write whose version isn't newer
 than the stored one (`VersionConflictError`), so a late write never
 overwrites a newer state; the server logs it as `stale session write
-rejected`. A session loaded from the store marks every member disconnected
-and restarts a running vote clock.
+rejected`. The exception is a server that the session's clients are
+connected to: its state is the one they see, so it takes the stored version
+and writes its own over it (`session written elsewhere: keeping ours`). A
+session loaded from the store marks every member disconnected and restarts
+a running vote clock. Once a session has closed, nothing changes or writes
+it again (a late write would bring its stored row back).
 
 There are two stores, chosen at start (the log line `session store` says
 which):
@@ -781,7 +788,7 @@ over a channel you trust, and ask them to change it.
   `commands_rejected`, `connection_terminated_spam`,
   `connection_terminated_timeout` and `internal_errors` (bugs caught
   instead of crashing the server, labelled `where`: `message`,
-  `disconnect`, `timer`, `account` or `voice`; each closes only the socket
+  `disconnect`, `timer`, `account`, `voice` or `shutdown`; each closes only the socket
   concerned with 1011, or drops the timer). The relay's `channels_concurrent`,
   `channel_sockets`, `connection_terminated_host` and
   `connection_terminated_player_validate` are gone.
