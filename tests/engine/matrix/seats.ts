@@ -5,7 +5,11 @@ export const rows: MatrixRows<SeatCommand> = {
   addSeat: [{ type: "addSeat", label: "Eve" }, ["storyteller"]],
   addSeats: [{ type: "addSeats", count: 2 }, ["storyteller"]],
   setSeatCount: [{ type: "setSeatCount", count: 6 }, ["storyteller"]],
-  removeSeat: [{ type: "removeSeat", seat: "s1" }, ["storyteller"]],
+  removeSeat: [
+    { type: "removeSeat", seat: "s1", unseat: true },
+    ["storyteller"],
+  ],
+  removeEmptySeat: [{ type: "removeEmptySeat" }, ["storyteller"]],
   setSeatLabel: [
     { type: "setSeatLabel", seat: "s4", label: "N" },
     ["storyteller"],

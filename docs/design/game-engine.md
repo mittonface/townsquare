@@ -158,7 +158,7 @@ acting on their own seat.
 | Area | Commands | Who |
 | --- | --- | --- |
 | Script | `loadScript`, `setEdition` | ST |
-| Seats | `addSeat` (empty, unnamed), `addSeats`, `setSeatCount` (adds at the end, or removes empty seats from the end), `removeSeat`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats` | ST |
+| Seats | `addSeat` (empty, unnamed), `addSeats`, `setSeatCount` (adds at the end, or removes empty seats from the end), `removeEmptySeat` (the last empty seat), `removeSeat` (an occupied one only with `unseat: true`), `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats` | ST |
 | Seat details | `setSeatLabel` | ST |
 | Seat details | `setPronouns` | ST; self |
 | Names | `setMemberName` | system (the host applies an account's new display name, even mid-game); nobody in the game can rename anyone |

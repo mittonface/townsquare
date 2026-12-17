@@ -30,7 +30,10 @@ export type SeatCommand =
   | { type: "addSeats"; count: number }
   // grow or shrink to `count` seats, removing only empty seats from the end
   | { type: "setSeatCount"; count: number }
-  | { type: "removeSeat"; seat: SeatId }
+  // an occupied seat only with `unseat: true`: its player stays, unseated
+  | { type: "removeSeat"; seat: SeatId; unseat?: boolean }
+  // the last seat with nobody in it and nothing in the grimoire
+  | { type: "removeEmptySeat" }
   | { type: "setSeatLabel"; seat: SeatId; label: string }
   | { type: "claimSeat"; seat: SeatId | null }
   | { type: "setDead"; seat: SeatId; isDead: boolean }
@@ -89,6 +92,21 @@ function isEmptySeat(state: GameState, id: SeatId): boolean {
   );
 }
 
+/** Forget a seat in each player's notebook (their guesses about it). */
+function forgetInNotebooks(draft: Draft, seat: SeatId) {
+  for (const notebook of Object.values(draft.notebooks)) {
+    delete notebook.roles[seat];
+    delete notebook.reminders[seat];
+    if (notebook.alignments) delete notebook.alignments[seat];
+  }
+}
+
+/**
+ * Remove a seat and everything that refers to it. Callers refuse during a
+ * nomination, so there are no ballots, nominator or nominee to fix up, and
+ * the vote history keeps the names it recorded. Conversations hold members,
+ * not seats, so they are unaffected.
+ */
 function deleteSeat(draft: Draft, seat: SeatId) {
   draft.public.seats = draft.public.seats.filter((id) => id !== seat);
   delete draft.public.seatsById[seat];
@@ -96,6 +114,7 @@ function deleteSeat(draft: Draft, seat: SeatId) {
   delete draft.grimoire.reminders[seat];
   delete draft.grimoire.nightProgress[seat];
   if (draft.public.markedSeat === seat) draft.public.markedSeat = null;
+  forgetInNotebooks(draft, seat);
 }
 
 export const seatSlice: Slice<SeatCommand> = {
@@ -144,12 +163,30 @@ export const seatSlice: Slice<SeatCommand> = {
   },
 
   removeSeat: {
-    validate: command("removeSeat", { seat: validId }),
+    validate: command("removeSeat", {
+      seat: validId,
+      unseat: optional(boolean),
+    }),
     allowed: storyteller,
-    apply({ draft, command: { seat } }) {
+    apply({ draft, command: { seat, unseat } }) {
       requireSeat(draft, seat);
       if (draft.public.nomination) reject("can't remove seats during a vote");
+      if (draft.public.seatsById[seat].occupant && unseat !== true) {
+        reject("the seat is occupied: unseat its player to remove it");
+      }
       deleteSeat(draft, seat);
+    },
+  },
+
+  // the quick "- seat": no confirmation needed, as nothing is lost
+  removeEmptySeat: {
+    validate: command("removeEmptySeat", {}),
+    allowed: storyteller,
+    apply({ draft }) {
+      if (draft.public.nomination) reject("can't remove seats during a vote");
+      const empty = draft.public.seats.filter((id) => isEmptySeat(draft, id));
+      if (!empty.length) reject("there is no empty seat to remove");
+      deleteSeat(draft, empty[empty.length - 1]);
     },
   },
 
@@ -264,6 +301,12 @@ export const seatSlice: Slice<SeatCommand> = {
       draft.grimoire.bluffs = [null, null, null];
       draft.grimoire.voteHistory = [];
       draft.told = {};
+      // players' guesses about seats that no longer exist
+      for (const notebook of Object.values(draft.notebooks)) {
+        notebook.roles = {};
+        notebook.reminders = {};
+        if (notebook.alignments) notebook.alignments = {};
+      }
     },
   },
 

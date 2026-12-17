@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   apply,
+  checkInvariants,
   createGame,
   MAX_SEATS,
   seatDisplayName,
@@ -14,6 +15,132 @@ describe("seats", () => {
     expect(s.public.seatsById.s5.label).toBe("Eve");
     s = must(s, as("st"), { type: "addSeat" });
     expect(s.public.seatsById.s6.label).toBe("");
+  });
+
+  describe("removeSeat", () => {
+    const st = as("st");
+
+    it("removes an empty seat, but an occupied one only with unseat", () => {
+      let s = must(seatedGame(), st, { type: "removeSeat", seat: "s4" });
+      expect(s.public.seats).toEqual(["s1", "s2", "s3"]);
+      const refused = apply(s, st, { type: "removeSeat", seat: "s1" });
+      expect(refused).toMatchObject({ ok: false, error: /occupied/ });
+      expect(
+        apply(s, st, { type: "removeSeat", seat: "s1", unseat: false }).ok,
+      ).toBe(false);
+      s = must(s, st, { type: "removeSeat", seat: "s1", unseat: true });
+      expect(s.public.seats).toEqual(["s2", "s3"]);
+      // the player stays in the game, unseated, and can claim another seat
+      expect(s.members.p1.kind).toBe("player");
+      s = must(s, st, { type: "addSeat" });
+      s = must(s, as("p1"), { type: "claimSeat", seat: "s5" });
+      expect(s.public.seatsById.s5.occupant).toBe("p1");
+    });
+
+    it("forgets the seat everywhere: grimoire, marked seat, notebooks", () => {
+      let s = seatedGame();
+      s = must(s, st, { type: "assignRole", seat: "s2", roleId: "imp" });
+      s = must(s, st, {
+        type: "addReminder",
+        seat: "s2",
+        reminder: { roleId: "imp", text: "Dead" },
+      });
+      s = must(s, st, {
+        type: "setNightResponded",
+        seat: "s2",
+        roleId: "imp",
+        responded: true,
+      });
+      s = must(s, st, { type: "markSeat", seat: "s2" });
+      s = must(s, as("p1"), {
+        type: "saveNotebook",
+        notebook: {
+          roles: { s2: "imp", s3: "monk" },
+          reminders: { s2: [{ roleId: "custom", text: "?" }] },
+          alignments: { s2: 2 },
+          notes: "hm",
+        },
+      });
+      s = must(s, st, { type: "removeSeat", seat: "s2", unseat: true });
+      expect(s.grimoire.roles.s2).toBeUndefined();
+      expect(s.grimoire.reminders.s2).toBeUndefined();
+      expect(s.grimoire.nightProgress.s2).toBeUndefined();
+      expect(s.public.markedSeat).toBeNull();
+      expect(s.notebooks.p1).toEqual({
+        roles: { s3: "monk" },
+        reminders: {},
+        alignments: {},
+        notes: "hm",
+      });
+      expect(checkInvariants(s)).toEqual([]);
+    });
+
+    it("refuses during a vote", () => {
+      const s = must(seatedGame(), st, {
+        type: "nominate",
+        nominator: "s1",
+        nominee: "s2",
+      });
+      expect(apply(s, st, { type: "removeSeat", seat: "s4" }).ok).toBe(false);
+    });
+  });
+
+  describe("removeEmptySeat", () => {
+    const st = as("st");
+
+    it("removes the last empty seat, wherever it is", () => {
+      let s = must(seatedGame(), st, { type: "addSeats", count: 2 }); // s5, s6
+      s = must(s, as("p1"), { type: "claimSeat", seat: "s6" }); // s1 empties
+      s = must(s, st, { type: "removeEmptySeat" });
+      expect(s.public.seats).toEqual(["s1", "s2", "s3", "s4", "s6"]);
+      s = must(s, st, { type: "removeEmptySeat" });
+      expect(s.public.seats).toEqual(["s1", "s2", "s3", "s6"]);
+      s = must(s, st, { type: "removeEmptySeat" });
+      expect(s.public.seats).toEqual(["s2", "s3", "s6"]);
+      expect(apply(s, st, { type: "removeEmptySeat" })).toMatchObject({
+        ok: false,
+        error: /no empty seat/,
+      });
+    });
+
+    it("skips seats with grimoire data or a Traveller", () => {
+      let s = must(seatedGame(), st, { type: "addSeat" }); // s5
+      s = must(s, st, { type: "assignRole", seat: "s5", roleId: "imp" });
+      s = must(s, st, {
+        type: "addReminder",
+        seat: "s4",
+        reminder: { roleId: "custom", text: "x" },
+      });
+      expect(apply(s, st, { type: "removeEmptySeat" }).ok).toBe(false);
+    });
+
+    it("refuses during a vote", () => {
+      const s = must(seatedGame(), st, {
+        type: "nominate",
+        nominator: "s1",
+        nominee: "s2",
+      });
+      expect(apply(s, st, { type: "removeEmptySeat" }).ok).toBe(false);
+    });
+  });
+
+  it("clearSeats also clears players' guesses about seats", () => {
+    let s = must(seatedGame(), as("p1"), {
+      type: "saveNotebook",
+      notebook: {
+        roles: { s2: "imp" },
+        reminders: {},
+        alignments: { s2: 2 },
+        notes: "kept",
+      },
+    });
+    s = must(s, as("st"), { type: "clearSeats" });
+    expect(s.notebooks.p1).toEqual({
+      roles: {},
+      reminders: {},
+      alignments: {},
+      notes: "kept",
+    });
   });
 
   it("unseat frees a claimed seat; the member stays", () => {
@@ -68,7 +195,7 @@ describe("seats", () => {
   it("assigns stable seat ids that survive removing other seats", () => {
     let s = seatedGame();
     expect(s.public.seats).toEqual(["s1", "s2", "s3", "s4"]);
-    s = must(s, as("st"), { type: "removeSeat", seat: "s2" });
+    s = must(s, as("st"), { type: "removeSeat", seat: "s2", unseat: true });
     expect(s.public.seats).toEqual(["s1", "s3", "s4"]);
     expect(s.public.seatsById.s3.occupant).toBe("p3");
   });
