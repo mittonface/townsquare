@@ -111,7 +111,7 @@ jobs:
       - name: AWS credentials (read-only plan role)
         id: aws
         continue-on-error: true # reported in the comment
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
