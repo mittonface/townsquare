@@ -411,9 +411,8 @@ import {
   viewNightNumbers,
 } from "../game";
 import { useUiStore } from "../stores/ui";
-import { useLayoutStore } from "../stores/layout";
 import { useVoice } from "../game/voice";
-import { cardSize, seatPlacement } from "../utils/seatLayout";
+import { cardFit, cardSize, seatPlacement } from "../utils/seatLayout";
 
 export default {
   components: {
@@ -427,7 +426,6 @@ export default {
     return {
       view: game.view,
       ui: useUiStore(),
-      layout: useLayoutStore(),
       speaking: useVoice().speaking,
       voiceState: useVoice().state,
       voiceAvailable: useVoice().available,
@@ -480,7 +478,7 @@ export default {
       const id = this.seatState.occupant;
       return !!id && this.view.public.cameras.blocked.includes(id);
     },
-    /** Where this seat sits on the ellipse, and its token on its card. */
+    /** Where this seat sits on the circle, and its token on its card. */
     placement() {
       const seats = this.view.public.seats;
       return seatPlacement(seats.indexOf(this.seat), seats.length);
@@ -582,17 +580,17 @@ export default {
         : "Seat reserved for " + name;
     },
     /**
-     * The seat's place (#148): its card's centre on the ellipse, as CSS
+     * The seat's place (#148): its card's centre on the circle, as CSS
      * variables the stylesheet turns into a position, and the card's size.
      */
     placementStyle() {
-      // the layout store's viewport follows resizes and rotation (#168)
-      const { w, h } = this.layout.viewport;
-      const unit = w > h ? "vh" : "vw";
+      // relative to the town square's circle (a percent of the circle's
+      // --side, which follows resizes and rotation), so the cards never outgrow it
       const size = cardSize(this.view.public.seats.length) + this.ui.zoom;
       const p = this.placement;
       return {
-        "--card": `${Math.max(size, 4)}${unit}`,
+        "--card-want": `calc(${Math.max(size, 4)} * var(--side) / 100)`,
+        "--fit": cardFit(this.view.public.seats.length),
         "--x": p.x,
         "--y": p.y,
         "--token-x": p.tokenX,
@@ -1499,6 +1497,19 @@ li.move:not(.from) .player .overlay svg.move {
 /**** Night reminders ****/
 .player .night-order {
   z-index: 3;
+}
+
+// while choosing a seat (to swap, move or nominate), the order number never
+// blocks the choice icon it can overlap on a small circle
+li.nominate .player .night-order,
+li.nominate .player .night-order em,
+li.swap .player .night-order,
+li.swap .player .night-order em,
+li.move .player .night-order,
+li.move .player .night-order em,
+li.from .player .night-order,
+li.from .player .night-order em {
+  pointer-events: none;
 }
 
 .player.dead .night-order em {

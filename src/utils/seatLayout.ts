@@ -1,7 +1,7 @@
 /**
  * Where a seat's card sits on the town square (#148): seats go clockwise
- * from the top on an ellipse that fills the space between the edge tabs,
- * upright. The character token overlaps the card on the side facing the
+ * from the top on a circle (never an oval) as big as fits the space
+ * between the edge tabs, upright. The character token overlaps the card on the side facing the
  * centre (the inner corner for diagonal seats), reminders go further in,
  * and the name label sits above the card in the top half, below it
  * elsewhere.
@@ -11,7 +11,7 @@
 export type Inward = "top" | "bottom" | "left" | "right";
 
 export interface SeatPlacement {
-  /** Position on the ellipse, -1..1 from its centre (x right, y down). */
+  /** Position on the unit circle, -1..1 from its centre (x right, y down). */
   x: number;
   y: number;
   /**
@@ -57,13 +57,25 @@ export function seatPlacement(index: number, count: number): SeatPlacement {
 }
 
 /**
- * The card's size for `count` seats, in the viewport's shorter unit (vh
- * on a wide screen, vw when upright), before the zoom setting. Fewer seats
- * get bigger cards; 15 to 20 still fit around the ellipse.
+ * The card's size for `count` seats, in percent of the town square's shorter side
+ * (the circle's diameter), before the zoom setting. Fewer seats
+ * get bigger cards; 15 to 20 still fit around the circle.
  */
 export function cardSize(count: number): number {
   if (count < 7) return 17;
   if (count <= 10) return 15;
   if (count <= 15) return 11;
   return 9;
+}
+
+/**
+ * How big a card may be for `count` seats, as a multiple of the circle's
+ * radius to the card centres (a - the card's side over that radius): the
+ * largest at which neighbouring square cards, even side by side on a
+ * diagonal, still keep a small gap. The stylesheet turns it into a size
+ * that fits the circle, so 20 seats on a phone never overlap.
+ */
+export function cardFit(count: number): number {
+  if (count < 4) return 99;
+  return round(Math.SQRT2 * Math.sin(Math.PI / count) * 0.92);
 }
