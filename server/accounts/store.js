@@ -139,15 +139,6 @@ function createAccountStore(pool, now = Date.now) {
       return row ? { account: toAccount(row), previous: row.previous } : null;
     },
 
-    /** Whether any account uses this stored avatar value. */
-    async avatarInUse(avatar) {
-      const { rows } = await pool.query(
-        "SELECT 1 FROM accounts WHERE avatar = $1 LIMIT 1",
-        [avatar],
-      );
-      return rows.length > 0;
-    },
-
     /**
      * Store a new password hash. With `keepToken` (the new token a password
      * change gives the device), every auth session of the account except

@@ -13,7 +13,7 @@ import type {
   Effect,
   GameState,
 } from "./types.ts";
-import type { Result, Validator } from "./validate.ts";
+import { isObject, type Result, type Validator } from "./validate.ts";
 
 export { MAX_SEATS } from "./core.ts";
 
@@ -27,10 +27,7 @@ const clip = (s: string) => (s.length > 32 ? `${s.slice(0, 32)}...` : s);
  * a fresh copy with only the checked fields.
  */
 export function validateCommand(input: unknown): Result<Command> {
-  const type =
-    input && typeof input === "object" && !Array.isArray(input)
-      ? (input as { type?: unknown }).type
-      : undefined;
+  const type = isObject(input) ? input.type : undefined;
   if (!isCommandType(type)) {
     const name = typeof type === "string" ? clip(type) : typeof type;
     const error = `unknown command ${name}`;
@@ -54,7 +51,7 @@ export function validateCommand(input: unknown): Result<Command> {
 export function apply(
   state: GameState,
   actor: Actor,
-  input: Command,
+  input: unknown,
 ): ApplyResult {
   const validated = validateCommand(input);
   if (!validated.ok) return { ok: false, error: validated.error };
@@ -76,8 +73,10 @@ export function apply(
   draft.version += 1;
   // listener ids of spectators who moved or left are retired (engine/voice.ts)
   syncListeners(draft);
-  // chat never names someone who left the game, or a spectator to players
-  settleChat(draft);
+  // chat never names someone who left the game, or a spectator to players:
+  // only a change of who is a member, or of their kind, can change that, so
+  // every message isn't walked on every command (#158)
+  if (membershipChanged(state, draft)) settleChat(draft);
   // a camera switch names only current players
   settleCameras(draft);
   // whatever the command, the voice layer hears when anyone moves
@@ -86,4 +85,15 @@ export function apply(
     effects.push({ type: "conversationsChanged", locations: where });
   }
   return { ok: true, state: draft, effects };
+}
+
+/** Did a member join, leave or change kind between `before` and `after`? */
+function membershipChanged(before: GameState, after: GameState): boolean {
+  const ids = Object.keys(after.members);
+  if (ids.length !== Object.keys(before.members).length) return true;
+  return ids.some(
+    (id) =>
+      !Object.hasOwn(before.members, id) ||
+      before.members[id].kind !== after.members[id].kind,
+  );
 }

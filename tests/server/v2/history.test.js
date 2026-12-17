@@ -13,12 +13,37 @@ const { createHistoryWriter } = require("../../../server/history/writer.js");
 const cookie = (token) => `__Host-ts_session=${token}`;
 const ENDED_AT = 1_700_000_000_000;
 
+/**
+ * The hub's timers, run by the test: the vote clock ticks when told to
+ * rather than every 500 ms of real time (#160).
+ */
+function manualTimers() {
+  const pending = new Set();
+  return {
+    setTimeout(fn) {
+      const timer = { fn, unref() {} };
+      pending.add(timer);
+      return timer;
+    },
+    clearTimeout(timer) {
+      pending.delete(timer);
+    },
+    /** Run every timer due now (all of them). */
+    runAll() {
+      const due = [...pending];
+      pending.clear();
+      for (const timer of due) timer.fn();
+    },
+  };
+}
+
 describeDb("game history", () => {
   let db;
   let server;
+  const timers = manualTimers();
   beforeAll(async () => {
     db = await createTestDatabase();
-    server = await startAccountsServer(db);
+    server = await startAccountsServer(db, { server: { timers } });
   });
   afterAll(async () => {
     await server?.stop();
@@ -110,6 +135,7 @@ describeDb("game history", () => {
     await must(st, { type: "vote", seat: seats[2], value: 1 });
     await must(st, { type: "startVote", countdown: false });
     for (;;) {
+      timers.runAll();
       const { view } = await st.next((m) => m.t === "view");
       if (view.public.nomination?.lockedUpTo > 3) break;
     }
@@ -349,6 +375,109 @@ describeDb("game history", () => {
     );
     expect(v.nominator_id).toBeNull();
     expect(v.nominee_id).not.toBeNull();
+  });
+
+  // #157: one INSERT per row was ~200 round trips for a full game, all on
+  // one pooled connection
+  it("writes a 20-player game in a fixed number of statements", async () => {
+    await query(
+      `INSERT INTO live_sessions (name, state, version) VALUES ('hbig', '{}', 1)`,
+    );
+    const accounts = [];
+    for (let i = 0; i < 3; i++) {
+      accounts.push((await register(server)).account.id);
+    }
+    const members = [
+      ...accounts,
+      ...Array.from({ length: 18 }, (_, i) => `guest${i}`),
+    ];
+    const record = {
+      gameNumber: 1,
+      winner: "good",
+      script: {
+        edition: { id: "tb", name: "Trouble Brewing" },
+        roles: [],
+        customRoles: [],
+      },
+      participants: members.map((member, i) => ({
+        member,
+        name: `P${i}`,
+        kind: i === 0 ? "storyteller" : "player",
+        seat: i === 0 ? null : `s${i}`,
+        seatIndex: i === 0 ? null : i - 1,
+        character: i === 0 ? null : "washerwoman",
+        toldCharacter: null,
+        alignment: i === 0 ? null : "good",
+        isDead: i % 3 === 0,
+        result: i === 0 ? null : "win",
+      })),
+      votes: Array.from({ length: 15 }, (_, v) => ({
+        day: 1 + Math.floor(v / 3),
+        nominatorMember: members[1 + (v % 20)],
+        nomineeMember: members[1 + ((v + 1) % 20)],
+        // twelve voters, the first counted twice
+        voterMembers: [members[1], ...members.slice(1, 12), "nobody"],
+        kind: "execution",
+        count: 13,
+        majority: 10,
+        secret: v === 0,
+        at: ENDED_AT + v,
+      })),
+    };
+    let statements = 0;
+    const counting = {
+      async connect() {
+        const client = await db.pool.connect();
+        const query = client.query;
+        client.query = (...args) => {
+          statements += 1;
+          return query.apply(client, args);
+        };
+        const release = client.release;
+        client.release = (...args) => {
+          client.query = query;
+          client.release = release;
+          return release.apply(client, args);
+        };
+        return client;
+      },
+    };
+    const writer = createHistoryWriter(counting);
+    expect((await writer.write("hbig", record)).written).toBe(true);
+    // BEGIN, the session, the game, participants, votes, ballots, COMMIT
+    expect(statements).toBe(7);
+
+    const game = `(SELECT g.id FROM games g JOIN live_sessions s
+                     ON s.id = g.live_session_id WHERE s.name = 'hbig')`;
+    const participants = await query(
+      `SELECT name, account_id, kind, seat_index, is_dead FROM game_participants
+        WHERE game_id = ${game} ORDER BY name`,
+    );
+    expect(participants).toHaveLength(21);
+    expect(participants.filter((p) => p.account_id)).toHaveLength(3);
+    expect(participants.find((p) => p.name === "P0")).toMatchObject({
+      kind: "storyteller",
+      seat_index: null,
+      is_dead: null,
+    });
+    const votes = await query(
+      `SELECT v.ordinal, n.name AS nominee, v.secret, v.at FROM game_votes v
+         JOIN game_participants n ON n.id = v.nominee_id
+        WHERE v.game_id = ${game} ORDER BY v.ordinal`,
+    );
+    expect(votes).toHaveLength(15);
+    expect(votes[0]).toMatchObject({ ordinal: 0, nominee: "P2", secret: true });
+    expect(votes[14].at.getTime()).toBe(ENDED_AT + 14);
+    const ballots = await query(
+      `SELECT b.vote_ordinal, p.name, b.votes FROM game_ballots b
+         JOIN game_participants p ON p.id = b.participant_id
+        WHERE b.game_id = ${game} ORDER BY b.vote_ordinal, p.name`,
+    );
+    // 11 voters a vote, P1 with two votes; "nobody" has no ballot
+    expect(ballots).toHaveLength(15 * 11);
+    expect(
+      ballots.filter((b) => b.vote_ordinal === 0 && b.name === "P1"),
+    ).toEqual([{ vote_ordinal: 0, name: "P1", votes: 2 }]);
   });
 
   it("records the next game after resetGame as a new game", async () => {

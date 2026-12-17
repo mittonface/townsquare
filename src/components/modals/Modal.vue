@@ -2,26 +2,42 @@
   <transition name="modal-fade">
     <div class="modal-backdrop" v-if="show" @click="close">
       <div
+        ref="dialog"
         class="modal"
         :class="{ maximized: isMaximized }"
         role="dialog"
-        aria-labelledby="modalTitle"
-        aria-describedby="modalDescription"
+        aria-modal="true"
+        :aria-labelledby="titleId || undefined"
+        :aria-label="titleId ? undefined : label || undefined"
+        tabindex="-1"
         @click.stop=""
+        @keydown="trapTab"
       >
         <div class="top-right-buttons">
-          <font-awesome-icon
+          <button
+            type="button"
+            class="top-right-button"
+            :aria-label="isMaximized ? 'Restore' : 'Maximise'"
+            :aria-pressed="isMaximized ? 'true' : 'false'"
             @click="isMaximized = !isMaximized"
+          >
+            <font-awesome-icon
+              :icon="[
+                'fas',
+                isMaximized ? 'window-minimize' : 'window-maximize',
+              ]"
+            />
+          </button>
+          <button
+            type="button"
             class="top-right-button"
-            :icon="['fas', isMaximized ? 'window-minimize' : 'window-maximize']"
-          />
-          <font-awesome-icon
+            aria-label="Close"
             @click="close"
-            class="top-right-button"
-            icon="circle-xmark"
-          />
+          >
+            <font-awesome-icon icon="circle-xmark" />
+          </button>
         </div>
-        <div class="slot">
+        <div ref="slot" class="slot">
           <slot></slot>
         </div>
       </div>
@@ -33,28 +49,96 @@
 // Show and hide with the `show` prop rather than v-if on <Modal>: in Vue 3 a
 // <transition> that is unmounted together with its content skips the leave
 // animation, so the transition has to stay mounted.
+//
+// Accessibility (#169), as AppDialog does it: a modal dialog named by its
+// first heading (or `label`), real buttons, focus moved in when it opens,
+// Tab kept inside, and focus given back to where it was when it closes.
+// Escape is the app's shortcut for closing modals (App.vue).
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+let nextId = 1;
+
 export default {
   props: {
     show: {
       type: Boolean,
       default: true,
     },
+    /** The dialog's accessible name when its content has no heading. */
+    label: {
+      type: String,
+      default: "",
+    },
   },
   emits: ["close"],
   data: function () {
     return {
       isMaximized: false,
+      titleId: null,
+      previousFocus: null,
     };
   },
   watch: {
-    show(show) {
-      // open un-maximized each time, as when the modal was re-created
-      if (!show) this.isMaximized = false;
+    show: {
+      immediate: true,
+      handler(show, was) {
+        // open un-maximized each time, as when the modal was re-created
+        if (!show) this.isMaximized = false;
+        if (show && !was) this.opened();
+        else if (!show && was) this.closed();
+      },
     },
+  },
+  beforeUnmount() {
+    if (this.show) this.closed();
   },
   methods: {
     close() {
       this.$emit("close");
+    },
+    opened() {
+      this.previousFocus =
+        typeof document === "undefined" ? null : document.activeElement;
+      this.$nextTick(() => {
+        const heading = this.$refs.slot?.querySelector("h1, h2, h3, h4");
+        if (heading) {
+          heading.id ||= `modal-title-${nextId++}`;
+          this.titleId = heading.id;
+        } else {
+          this.titleId = null;
+        }
+        // into the dialog, unless something in it already has focus
+        const dialog = this.$refs.dialog;
+        if (dialog && !dialog.contains(document.activeElement)) {
+          dialog.focus();
+        }
+      });
+    },
+    closed() {
+      const focus = this.previousFocus;
+      this.previousFocus = null;
+      if (focus?.focus && document.contains(focus)) focus.focus();
+    },
+    /** Tab and Shift+Tab cycle within the dialog. */
+    trapTab(event) {
+      if (event.key !== "Tab") return;
+      const all = [...this.$refs.dialog.querySelectorAll(FOCUSABLE)];
+      if (!all.length) return;
+      const first = all[0];
+      const last = all[all.length - 1];
+      const active = document.activeElement;
+      if (
+        event.shiftKey &&
+        (active === first || active === this.$refs.dialog)
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     },
   },
 };
@@ -130,8 +214,17 @@ export default {
     > .top-right-button {
       cursor: pointer;
       width: 28px;
-      &:hover {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      &:hover,
+      &:focus-visible {
         color: red;
+      }
+      > svg {
+        width: 100%;
       }
     }
 

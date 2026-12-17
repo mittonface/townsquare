@@ -7,6 +7,7 @@
  * `parseClientMessage`; the engine validates the commands themselves.
  */
 import type { Command, Effect, GameView, Member } from "./types.ts";
+import { isObject } from "./validate.ts";
 
 /**
  * Bumped on incompatible changes; sent in `welcome`. 2: accounts (ADR 0002),
@@ -40,6 +41,15 @@ export type ClientMessage =
    */
   | { t: "voiceToken"; id: CommandId };
 
+/**
+ * A client message as the server parses it: a command is only an object
+ * with a string `type` until `apply()` has validated it (the client is
+ * untrusted), so it isn't typed as a `Command` here.
+ */
+export type ReceivedMessage =
+  | Exclude<ClientMessage, { t: "command" }>
+  | { t: "command"; id: CommandId; command: Record<string, unknown> };
+
 // ------------------------------------------------------------ server -> client
 
 /** Forwarded only to the member it names (`effect.to`). */
@@ -62,7 +72,11 @@ export type ServerMessage =
       me: Member;
       voice?: boolean;
     }
-  /** The receiver's own view, after joining and after every change. */
+  /**
+   * The receiver's own view, after joining and after every change that
+   * changes it (#158: not for a change it can't see; `version` alone
+   * doesn't count, so it may skip numbers).
+   */
   | { t: "view"; view: GameView }
   /** The outcome of one of the receiver's commands. */
   | { t: "result"; id: CommandId; ok: true }
@@ -112,6 +126,11 @@ export const ERROR_CODES = {
    * the same answer; its name doesn't start a new game.
    */
   SESSION_ENDED: "session_ended",
+  /**
+   * A new spectator joined a session that has as many as it allows (#158).
+   * Fatal: the client says so; spectators already in it come back as usual.
+   */
+  SESSION_FULL: "session_full",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -125,7 +144,7 @@ export type VoiceTokenError = "voice_disabled" | "not_joined" | "unavailable";
 /**
  * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
  * not reconnect automatically after SIGNED_OUT, NOT_STORYTELLER,
- * ACCOUNT_DELETED or SESSION_ENDED. An upgrade
+ * ACCOUNT_DELETED, SESSION_ENDED or SESSION_FULL. An upgrade
  * without a valid session cookie never opens: it is refused with HTTP 401
  * (503 when the server has no accounts database).
  */
@@ -136,14 +155,12 @@ export const CLOSE_CODES = {
   NOT_STORYTELLER: 4005,
   ACCOUNT_DELETED: 4006,
   SESSION_ENDED: 4007,
+  SESSION_FULL: 4008,
 } as const;
 
 // ------------------------------------------------------------------ parsing
 
 const JOIN_AS: readonly string[] = ["storyteller", "player", "spectator"];
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 const isCommandId = (v: unknown): v is CommandId =>
   (typeof v === "string" && v.length > 0 && v.length <= 64) ||
@@ -156,7 +173,7 @@ const isCommandId = (v: unknown): v is CommandId =>
  * field besides `t` and `as` (e.g. the old `member` credential) is refused:
  * nobody can name the member they join as.
  */
-export function parseClientMessage(text: string): ClientMessage | null {
+export function parseClientMessage(text: string): ReceivedMessage | null {
   let msg: unknown;
   try {
     msg = JSON.parse(text);
@@ -177,7 +194,8 @@ export function parseClientMessage(text: string): ClientMessage | null {
       const { id, command } = msg;
       if (!isCommandId(id)) return null;
       if (!isObject(command) || typeof command.type !== "string") return null;
-      return { t: "command", id, command: command as Command };
+      // only shaped like a command: apply() validates it
+      return { t: "command", id, command };
     }
     case "ping":
       return { t: "ping" };

@@ -9,7 +9,7 @@
  * Connection lifecycle: open the socket, send `join`, wait for `welcome` and
  * the first `view`. A dropped connection is retried with exponential backoff,
  * except after a fatal close (4002 signed_out, 4005 not_storyteller,
- * 4006 account_deleted, 4007 session_ended), which
+ * 4006 account_deleted, 4007 session_ended, 4008 session_full), which
  * ends the client with `connection.error` set. An upgrade the server refuses
  * (no valid cookie: HTTP 401) looks like any failed connection to a browser,
  * so the client then asks `stillSignedIn()` and ends with "signed_out" if not.
@@ -138,6 +138,7 @@ const FATAL_CLOSES: Record<number, string> = {
   [CLOSE_CODES.NOT_STORYTELLER]: ERROR_CODES.NOT_STORYTELLER,
   [CLOSE_CODES.ACCOUNT_DELETED]: ERROR_CODES.ACCOUNT_DELETED,
   [CLOSE_CODES.SESSION_ENDED]: ERROR_CODES.SESSION_ENDED,
+  [CLOSE_CODES.SESSION_FULL]: ERROR_CODES.SESSION_FULL,
 };
 
 const FATAL_ERRORS: readonly string[] = Object.values(FATAL_CLOSES);

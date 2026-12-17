@@ -137,9 +137,9 @@ import {
   chatPanelThreads,
   cleanChatText,
   isStoryteller,
+  markThreadRead,
   messageTo,
   sendOrToast,
-  useChat,
   useGame,
 } from "../game";
 import { useUiStore } from "../stores/ui";
@@ -153,7 +153,6 @@ export default {
       game,
       view: game.view,
       ui,
-      chat: useChat(game, ui.chatLastRead),
       lastRead: ui.chatLastRead,
       MAX_CHAT_TEXT,
       // what the engine accepts before cleaning (padding, surrogates)
@@ -221,7 +220,7 @@ export default {
     readMark: {
       handler(mark) {
         if (mark === null) return;
-        this.chat.markRead(this.current.id);
+        markThreadRead(this.view, this.lastRead, this.current.id);
         this.$nextTick(() => this.scrollToEnd());
       },
       immediate: true,

@@ -16,7 +16,9 @@
 //      this has committed, #150);
 //   5. NOTIFY account_deleted, so a server (also one the operator tool isn't
 //      part of) removes the member from its live games. Postgres delivers it
-//      only on commit.
+//      only on commit. It carries the deleting server's `origin`, so that
+//      server, which removes the member itself, skips its own notification
+//      (#157).
 //
 // Live games are the server's part (server/v2.js removeAccount): it closes
 // the account's sockets and applies the engine's removeMember as `system`.
@@ -35,12 +37,14 @@ const { clearAccount } = require("./throttle");
  *
  * @param {import("pg").ClientBase} client
  * @param {{id?: string, emailNormalized?: string}} which
+ * @param {{origin?: string}} [options] `origin`: the deleting server's id
+ *   (notify.js), which goes in the notification
  * @returns {Promise<{id: string, email: string, sessionKeys: string[],
  *   anonymised: number, avatar: string | null} | null>} null if there is no
  *   such account. `avatar` is the stored value (server/accounts/avatars.js
  *   removeStoredAvatar deletes an upload's objects)
  */
-async function deleteAccount(client, { id, emailNormalized }) {
+async function deleteAccount(client, { id, emailNormalized }, { origin } = {}) {
   await client.query("BEGIN");
   try {
     const { rows } = await client.query(
@@ -65,9 +69,11 @@ async function deleteAccount(client, { id, emailNormalized }) {
       `UPDATE game_messages SET sender_name = $2 WHERE sender_account_id = $1`,
       [account.id, DELETED_NAME],
     );
+    // by the thread_members index (migration 0006), not a scan of every
+    // message ever sent (#157)
     await client.query(
       `UPDATE game_messages SET thread = replace(thread, $1, $2)
-       WHERE strpos(thread, $1) > 0`,
+       WHERE thread_members @> ARRAY[$1]::text[]`,
       // one random stand-in per account: two deleted players' threads in a
       // game stay apart (game_messages_message_key)
       [account.id, `deleted-${crypto.randomBytes(6).toString("hex")}`],
@@ -87,6 +93,7 @@ async function deleteAccount(client, { id, emailNormalized }) {
       JSON.stringify({
         id: account.id,
         sessionKeys: sessionKeys.slice(0, MAX_NOTIFIED_KEYS),
+        ...(origin ? { origin } : {}),
       }),
     ]);
     await client.query("COMMIT");

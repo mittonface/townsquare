@@ -503,6 +503,8 @@ resource "aws_instance" "livekit" {
     volume_type = "gp3"
     volume_size = 30 # the ECS AMI's minimum
     encrypted   = true
+    # not volume_tags: that would also claim the data volume's tags (#174)
+    tags = { Name = "${local.name}-livekit-root" }
   }
 
   tags = { Name = "${local.name}-livekit" }

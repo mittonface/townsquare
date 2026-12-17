@@ -271,11 +271,12 @@ describe("shutting down (deploys)", () => {
       players.push(await old.join("game", "player", { name: `P${i}` }));
     }
     // every join's write has landed: count only the shutdown's
+    await old.server.idle();
     const before = (await store.get("game")).version;
     store.writes.length = 0;
-    let versionAtClose;
-    st.ws.once("close", () => {
-      versionAtClose = store.writes.at(-1)?.version;
+    // the client may see its close after the server has finished closing
+    const versionAtClose = new Promise((resolve) => {
+      st.ws.once("close", () => resolve(store.writes.at(-1)?.version));
     });
     await old.server.close();
 
@@ -284,7 +285,7 @@ describe("shutting down (deploys)", () => {
     const record = await store.get("game");
     expect(store.writes).toEqual([{ id: "game", version: before + 1 }]);
     expect(record.version).toBe(before + 1);
-    expect(versionAtClose).toBe(before + 1);
+    expect(await versionAtClose).toBe(before + 1);
     expect(Object.values(record.state.members).some((m) => m.connected)).toBe(
       false,
     );

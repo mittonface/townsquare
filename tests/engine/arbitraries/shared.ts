@@ -7,7 +7,8 @@ import fc from "fast-check";
  *   NOTE-*  a player's notebook     (told roles are copied from GRIM-*)
  */
 
-export const MEMBERS = ["st", "p1", "p2", "p3", "spec", "nobody"];
+// "nobody" and "spec2" aren't members until an addMember step adds them
+export const MEMBERS = ["st", "p1", "p2", "p3", "spec", "nobody", "spec2"];
 export const SEATS = ["s1", "s2", "s3", "s4", "s99"];
 export const PLAYERS = ["p1", "p2", "p3"];
 

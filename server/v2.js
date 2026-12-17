@@ -20,7 +20,8 @@ const {
   createGame,
   mayPublishCamera,
   normalizeState,
-  view,
+  // every view here is serialised at once and dropped: no copies (#158)
+  viewToSend: view,
   voiceIdentity,
 } = require("../engine/index.ts");
 const {
@@ -38,10 +39,34 @@ function memberAvatar(avatar) {
 }
 const { createTokenBucket } = require("./tokenBucket");
 
+/**
+ * Backpressure (#158): past this many bytes waiting to go out on a socket,
+ * views are no longer queued on it; it gets the latest one once it has
+ * caught up. A view is ~40 KB, so this is ~25 of them.
+ */
+const VIEW_BACKLOG = 1024 * 1024;
+/** Past this many bytes waiting on a socket, it is stuck: terminated. */
+const MAX_BACKLOG = 8 * 1024 * 1024;
+/**
+ * Sockets one account may have open on a server (#158): tabs and devices.
+ * More are closed as rate limited (4003), so the client retries later.
+ */
+const MAX_SOCKETS_PER_ACCOUNT = 5;
+/**
+ * Spectators one session may have (#158): each gets its own view on every
+ * change they can see. One already in the game comes back as usual.
+ */
+const MAX_SPECTATORS = 50;
 /** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
 const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
 /** The error a rate-limited chat message gets (the socket stays open). */
 const CHAT_RATE_LIMITED = "slow down: too many chat messages";
+/**
+ * How long a session write waits for more changes to write with it (#157):
+ * at most 4 writes a second per session, however busy it is. A crash loses
+ * at most this much; a shutdown or deploy flushes first.
+ */
+const PERSIST_DELAY = 250;
 
 const SYSTEM = { kind: "system" };
 /** How long a revoked auth session's key is remembered (see revokeSessions). */
@@ -75,6 +100,10 @@ function memberName(displayName) {
  *   caught (#154) in a "message", "disconnect", "timer", "account" change,
  *   "voice" webhook or "shutdown" write
  * @param {() => number} [options.now]
+ * @param {{viewBacklog?: number, maxBacklog?: number,
+ *   socketsPerAccount?: number, spectators?: number}} [options.limits]
+ *   **tests only**: overrides of VIEW_BACKLOG, MAX_BACKLOG,
+ *   MAX_SOCKETS_PER_ACCOUNT and MAX_SPECTATORS
  * @param {number} [options.storytellerGrace] ms with no storyteller
  *   connected before the role opens to claims (ADR 0001 section 3)
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
@@ -94,6 +123,8 @@ function memberName(displayName) {
  *   session closes, so clients have time to reconnect after a restart
  * @param {number} [options.listenerPruneMs] the grid on which retired
  *   listener ids are dropped (schedulePrune)
+ * @param {number} [options.persistDelay] ms a change waits for others to be
+ *   written with it (write); flush() and closing don't wait
  */
 function createHub({
   store,
@@ -102,6 +133,7 @@ function createHub({
   count,
   history = null,
   now = Date.now,
+  limits = {},
   storytellerGrace = 5 * 60 * 1000,
   timers = { setTimeout, clearTimeout },
   voice = null,
@@ -111,7 +143,12 @@ function createHub({
   startupGrace = 2 * 60 * 1000,
   chatRateLimit = CHAT_RATE_LIMIT,
   listenerPruneMs = 60 * 1000,
+  persistDelay = PERSIST_DELAY,
 }) {
+  const viewBacklog = limits.viewBacklog ?? VIEW_BACKLOG;
+  const maxBacklog = limits.maxBacklog ?? MAX_BACKLOG;
+  const socketsPerAccount = limits.socketsPerAccount ?? MAX_SOCKETS_PER_ACCOUNT;
+  const maxSpectators = limits.spectators ?? MAX_SPECTATORS;
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
   let sweeping = false;
@@ -151,9 +188,27 @@ function createHub({
   }
 
   function send(ws, message) {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (!writableSocket(ws)) return;
     ws.send(JSON.stringify(message));
     count.outgoing();
+  }
+
+  /**
+   * Is `ws` open and keeping up? One with over `maxBacklog` bytes waiting
+   * (a client that stopped reading) is terminated, not buffered for (#158).
+   */
+  function writableSocket(ws) {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    if (ws.bufferedAmount > maxBacklog) {
+      count.terminatedBacklog?.();
+      logger.warn("socket too far behind: terminated", {
+        session: ws.session,
+        buffered: ws.bufferedAmount,
+      });
+      ws.terminate();
+      return false;
+    }
+    return true;
   }
 
   /** Send an error; fatal ones (with a close code) then close the socket. */
@@ -230,7 +285,7 @@ function createHub({
 
   // ------------------------------------------------------------- sessions
 
-  function newSession(id, state, version = 0) {
+  function newSession(id, state, version = 0, persisted = false) {
     // two would split the game (and collide on `version`): callers check
     if (live.has(id)) throw new Error("session already live");
     const session = {
@@ -242,7 +297,16 @@ function createHub({
       graceTimer: null,
       /** since when nobody has been connected; null while anyone is */
       emptySince: null,
+      /** its row is in the store (history refers to it) */
+      persisted,
+      /** settles once the state as of now is written (write) */
       saving: Promise.resolve(),
+      /** a write is queued that hasn't read the state yet (write) */
+      queued: false,
+      /** the queued write is to skip its wait (hurry) */
+      hurried: false,
+      /** ends the queued write's wait at once, while it waits */
+      wake: null,
       recording: Promise.resolve(),
       /** member -> timer that removes them from voice (scheduleVoiceExit) */
       voiceExits: new Map(),
@@ -265,7 +329,7 @@ function createHub({
           if (live.has(id) || !record) return live.get(id);
           // saved by an older engine: fill in the fields added since
           const state = normalizeState(record.state);
-          const session = newSession(id, state, record.version);
+          const session = newSession(id, state, record.version, true);
           // stored while someone was connected (the server stopped without
           // closing its sockets): nobody has been since this server started
           session.emptySince = record.emptySince ?? startedAt;
@@ -318,36 +382,86 @@ function createHub({
     if (writable(session)) write(session);
   }
 
+  /**
+   * Write the session's state to the store, coalesced (#157): at most one
+   * write per session is in flight and one queued behind it, and the queued
+   * one reads the state only when it starts, so it writes whatever is
+   * latest then. A burst of changes is one or two writes, not one each, and
+   * a slow or unreachable database holds at most two states per session in
+   * memory, not one per change. The queued write first waits `persistDelay`
+   * for more changes, unless hurried (flush, closing, shutdown).
+   * `session.saving` settles once the state as of this call is written.
+   */
   function write(session) {
+    // bumped per change, so a version read now (closeSession) is the one
+    // the queued write will use
     session.version += 1;
-    const record = {
-      state: session.state,
-      emptySince: session.emptySince,
-      version: session.version,
-    };
+    if (session.queued) return;
+    session.queued = true;
+    // a new session's first write creates its row: no waiting for that
+    if (!session.persisted) session.hurried = true;
     session.saving = session.saving
-      .then(() => store.set(session.id, record))
-      .catch((error) => {
-        if (error.code === "version_conflict") {
-          // another server task wrote a newer state: during a deploy, the
-          // old task still finishing. While the clients are connected here,
-          // ours is what they see: write it over theirs (#155). The latest
-          // write here does it; earlier queued ones are superseded anyway.
-          if (holding(session) && record.version === session.version) {
-            return adopt(session);
-          }
-          logger.warn("stale session write rejected", {
-            session: session.id,
-            version: record.version,
-          });
-        } else {
-          logger.error("saving session failed", {
-            session: session.id,
-            error,
-          });
-        }
-        return undefined;
+      .then(() => pause(session))
+      .then(() => {
+        session.queued = false;
+        session.hurried = false;
+        const record = {
+          state: session.state,
+          emptySince: session.emptySince,
+          version: session.version,
+        };
+        return store.set(session.id, record).then(
+          () => {
+            session.persisted = true;
+            count.sessionWritten?.();
+          },
+          (error) => writeFailed(session, record, error),
+        );
       });
+  }
+
+  /** The queued write's wait for more changes; hurry() ends it at once. */
+  function pause(session) {
+    if (!(persistDelay > 0) || session.hurried) return undefined;
+    return new Promise((resolve) => {
+      const timer = setTimeout(wake, persistDelay);
+      function wake() {
+        clearTimeout(timer);
+        session.wake = null;
+        resolve();
+      }
+      session.wake = wake;
+    });
+  }
+
+  /** Start `session`'s queued write, if any, without waiting. */
+  function hurry(session) {
+    if (!session.queued) return;
+    session.hurried = true;
+    session.wake?.();
+  }
+
+  function writeFailed(session, record, error) {
+    if (error.code === "version_conflict") {
+      // another server task wrote a newer state: during a deploy, the old
+      // task still finishing. While the clients are connected here, ours is
+      // what they see: write it over theirs (#155). The latest write here
+      // does it; a write queued behind it would anyway.
+      if (holding(session) && record.version === session.version) {
+        return adopt(session);
+      }
+      logger.warn("stale session write rejected", {
+        session: session.id,
+        version: record.version,
+      });
+    } else {
+      count.sessionWriteFailed?.();
+      logger.error("saving session failed", {
+        session: session.id,
+        error,
+      });
+    }
+    return undefined;
   }
 
   /**
@@ -438,6 +552,7 @@ function createHub({
     for (const member of [...session.voiceExits.keys()]) {
       cancelVoiceExit(session, member);
     }
+    hurry(session);
     return end(
       session.id,
       session.version,
@@ -870,18 +985,54 @@ function createHub({
 
   /** Send each connected socket its own member's view, and nobody else's. */
   function broadcastViews(session) {
-    const views = new Map();
+    // one view per member, serialised once without its version: a socket
+    // whose member sees nothing new since its last view gets none (#158)
+    const bodies = new Map();
     for (const ws of session.sockets) {
-      if (!views.has(ws.memberId)) {
-        views.set(
-          ws.memberId,
-          JSON.stringify({ t: "view", view: view(session.state, ws.memberId) }),
-        );
-      }
       if (ws.readyState !== WebSocket.OPEN) continue;
-      ws.send(views.get(ws.memberId));
-      count.outgoing();
+      let body = bodies.get(ws.memberId);
+      if (body === undefined) {
+        body = viewBody(session, ws.memberId);
+        bodies.set(ws.memberId, body);
+      }
+      if (body !== ws.sentView) sendView(ws, session, body);
     }
+  }
+
+  /** `member`'s view as JSON, without `version` (which every change bumps). */
+  function viewBody(session, member) {
+    const { version, ...rest } = view(session.state, member);
+    void version;
+    return JSON.stringify(rest);
+  }
+
+  /**
+   * Send a view, or, while the socket has over `viewBacklog` bytes still to
+   * send, hold it back: the socket gets the latest view once it has caught
+   * up (`caughtUp`), not every one in between (#158).
+   */
+  function sendView(ws, session, body = viewBody(session, ws.memberId)) {
+    if (!writableSocket(ws)) return;
+    if (ws.bufferedAmount > viewBacklog) {
+      ws.viewBehind = true;
+      return;
+    }
+    ws.viewBehind = false;
+    ws.sentView = body;
+    const version = session.state.version;
+    ws.send(`{"t":"view","view":{"version":${version},${body.slice(1)}}`, () =>
+      caughtUp(ws, session),
+    );
+    count.outgoing();
+  }
+
+  /** A view was written out: send the latest if one was held back. */
+  function caughtUp(ws, session) {
+    if (!ws.viewBehind || ws.bufferedAmount > viewBacklog) return;
+    if (live.get(session.id) !== session || !session.sockets.has(ws)) return;
+    guarded("message", "sending a held-back view failed", {}, () =>
+      sendView(ws, session),
+    );
   }
 
   /**
@@ -937,9 +1088,17 @@ function createHub({
   }
 
   /**
+   * Settles once `session`'s row is in the store, which history refers to:
+   * at once unless it is new and its first write is pending.
+   */
+  function stored(session) {
+    return session.persisted ? undefined : session.saving;
+  }
+
+  /**
    * Record a chat message, or its removal, in history ("track everything,
-   * don't surface": ADR 0002), in order, after the session's own pending
-   * write. A failure is logged; the message stays in the live game.
+   * don't surface": ADR 0002), in order, once the session's row is stored.
+   * A failure is logged; the message stays in the live game.
    */
   function recordChat(session, effect) {
     const write =
@@ -949,7 +1108,7 @@ function createHub({
     if (!write) return; // memory mode: no database
     const record = { ...effect };
     delete record.type;
-    session.recording = Promise.all([session.saving, session.recording])
+    session.recording = Promise.all([stored(session), session.recording])
       .then(() => write.call(history, session.id, record))
       .catch((error) => {
         count.chatFailed?.();
@@ -973,8 +1132,8 @@ function createHub({
   }
 
   /**
-   * Write a finished game to history, after the session's own pending write
-   * (history refers to its stored row). A failure is logged and counted; the
+   * Write a finished game to history, once the session's row is stored
+   * (history refers to it). A failure is logged and counted; the
    * live game carries on, and the next gameEnded is a new attempt.
    */
   function recordHistory(session, effect) {
@@ -987,7 +1146,7 @@ function createHub({
     }
     const record = { ...effect };
     delete record.type;
-    session.recording = Promise.all([session.saving, session.recording])
+    session.recording = Promise.all([stored(session), session.recording])
       .then(() => history.write(session.id, record))
       .then(
         ({ written }) => {
@@ -1105,6 +1264,24 @@ function createHub({
       );
     }
 
+    // a new spectator, once the session has as many as it allows (#158)
+    if (
+      as === "spectator" &&
+      !existing &&
+      Object.values(session.state.members).filter((m) => m.kind === "spectator")
+        .length >= maxSpectators
+    ) {
+      logger.info("rejected spectator join: session full", {
+        session: session.id,
+      });
+      return fail(
+        ws,
+        ERROR_CODES.SESSION_FULL,
+        "This game has as many spectators as it can take.",
+        CLOSE_CODES.SESSION_FULL,
+      );
+    }
+
     // the name and avatar as they are now (the upgrade's, or a change since)
     const name = memberName(ws.account.displayName);
     const avatar = ws.account.avatar;
@@ -1157,7 +1334,7 @@ function createHub({
       voice: !!voice,
     });
     if (changed) broadcastViews(session);
-    else send(ws, { t: "view", view: view(session.state, id) });
+    else sendView(ws, session);
   }
 
   function command(ws, { id, command }) {
@@ -1314,6 +1491,7 @@ function createHub({
     session.state = state;
     session.emptySince = now();
     write(session);
+    hurry(session);
   }
 
   return {
@@ -1327,6 +1505,17 @@ function createHub({
      * (`{ account: { id, displayName }, sessionKey }`).
      */
     connection(ws, sessionId, auth) {
+      // tabs and devices of one account: past the cap, refused as rate
+      // limited, which the client retries after a wait (#158)
+      if ((byAccount.get(auth.account.id)?.size ?? 0) >= socketsPerAccount) {
+        ws.refused = true;
+        count.refusedSockets?.();
+        logger.warn("too many sockets for one account", {
+          session: sessionId,
+        });
+        ws.close(CLOSE_CODES.RATE_LIMITED, "Too many connections");
+        return;
+      }
       ws.session = sessionId;
       ws.account = {
         id: auth.account.id,
@@ -1482,6 +1671,7 @@ function createHub({
      * Never throws or rejects: a bug closes this socket with 1011 (#154).
      */
     message(ws, text) {
+      if (ws.refused) return undefined;
       let handled;
       try {
         handled = handleMessage(ws, text);
@@ -1497,6 +1687,7 @@ function createHub({
 
     /** A socket closed: mark its member disconnected, keep them in the game. */
     disconnect(ws) {
+      if (ws.refused) return;
       if (ws.account) unindex(byAccount, ws.account.id, ws);
       if (ws.sessionKey) unindex(byAuthSession, ws.sessionKey, ws);
       if (ws.session !== undefined) unindex(bySession, ws.session, ws);
@@ -1619,6 +1810,7 @@ function createHub({
     async flush() {
       let pending = [];
       for (;;) {
+        for (const session of live.values()) hurry(session);
         const current = [
           ...[...live.values()].flatMap((s) => [s.saving, s.recording]),
           ...ending.values(),

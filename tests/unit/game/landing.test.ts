@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
+import { OFFLINE_TEXT } from "@/account/api.ts";
 import {
   hostFromLanding,
   joinFromLanding,
   landing,
   leaveIfUnjoinable,
+  resumeFromLink,
+  sessionErrorText,
   showsLanding,
+  watchSessionNotices,
 } from "@/game/landing.ts";
 import type { Session, SessionState } from "@/game/session.ts";
 
@@ -136,5 +140,110 @@ describe("joining and hosting from the landing page", () => {
     await withSession(bad);
     expect(await hostFromLanding("mygame")).toBe(false);
     expect(landing.error).toContain("already has a storyteller");
+  });
+});
+
+// #167: one problem, one message. The landing page explains failures to
+// join; a toast is only for a game that was open and ended.
+describe("one message per problem (#167)", () => {
+  const flush = () => nextTick();
+
+  function notices(session: Session, offline = ref(false)) {
+    const toast = vi.fn();
+    const stop = watchSessionNotices({
+      toast,
+      offline: () => offline.value,
+      session,
+    });
+    return { toast, offline, stop };
+  }
+
+  it("words each error in one place, for joining and for leaving", () => {
+    expect(sessionErrorText("server_offline")).toBe(OFFLINE_TEXT);
+    expect(sessionErrorText("server_offline", "left")).toBe(OFFLINE_TEXT);
+    expect(sessionErrorText("session_ended")).toBe("That game has ended.");
+    expect(sessionErrorText("session_ended", "left")).toContain(
+      "nobody was connected",
+    );
+    expect(sessionErrorText("something_new")).toContain("something_new");
+    expect(sessionErrorText("session_full")).toContain("spectators");
+  });
+
+  it("toasts once when an open game ends, and not while on the landing page", async () => {
+    const session = fakeSession(remote());
+    session.state.value = remote({ connected: true });
+    const { toast, stop } = notices(session);
+    // reconnecting after a restart isn't the end of the game
+    session.state.value = remote({ reconnecting: true, error: "no_session" });
+    await flush();
+    expect(toast).not.toHaveBeenCalled();
+    session.state.value = state({ error: "session_ended" });
+    await flush();
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      sessionErrorText("session_ended", "left"),
+      { type: "error" },
+    );
+    // already on the landing page: a sign-out there toasts nothing
+    session.state.value = state({ error: "signed_out" });
+    await flush();
+    expect(toast).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("toasts nothing when joining fails: the landing page says it", async () => {
+    const session = fakeSession(state({ error: "not_storyteller" }));
+    const { toast, stop } = notices(session);
+    app.session = session;
+    expect(await hostFromLanding("mygame")).toBe(false);
+    await flush();
+    expect(toast).not.toHaveBeenCalled();
+    expect(landing.error).toContain("already has a storyteller");
+    stop();
+  });
+
+  it("says the server is offline in a toast only during a game", async () => {
+    const session = fakeSession(remote());
+    const { toast, offline, stop } = notices(session);
+    offline.value = true;
+    await flush();
+    expect(toast).not.toHaveBeenCalled();
+    offline.value = false;
+    session.state.value = remote({ connected: true });
+    await flush();
+    offline.value = true;
+    await flush();
+    expect(toast).toHaveBeenCalledWith(OFFLINE_TEXT, { type: "info" });
+    stop();
+  });
+
+  it("keeps the landing page up while a share link is joined, and says a failure once", async () => {
+    const session = fakeSession(remote());
+    const shown: boolean[] = [];
+    const { toast, stop } = notices(session);
+    session.pendingFromUrl = () => ({ sessionId: "abc", role: "player" });
+    // the server answers the link with a fatal error
+    const resume = async () => {
+      session.state.value = remote();
+      shown.push(showsLanding(session));
+      await flush();
+      session.state.value = state({ error: "session_ended" });
+      shown.push(showsLanding(session));
+    };
+    expect(await resumeFromLink(resume, session)).toBe(false);
+    await flush();
+    expect(shown).toEqual([true, true]);
+    expect(landing.busy).toBe(false);
+    expect(landing.error).toBe("That game has ended.");
+    expect(toast).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("does nothing without a share link", async () => {
+    const session = fakeSession(remote());
+    session.pendingFromUrl = () => null;
+    const resume = vi.fn(async () => {});
+    expect(await resumeFromLink(resume, session)).toBe(false);
+    expect(resume).not.toHaveBeenCalled();
   });
 });

@@ -99,6 +99,11 @@ resource "aws_db_instance" "main" {
   copy_tags_to_snapshot    = true
   delete_automated_backups = false
 
+  # changes that need a restart (class, storage, parameters) wait for the
+  # maintenance window instead of restarting the database mid-game; to
+  # apply one at once, set this to true for that apply only (#174)
+  apply_immediately = false
+
   auto_minor_version_upgrade      = true
   allow_major_version_upgrade     = false
   enabled_cloudwatch_logs_exports = ["postgresql"]

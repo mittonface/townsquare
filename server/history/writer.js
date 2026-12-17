@@ -25,11 +25,18 @@
 //   script is stored only for custom scripts (official editions are named by
 //   edition_id).
 //
+// Participants, votes and ballots go in one multi-row INSERT each (#157),
+// not one statement per row: a 20-player game with 15 votes was ~200 round
+// trips holding a pooled connection, now it is 7. Participant ids are made
+// here, so votes and ballots can refer to them without reading them back.
+//
 // Chat messages (#112) are not part of the finished game's record: each is
 // written to game_messages as it is sent (chatMessage), and a storyteller's
 // removal marks it (chatMessageRemoved). See migration 0003.
+const crypto = require("crypto");
+const { MAX_NAME } = require("../../engine/core.ts");
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_NAME = 40;
 
 /** The first `max` code points of `text` (a column limit counts characters). */
 const clip = (text, max) => [...text].slice(0, max).join("") || "?";
@@ -90,61 +97,91 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
 
         const participant = new Map(); // member id -> participant id
         for (const p of record.participants) {
-          const { rows } = await client.query(
-            `INSERT INTO game_participants
-               (game_id, account_id, name, kind, seat_id, seat_index,
-                character, told_character, alignment, is_dead, result)
-             VALUES ($1, (SELECT id FROM accounts WHERE id = $2::uuid),
-                     $3, $4, $5, $6, $7, $8, $9, $10, $11)
-             RETURNING id`,
-            [
-              gameId,
-              UUID.test(p.member) ? p.member : null,
-              clip(p.name, MAX_NAME),
-              p.kind,
-              p.seat,
-              p.seatIndex,
-              p.character,
-              p.toldCharacter,
-              p.alignment,
-              p.kind === "player" ? p.isDead : null,
-              p.result,
-            ],
-          );
-          participant.set(p.member, rows[0].id);
+          participant.set(p.member, crypto.randomUUID());
         }
+        const ps = record.participants;
+        await client.query(
+          `INSERT INTO game_participants
+             (id, game_id, account_id, name, kind, seat_id, seat_index,
+              character, told_character, alignment, is_dead, result)
+           SELECT p.id, $1, a.id, p.name, p.kind, p.seat_id, p.seat_index,
+                  p.character, p.told_character, p.alignment, p.is_dead,
+                  p.result
+           FROM unnest($2::uuid[], $3::uuid[], $4::text[], $5::text[],
+                       $6::text[], $7::int[], $8::text[], $9::text[],
+                       $10::text[], $11::boolean[], $12::text[])
+             AS p(id, account, name, kind, seat_id, seat_index, character,
+                  told_character, alignment, is_dead, result)
+           LEFT JOIN accounts a ON a.id = p.account`,
+          [
+            gameId,
+            ps.map((p) => participant.get(p.member)),
+            ps.map((p) => (UUID.test(p.member) ? p.member : null)),
+            ps.map((p) => clip(p.name, MAX_NAME)),
+            ps.map((p) => p.kind),
+            ps.map((p) => p.seat),
+            ps.map((p) => p.seatIndex),
+            ps.map((p) => p.character),
+            ps.map((p) => p.toldCharacter),
+            ps.map((p) => p.alignment),
+            ps.map((p) => (p.kind === "player" ? p.isDead : null)),
+            ps.map((p) => p.result),
+          ],
+        );
 
-        for (const [ordinal, vote] of record.votes.entries()) {
+        const { votes } = record;
+        if (votes.length) {
           await client.query(
             `INSERT INTO game_votes
                (game_id, ordinal, day, nominator_id, nominee_id, kind, count,
                 majority, secret, at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+             SELECT $1, v.ordinal, v.day, v.nominator_id, v.nominee_id,
+                    v.kind, v.count, v.majority, v.secret, v.at
+             FROM unnest($2::int[], $3::int[], $4::uuid[], $5::uuid[],
+                         $6::text[], $7::int[], $8::int[], $9::boolean[],
+                         $10::timestamptz[])
+               AS v(ordinal, day, nominator_id, nominee_id, kind, count,
+                    majority, secret, at)`,
             [
               gameId,
-              ordinal,
-              vote.day,
-              participant.get(vote.nominatorMember) ?? null,
-              participant.get(vote.nomineeMember) ?? null,
-              vote.kind,
-              vote.count,
-              vote.majority,
-              vote.secret,
-              typeof vote.at === "number" ? new Date(vote.at) : null,
+              votes.map((_, ordinal) => ordinal),
+              votes.map((v) => v.day),
+              votes.map((v) => participant.get(v.nominatorMember) ?? null),
+              votes.map((v) => participant.get(v.nomineeMember) ?? null),
+              votes.map((v) => v.kind),
+              votes.map((v) => v.count),
+              votes.map((v) => v.majority),
+              votes.map((v) => v.secret),
+              votes.map((v) =>
+                typeof v.at === "number" ? new Date(v.at) : null,
+              ),
             ],
           );
-          const ballots = new Map(); // participant id -> votes
+        }
+
+        // one ballot per participant who voted: 1 or 2 votes (a Thief, a
+        // Bureaucrat)
+        const ballots = { ordinal: [], participant: [], votes: [] };
+        for (const [ordinal, vote] of votes.entries()) {
+          const counted = new Map(); // participant id -> votes
           for (const member of vote.voterMembers) {
             const id = participant.get(member);
-            if (id) ballots.set(id, Math.min((ballots.get(id) ?? 0) + 1, 2));
+            if (id) counted.set(id, Math.min((counted.get(id) ?? 0) + 1, 2));
           }
-          for (const [id, votes] of ballots) {
-            await client.query(
-              `INSERT INTO game_ballots (game_id, vote_ordinal, participant_id, votes)
-               VALUES ($1, $2, $3, $4)`,
-              [gameId, ordinal, id, votes],
-            );
+          for (const [id, n] of counted) {
+            ballots.ordinal.push(ordinal);
+            ballots.participant.push(id);
+            ballots.votes.push(n);
           }
+        }
+        if (ballots.ordinal.length) {
+          await client.query(
+            `INSERT INTO game_ballots (game_id, vote_ordinal, participant_id, votes)
+             SELECT $1, b.ordinal, b.participant, b.votes
+             FROM unnest($2::int[], $3::uuid[], $4::smallint[])
+               AS b(ordinal, participant, votes)`,
+            [gameId, ballots.ordinal, ballots.participant, ballots.votes],
+          );
         }
         await client.query("COMMIT");
         return { written: true, gameId };

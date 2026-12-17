@@ -152,7 +152,7 @@ Server to client:
 | Message | Meaning |
 | --- | --- |
 | `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
-| `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after every change to the session by anyone. |
+| `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
 | `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
 | `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
@@ -351,6 +351,9 @@ changes reach live games at once:
   `NOTIFY account_deleted`, which the server `LISTEN`s for on a dedicated
   connection (`server/accounts/notify.js`, with `sessions_revoked`), so a
   deletion by the operator tool (another process) reaches live games too.
+  The notification names the server that deleted the account through the
+  API (`origin`, a random id per process), which skips its own: it has
+  removed the member already (#157).
 - **Expired or otherwise deleted auth sessions**: on every heartbeat
   (`PING_INTERVAL`) the server checks the auth sessions of its open sockets
   in one query, and closes (4002, "Signed out") those that expired (30
@@ -413,9 +416,22 @@ first cancels the timer, or closes claims that are already open.
 #### Storage
 
 Active sessions live in memory and are written through to a `SessionStore`
-(`server/sessions.js`) after every change: `{ state, emptySince, version }`,
+(`server/sessions.js`) after changes: `{ state, emptySince, version }`,
 where `emptySince` is set only while nobody is connected and `version` grows
-by one with every write. A store rejects a write whose version isn't newer
+with every change (by one per change, so writes may skip numbers).
+
+Writes are **coalesced** (#157): the whole state is one JSONB value, so a
+write per change made a chat burst hundreds of writes and MBs of WAL, and a
+slow or unreachable database queued a state copy per change without bound.
+Now at most one write per session is in flight and one is queued behind it;
+the queued one reads the state when it starts, so it writes the latest, and
+first waits up to 250 ms (`PERSIST_DELAY` in `v2.js`) for more changes: at
+most 4 writes a second per session. A new session's first write (its row)
+doesn't wait, and neither do shutdown, closing a session and `flush()`, so
+a deploy loses nothing; a crash loses at most the last 250 ms. A failed
+write is logged and counted (`session_write_failures`); the next change
+writes again. Chat and game history wait only for the session's row to
+exist, not for its latest state. A store rejects a write whose version isn't newer
 than the stored one (`VersionConflictError`), so a late write never
 overwrites a newer state; the server logs it as `stale session write
 rejected`. The exception is a server that the session's clients are
@@ -456,6 +472,11 @@ docker compose down        # stop it; the data stays in a named volume
 The host port is 55432, not 5432, so it doesn't clash with a Postgres you
 already run.
 
+The pool (`server/db/index.js`) gives up rather than hang when the database
+stops answering (#157): waiting for a connection fails after 10 s, and a
+statement after 30 s (`statement_timeout`, which migrations lift for their
+own run).
+
 **Migrations** are plain SQL files in `server/migrations/`, named
 `NNNN_name.sql` and applied in order. The server applies pending ones on
 start when `DATABASE_URL` is set; `npm run migrate` (in the root or
@@ -484,10 +505,11 @@ phases only add code:
 
 When a storyteller sends `endGame`, the engine emits a `gameEnded` effect and
 the hub (`perform` in `v2.js`) hands it to `server/history/writer.js`, which
-writes the game, its participants, votes and ballots in one transaction. The
+writes the game, its participants, votes and ballots in one transaction (one
+multi-row INSERT per table, #157). The
 effect holds every character, so it is **never forwarded to a client**. The
-write waits for the session's own pending save (history points at its
-`live_sessions` row). `games` is unique on (live session, game number), so a
+write waits for the session's row to be stored (history points at its
+`live_sessions` row), which matters only for a brand-new session. `games` is unique on (live session, game number), so a
 retried or duplicated record writes nothing. Choices: every member (including
 spectators and the storyteller) is a participant, so ballots always have one;
 a vote's nominator/nominee is null for a seat nobody held, and a raised hand
@@ -511,7 +533,9 @@ end. Writes are chained per session after its pending save; a failure is
 logged (`recording a chat message failed`) and the message stays in the game.
 The account export lists the messages the account sent (no thread ids or
 recipients); deleting an account keeps its messages' text under "Deleted
-player" and replaces its id in thread names with `deleted-<random>`. A
+player" and replaces its id in thread names with `deleted-<random>`, finding
+those threads by `thread_members` (the ids in the thread name, a generated
+column with a GIN index, migration 0006) rather than scanning every message. A
 message is unique per (live session, game, thread, number): if the server
 lost a session write and the game reuses a number, the new message replaces
 the lost one, so a removal marks exactly one row.
@@ -530,13 +554,16 @@ stays open. The server closes sockets with these codes:
 | 1001 | Server shutting down            | Reconnects                   |
 | 1009 | Message over `MAX_PAYLOAD`      | Reconnects                   |
 | 4002 | Signed out: the socket's auth session ended (logout, or a password change elsewhere) | Leaves, shows "signed out" |
-| 4003 | Rate limited                    | Reconnects after 3 seconds   |
+| 4003 | Rate limited, or the account already has 5 sockets open on this server (#158) | Reconnects after 3 seconds   |
 | 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
 | 4006 | The account was deleted         | Leaves, shows "account deleted" |
 | 4007 | The session has ended (closed after nobody was connected for `SESSION_TTL`) | Leaves, shows "this session has ended" |
+| 4008 | A new spectator, and the session already has 50 (#158); spectators already in it rejoin as usual | Leaves, shows "as many spectators as it can take" |
 
-4001 (the relay's "channel already has a host") is no longer used.
+4001 (the relay's "channel already has a host") is no longer used. A socket
+with over 8 MB waiting to be sent (a client that stopped reading) is
+terminated (#158).
 
 ### Logs
 
@@ -561,10 +588,10 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
 | `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
 | `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
-| `PATCH /api/me` | `{ displayName }` | `200` the account; the member is renamed in every live game |
-| `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `413 too_large`; `429` past the upload limit; `503 avatars_unavailable` without storage |
-| `PUT /api/me/avatar` | `{ builtin }` | `200` the account; `400 invalid_avatar` for an unknown id |
-| `DELETE /api/me/avatar` | `{}` | `200` the account, with no avatar |
+| `PATCH /api/me` | `{ displayName }` | `200` the account; the member is renamed in every live game. `429` past the profile edit limit |
+| `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `408 timeout` if the image takes over 30 s to arrive; `413 too_large`; `429` past the upload or profile edit limit; `503 avatars_unavailable` without storage, `503 busy` when both processing slots are taken |
+| `PUT /api/me/avatar` | `{ builtin }` | `200` the account; `400 invalid_avatar` for an unknown id; `429` past the profile edit limit |
+| `DELETE /api/me/avatar` | `{}` | `200` the account, with no avatar; `429` past the profile edit limit |
 | `POST /api/me/password` | `{ currentPassword, newPassword }` | `204` and a new session cookie: every other auth session is revoked, and its sockets closed (4002), and this one's token is replaced. `403` for a wrong current password |
 | `GET /api/me/export` | | `200`, a JSON download (`Content-Disposition: attachment`) of the account's data; see [export and deletion](#export-and-deletion) |
 | `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, limited per account and IP |
@@ -616,6 +643,7 @@ address or an IPv6 /48 (a routed /48 holds 65,536 /64s).
 | `ip:<client>`, and `ip:<network>` for IPv6 | Logins (and signed-in password checks): 10 a minute, burst 20, per client; 30 a minute, burst 60, per /48. Successful or not |
 | `account:<id>` | Password checks by a signed-in account (password change, deletion): 10, then 10 an hour |
 | `account:<id> avatar` | Avatar uploads: 10, then 10 an hour |
+| `account:<id> profile` | Display name and avatar changes of every kind, together (#159): 20, then 20 an hour. Each reaches every live game the account is in |
 | `ip:register:<client>`, `ip:register:<network>` | Registrations: 10 an hour per client (a deploy smoke test registers 2 a run), 20 an hour per /48 |
 | `global:register` | 300 registrations an hour from all clients: a safety ceiling far above a real sign-up burst (a game group of 20) |
 | `global:email-taken` | 100 `409 email_taken` answers an hour from all clients; past it, a taken email gets `429` instead |
@@ -691,7 +719,9 @@ every live game it is in gets them at once (above). Code:
   id and the encoded image, so it changes with the content (the objects
   are `Cache-Control: public, max-age=31536000, immutable`) and accounts
   never share an object. At most 2 uploads are decoded at once per server
-  (`503 busy` past that), each within 15 seconds.
+  (`503 busy` past that), each within 15 seconds. The whole image is read
+  first, within 30 seconds (`408 timeout`), so a slow client never holds a
+  decoding slot (#159).
 - **Where**: with `AVATAR_BUCKET`, a private S3 bucket, key
   `avatars/<name>`, served by CloudFront's `/avatars/*` behaviour on the
   site's own origin (`infra/site/avatars.tf`), so the CSP's `img-src 'self'`
@@ -790,17 +820,22 @@ over a channel you trust, and ask them to change it.
   only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise):
   `players_concurrent` (open sockets), `sessions_concurrent`,
   `messages_incoming`, `messages_outgoing`, `commands_applied`,
-  `commands_rejected`, `connection_terminated_spam`,
+  `commands_rejected`, `session_writes` and `session_write_failures`
+  (coalesced session writes, #157), `connection_terminated_spam`,
   `connection_terminated_timeout`, `internal_errors` (bugs caught
   instead of crashing the server, labelled `where`: `message`,
   `disconnect`, `timer`, `account`, `voice` or `shutdown`; each closes only the socket
   concerned with 1011, or drops the timer),
+  `connection_terminated_backlog` and `connection_refused_sockets` (#158),
   `background_job_duration_seconds` and `background_job_failures` (labelled
   `job`: `heartbeat`, `auth sessions`, `hourly sweep`, `session sweep`,
   `voice sweep`; server/scheduler.js runs them, never two runs of one job
   at once). The relay's `channels_concurrent`,
   `channel_sockets`, `connection_terminated_host` and
   `connection_terminated_player_validate` are gone.
+  Failures the live game survives: `chat_history_failures` (a chat message
+  or removal not recorded in history), `voice_remove_failures` and
+  `voice_camera_failures` (a LiveKit change that failed twice), #160.
 - Everything else: 404.
 
 ### Using it from code
