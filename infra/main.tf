@@ -47,6 +47,11 @@ module "site" {
   db_restore_snapshot_identifier = var.db_restore_snapshot_identifier
   server_task_definition         = var.server_task_definition
 
+  livekit_enabled       = var.livekit_enabled
+  livekit_domain_name   = var.livekit_domain_name
+  turn_domain_name      = var.turn_domain_name
+  livekit_instance_type = var.livekit_instance_type
+
   app_certificate_arn      = aws_acm_certificate_validation.app[0].certificate_arn
   origin_certificate_arn   = aws_acm_certificate_validation.origin[0].certificate_arn
   github_oidc_provider_arn = local.github_oidc_provider_arn

@@ -42,7 +42,31 @@ output "dns_records" {
         why   = "CloudFront's origin (the ALB, which admits only CloudFront)"
       }
     },
+    var.livekit_enabled ? {
+      (var.livekit_domain_name) = {
+        type  = "A"
+        value = module.site[0].livekit.public_ip
+        why   = "LiveKit signalling (voice); DNS only, every power mode"
+      }
+      (var.turn_domain_name) = {
+        type  = "A"
+        value = module.site[0].livekit.public_ip
+        why   = "LiveKit TURN/TLS (voice); DNS only, every power mode"
+      }
+    } : {},
   ) : null
+}
+
+output "livekit" {
+  description = "Self-hosted LiveKit (livekit_enabled), for the Deploy and Power workflows: its URL, health check, address and ECS service; running is whether power has it up. null when off."
+  value = local.site_enabled && var.livekit_enabled ? {
+    url         = module.site[0].livekit.url
+    health_url  = module.site[0].livekit.health_url
+    public_ip   = module.site[0].livekit.public_ip
+    running     = module.site[0].livekit.running
+    ecs_cluster = module.site[0].livekit.ecs_cluster
+    ecs_service = module.site[0].livekit.ecs_service
+  } : null
 }
 
 output "power" {
@@ -76,8 +100,7 @@ output "ecs_exec_example" {
   ]) : null
 }
 
-# For the voice service later (ADR 0001): it joins this VPC and cluster.
 output "network" {
-  description = "IDs a future service (e.g. LiveKit) would reuse."
+  description = "The VPC, its subnets and the ECS cluster."
   value       = local.site_enabled ? module.site[0].network : null
 }

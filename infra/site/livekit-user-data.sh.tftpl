@@ -1,0 +1,50 @@
+#!/bin/bash
+# User data for LiveKit's instance (livekit.tf). A Terraform template:
+# templatefile() fills in the three values below; $$ is a literal $.
+set -euo pipefail
+
+cluster='${cluster}'
+volume='${volume_id}'
+data_path='${data_path}'
+
+# LiveKit wants UDP buffers of at least 5 MB (Fargate can't set these)
+cat >/etc/sysctl.d/90-livekit.conf <<'SYSCTL'
+net.core.rmem_max = 5242880
+net.core.wmem_max = 5242880
+SYSCTL
+sysctl --system >/dev/null
+
+# Caddy's certificates live on their own EBS volume, which survives power
+# cycles. Never start ECS without it: an empty directory would make Caddy
+# request new certificates on every boot (Let's Encrypt rate limits).
+no_volume() {
+  echo "livekit: $1; not starting ECS" >&2
+  systemctl mask --now ecs.service || true
+  exit 1
+}
+
+device="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$${volume//-/}"
+for _ in $(seq 1 120); do
+  [ -e "$device" ] && break
+  sleep 5
+done
+[ -e "$device" ] || no_volume "volume $volume is not attached"
+
+# formatted once, when new: blkid -p exits 2 when there's no filesystem
+probe=0
+blkid -p "$device" >/dev/null || probe=$?
+if [ "$probe" -eq 2 ]; then
+  mkfs.ext4 -q -L livekit-data "$device"
+elif [ "$probe" -ne 0 ]; then
+  no_volume "blkid failed on $device ($probe)"
+fi
+mkdir -p "$data_path"
+echo "$device $data_path ext4 defaults,nofail 0 2" >>/etc/fstab
+mount "$data_path" || no_volume "could not mount $device"
+mkdir -p "$data_path/caddy"
+
+# ECS starts after user data (cloud-final), so it sees this
+cat >>/etc/ecs/ecs.config <<ECS
+ECS_CLUSTER=$cluster
+ECS_DISABLE_PRIVILEGED=true
+ECS

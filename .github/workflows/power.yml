@@ -1,8 +1,11 @@
 # Switch production's power mode (infra/README.md, "Power modes"):
 #
-#   on    everything runs
+#   on    everything runs; with voice, LiveKit comes up before the game server
+#         rolls, and the run waits until it answers
 #   idle  the game server scales to 0 and the database is stopped; the ALB
-#         stays. Saves about USD 25/month; back on in about 10 minutes.
+#         stays. LiveKit's instance and service are destroyed (its address,
+#         certificates, secret and DNS records stay). Saves about USD 25/month
+#         (about 40 with voice); back on in about 10 minutes.
 #   off   idle, and the ECS service, ALB, DNS record and database are destroyed,
 #         the database after a final snapshot. Leaves a few dollars a month;
 #         back on in about 20-30 minutes (the database is restored from the
@@ -114,6 +117,24 @@ jobs:
           role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: power-recheck-${{ github.run_id }}
+
+      # LiveKit has no instance outside power on (Terraform destroys it), and
+      # nothing here starts one. Report one that runs anyway.
+      - name: Check LiveKit is down
+        run: |
+          : > "$RUNNER_TEMP/power.txt"
+          GITHUB_OUTPUT="$RUNNER_TEMP/power.txt" .github/scripts/power-state.sh read --no-env
+          MODE=$(sed -n 's/^mode=//p' "$RUNNER_TEMP/power.txt")
+          running=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=$DB_INSTANCE-livekit" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          if [ "$MODE" != on ] && [ -n "$running" ]; then
+            msg="Power is $MODE, but a LiveKit instance exists ($running): it should have been destroyed. Run Power $MODE again."
+            echo "::warning title=LiveKit is not down::$msg"
+          else
+            msg="Power is $MODE; LiveKit instances: ${running:-none}."
+          fi
+          printf '### LiveKit\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
 
       # the mode and the database's status read right before acting
       - name: Stop the database if it was started
@@ -368,6 +389,9 @@ jobs:
             allow=none
           fi
           ../.github/scripts/check-db-plan.sh tfplan "$allow"
+          # LiveKit: a switch starts or stops its compute only, never its
+          # address, certificates, secret or DNS records
+          ../.github/scripts/check-livekit-plan.sh tfplan
 
       # Before applying: from here on, Deploy and the plan comments use the
       # new mode (and the snapshot), so a later deploy finishes a switch that
@@ -443,6 +467,24 @@ jobs:
           aws rds describe-db-snapshots --db-snapshot-identifier "$SNAPSHOT" \
             --query 'DBSnapshots[0].[DBSnapshotIdentifier, Status, SnapshotCreateTime, AllocatedStorage]' --output text
 
+      # Voice: LiveKit was created by the apply; wait until it answers (a new
+      # instance boots and pulls its images in a few minutes) before the
+      # game server rolls, so voice works once the server is back.
+      - name: "On: wait for LiveKit"
+        id: livekit
+        if: env.MODE == 'on'
+        working-directory: infra
+        run: |
+          terraform output -json livekit > "$RUNNER_TEMP/livekit.json"
+          if [ "$(jq -r '. != null and .running' "$RUNNER_TEMP/livekit.json")" != true ]; then
+            echo "Voice is off (livekit_enabled = false): no LiveKit."
+            exit 0
+          fi
+          ECS_CLUSTER=$(jq -r .ecs_cluster "$RUNNER_TEMP/livekit.json") \
+          ECS_SERVICE=$(jq -r .ecs_service "$RUNNER_TEMP/livekit.json") \
+            ../.github/scripts/livekit-wait.sh "$(jq -r .health_url "$RUNNER_TEMP/livekit.json")"
+          echo "up=true" >> "$GITHUB_OUTPUT"
+
       - name: "On: roll the game server onto the current image"
         if: env.MODE == 'on'
         env:
@@ -461,6 +503,7 @@ jobs:
           RESTORE: ${{ steps.decide.outputs.restore }}
           JOB_STATUS: ${{ job.status }}
           STORED: ${{ steps.store.outcome }}
+          LIVEKIT_UP: ${{ steps.livekit.outputs.up }}
         run: |
           db=$(.github/scripts/power-state.sh db-status 2>/dev/null || echo unknown)
           {
@@ -471,6 +514,11 @@ jobs:
             echo "| Database | \`$db\` |"
             [ -n "$RESTORE" ] && echo "| Restored from | \`$RESTORE\` |"
             [ "$MODE" = off ] && [ -n "$SNAPSHOT" ] && echo "| Final snapshot | \`$SNAPSHOT\` |"
+            if [ "$MODE" = on ]; then
+              echo "| LiveKit (voice) | $([ "$LIVEKIT_UP" = true ] && echo up || echo "not running (off, or see the log)") |"
+            else
+              echo "| LiveKit (voice) | down (instance and service destroyed; address, certificates and DNS kept) |"
+            fi
             echo
             case "$MODE" in
               on) echo "The game server and database are running. Run the Smoke test workflow to check accounts and saved games." ;;

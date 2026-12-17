@@ -8,3 +8,9 @@
 # to true straight away: one apply creates the records and the site.
 # Setting it back to false destroys the site.
 site_enabled = true
+
+# Self-hosted LiveKit for voice chat (infra/README.md, "Voice (LiveKit)").
+# false: no LiveKit at all, and the app hides voice. true: the instance, its
+# Elastic IP, DNS records and secrets, and the game server gets LIVEKIT_*.
+# Turn it on in its own pull request, and check the release PR's plan.
+livekit_enabled = false
