@@ -350,7 +350,7 @@ describe("views never leak", () => {
       ),
       { numRuns: 500 },
     );
-  });
+  }, 30_000); // 500 long runs: about 1.5 s locally, over 5 s on CI with coverage
 
   it("the random search reaches conversations, with spectators and at night", () => {
     const seen = { conversation: 0, spectator: 0, night: 0, invite: 0 };
