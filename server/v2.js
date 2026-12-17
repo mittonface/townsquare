@@ -70,7 +70,10 @@ function memberName(displayName) {
  * @param {{write: (session: string, record: object) => Promise<{written: boolean}>}} [options.history]
  *   writes finished games to the database (server/history); none in memory mode
  * @param {{outgoing: () => void, applied: () => void, rejected: () => void,
- *   historyWritten?: () => void, historyFailed?: () => void}} options.count
+ *   historyWritten?: () => void, historyFailed?: () => void,
+ *   failed?: (where: string) => void}} options.count `failed`: a bug was
+ *   caught (#154) in a "message", "disconnect", "timer", "account" change
+ *   or "voice" webhook
  * @param {() => number} [options.now]
  * @param {number} [options.storytellerGrace] ms with no storyteller
  *   connected before the role opens to claims (ADR 0001 section 3)
@@ -153,6 +156,72 @@ function createHub({
   function fail(ws, code, message, closeCode) {
     send(ws, { t: "error", code, message });
     if (closeCode) ws.close(closeCode, message);
+  }
+
+  // ------------------------------------------------- bugs (#154)
+  //
+  // An exception anywhere below (a view() that can't read a stored state, a
+  // socket that throws) must not take the process, and every other game on
+  // it, down. Entry points and timers catch it, log and count it
+  // (count.failed(where)), and close only the socket concerned with 1011,
+  // so its client reconnects, or drop the timer.
+
+  /** `ws`'s message (or join) hit a bug: close that socket only. */
+  function crashed(ws, msg, error) {
+    count.failed?.("message");
+    logger.error(msg, { session: ws.session, error });
+    try {
+      ws.close(1011, "Internal error");
+    } catch (closeError) {
+      logger.warn("closing a socket failed", {
+        session: ws.session,
+        error: closeError,
+      });
+    }
+  }
+
+  /** Run `fn`; an exception is logged and counted as `where`, not thrown. */
+  function guarded(where, msg, fields, fn) {
+    try {
+      return fn();
+    } catch (error) {
+      count.failed?.(where);
+      logger.error(msg, { ...fields, error });
+      return undefined;
+    }
+  }
+
+  /**
+   * A timer callback for `session` that logs and counts an exception
+   * instead of throwing it; `onError` then cleans up (drops the timer).
+   */
+  function timerBody(name, session, fn, onError) {
+    return () =>
+      guarded(
+        "timer",
+        "a timer failed",
+        { timer: name, session: session.id },
+        () => {
+          try {
+            fn();
+          } catch (error) {
+            onError?.();
+            throw error;
+          }
+        },
+      );
+  }
+
+  /** An account change applied to one session: a bug there spares the rest. */
+  function accountEvent(session, fn) {
+    guarded(
+      "account",
+      "applying an account change failed",
+      {
+        session: session.id,
+      },
+      fn,
+    );
   }
 
   // ------------------------------------------------------------- sessions
@@ -383,7 +452,10 @@ function createHub({
         },
         (error) => {
           if (retry) {
-            const timer = timers.setTimeout(() => attempt(false), voiceRetryMs);
+            const timer = timers.setTimeout(
+              timerBody("voice retry", { id: room }, () => attempt(false)),
+              voiceRetryMs,
+            );
             timer?.unref?.();
             return;
           }
@@ -440,7 +512,10 @@ function createHub({
         },
         (error) => {
           if (retry) {
-            const timer = timers.setTimeout(() => attempt(false), voiceRetryMs);
+            const timer = timers.setTimeout(
+              timerBody("camera retry", { id: room }, () => attempt(false)),
+              voiceRetryMs,
+            );
             timer?.unref?.();
             return;
           }
@@ -599,13 +674,16 @@ function createHub({
   function scheduleVoiceExit(session, member) {
     if (!voice || closed) return;
     cancelVoiceExit(session, member);
-    const timer = timers.setTimeout(() => {
-      session.voiceExits.delete(member);
-      if (live.get(session.id) !== session) return;
-      if (present(session, member)) return;
-      const identity = voiceIdentity(session.state, member);
-      if (identity) removeFromVoice(session.id, identity, "disconnected");
-    }, voiceGrace);
+    const timer = timers.setTimeout(
+      timerBody("voice exit", session, () => {
+        session.voiceExits.delete(member);
+        if (live.get(session.id) !== session) return;
+        if (present(session, member)) return;
+        const identity = voiceIdentity(session.state, member);
+        if (identity) removeFromVoice(session.id, identity, "disconnected");
+      }),
+      voiceGrace,
+    );
     timer?.unref?.();
     session.voiceExits.set(member, timer);
   }
@@ -690,14 +768,19 @@ function createHub({
       return;
     }
     if (session.graceTimer || session.state.public.claimsOpen || closed) return;
-    session.graceTimer = timers.setTimeout(() => {
-      session.graceTimer = null;
-      if (live.get(session.id) !== session) return;
-      const result = change(session, SYSTEM, { type: "openStorytellerClaims" });
-      if (!result.ok) return;
-      logger.info("storyteller role open to claims", { session: session.id });
-      broadcastViews(session);
-    }, storytellerGrace);
+    session.graceTimer = timers.setTimeout(
+      timerBody("grace", session, () => {
+        session.graceTimer = null;
+        if (live.get(session.id) !== session) return;
+        const result = change(session, SYSTEM, {
+          type: "openStorytellerClaims",
+        });
+        if (!result.ok) return;
+        logger.info("storyteller role open to claims", { session: session.id });
+        broadcastViews(session);
+      }),
+      storytellerGrace,
+    );
     session.graceTimer?.unref?.();
   }
 
@@ -853,14 +936,27 @@ function createHub({
     clearTimeout(session.voteTimer);
     session.voteTimer = null;
     if (closed) return;
-    session.voteTimer = setTimeout(() => {
-      session.voteTimer = null;
-      if (live.get(session.id) !== session) return;
-      const result = change(session, SYSTEM, { type: "tickVote" });
-      if (!result.ok) return;
-      broadcastViews(session);
-      perform(session, result.effects);
-    }, afterMs);
+    session.voteTimer = setTimeout(
+      timerBody(
+        "vote",
+        session,
+        () => {
+          session.voteTimer = null;
+          if (live.get(session.id) !== session) return;
+          const result = change(session, SYSTEM, { type: "tickVote" });
+          if (!result.ok) return;
+          broadcastViews(session);
+          perform(session, result.effects);
+        },
+        // no further ticks: the storyteller can still pause, resume or end
+        // the vote
+        () => {
+          clearTimeout(session.voteTimer);
+          session.voteTimer = null;
+        },
+      ),
+      afterMs,
+    );
   }
 
   // ------------------------------------------------------------- messages
@@ -1018,6 +1114,74 @@ function createHub({
     }
   }
 
+  /** Handle one text message (message() catches what this throws). */
+  function handleMessage(ws, text) {
+    const message = parseClientMessage(text);
+    if (!message) {
+      logger.debug("dropped invalid message", {
+        session: ws.session,
+        bytes: text.length,
+      });
+      return fail(ws, ERROR_CODES.BAD_MESSAGE, "Malformed message");
+    }
+    switch (message.t) {
+      case "join":
+        return join(ws, message).catch((error) =>
+          crashed(ws, "join failed", error),
+        );
+      case "command":
+        return command(ws, message);
+      case "ping":
+        return send(ws, { t: "pong" });
+      case "voiceToken":
+        return voiceToken(ws, message);
+    }
+  }
+
+  /** A socket closed (disconnect() has unindexed it already). */
+  function disconnected(ws) {
+    const session = live.get(ws.session);
+    if (!ws.memberId || !session || !session.sockets.delete(ws)) {
+      // a socket that never joined was someone connected too
+      if (session && session.emptySince !== null) markEmpty(session);
+      // a socket that never finished joining (it may have cancelled the
+      // voice exit timer): start it again if they're gone
+      const member = ws.account?.id;
+      if (
+        session &&
+        member &&
+        Object.hasOwn(session.state.members, member) &&
+        !present(session, member) &&
+        !session.voiceExits.has(member)
+      ) {
+        scheduleVoiceExit(session, member);
+      }
+      return;
+    }
+    const stillHere = [...session.sockets].some(
+      (other) => other.memberId === ws.memberId,
+    );
+    if (!stillHere) {
+      const result = change(session, SYSTEM, {
+        type: "setConnected",
+        member: ws.memberId,
+        connected: false,
+      });
+      // a bug here mustn't stop the bookkeeping below (voice exit, empty)
+      if (result.ok) {
+        guarded(
+          "disconnect",
+          "handling a disconnect failed",
+          { session: session.id },
+          () => broadcastViews(session),
+        );
+      }
+      scheduleVoiceExit(session, ws.memberId);
+    }
+    logger.info("left", { session: session.id });
+    markEmpty(session);
+  }
+
   return {
     /** Number of sessions held in memory. */
     get size() {
@@ -1059,12 +1223,14 @@ function createHub({
       for (const session of live.values()) {
         const member = session.state.members[id];
         if (!member || member.name === name) continue;
-        const result = change(session, SYSTEM, {
-          type: "setMemberName",
-          member: id,
-          name,
+        accountEvent(session, () => {
+          const result = change(session, SYSTEM, {
+            type: "setMemberName",
+            member: id,
+            name,
+          });
+          if (result.ok) broadcastViews(session);
         });
-        if (result.ok) broadcastViews(session);
       }
     },
 
@@ -1079,12 +1245,14 @@ function createHub({
       for (const session of live.values()) {
         const member = session.state.members[id];
         if (!member || sameAvatar(member.avatar, next)) continue;
-        const result = change(session, SYSTEM, {
-          type: "setMemberAvatar",
-          member: id,
-          avatar: next,
+        accountEvent(session, () => {
+          const result = change(session, SYSTEM, {
+            type: "setMemberAvatar",
+            member: id,
+            avatar: next,
+          });
+          if (result.ok) broadcastViews(session);
         });
-        if (result.ok) broadcastViews(session);
       }
     },
 
@@ -1164,38 +1332,33 @@ function createHub({
       }
       for (const session of sessions) {
         if (!Object.hasOwn(session.state.members, id)) continue;
-        const result = change(session, SYSTEM, {
-          type: "removeMember",
-          member: id,
+        accountEvent(session, () => {
+          const result = change(session, SYSTEM, {
+            type: "removeMember",
+            member: id,
+          });
+          if (result.ok) broadcastViews(session);
+          logger.info("removed a deleted account", { session: session.id });
         });
-        if (result.ok) broadcastViews(session);
-        logger.info("removed a deleted account", { session: session.id });
       }
     },
 
-    /** One text message from a socket (already rate-limited by the caller). */
+    /**
+     * One text message from a socket (already rate-limited by the caller).
+     * Never throws or rejects: a bug closes this socket with 1011 (#154).
+     */
     message(ws, text) {
-      const message = parseClientMessage(text);
-      if (!message) {
-        logger.debug("dropped invalid message", {
-          session: ws.session,
-          bytes: text.length,
-        });
-        return fail(ws, ERROR_CODES.BAD_MESSAGE, "Malformed message");
+      let handled;
+      try {
+        handled = handleMessage(ws, text);
+      } catch (error) {
+        return crashed(ws, "handling a message failed", error);
       }
-      switch (message.t) {
-        case "join":
-          return join(ws, message).catch((error) => {
-            logger.error("join failed", { session: ws.session, error });
-            ws.close(1011, "Internal error");
-          });
-        case "command":
-          return command(ws, message);
-        case "ping":
-          return send(ws, { t: "pong" });
-        case "voiceToken":
-          return voiceToken(ws, message);
-      }
+      return handled instanceof Promise
+        ? handled.catch((error) =>
+            crashed(ws, "handling a message failed", error),
+          )
+        : handled;
     },
 
     /** A socket closed: mark its member disconnected, keep them in the game. */
@@ -1203,38 +1366,12 @@ function createHub({
       if (ws.account) unindex(byAccount, ws.account.id, ws);
       if (ws.sessionKey) unindex(byAuthSession, ws.sessionKey, ws);
       if (ws.session !== undefined) unindex(bySession, ws.session, ws);
-      const session = live.get(ws.session);
-      if (!ws.memberId || !session || !session.sockets.delete(ws)) {
-        // a socket that never joined was someone connected too
-        if (session && session.emptySince !== null) markEmpty(session);
-        // a socket that never finished joining (it may have cancelled the
-        // voice exit timer): start it again if they're gone
-        const member = ws.account?.id;
-        if (
-          session &&
-          member &&
-          Object.hasOwn(session.state.members, member) &&
-          !present(session, member) &&
-          !session.voiceExits.has(member)
-        ) {
-          scheduleVoiceExit(session, member);
-        }
-        return;
-      }
-      const stillHere = [...session.sockets].some(
-        (other) => other.memberId === ws.memberId,
+      guarded(
+        "disconnect",
+        "handling a disconnect failed",
+        { session: ws.session },
+        () => disconnected(ws),
       );
-      if (!stillHere) {
-        const result = change(session, SYSTEM, {
-          type: "setConnected",
-          member: ws.memberId,
-          connected: false,
-        });
-        if (result.ok) broadcastViews(session);
-        scheduleVoiceExit(session, ws.memberId);
-      }
-      logger.info("left", { session: session.id });
-      markEmpty(session);
     },
 
     /**
@@ -1246,9 +1383,16 @@ function createHub({
       if (!voice || typeof room !== "string" || typeof identity !== "string") {
         return;
       }
-      checkVoiceParticipant(room, identity, "not allowed in");
-      // a token minted before the game changed (#129): its camera grant
-      if (camera) checkCamera(room, identity, camera, "joined");
+      guarded(
+        "voice",
+        "checking a voice participant failed",
+        { session: room },
+        () => {
+          checkVoiceParticipant(room, identity, "not allowed in");
+          // a token minted before the game changed (#129): its camera grant
+          if (camera) checkCamera(room, identity, camera, "joined");
+        },
+      );
     },
 
     /**
@@ -1261,7 +1405,13 @@ function createHub({
       if (!voice || typeof room !== "string" || typeof identity !== "string") {
         return;
       }
-      if (camera) checkCamera(room, identity, { camera: true }, "published");
+      if (!camera) return;
+      guarded(
+        "voice",
+        "checking a published camera failed",
+        { session: room },
+        () => checkCamera(room, identity, { camera: true }, "published"),
+      );
     },
 
     /**
