@@ -87,7 +87,6 @@ run "disabled_creates_nothing" {
       length(aws_secretsmanager_secret.livekit) == 0,
       length(aws_secretsmanager_secret_version.livekit) == 0,
       length(random_password.livekit_api_key) == 0,
-      length(random_password.livekit_api_secret) == 0,
       length(aws_security_group.livekit) == 0,
       length(aws_vpc_security_group_ingress_rule.livekit) == 0,
       length(aws_vpc_security_group_ingress_rule.livekit_relay) == 0,
@@ -331,8 +330,8 @@ run "off_stops_livekit_keeps_its_address" {
   }
 
   assert {
-    condition     = length(aws_eip.livekit) == 1 && length(aws_ebs_volume.livekit_data) == 1 && length(aws_secretsmanager_secret.livekit) == 1 && length(random_password.livekit_api_secret) == 1
-    error_message = "off keeps the Elastic IP, the certificate volume and the secret."
+    condition     = length(aws_eip.livekit) == 1 && length(aws_ebs_volume.livekit_data) == 1 && length(aws_secretsmanager_secret.livekit) == 1 && length(aws_secretsmanager_secret_version.livekit) == 1 && length(random_password.livekit_api_key) == 1
+    error_message = "off keeps the Elastic IP, the certificate volume, the secret and its value."
   }
 
   assert {
