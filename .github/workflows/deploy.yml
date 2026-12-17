@@ -19,6 +19,9 @@
 #              off: LiveKit doesn't exist, and a deploy never creates it.
 #   smoke      the smoke suite against the live site, if SMOKE_ENABLED and
 #              power is on.
+#   voice-smoke  with smoke on, voice (LiveKit running) and the SMOKE_EMAIL /
+#              SMOKE_PASSWORD secrets: log in, get a voice token, join
+#              LiveKit's signalling (.github/scripts/voice-smoke.mjs).
 #
 # server and app run only once the site exists (site_enabled = true in
 # infra/terraform.tfvars), and use the main stack's narrow deploy role, not the apply
@@ -418,3 +421,30 @@ jobs:
             playwright-report/
             test-results-smoke/
           if-no-files-found: ignore
+
+  # Voice end to end: the game server mints a token and LiveKit accepts it.
+  # Its own job (needs the voice job, so it is skipped when LiveKit isn't
+  # running: power idle or off, or voice not enabled), so a failure names
+  # voice in the run's summary.
+  voice-smoke:
+    name: Voice smoke test
+    needs: [infra, server, livekit]
+    if: >-
+      vars.SMOKE_ENABLED == 'true' && needs.infra.outputs.site_enabled == 'true' &&
+      needs.infra.outputs.power == 'on' && needs.infra.outputs.livekit_running == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # a missing SMOKE_EMAIL / SMOKE_PASSWORD is a warning, not a failure
+      - name: Check voice (login, voice token, LiveKit join)
+        run: node .github/scripts/voice-smoke.mjs
+        env:
+          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || 'https://play.ottawaplaysbotc.com' }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
