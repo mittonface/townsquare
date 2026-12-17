@@ -837,6 +837,30 @@ const cases: Cases = {
       { type: "startConversation" },
     ],
   },
+  inviteToConversation: {
+    valid: [
+      { type: "inviteToConversation", conversation: "c6", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "c6", with: [] }, // the handler refuses it
+      {
+        type: "inviteToConversation",
+        conversation: "c6",
+        with: Array(20).fill(MEMBER),
+      },
+    ],
+    invalid: [
+      {
+        type: "inviteToConversation",
+        conversation: "c6",
+        with: Array(21).fill("p1"),
+      },
+      { type: "inviteToConversation", conversation: "c6", with: "p1" },
+      { type: "inviteToConversation", conversation: "", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "__proto__", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "c6", with: [x(65)] },
+      { type: "inviteToConversation", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "c6" },
+    ],
+  },
   respondToInvite: {
     valid: [{ type: "respondToInvite", invite: "i7", accept: false }],
     invalid: [

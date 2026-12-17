@@ -184,6 +184,7 @@ acting on their own seat.
 | Notebook | `saveNotebook` | player (self) |
 
 | Conversations | `startConversation { with }` | ST; player by day |
+| Conversations | `inviteToConversation { conversation, with }` | a member of it: ST; player by day |
 | Conversations | `respondToInvite` | the invitee |
 | Conversations | `requestToJoin` | player by day |
 | Conversations | `respondToJoinRequest` | any one current member of that conversation |
