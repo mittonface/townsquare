@@ -462,6 +462,56 @@ describeDb("game history", () => {
     expect(view.chat.public.messages[0]).toMatchObject({ text: "" });
   });
 
+  it("a reused message number replaces the lost message, and a removal marks one row", async () => {
+    await query(
+      `INSERT INTO live_sessions (name, state, version) VALUES ('hreuse', '{}', 1)`,
+    );
+    const writer = createHistoryWriter(db.pool, { now: () => ENDED_AT });
+    const message = (text) => ({
+      gameNumber: 1,
+      thread: "public",
+      channel: "public",
+      players: [],
+      n: 1,
+      from: "not-an-account",
+      name: "Zed",
+      kind: "player",
+      text,
+      phase: { time: "day", number: 1 },
+    });
+    expect(await writer.chatMessage("hreuse", message("lost"))).toEqual({
+      written: true,
+    });
+    await writer.chatMessageRemoved("hreuse", {
+      gameNumber: 1,
+      thread: "public",
+      n: 1,
+      by: "not-an-account",
+    });
+    // the server lost its write and the game reused n = 1
+    expect(await writer.chatMessage("hreuse", message("kept"))).toEqual({
+      written: true,
+    });
+    const select = () =>
+      query(
+        `SELECT m.text, m.removed_at FROM game_messages m
+           JOIN live_sessions s ON s.id = m.live_session_id
+         WHERE s.name = 'hreuse'`,
+      );
+    expect(await select()).toEqual([{ text: "kept", removed_at: null }]);
+    expect(
+      await writer.chatMessageRemoved("hreuse", {
+        gameNumber: 1,
+        thread: "public",
+        n: 1,
+        by: "not-an-account",
+      }),
+    ).toEqual({ written: true });
+    expect(await select()).toEqual([
+      { text: "kept", removed_at: new Date(ENDED_AT) },
+    ]);
+  });
+
   it("never sends the record, or anyone's character, to a client", async () => {
     const { st, a, b, spec, clients } = await scriptedGame("hleak");
     await must(st, { type: "endGame", winner: "good" });

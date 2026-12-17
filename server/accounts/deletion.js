@@ -22,6 +22,7 @@
 /** The name history keeps for a deleted account's participant rows. */
 const DELETED_NAME = "Deleted player";
 
+const crypto = require("crypto");
 const { DELETED_CHANNEL, MAX_NOTIFIED_KEYS } = require("./notify");
 const { clearAccount } = require("./throttle");
 
@@ -61,9 +62,11 @@ async function deleteAccount(client, { id, emailNormalized }) {
       [account.id, DELETED_NAME],
     );
     await client.query(
-      `UPDATE game_messages SET thread = replace(thread, $1, 'deleted')
+      `UPDATE game_messages SET thread = replace(thread, $1, $2)
        WHERE strpos(thread, $1) > 0`,
-      [account.id],
+      // one random stand-in per account: two deleted players' threads in a
+      // game stay apart (game_messages_message_key)
+      [account.id, `deleted-${crypto.randomBytes(6).toString("hex")}`],
     );
     const sessions = await client.query(
       "DELETE FROM auth_sessions WHERE account_id = $1 RETURNING token_hash",

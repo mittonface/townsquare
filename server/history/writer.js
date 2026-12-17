@@ -159,7 +159,8 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
     /**
      * Record one chat message as it is sent (#112): `record` is the
      * engine's `chatMessage` effect. Resolves `{ written: false }` if the
-     * live session isn't stored.
+     * live session isn't stored. A message number seen before (the server
+     * lost a write and reused it) replaces the old row: migration 0003.
      */
     async chatMessage(liveSession, record) {
       const { rowCount } = await pool.query(
@@ -170,7 +171,18 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
          SELECT s.id, $2, $3, $4, $5,
                 (SELECT id FROM accounts WHERE id = $6::uuid),
                 $7, $8, $9, $10, $11, $12
-         FROM live_sessions s WHERE s.name = $1`,
+         FROM live_sessions s WHERE s.name = $1
+         ON CONFLICT ON CONSTRAINT game_messages_message_key DO UPDATE SET
+           channel = EXCLUDED.channel,
+           sender_account_id = EXCLUDED.sender_account_id,
+           sender_name = EXCLUDED.sender_name,
+           sender_kind = EXCLUDED.sender_kind,
+           text = EXCLUDED.text,
+           phase_time = EXCLUDED.phase_time,
+           phase_number = EXCLUDED.phase_number,
+           sent_at = EXCLUDED.sent_at,
+           removed_at = NULL,
+           removed_by_account_id = NULL`,
         [
           liveSession,
           record.gameNumber,

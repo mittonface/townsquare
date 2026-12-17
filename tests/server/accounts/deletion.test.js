@@ -254,7 +254,14 @@ describeDb("DELETE /api/me", () => {
          ORDER BY thread, ordinal`,
         [live],
       );
-      const anonymisedDm = dm.replace(alice.account.id, "deleted");
+      // a random stand-in for her id, the same in all her threads
+      const anonymisedDm = rows[0].thread;
+      expect(anonymisedDm).toBe(
+        dm.replace(
+          alice.account.id,
+          anonymisedDm.match(/deleted-[0-9a-f]{12}/)?.[0],
+        ),
+      );
       expect(rows).toEqual([
         {
           thread: anonymisedDm,
@@ -288,6 +295,35 @@ describeDb("DELETE /api/me", () => {
         (await db.pool.query("SELECT * FROM game_messages")).rows,
       );
       expect(all).not.toContain(alice.account.id);
+    });
+
+    it("keeps two deleted players' threads apart", async () => {
+      const live = crypto.randomUUID();
+      const people = [
+        await register(server, { displayName: "Dee" }),
+        await register(server, { displayName: "Eve" }),
+      ];
+      for (const p of people) {
+        await seedMessage(db.pool, {
+          liveSessionId: live,
+          channel: "storyteller",
+          thread: `st:${p.account.id}`,
+          ordinal: 1,
+          senderId: p.account.id,
+          senderName: p.account.displayName,
+          text: "hello",
+        });
+      }
+      for (const p of people)
+        expect((await deleteMe(p.token)).status).toBe(204);
+      const { rows } = await db.pool.query(
+        "SELECT thread FROM game_messages WHERE live_session_id = $1",
+        [live],
+      );
+      expect(rows).toHaveLength(2);
+      expect(new Set(rows.map((r) => r.thread)).size).toBe(2);
+      for (const r of rows)
+        expect(r.thread).toMatch(/^st:deleted-[0-9a-f]{12}$/);
     });
 
     it("frees the email: it can register again, as a new account", async () => {

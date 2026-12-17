@@ -13,8 +13,16 @@
 --
 -- Account deletion anonymises, as for game_participants: the sender's
 -- account id becomes null (ON DELETE SET NULL), sender_name becomes
--- "Deleted player", and the account id in `thread` becomes "deleted". The
--- text stays, so the other players' conversations still read in order.
+-- "Deleted player", and the account id in `thread` becomes
+-- "deleted-<random>" (one random value per deleted account, so two deleted
+-- players' threads stay apart). The text stays, so the other players'
+-- conversations still read in order.
+--
+-- A message is identified by (live session, game, thread, ordinal), which is
+-- unique. An ordinal repeats only if the server lost a session write and
+-- went back to an older state: the game then reuses the number for a new
+-- message, and the writer replaces the lost one with it (ON CONFLICT ... DO
+-- UPDATE), so history matches the game and a removal marks exactly one row.
 CREATE TABLE game_messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   live_session_id uuid NOT NULL,
@@ -35,10 +43,10 @@ CREATE TABLE game_messages (
   sent_at timestamptz NOT NULL DEFAULT now(),
   removed_at timestamptz,
   removed_by_account_id uuid REFERENCES accounts (id) ON DELETE SET NULL,
-  CHECK (removed_by_account_id IS NULL OR removed_at IS NOT NULL)
+  CHECK (removed_by_account_id IS NULL OR removed_at IS NOT NULL),
+  CONSTRAINT game_messages_message_key
+    UNIQUE (live_session_id, game_number, thread, ordinal)
 );
-CREATE INDEX game_messages_thread_idx
-  ON game_messages (live_session_id, game_number, thread, ordinal);
 CREATE INDEX game_messages_sender_idx ON game_messages (sender_account_id);
 CREATE INDEX game_messages_removed_by_idx
   ON game_messages (removed_by_account_id) WHERE removed_by_account_id IS NOT NULL;

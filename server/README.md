@@ -437,7 +437,10 @@ end. Writes are chained per session after its pending save; a failure is
 logged (`recording a chat message failed`) and the message stays in the game.
 The account export lists the messages the account sent (no thread ids or
 recipients); deleting an account keeps its messages' text under "Deleted
-player" and replaces its id in thread names with `deleted`.
+player" and replaces its id in thread names with `deleted-<random>`. A
+message is unique per (live session, game, thread, number): if the server
+lost a session write and the game reuses a number, the new message replaces
+the lost one, so a removal marks exactly one row.
 
 ### Rate limit and close codes
 
