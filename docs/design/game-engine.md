@@ -55,6 +55,7 @@ interface GameState {
   requests: Request[];                    // promotions
   conversations: Conversations;           // who is talking with whom; never holds a spectator
   spectatorLocations: Record<MemberId, ConversationId>; // storytellers only
+  roomOccupants: Record<MemberId, RoomId>; // public rooms (#125); players see only players
   voiceListeners: Record<MemberId, string>; // spectators' opaque voice ids; never sent
   chat: Record<ChatThreadId, ChatThread>; // text chat (#112); whole threads per viewer
   nextListener: number;
@@ -144,6 +145,7 @@ interface Notebook {                      // a player's own grimoire; private by
 | `conversations.byId` (no spectators in it) | ✔ | ✔ | ✔ |
 | `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
 | spectator list and `spectatorLocations` | ✔ | ✘ | own location only |
+| `roomOccupants` (public rooms, #125) | ✔ | players in rooms only (spectators and storytellers there are hidden) | players in rooms, and own room |
 | `voice` (derived: who may hear X, whom X hears) | own lists | own lists; spectators only as opaque listener ids | own lists |
 | `chat` threads (#112): `public` | ✔ | ✔ | ✔ |
 | `chat`: `st:X`, `dm:X:Y` | ✔ (all) | own only (a DM while the other player is still a player or storyteller) | ✘ |
@@ -193,7 +195,8 @@ acting on their own seat.
 | Conversations | `requestToJoin` | player by day |
 | Conversations | `respondToJoinRequest` | any one current member of that conversation |
 | Conversations | `enterConversation` | ST (listed); spectator (never listed) |
-| Conversations | `leaveConversation` | any member |
+| Conversations | `enterRoom { room }` | any member, by day (players listed; storytellers and spectators hidden) |
+| Conversations | `leaveConversation` | any member (back to the town square) |
 
 **Conversations** (step 4, ADR 0001 "Conversation rules"; details in `engine/README.md`): each
 member is in the town square or one private conversation. Conversations need two people (or one

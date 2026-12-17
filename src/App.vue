@@ -314,9 +314,9 @@ ul {
   // room for the side panel (SidePanel.vue): the circle, town info and
   // vote move aside so the panel never covers them
   &.panel-open {
-    padding-right: calc(#{$panel-width} + 64px);
+    padding-left: calc(#{$panel-width} + 64px);
     @media (orientation: portrait) {
-      padding-right: 0;
+      padding-left: 0;
       padding-bottom: calc(#{$panel-height} + 82px);
     }
   }

@@ -33,23 +33,87 @@ const click = async (wrapper, selector) => {
 };
 
 describe("PlacesPanel", () => {
-  it("lists the square and each chat with its members, highlighting yours", () => {
+  it("lists each chat with its members, highlighting yours and your name", () => {
     const { wrapper } = mountWithGame(PlacesPanel, {
       state: aliceAndBob(),
       me: "p1",
     });
-    expect(texts(wrapper, '[data-test="place-square"] .members li')).toEqual([
-      "Cara",
-      "Storyteller (storyteller)",
-    ]);
+    expect(wrapper.find('[data-test="place-here"]').text()).toBe(
+      "You're in Private chat 1",
+    );
     const chat = wrapper.find('[data-test="place-chat"]');
-    expect(chat.text()).toContain("Private chat 1");
-    expect(texts(chat, ".members li")).toEqual(["Alice (you)", "Bob"]);
+    expect(chat.find(".names").text()).toBe("Alice, Bob");
+    expect(chat.find(".me").text()).toBe("Alice");
     expect(chat.classes()).toContain("mine");
     expect(chat.attributes("aria-current")).toBe("location");
-    expect(wrapper.find('[data-test="place-square"]').classes()).not.toContain(
-      "mine",
+    // in a chat: the leave icon by the header
+    expect(wrapper.find('[data-test="chat-leave"]').exists()).toBe(true);
+  });
+
+  it("lists the five public rooms with who is in them; a click moves you there", async () => {
+    const state = run(seatedGame(), [
+      "p2",
+      { type: "enterRoom", room: "tower" },
+    ]);
+    const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p1" });
+    expect(wrapper.find('[data-test="place-here"]').text()).toBe(
+      "You're in the town square",
     );
+    expect(wrapper.find('[data-test="chat-leave"]').exists()).toBe(false);
+    expect(texts(wrapper, '[data-test="place-room"] .room-name')).toEqual([
+      "Potion Shop",
+      "Tower",
+      "Cathedral",
+      "Campfire",
+      "Riverside",
+    ]);
+    const tower = wrapper.find('[data-place="tower"]');
+    expect(tower.find(".occupants").text()).toBe("Bob");
+    await click(tower, '[data-test="room-enter"]');
+    expect(client.view.value.roomOccupants).toEqual({
+      p1: "tower",
+      p2: "tower",
+    });
+    expect(wrapper.find('[data-place="tower"] .occupants').text()).toBe(
+      "Alice, Bob",
+    );
+    expect(wrapper.find('[data-place="tower"]').classes()).toContain("mine");
+    expect(wrapper.find('[data-test="place-here"]').text()).toBe(
+      "You're in the Tower",
+    );
+    // and back to the town square from the header
+    await click(wrapper, '[data-test="chat-leave"]');
+    expect(client.view.value.roomOccupants).toEqual({ p2: "tower" });
+  });
+
+  it("never shows players a spectator or storyteller in a room", () => {
+    const state = run(
+      seatedGame(),
+      ["p2", { type: "enterRoom", room: "tower" }],
+      ["spec", { type: "enterRoom", room: "tower" }],
+      ["st", { type: "enterRoom", room: "tower" }],
+    );
+    const player = mountWithGame(PlacesPanel, { state, me: "p1" }).wrapper;
+    expect(player.find('[data-place="tower"] .occupants').text()).toBe("Bob");
+    const st = mountWithGame(PlacesPanel, { state, me: "st" }).wrapper;
+    expect(st.find('[data-place="tower"] .occupants').text()).toContain(
+      "Storyteller",
+    );
+    expect(
+      texts(st, '[data-place="tower"] [data-test="place-spectator"]'),
+    ).toEqual(["Spectator"]);
+  });
+
+  it("closes the rooms at night", () => {
+    const state = run(seatedGame(), [
+      "st",
+      { type: "setPhase", time: "night" },
+    ]);
+    const { wrapper } = mountWithGame(PlacesPanel, { state, me: "p1" });
+    expect(wrapper.text()).toContain("closed at night");
+    for (const button of wrapper.findAll('[data-test="room-enter"]')) {
+      expect(button.attributes("disabled")).toBeDefined();
+    }
   });
 
   it("starts a chat with the people picked, who accept from their invite", async () => {
@@ -166,7 +230,7 @@ describe("PlacesPanel", () => {
     expect(wrapper.find('[data-test="chat-request"]').exists()).toBe(false);
     expect(
       texts(wrapper, '[data-test="place-chat"] [data-test="place-spectator"]'),
-    ).toEqual(["Spectator (spectator)"]);
+    ).toEqual(["Spectator"]);
     await click(wrapper, '[data-test="chat-enter"]');
     expect(client.view.value.conversations.byId.c5.members).toEqual([
       "p1",
@@ -197,7 +261,7 @@ describe("PlacesPanel", () => {
     await click(wrapper, '[data-test="chat-enter"]');
     expect(client.view.value.spectatorLocations).toEqual({ spec: "c5" });
     expect(texts(wrapper, '[data-test="place-spectator"]')).toEqual([
-      "Spectator (you, listening)",
+      "you, listening",
     ]);
   });
 
@@ -280,7 +344,7 @@ describe("SidePanel", () => {
     expect(wrapper.find('[data-test="panel-toggle"]').exists()).toBe(false);
   });
 
-  it("opens the places tab, and badges what waits for you", async () => {
+  it("opens the chats panel, and badges what waits for you", async () => {
     const state = run(seatedGame(), [
       "p1",
       { type: "startConversation", with: ["p2"] },
@@ -289,7 +353,10 @@ describe("SidePanel", () => {
     expect(wrapper.find('[data-test="panel-badge"]').text()).toBe("1");
     expect(wrapper.find('[data-test="side-panel"]').exists()).toBe(false);
     await click(wrapper, '[data-test="panel-toggle"]');
-    expect(wrapper.find('[data-test="panel-tab-places"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="places"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="panel-toggle"]').text()).toContain(
+      "Voice",
+    );
     expect(wrapper.find('[data-test="chat-invite"]').exists()).toBe(true);
   });
 
@@ -301,7 +368,7 @@ describe("SidePanel", () => {
     });
     await click(wrapper, '[data-test="panel-toggle"]');
     expect(document.activeElement).toBe(
-      wrapper.find('[data-test="panel-tab-places"]').element,
+      wrapper.find('[data-test="side-panel"]').element,
     );
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await flush();
@@ -405,7 +472,15 @@ describe("conversation helpers", () => {
 
   it("lists the town square first, players in seat order", () => {
     const list = places(view(aliceAndBob(), "st"));
-    expect(list.map((p) => p.name)).toEqual(["Town square", "Private chat 1"]);
+    expect(list.map((p) => p.name)).toEqual([
+      "Town square",
+      "Private chat 1",
+      "Potion Shop",
+      "Tower",
+      "Cathedral",
+      "Campfire",
+      "Riverside",
+    ]);
     expect(list[0].members.map((m) => m.id)).toEqual(["p3", "st"]);
     expect(list[0].isMine).toBe(true);
   });

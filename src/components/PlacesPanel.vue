@@ -1,5 +1,24 @@
 <template>
   <div class="places" data-test="places">
+    <header class="chats-header">
+      <h3>Chats</h3>
+      <button
+        v-if="here !== null"
+        type="button"
+        class="leave"
+        data-test="chat-leave"
+        title="Back to the town square"
+        aria-label="Back to the town square"
+        :disabled="busy"
+        @click="leave"
+      >
+        <font-awesome-icon icon="sign-out-alt" />
+      </button>
+    </header>
+    <p class="where" data-test="place-here">
+      You're in <strong>{{ hereName }}</strong>
+    </p>
+
     <!-- invites waiting for your answer -->
     <section
       v-for="invite in invites"
@@ -116,72 +135,45 @@
       </div>
     </section>
 
-    <ul class="place-list">
+    <!-- private chats: who is in each, your own name highlighted -->
+    <ul class="chat-list">
       <li
-        v-for="place in placeList"
-        :key="place.id ?? 'square'"
+        v-for="place in chats"
+        :key="place.id"
         class="place"
-        :class="{ mine: place.isMine, square: place.id === null }"
-        :data-test="place.id === null ? 'place-square' : 'place-chat'"
-        :data-place="place.id ?? 'square'"
+        :class="{ mine: place.isMine }"
+        data-test="place-chat"
+        :data-place="place.id"
         :aria-current="place.isMine ? 'location' : undefined"
       >
-        <h4>
-          <font-awesome-icon
-            :icon="place.id === null ? 'users' : 'comment-dots'"
-          />
-          {{ place.name }}
-          <small v-if="place.isMine" class="here">you're here</small>
-        </h4>
-        <ul class="members">
-          <li
-            v-for="m in place.members"
-            :key="m.id"
-            :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+        <p class="names">
+          <template v-for="(m, i) in place.members" :key="m.id"
+            ><template v-if="i">, </template
+            ><span
+              :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+              :title="isST(m) ? 'storyteller' : undefined"
+              >{{ m.name || "Unnamed" }}</span
+            ></template
           >
-            {{ m.name || "Unnamed" }}
-            <small v-if="isST(m)">(storyteller)</small>
-            <small v-if="m.id === view.me?.id">(you)</small>
-          </li>
-          <li v-if="!place.members.length" class="empty">
-            <small>nobody</small>
-          </li>
-          <li
+          <span
             v-for="m in place.invited"
             :key="'invited-' + m.id"
             class="invited"
+            >, {{ m.name }} (invited)</span
           >
-            {{ m.name }} <small>(invited)</small>
-          </li>
           <!-- spectators: only storytellers (and the spectator) see them -->
-          <li
+          <span
             v-for="m in place.spectators"
             :key="'spec-' + m.id"
             class="spectator"
             data-test="place-spectator"
           >
             <font-awesome-icon icon="headphones" />
-            {{ m.name }}
-            <small>{{
-              m.id === view.me?.id ? "(you, listening)" : "(spectator)"
-            }}</small>
-          </li>
-        </ul>
-
+            {{ m.id === view.me?.id ? "you, listening" : m.name }}</span
+          >
+        </p>
         <div class="actions">
-          <template v-if="place.id === null">
-            <button
-              v-if="!place.isMine"
-              type="button"
-              class="button"
-              data-test="chat-leave"
-              :disabled="busy"
-              @click="leave"
-            >
-              <font-awesome-icon icon="sign-out-alt" /> Back to the square
-            </button>
-          </template>
-          <template v-else-if="place.isMine">
+          <template v-if="place.isMine">
             <button
               v-if="canInviteMore && !picker"
               type="button"
@@ -230,49 +222,112 @@
           </template>
         </div>
       </li>
+      <li v-if="!chats.length" class="empty">
+        <small>No private chats.</small>
+      </li>
+    </ul>
+
+    <!-- public rooms: anyone walks in by day -->
+    <h4 class="rooms-header">
+      Public rooms
+      <small v-if="isNight" class="closed">closed at night</small>
+    </h4>
+    <ul class="room-list">
+      <li
+        v-for="room in rooms"
+        :key="room.id"
+        class="place room"
+        :class="{ mine: room.isMine }"
+        data-test="place-room"
+        :data-place="room.id"
+        :aria-current="room.isMine ? 'location' : undefined"
+      >
+        <button
+          type="button"
+          class="room-button"
+          data-test="room-enter"
+          :disabled="busy || !canEnterRoom(room.id)"
+          :title="roomTitle(room)"
+          @click="enterRoom(room.id)"
+        >
+          <span class="room-name">{{ room.name }}</span>
+          <span class="occupants">
+            <small
+              v-if="!room.members.length && !room.spectators.length"
+              class="nobody"
+              >empty</small
+            >
+            <template v-for="(m, i) in room.members" :key="m.id"
+              ><template v-if="i">, </template
+              ><span
+                :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+                >{{ m.name || "Unnamed" }}</span
+              ></template
+            >
+            <span
+              v-for="m in room.spectators"
+              :key="'spec-' + m.id"
+              class="spectator"
+              data-test="place-spectator"
+            >
+              <font-awesome-icon icon="headphones" />
+              {{ m.id === view.me?.id ? "you, listening" : m.name }}</span
+            >
+          </span>
+        </button>
+      </li>
     </ul>
 
     <div class="footer">
       <button
         v-if="canStart && !picker"
         type="button"
-        class="button townsfolk"
+        class="button townsfolk request"
         data-test="chat-start"
         :disabled="busy"
         @click="startPicking(null)"
       >
-        <font-awesome-icon icon="comment-dots" /> Start private chat
+        <font-awesome-icon icon="comment-dots" /> Request Private Chat
       </button>
       <p v-else-if="isNight && view.me?.kind === 'player'" class="hint">
         <small
           >At night, only the storyteller starts private chats. Players' chats
-          end at nightfall.</small
+          end, and the public rooms close, at nightfall.</small
         >
       </p>
       <p v-if="view.me?.kind === 'spectator'" class="hint">
         <small>Spectators listen without being seen or heard.</small>
+      </p>
+      <p v-if="view.me?.kind === 'storyteller'" class="hint">
+        <small
+          >In a public room you listen unseen: players still see you in the town
+          square, and hear you there.</small
+        >
       </p>
     </div>
   </div>
 </template>
 
 <script>
-// The "Voice & places" tab of the side panel (SidePanel.vue): the town
-// square and every private chat with who is in it, your invites and the
-// join requests to your chat, and the buttons to start, invite to, ask to
-// join, enter and leave chats. Everything is an engine command
+// The Chats panel (SidePanel.vue, #125): where you are, every private chat
+// with who is in it, the five public rooms with who is in them (click one
+// to move there), your invites and the join requests to your chat, and the
+// buttons to start, invite to, ask to join, enter and leave chats. Everything is an engine command
 // (engine/slices/conversations.ts); the engine has the last word on what
 // is allowed, the buttons only follow its rules.
 import {
   canEnter,
+  canEnterRoom,
   canInviteMore,
   canRequestToJoin,
   canStartChat,
   inviteCandidates,
   memberName,
   myInvites,
+  myLocation,
   myJoinRequest,
   nameList,
+  placeName,
   places,
   requestsToMyChat,
   sendOrToast,
@@ -292,6 +347,20 @@ export default {
   computed: {
     placeList() {
       return places(this.view);
+    },
+    chats() {
+      return this.placeList.filter((p) => p.kind === "chat");
+    },
+    rooms() {
+      return this.placeList.filter((p) => p.kind === "room");
+    },
+    here() {
+      return myLocation(this.view);
+    },
+    hereName() {
+      if (this.here === null) return "the town square";
+      const name = placeName(this.view, this.here);
+      return this.rooms.some((r) => r.id === this.here) ? `the ${name}` : name;
     },
     invites() {
       return myInvites(this.view);
@@ -342,6 +411,17 @@ export default {
     },
     canEnter(id) {
       return canEnter(this.view, id);
+    },
+    canEnterRoom(id) {
+      return canEnterRoom(this.view, id);
+    },
+    roomTitle(room) {
+      if (room.isMine) return "You're here";
+      if (this.isNight) return "The public rooms are closed at night";
+      return `Go to the ${room.name}`;
+    },
+    enterRoom(room) {
+      return this.run({ type: "enterRoom", room });
     },
     canRequest(id) {
       return canRequestToJoin(this.view, id);
@@ -458,49 +538,121 @@ p {
   }
 }
 
+.chats-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  h3 {
+    margin: 0;
+    font-size: 120%;
+    letter-spacing: 0;
+  }
+  .leave {
+    background: none;
+    border: 0;
+    color: white;
+    cursor: pointer;
+    font-size: 110%;
+    padding: 2px 4px;
+    &:hover:not(:disabled) {
+      color: red;
+    }
+  }
+}
+
+.where {
+  opacity: 0.85;
+}
+
+.chat-list,
+.room-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  > .empty {
+    opacity: 0.6;
+    font-style: italic;
+  }
+}
+
 .place {
   border-left: 3px solid transparent;
-  padding: 4px 0 4px 8px;
+  padding: 2px 0 2px 8px;
   border-radius: 4px;
 
   &.mine {
     border-left-color: $townsfolk;
     background: rgba(31, 101, 255, 0.15);
   }
+}
 
-  h4 {
-    text-align: left;
-    font-family: inherit;
+// your own name, wherever it is listed
+.me {
+  font-weight: bold;
+  color: $outsider;
+}
+.storyteller {
+  font-style: italic;
+}
+.invited,
+.spectator {
+  opacity: 0.7;
+  font-style: italic;
+}
+
+.rooms-header {
+  text-align: left;
+  font-family: inherit;
+  font-weight: bold;
+  letter-spacing: 0;
+  margin-top: 4px;
+  .closed {
+    font-weight: normal;
+    opacity: 0.7;
+    margin-left: 4px;
+  }
+}
+
+.room {
+  padding: 0;
+}
+
+.room-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: white;
+  font: inherit;
+  text-align: left;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .room-name {
     font-weight: bold;
-    letter-spacing: 0;
-    .here {
-      font-weight: normal;
-      color: $townsfolk;
-      margin-left: 4px;
+  }
+  .occupants {
+    font-size: 90%;
+    opacity: 0.85;
+    .nobody {
+      opacity: 0.6;
+      font-style: italic;
     }
   }
 }
 
-.members {
-  margin: 2px 0 2px 4px;
-  li {
-    line-height: 1.4;
-  }
-  .me {
-    font-weight: bold;
-  }
-  .storyteller {
-    color: #ddd;
-  }
-  .invited,
-  .empty {
-    opacity: 0.6;
-    font-style: italic;
-  }
-  .spectator {
-    opacity: 0.75;
-    font-style: italic;
-  }
+.mine .room-button:disabled {
+  opacity: 1;
 }
 
 .actions,
@@ -514,5 +666,15 @@ p {
 
 .hint {
   opacity: 0.8;
+}
+
+// a narrow panel wraps the label rather than overflowing
+.footer .request {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.2;
+  padding: 4px 8px;
 }
 </style>

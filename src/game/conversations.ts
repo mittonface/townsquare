@@ -1,9 +1,10 @@
 /**
- * Conversations (private voice chats, ADR 0001 section 7) as the UI shows
- * them: pure questions about a GameView. The engine
+ * Conversations (private voice chats, ADR 0001 section 7) and public rooms
+ * (#125) as the UI shows them: pure questions about a GameView. The engine
  * (engine/slices/conversations.ts) enforces the rules; the `can*` helpers
  * here only decide which buttons to offer, and the engine has the last word.
  */
+import { PUBLIC_ROOMS } from "../../engine/index.ts";
 import type {
   Conversation,
   ConversationId,
@@ -12,12 +13,15 @@ import type {
   JoinRequest,
   Member,
   MemberId,
+  PlaceId,
+  RoomId,
 } from "../../engine/index.ts";
 
-/** A place: the town square (`id` null) or a private chat. */
+/** A place: the town square (`id` null), a private chat or a public room. */
 export interface Place {
-  id: ConversationId | null;
-  /** "Town square", or "Private chat 1", "Private chat 2", ... */
+  id: PlaceId | null;
+  kind: "square" | "chat" | "room";
+  /** "Town square", "Private chat 1", ..., or the room's name ("Tower"). */
   name: string;
   /** Storytellers and players there, in arrival order (the square: seat order). */
   members: Member[];
@@ -39,10 +43,11 @@ const memberById = (view: GameView, id: MemberId): Member | undefined =>
 const isSpeaker = (m: Member) =>
   m.kind === "storyteller" || m.kind === "player";
 
-/** Where the viewer is: a conversation id, or null for the town square. */
-export function myLocation(view: GameView): ConversationId | null {
+/** Where the viewer is: a chat or room id, or null for the town square. */
+export function myLocation(view: GameView): PlaceId | null {
   const me = view.me?.id;
   if (!me) return null;
+  if (Object.hasOwn(view.roomOccupants, me)) return view.roomOccupants[me];
   if (Object.hasOwn(view.spectatorLocations, me)) {
     return view.spectatorLocations[me];
   }
@@ -72,34 +77,59 @@ function bySeat(view: GameView, members: Member[]): Member[] {
   return [...members].sort((a, b) => seatIndex(a) - seatIndex(b));
 }
 
-/** The town square and every private chat, with who is where. */
+/**
+ * Where the view places a member: a chat or a room id, or null for the town
+ * square. To players, spectators are nowhere and storytellers in a room are
+ * in the town square (the view leaves them out of the room).
+ */
+function placeOf(view: GameView, m: Member): PlaceId | null {
+  if (Object.hasOwn(view.roomOccupants, m.id)) return view.roomOccupants[m.id];
+  if (Object.hasOwn(view.spectatorLocations, m.id)) {
+    return view.spectatorLocations[m.id];
+  }
+  return chatOf(view, m.id);
+}
+
+/**
+ * The town square, every private chat and the five public rooms, with who
+ * is where.
+ */
 export function places(view: GameView): Place[] {
   const here = myLocation(view);
   const chats = conversationsInOrder(view);
-  const inChat = new Set(chats.flatMap((c) => c.members));
-  const spectatorsAt = (id: ConversationId | null) =>
+  // a storyteller sees every spectator; a spectator only themselves
+  const seesSpectator = (m: Member) =>
+    view.me?.kind === "storyteller" || m.id === view.me?.id;
+  const speakersAt = (id: PlaceId | null) =>
+    view.members.filter((m) => isSpeaker(m) && placeOf(view, m) === id);
+  const spectatorsAt = (id: PlaceId | null) =>
     view.members.filter(
       (m) =>
-        m.kind === "spectator" &&
-        (view.spectatorLocations[m.id] ?? null) === id &&
-        // a storyteller sees every spectator; a spectator only their own place
-        (view.me?.kind === "storyteller" || m.id === view.me?.id),
+        m.kind === "spectator" && placeOf(view, m) === id && seesSpectator(m),
     );
   const square: Place = {
     id: null,
+    kind: "square",
     name: TOWN_SQUARE,
-    members: bySeat(
-      view,
-      view.members.filter((m) => isSpeaker(m) && !inChat.has(m.id)),
-    ),
+    members: bySeat(view, speakersAt(null)),
     spectators: spectatorsAt(null),
     invited: [],
     isMine: here === null,
   };
+  const rooms: Place[] = PUBLIC_ROOMS.map((r) => ({
+    id: r.id,
+    kind: "room",
+    name: r.name,
+    members: bySeat(view, speakersAt(r.id)),
+    spectators: spectatorsAt(r.id),
+    invited: [],
+    isMine: here === r.id,
+  }));
   return [
     square,
     ...chats.map((c, index) => ({
       id: c.id,
+      kind: "chat" as const,
       name: `Private chat ${index + 1}`,
       members: c.members
         .map((id) => memberById(view, id))
@@ -111,11 +141,17 @@ export function places(view: GameView): Place[] {
         .filter((m): m is Member => !!m),
       isMine: here === c.id,
     })),
+    ...rooms,
   ];
 }
 
+/** Anyone in the game walks into a public room by day (they close at night). */
+export function canEnterRoom(view: GameView, room: RoomId): boolean {
+  return !!view.me && !isNight(view) && myLocation(view) !== room;
+}
+
 /** The name to show for a place (null: the town square). */
-export function placeName(view: GameView, id: ConversationId | null): string {
+export function placeName(view: GameView, id: PlaceId | null): string {
   return places(view).find((p) => p.id === id)?.name ?? TOWN_SQUARE;
 }
 
@@ -238,4 +274,14 @@ export function endedAtNightfall(
   if (!gone.length) return null;
   const was = myLocation(before);
   return { ended: gone.length, mine: gone.some((c) => c.id === was) };
+}
+
+/** Nightfall (`before` by day, `after` by night) closed the room the viewer was in. */
+export function roomClosedAtNightfall(
+  before: GameView,
+  after: GameView,
+): boolean {
+  if (isNight(before) || !isNight(after)) return false;
+  const me = before.me?.id;
+  return !!me && Object.hasOwn(before.roomOccupants, me);
 }
