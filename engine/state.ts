@@ -1,13 +1,29 @@
 import type {
   Actor,
+  Ballots,
   GameState,
+  Grimoire,
   Member,
   MemberId,
+  MemberKind,
   PlaceId,
+  RoleId,
   Seat,
   SeatId,
 } from "./types.ts";
-import { editionScript } from "./scripts.ts";
+import { editionScript, isTraveller } from "./scripts.ts";
+
+/** A grimoire with nothing in it: no characters, reminders or history. */
+export const emptyGrimoire = (): Grimoire => ({
+  roles: {},
+  reminders: {},
+  bluffs: [null, null, null],
+  nightProgress: {},
+  voteHistory: [],
+  revealed: false,
+});
+
+export const emptyBallots = (): Ballots => ({ votes: {} });
 
 /** A new, empty game. `editionId` defaults to Trouble Brewing. */
 export function createGame(editionId = "tb"): GameState {
@@ -35,15 +51,8 @@ export function createGame(editionId = "tb"): GameState {
       },
       cameras: { off: false, blocked: [] },
     },
-    ballots: { votes: {} },
-    grimoire: {
-      roles: {},
-      reminders: {},
-      bluffs: [null, null, null],
-      nightProgress: {},
-      voteHistory: [],
-      revealed: false,
-    },
+    ballots: emptyBallots(),
+    grimoire: emptyGrimoire(),
     told: {},
     notebooks: {},
     requests: [],
@@ -78,6 +87,52 @@ export const memberOf = (state: GameState, actor: Actor): Member | undefined =>
 
 export const isStoryteller = (state: GameState, actor: Actor): boolean =>
   memberOf(state, actor)?.kind === "storyteller";
+
+/** The kind of the member behind `actor`; undefined for system or a stranger. */
+export const actorKind = (
+  state: GameState,
+  actor: Actor,
+): MemberKind | undefined => memberOf(state, actor)?.kind;
+
+/** Member `id`'s kind; undefined if they aren't a member. */
+export const kindOf = (
+  state: GameState,
+  id: MemberId,
+): MemberKind | undefined =>
+  Object.hasOwn(state.members, id) ? state.members[id].kind : undefined;
+
+/** Is member `id` (not an actor) a storyteller? */
+export const isStorytellerMember = (state: GameState, id: MemberId): boolean =>
+  kindOf(state, id) === "storyteller";
+
+/** Is any of `members` a storyteller (a conversation "with a storyteller")? */
+export const anyStoryteller = (
+  state: GameState,
+  members: readonly MemberId[],
+): boolean => members.some((id) => isStorytellerMember(state, id));
+
+export const isNight = (state: GameState): boolean =>
+  state.public.phase.time === "night";
+
+/** A seat's public Traveller: its character, if the script says it's one. */
+export const travellerRoleFor = (
+  state: GameState,
+  roleId: RoleId | null,
+): RoleId | null => (isTraveller(state.public.script, roleId) ? roleId : null);
+
+/**
+ * Clear every seat's game marks (character's Traveller, death, ghost vote,
+ * second vote, raised hand) for a new game or cleared roles. Seating stays.
+ */
+export function resetSeatTokens(state: GameState): void {
+  for (const seat of Object.values(state.public.seatsById)) {
+    seat.travellerRole = null;
+    seat.isDead = false;
+    seat.ghostVoteUsed = false;
+    seat.hasTwoVotes = false;
+    seat.handRaised = false;
+  }
+}
 
 export const isSystem = (actor: Actor): boolean => actor.kind === "system";
 

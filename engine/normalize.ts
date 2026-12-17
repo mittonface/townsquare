@@ -1,8 +1,7 @@
 import type { GameState } from "./types.ts";
+import { isObject } from "./validate.ts";
 
 type Loose = Record<string, unknown>;
-const isObject = (v: unknown): v is Loose =>
-  !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
  * Bring a saved state up to the current shape: fields added to `GameState`

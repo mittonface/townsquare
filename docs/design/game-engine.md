@@ -46,6 +46,8 @@ type ConversationId = string;
 
 interface GameState {
   version: number;                        // +1 per applied command
+  nextId: number;                         // deterministic ids for seats and requests
+  gameNumber: number;                     // 1 for the first game; resetGame starts the next
   members: Record<MemberId, Member>;      // storytellers, players, spectators
   public: PublicState;
   ballots: Ballots;                       // votes, with their own visibility rule
@@ -56,9 +58,9 @@ interface GameState {
   conversations: Conversations;           // who is talking with whom; never holds a spectator
   spectatorLocations: Record<MemberId, ConversationId>; // storytellers only
   roomOccupants: Record<MemberId, RoomId>; // public rooms (#125); players see only players
-  voiceListeners: Record<MemberId, string>; // spectators' opaque voice ids; never sent
+  voiceListeners: { id: string; member: MemberId | null; at: PlaceId | null }[];
+                                          // spectators' opaque voice ids, and retired ones (#161); never sent
   chat: Record<ChatThreadId, ChatThread>; // text chat (#112); whole threads per viewer
-  nextListener: number;
 }
 
 interface Conversations {                 // absent from every list: in the town square
@@ -68,14 +70,17 @@ interface Conversations {                 // absent from every list: in the town
 }
 
 interface Member {
+  id: MemberId;                           // the account id in live games
   kind: "storyteller" | "player" | "spectator";
   name: string;
   connected: boolean;
+  avatar?: { src: string; still: string }; // the account's avatar (#150); never a spectator's to players
 }
 
 interface PublicState {
   script: Script;                         // edition/meta and custom role definitions
-  seats: Seat[];                          // in seating order
+  seats: SeatId[];                        // seating order
+  seatsById: Record<SeatId, Seat>;
   npcs: RoleId[];                         // Fabled and Loric in play
   phase: { time: "day" | "night"; number: number };
   nomination: Nomination | null;
@@ -85,6 +90,9 @@ interface PublicState {
     secretVote: boolean;                  // today: !isVoteWatchingAllowed (Organ Grinder)
     twoVotesEnabled: boolean;
   };
+  cameras: { off: boolean; blocked: MemberId[] }; // storyteller camera switches (#129)
+  claimsOpen?: boolean;                   // the storyteller role is open to claims
+  storytellerNotice?: { kind; member; name; version } | null; // who last became a storyteller
 }
 
 interface Seat {
@@ -146,7 +154,7 @@ interface Notebook {                      // a player's own grimoire; private by
 | `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
 | spectator list and `spectatorLocations` | ✔ | ✘ | own location only |
 | `roomOccupants` (public rooms, #125) | ✔ | storytellers and players in rooms (spectators there are hidden) | storytellers and players in rooms, and own room |
-| `voice` (derived: who may hear X, whom X hears) | own lists | own lists; spectators only as opaque listener ids; at night players in conversations X isn't in count as in the town square (#164) | own lists |
+| `voice` (derived: who may hear X, whom X hears; whether X may publish a camera, who may watch it and whose cameras X watches, #129) | own lists | own lists; spectators only as opaque listener ids; at night players in conversations X isn't in count as in the town square (#164), and cameras only within a storyteller conversation | own lists (never a camera of their own) |
 | `chat` threads (#112): `public` | ✔ | ✔ | ✔ |
 | `chat`: `st:X`, `dm:X:Y` | ✔ (all) | own only (a DM while the other player is still a player or storyteller) | ✘ |
 | `chat`: `spectators` | ✔ | ✘ (never learns it exists) | ✔ |

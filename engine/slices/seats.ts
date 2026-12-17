@@ -320,7 +320,9 @@ export const seatSlice: Slice<SeatCommand> = {
       isStoryteller(state, actor) || occupies(state, actor, seat),
     apply({ draft, command: { seat, pronouns } }) {
       requireSeat(draft, seat);
-      draft.public.seatsById[seat].pronouns = pronouns.trim().slice(0, 40);
+      draft.public.seatsById[seat].pronouns = pronouns
+        .trim()
+        .slice(0, MAX_NAME);
     },
   },
 

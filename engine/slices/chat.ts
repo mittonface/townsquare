@@ -7,9 +7,8 @@ import {
   validId,
   type Slice,
 } from "../core.ts";
-import { memberOf } from "../state.ts";
+import { actorKind } from "../state.ts";
 import type {
-  Actor,
   ChatChannel,
   ChatThread,
   ChatThreadId,
@@ -185,8 +184,6 @@ export function settleChat(state: GameState): void {
 
 // ------------------------------------------------------------------- rules
 
-const kindOf = (state: GameState, actor: Actor) => memberOf(state, actor)?.kind;
-
 /** Who may post in each channel (targets are checked when it's applied). */
 const POSTERS: Record<ChatChannel, readonly string[]> = {
   public: ["player", "storyteller"],
@@ -245,7 +242,7 @@ export const chatSlice: Slice<ChatCommand> = {
       text: chatText,
     }),
     allowed: (state, actor, { channel }) => {
-      const kind = kindOf(state, actor);
+      const kind = actorKind(state, actor);
       return !!kind && POSTERS[channel].includes(kind);
     },
     apply({ draft, actor, command: { channel, to, text }, effects }) {

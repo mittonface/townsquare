@@ -6,15 +6,21 @@ import {
   type Rule,
   type Slice,
 } from "../core.ts";
-import { locationOf, memberOf } from "../state.ts";
+import {
+  actorKind,
+  anyStoryteller,
+  isNight,
+  isStorytellerMember,
+  kindOf,
+  locationOf,
+  memberOf,
+} from "../state.ts";
 import { array, boolean, literal } from "../validate.ts";
 import type {
-  Actor,
   Conversation,
   ConversationId,
   GameState,
   MemberId,
-  MemberKind,
   PlaceId,
   RequestId,
   RoomId,
@@ -64,19 +70,11 @@ export const isRoom = (id: PlaceId | null): id is RoomId =>
 /** People one `startConversation` can invite. */
 export const MAX_INVITEES = 20;
 
-const isNight = (state: GameState) => state.public.phase.time === "night";
-
-const kindOf = (state: GameState, id: MemberId): MemberKind | undefined =>
-  Object.hasOwn(state.members, id) ? state.members[id].kind : undefined;
-
 /** Storytellers and players: the people conversations list and can hear. */
 const isSpeaker = (state: GameState, id: MemberId) => {
   const kind = kindOf(state, id);
   return kind === "storyteller" || kind === "player";
 };
-
-const actorKind = (state: GameState, actor: Actor) =>
-  memberOf(state, actor)?.kind;
 
 const requireConversation = (
   state: GameState,
@@ -110,9 +108,6 @@ export function moveTo(
   }
 }
 
-const isStoryteller = (state: GameState, id: MemberId) =>
-  kindOf(state, id) === "storyteller";
-
 /**
  * A conversation may go on while anyone is in it: someone left alone stays
  * until they leave (#188). At night only with a storyteller in it, or one
@@ -126,8 +121,12 @@ function canContinue(state: GameState, c: Conversation): boolean {
   if (c.members.length === 0) return false;
   if (!isNight(state)) return true;
   return (
-    c.members.some((m) => isStoryteller(state, m)) ||
-    (waiting && invites.some((i) => isStoryteller(state, i.to)))
+    anyStoryteller(state, c.members) ||
+    (waiting &&
+      anyStoryteller(
+        state,
+        invites.map((i) => i.to),
+      ))
   );
 }
 
@@ -176,7 +175,7 @@ export function settleConversations(state: GameState): void {
       isSpeaker(state, i.from) &&
       isSpeaker(state, i.to) &&
       !isIn(i.conversation, i.to) &&
-      (!night || isStoryteller(state, i.from) || isStoryteller(state, i.to)),
+      (!night || anyStoryteller(state, [i.from, i.to])),
   );
   talk.joinRequests = talk.joinRequests.filter(
     (r) =>
@@ -210,7 +209,8 @@ const canStart: Rule<{ with: MemberId[] }> = (state, actor, command) => {
   if (kind === "storyteller") return true;
   if (kind !== "player") return false;
   return (
-    !isNight(state) || command.with.every((id) => isStoryteller(state, id))
+    !isNight(state) ||
+    command.with.every((id) => isStorytellerMember(state, id))
   );
 };
 

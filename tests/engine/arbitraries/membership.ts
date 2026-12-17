@@ -1,9 +1,12 @@
 import fc from "fast-check";
+import type { Actor } from "../../../engine/index.ts";
 import type { MembershipCommand } from "../../../engine/slices/membership.ts";
+import { SYSTEM } from "../fixtures.ts";
 import { avatarOf, memberArb, type Weighted } from "./shared.ts";
 
-// Adding and connecting members is the host's job (the fixture sets it up),
-// but a rename (applied by the host) changes what everyone sees.
+// Adding and connecting members is the host's job (the fixture sets most of
+// it up, joinStepArb the rest); renames and removals change what everyone
+// sees.
 export const arbitraries: Weighted<MembershipCommand>[] = [
   {
     arbitrary: fc.record({
@@ -49,3 +52,31 @@ export const arbitraries: Weighted<MembershipCommand>[] = [
     weight: 1,
   },
 ];
+
+/**
+ * Someone joins late, or comes back after being removed, as any kind: a
+ * second spectator, a re-added id, a storyteller arriving mid-game (#163).
+ * Applied by the host, as a join is.
+ */
+export const joinStepArb = fc
+  .tuple(
+    memberArb,
+    fc.constantFrom(
+      "storyteller" as const,
+      "player" as const,
+      "spectator" as const,
+    ),
+    fc.boolean(),
+  )
+  .map(([id, kind, withAvatar]): [Actor, MembershipCommand] => [
+    SYSTEM,
+    {
+      type: "addMember",
+      member: {
+        id,
+        kind,
+        name: `Late ${id}`,
+        ...(withAvatar ? { avatar: avatarOf(id) } : {}),
+      },
+    },
+  ]);

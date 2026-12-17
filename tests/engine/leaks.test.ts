@@ -39,7 +39,8 @@ const notebookCommand = (id: string): Command => ({
   },
 });
 
-function run(steps: Step[]): GameState {
+/** Apply `steps`; `each` sees every state a step was accepted into. */
+function run(steps: Step[], each?: (state: GameState) => void): GameState {
   let state = seatedGame();
   // everyone starts with an avatar (#150) carrying their marker key
   for (const id of Object.keys(state.members)) {
@@ -62,6 +63,7 @@ function run(steps: Step[]): GameState {
     if (!result.ok) continue;
     state = result.state;
     expect(checkInvariants(state), command.type).toEqual([]);
+    each?.(state);
   }
   return state;
 }
@@ -591,6 +593,22 @@ describe("views never leak", () => {
     );
   }, 30_000); // 500 long runs: about 1.5 s locally, over 5 s on CI with coverage
 
+  // #163: a leak in a state that a later step undoes (a nomination ended, a
+  // conversation left) would never be seen by the final-state check above
+  it("for any command sequence, every intermediate view respects its partitions too", () => {
+    fc.assert(
+      fc.property(
+        fc.array(stepArb, { maxLength: 40, size: "max" }),
+        (steps) => {
+          run(steps, (state) => {
+            for (const viewer of MEMBERS) checkView(state, viewer);
+          });
+        },
+      ),
+      { numRuns: 200 },
+    );
+  }, 60_000);
+
   it("the random search reaches conversations, with spectators and at night, and public rooms", () => {
     const seen = {
       conversation: 0,
@@ -606,13 +624,18 @@ describe("views never leak", () => {
       cameraBlocked: 0,
       camerasOff: 0,
       hiddenAtNight: 0,
+      // someone added mid-game (#163): a second spectator or a late joiner
+      lateJoiner: 0,
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
-      { numRuns: 800, seed: 2 },
+      { numRuns: 1000, seed: 2 },
     );
     for (const steps of samples) {
       const state = run(steps);
+      if (["nobody", "spec2"].some((id) => Object.hasOwn(state.members, id))) {
+        seen.lateJoiner++;
+      }
       const talk = Object.values(state.conversations.byId);
       if (talk.some((c) => c.members.length >= 2)) seen.conversation++;
       if (Object.keys(state.spectatorLocations).length) seen.spectator++;
@@ -651,7 +674,7 @@ describe("views never leak", () => {
     for (const [what, count] of Object.entries(seen)) {
       expect(count, what).toBeGreaterThan(10);
     }
-  }, 30_000); // 800 long runs: several seconds on CI with coverage
+  }, 30_000); // 1000 long runs: several seconds on CI with coverage
 
   it("the random search reaches every chat channel, and removals", () => {
     const seen = { dm: 0, st: 0, spectators: 0, public: 0, removed: 0 };

@@ -1,5 +1,6 @@
 import { command, reject, storyteller, validId, type Slice } from "../core.ts";
-import { editionScript, isNpc, isTraveller, parseScript } from "../scripts.ts";
+import { editionScript, isNpc, parseScript } from "../scripts.ts";
+import { travellerRoleFor } from "../state.ts";
 import type { ScriptRoleInput } from "../scripts.ts";
 import type { GameState, RoleId } from "../types.ts";
 import {
@@ -88,12 +89,7 @@ function afterScriptChange(draft: GameState) {
   // a seat's Traveller is public only while the script says it's a Traveller
   for (const id of draft.public.seats) {
     const roleId = draft.grimoire.roles[id]?.roleId ?? null;
-    draft.public.seatsById[id].travellerRole = isTraveller(
-      draft.public.script,
-      roleId,
-    )
-      ? roleId
-      : null;
+    draft.public.seatsById[id].travellerRole = travellerRoleFor(draft, roleId);
   }
 }
 

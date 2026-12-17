@@ -56,7 +56,8 @@ export const commandArb: fc.Arbitrary<Command> = fc.oneof(...weightedCommands);
 export type Step = [Actor, Command] | conversations.GuidedStep;
 
 export const stepArb: fc.Arbitrary<Step> = fc.oneof(
-  { arbitrary: fc.tuple(actorArb, commandArb), weight: 2 },
-  { arbitrary: conversations.guidedStepArb, weight: 1 },
-  { arbitrary: chat.guidedChatStepArb, weight: 1 },
+  { arbitrary: fc.tuple(actorArb, commandArb), weight: 8 },
+  { arbitrary: conversations.guidedStepArb, weight: 4 },
+  { arbitrary: chat.guidedChatStepArb, weight: 4 },
+  { arbitrary: membership.joinStepArb, weight: 1 },
 );

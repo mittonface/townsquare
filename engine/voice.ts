@@ -46,7 +46,7 @@
  *
  * Pure, like the rest of the engine.
  */
-import { locationOf } from "./state.ts";
+import { anyStoryteller, isNight, locationOf } from "./state.ts";
 import type { GameState, MemberId, VoiceView } from "./types.ts";
 
 /** Not a valid member id (engine/core.ts ID_PATTERN), so never one. */
@@ -102,8 +102,6 @@ export function voiceIdentity(
   return entryOf(state, member)?.id ?? null;
 }
 
-const isNight = (state: GameState) => state.public.phase.time === "night";
-
 /**
  * Is `member` (a speaker, or a spectator listening) in a private
  * conversation with a storyteller in it?
@@ -116,11 +114,7 @@ function inStorytellerConversation(
   if (here === null || !Object.hasOwn(state.conversations.byId, here)) {
     return false;
   }
-  return state.conversations.byId[here].members.some(
-    (m) =>
-      Object.hasOwn(state.members, m) &&
-      state.members[m].kind === "storyteller",
-  );
+  return anyStoryteller(state, state.conversations.byId[here].members);
 }
 
 /**
