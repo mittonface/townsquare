@@ -176,8 +176,9 @@ server jobs are skipped.
 1. On a branch from `develop`, change `infra/terraform.tfvars` to
    `site_enabled = true`, PR it into `develop`, merge, then open the release
    PR `develop` → `main`.
-2. The plan comment lists everything to be created (about 65 resources: VPC,
-   ALB, CloudFront, ECS, RDS, …) and warns if a certificate isn't issued yet:
+2. The plan comment lists everything to be created (about 70 resources: VPC,
+   ALB, CloudFront, ECS, RDS, …; about 95 with voice, `livekit_enabled`,
+   and Cloudflare DNS) and warns if a certificate isn't issued yet:
    if so, wait (the apply gives up after 45 minutes).
 3. Merge. The deploy takes 20 to 30 minutes (CloudFront and RDS are slow),
    then builds and deploys the server and the app.
@@ -863,15 +864,16 @@ plan workflow runs it too.
 
 ## Cost (rough, USD/month, ca-central-1, light traffic)
 
-| Item | Cost |
-| --- | --- |
-| ALB (hourly + a little LCU) | ~20 |
-| RDS db.t4g.micro, single AZ, 20 GiB gp3 (backups within the free allocation) | ~16 |
-| Fargate ARM64, 0.25 vCPU / 1 GiB, one task | ~9 |
-| Public IPv4: the task, and the ALB's two | ~11 |
-| Secrets Manager (2 secrets) | ~1 |
-| CloudFront, S3 (the app, avatars), ECR (20 images), CloudWatch Logs, state bucket | ~1–3 |
-| **Total** | **~USD 60** |
+| Item | `on` | `idle` | `off` |
+| --- | --- | --- | --- |
+| ALB (hourly + a little LCU) | ~20 | – (destroyed) | – (destroyed) |
+| Public IPv4: the task, and the ALB's two | ~11 | – | – |
+| Fargate ARM64, 0.25 vCPU / 1 GiB, one task | ~9 | – | – |
+| RDS db.t4g.micro, single AZ: the instance | ~13 | – (stopped) | – (deleted) |
+| RDS: 20 GiB gp3 (backups within the free allocation) | ~3 | ~3 | – (the snapshot: cents) |
+| Secrets Manager: 2 secrets (`DATABASE_URL`, `METRICS_TOKEN`), USD 0.40 each | ~0.80 | ~0.80 | ~0.80 |
+| CloudFront, S3 (the app, avatars), ECR (20 images), CloudWatch Logs, state bucket | ~1–3 | ~1–3 | ~1–3 |
+| **Total** | **~USD 60** | **~USD 5** | **~USD 2–4** |
 
 With voice (`livekit_enabled = true`), LiveKit adds:
 
@@ -890,14 +892,44 @@ account): audio is about 40 kbit/s per stream a listener receives, so a
 3-hour game of 15 players hearing about 10 others each is roughly 10 GB
 (~USD 1). Cameras (#129) cost far more: about 15–20 GB an hour (~USD 1.50)
 for 15 players watching each other's small tiles, about 54 GB an hour if
-everyone took the large layer. The instance is a c7g.large (2 vCPUs, not
-burstable): the video load check in `spikes/livekit/RESULTS.md` put 15
-cameras at 0.65 to 3 Graviton vCPUs, beyond a t4g.small's 0.4 vCPU
-baseline. For voice only, `livekit_instance_type = "t4g.small"` is enough.
+everyone took the large layer.
+
+### Sizing LiveKit
+
+The instance is the largest single item while power is `on`: a c7g.large
+(`livekit_instance_type`, 2 vCPUs, not burstable), because the video load
+check in `spikes/livekit/RESULTS.md` put 15 cameras at 0.65 to 3 Graviton
+vCPUs, beyond a t4g.small's 0.4 vCPU baseline. It stays the default until
+real games say otherwise. The options, all ARM64 (USD/month while `on`,
+ca-central-1, rough):
+
+| `livekit_instance_type` | vCPUs | ~USD/month | Fits |
+| --- | --- | --- | --- |
+| `c7g.large` (default) | 2, sustained | ~53 | 15 players with cameras, the load check's worst case |
+| `c7g.medium` | 1, sustained | ~26 | cameras for smaller games, or 15 with the small layer only; the load check's low end (0.65 vCPU) fits, its high end doesn't |
+| `t4g.small` | 2, burstable, 0.4 sustained | ~13 | voice only: audio for 15 is a fraction of a vCPU |
+
+- **Right-size from real games.** After a few game nights with cameras,
+  look at **CloudWatch → Metrics → EC2 → Per-Instance Metrics →
+  `CPUUtilization`** for `townsquare-production-livekit` (Maximum, 1-minute
+  periods, over a game). On a c7g.large, peaks well under 50% mean a
+  c7g.medium would have kept up. On a t4g, also watch `CPUCreditBalance`:
+  if it runs down during a game, the instance is throttled to its baseline.
+- **Changing it:** a pull request setting `livekit_instance_type` in
+  [`terraform.tfvars`](terraform.tfvars), then a release. Release it while
+  power is `idle` or `off` (the next `on` creates the instance at the new
+  size); while `on`, the apply stops the instance to resize it, so voice
+  and cameras drop for a few minutes.
+- **Not built: a voice-only power setting.** A mode between `on` and `idle`
+  (say `on` with `voice_only`) could choose `t4g.small` on nights without
+  cameras and `c7g.large` otherwise, with the Power workflow switching it.
+  Worth it only if camera nights turn out rare; the instance only bills
+  while `on` anyway.
 
 Phase 1 (certificates only) costs nothing. CloudFront's free tier (1 TB and
-10 million requests a month) covers this app. The largest items are fixed:
-the ALB and RDS: [power modes](#power-modes) cut them between game nights.
+10 million requests a month) covers this app. The largest items are the
+ALB, the public addresses and RDS: [power modes](#power-modes) cut them
+between game nights.
 
 ## Power modes
 
@@ -909,8 +941,14 @@ joining) need the backend.
 | Mode | What runs | Saves (of ~USD 60/month) | Back `on` in |
 | --- | --- | --- | --- |
 | `on` | everything | – | – |
-| `idle` | the ALB; the game server is at 0 tasks, the database is **stopped** (storage still billed) | ~USD 25 (Fargate, the task's IP, RDS compute): ~35 left | ~10 minutes (start the database, start a task) |
+| `idle` | what `off` keeps, and the database, **stopped** (storage still billed); no ALB, no ECS service | ~USD 55 (the ALB and its addresses, Fargate, the task's address, RDS compute): **~5 left** | ~10–15 minutes (start the database, create the ALB, start a task) |
 | `off` | CloudFront, S3 (the app, and players' avatars), ECR, secrets, certificates, the VPC, logs, the ECS cluster and task definitions, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
+
+`idle` and `off` differ only in the database: stopped (quick to start, a
+few dollars of storage, restarted by AWS after 7 days and re-stopped by the
+daily check) or deleted after a snapshot (slower to restore). Neither has
+an ALB: it is created again, with its `play-origin` record, when power
+comes `on`.
 
 **With voice** (`livekit_enabled`), LiveKit is fully down in `idle` and
 `off`: its instance (and root volume), the Elastic IP's association, the
@@ -954,22 +992,25 @@ variable (`on`, `idle`, `off`) is never set in `terraform.tfvars`.
 
 What each switch does, in order:
 
-- **→ `idle`:** plan; store the mode; scale the service to 0 and wait; apply
-  (desired count 0, and the ALB answers `/api` and `/v2` with a 503
-  `{"error":"offline"}` the app understands); stop the database and wait
-  until it's stopped.
-- **→ `on`** from `idle`: plan; store the mode; start the database and wait;
-  apply (desired count 1, the ALB forwards again); roll the service onto this
-  commit's image (or the last one it ran) and wait for that deployment.
+- **→ `idle`:** plan; store the mode; scale the service to 0 and wait; apply,
+  which destroys the ECS service, the ALB, its listener, rule and target
+  group and the `play-origin` record (CloudFront then shows `closed.html`);
+  stop the database and wait until it's stopped.
+- **→ `on`** from `idle`: register a task definition revision with this
+  commit's image (or the newest in ECR); plan; store the mode; start the
+  database and wait; apply, which recreates the ALB and its record and
+  creates the ECS service on that revision; roll the service onto the image
+  and wait for that deployment.
 - **→ `off`:** start the database if it's stopped (RDS can't modify a stopped
-  instance); a first apply, targeted at the database and ALB that are in the
-  state (skipped if neither is), names the final snapshot
+  instance); a first apply, targeted at the database (skipped if it isn't
+  in the state), names the final snapshot
   `townsquare-production-power-off-<UTC time>-<run id>-<attempt>` and lifts
-  their deletion protection; plan; store the mode (with the snapshot's
-  name); scale the service to 0; apply, which destroys the ECS service, the
-  ALB, its listener, rule and target group, the `play-origin` record, and
-  deletes the database after its final snapshot; check the snapshot is
-  available.
+  its deletion protection; plan; store the mode (with the snapshot's
+  name); scale the service to 0 (if there is one); apply, which destroys
+  the ECS service, the ALB, its listener, rule and target group and the
+  `play-origin` record (if power was `on`), and deletes the database after
+  its final snapshot; check the snapshot is available. (The ALB has no
+  deletion protection: every switch to `idle` or `off` deletes it.)
 - **→ `on`** from `off`: find the newest `townsquare-production-power-off-*`
   snapshot (it refuses to go on without one rather than create an empty
   database); register a task definition revision with this commit's image
@@ -1000,11 +1041,10 @@ for long breaks, use `off`.)
 
 ### While the backend is down
 
-- **`idle`:** the ALB answers the API and the WebSocket with 503
-  `{"error":"offline"}`.
-- **`off`:** `play-origin` doesn't resolve, so CloudFront answers 502 (or
-  504) and shows [`closed.html`](../public/closed.html) ("The town square is
-  closed"), cached for 10 seconds. Only 502 and 504 get the page: the server
+- **`idle` and `off`:** there is no ALB and `play-origin` doesn't resolve,
+  so CloudFront answers 502 (or 504) and shows
+  [`closed.html`](../public/closed.html) ("The town square is closed"),
+  cached for 10 seconds. Only 502 and 504 get the page: the server
   answers 503 JSON itself (`busy`, `accounts_unavailable`), which the app
   reads.
 - **The app** notices when `/api/me` or the live-game socket can't reach the
@@ -1031,10 +1071,12 @@ for long breaks, use `off`.)
 - If a Deploy finds no database while power is `on` or `idle` but a
   power-off snapshot exists, it restores that snapshot too instead of
   creating an empty database (with a warning).
-- The ALB's certificate (`play-origin`) stays while the ALB is gone, but ACM
-  only renews certificates that are in use: after a long `off` close to its
-  expiry (13 months after issue), check its status in **Certificate
-  Manager** before switching on.
+- The ALB's certificate (`play-origin`) stays while the ALB is gone (`idle`
+  and `off`), but ACM only renews certificates that are in use, starting 60
+  days before expiry (13 months after issue). With the ALB gone between
+  game nights, the renewal may not happen: in that window, check the
+  certificate's status in **Certificate Manager** (ca-central-1) after a
+  power-on, and before switching on after a long `idle` or `off`.
 
 ### Queued runs
 
@@ -1058,7 +1100,7 @@ exists) before acting.
 All through pull requests, like any change:
 
 1. **Allow deletion.** In `terraform.tfvars` add `deletion_protection = false`;
-   release it (the plan shows RDS and the ALB losing deletion protection).
+   release it (the plan shows RDS losing deletion protection).
    Then **empty the avatars bucket**, which Terraform won't delete while it
    holds anything ([Avatars](#avatars)): download it first if the uploads
    should be kept, then, from CloudShell,
