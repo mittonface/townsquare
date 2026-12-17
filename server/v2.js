@@ -42,6 +42,19 @@ const { createTokenBucket } = require("./tokenBucket");
 const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
 /** The error a rate-limited chat message gets (the socket stays open). */
 const CHAT_RATE_LIMITED = "slow down: too many chat messages";
+/**
+ * Backpressure (#158): past this many bytes waiting to go out on a socket,
+ * views are no longer queued on it; it gets the latest one once it has
+ * caught up. A view is ~40 KB, so this is ~25 of them.
+ */
+const VIEW_BACKLOG = 1024 * 1024;
+/** Past this many bytes waiting on a socket, it is stuck: terminated. */
+const MAX_BACKLOG = 8 * 1024 * 1024;
+/**
+ * Sockets one account may have open on a server (#158): tabs and devices.
+ * More are closed as rate limited (4003), so the client retries later.
+ */
+const MAX_SOCKETS_PER_ACCOUNT = 5;
 
 const SYSTEM = { kind: "system" };
 /** How long a revoked auth session's key is remembered (see revokeSessions). */
@@ -94,6 +107,9 @@ function memberName(displayName) {
  *   session closes, so clients have time to reconnect after a restart
  * @param {number} [options.listenerPruneMs] the grid on which retired
  *   listener ids are dropped (schedulePrune)
+ * @param {{viewBacklog?: number, maxBacklog?: number,
+ *   socketsPerAccount?: number}} [options.limits] **tests only**: overrides
+ *   of VIEW_BACKLOG, MAX_BACKLOG and MAX_SOCKETS_PER_ACCOUNT
  */
 function createHub({
   store,
@@ -111,7 +127,11 @@ function createHub({
   startupGrace = 2 * 60 * 1000,
   chatRateLimit = CHAT_RATE_LIMIT,
   listenerPruneMs = 60 * 1000,
+  limits = {},
 }) {
+  const viewBacklog = limits.viewBacklog ?? VIEW_BACKLOG;
+  const maxBacklog = limits.maxBacklog ?? MAX_BACKLOG;
+  const socketsPerAccount = limits.socketsPerAccount ?? MAX_SOCKETS_PER_ACCOUNT;
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
   let sweeping = false;
@@ -151,9 +171,27 @@ function createHub({
   }
 
   function send(ws, message) {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (!writableSocket(ws)) return;
     ws.send(JSON.stringify(message));
     count.outgoing();
+  }
+
+  /**
+   * Is `ws` open and keeping up? One with over `maxBacklog` bytes waiting
+   * (a client that stopped reading) is terminated, not buffered for (#158).
+   */
+  function writableSocket(ws) {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    if (ws.bufferedAmount > maxBacklog) {
+      count.terminatedBacklog?.();
+      logger.warn("socket too far behind: terminated", {
+        session: ws.session,
+        buffered: ws.bufferedAmount,
+      });
+      ws.terminate();
+      return false;
+    }
+    return true;
   }
 
   /** Send an error; fatal ones (with a close code) then close the socket. */
@@ -870,18 +908,54 @@ function createHub({
 
   /** Send each connected socket its own member's view, and nobody else's. */
   function broadcastViews(session) {
-    const views = new Map();
+    // one view per member, serialised once without its version: a socket
+    // whose member sees nothing new since its last view gets none (#158)
+    const bodies = new Map();
     for (const ws of session.sockets) {
-      if (!views.has(ws.memberId)) {
-        views.set(
-          ws.memberId,
-          JSON.stringify({ t: "view", view: view(session.state, ws.memberId) }),
-        );
-      }
       if (ws.readyState !== WebSocket.OPEN) continue;
-      ws.send(views.get(ws.memberId));
-      count.outgoing();
+      let body = bodies.get(ws.memberId);
+      if (body === undefined) {
+        body = viewBody(session, ws.memberId);
+        bodies.set(ws.memberId, body);
+      }
+      if (body !== ws.sentView) sendView(ws, session, body);
     }
+  }
+
+  /** `member`'s view as JSON, without `version` (which every change bumps). */
+  function viewBody(session, member) {
+    const { version, ...rest } = view(session.state, member);
+    void version;
+    return JSON.stringify(rest);
+  }
+
+  /**
+   * Send a view, or, while the socket has over `viewBacklog` bytes still to
+   * send, hold it back: the socket gets the latest view once it has caught
+   * up (`caughtUp`), not every one in between (#158).
+   */
+  function sendView(ws, session, body = viewBody(session, ws.memberId)) {
+    if (!writableSocket(ws)) return;
+    if (ws.bufferedAmount > viewBacklog) {
+      ws.viewBehind = true;
+      return;
+    }
+    ws.viewBehind = false;
+    ws.sentView = body;
+    const version = session.state.version;
+    ws.send(`{"t":"view","view":{"version":${version},${body.slice(1)}}`, () =>
+      caughtUp(ws, session),
+    );
+    count.outgoing();
+  }
+
+  /** A view was written out: send the latest if one was held back. */
+  function caughtUp(ws, session) {
+    if (!ws.viewBehind || ws.bufferedAmount > viewBacklog) return;
+    if (live.get(session.id) !== session || !session.sockets.has(ws)) return;
+    guarded("message", "sending a held-back view failed", {}, () =>
+      sendView(ws, session),
+    );
   }
 
   /**
@@ -1157,7 +1231,7 @@ function createHub({
       voice: !!voice,
     });
     if (changed) broadcastViews(session);
-    else send(ws, { t: "view", view: view(session.state, id) });
+    else sendView(ws, session);
   }
 
   function command(ws, { id, command }) {
@@ -1327,6 +1401,17 @@ function createHub({
      * (`{ account: { id, displayName }, sessionKey }`).
      */
     connection(ws, sessionId, auth) {
+      // tabs and devices of one account: past the cap, refused as rate
+      // limited, which the client retries after a wait (#158)
+      if ((byAccount.get(auth.account.id)?.size ?? 0) >= socketsPerAccount) {
+        ws.refused = true;
+        count.refusedSockets?.();
+        logger.warn("too many sockets for one account", {
+          session: sessionId,
+        });
+        ws.close(CLOSE_CODES.RATE_LIMITED, "Too many connections");
+        return;
+      }
       ws.session = sessionId;
       ws.account = {
         id: auth.account.id,
@@ -1482,6 +1567,7 @@ function createHub({
      * Never throws or rejects: a bug closes this socket with 1011 (#154).
      */
     message(ws, text) {
+      if (ws.refused) return undefined;
       let handled;
       try {
         handled = handleMessage(ws, text);
@@ -1497,6 +1583,7 @@ function createHub({
 
     /** A socket closed: mark its member disconnected, keep them in the game. */
     disconnect(ws) {
+      if (ws.refused) return;
       if (ws.account) unindex(byAccount, ws.account.id, ws);
       if (ws.sessionKey) unindex(byAuthSession, ws.sessionKey, ws);
       if (ws.session !== undefined) unindex(bySession, ws.session, ws);

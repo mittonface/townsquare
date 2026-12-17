@@ -313,6 +313,16 @@ async function createServer(options = {}) {
       help: "Terminated connection due to timeout",
       registers: [register],
     }),
+    connection_terminated_backlog: new client.Counter({
+      name: "connection_terminated_backlog",
+      help: "Terminated connection too far behind in reading (#158)",
+      registers: [register],
+    }),
+    connection_refused_sockets: new client.Counter({
+      name: "connection_refused_sockets",
+      help: "Connections refused: the account has too many open (#158)",
+      registers: [register],
+    }),
     sessions_concurrent: new client.Gauge({
       name: "sessions_concurrent",
       help: "Sessions held in memory",
@@ -391,6 +401,8 @@ async function createServer(options = {}) {
       applied: () => metrics.commands_applied.inc(),
       rejected: () => metrics.commands_rejected.inc(),
       failed: (where) => metrics.internal_errors.inc({ where }),
+      terminatedBacklog: () => metrics.connection_terminated_backlog.inc(),
+      refusedSockets: () => metrics.connection_refused_sockets.inc(),
     },
   });
 

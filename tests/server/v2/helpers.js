@@ -157,9 +157,22 @@ function createClient(target, { cookie } = {}) {
       );
       return msg.view;
     },
-    /** Resolve once a view at or past `version` has arrived. */
-    viewAt(version, timeout) {
-      return client.viewWhere((v) => v.version >= version, timeout);
+    /**
+     * Resolve with the latest view once the client has everything the server
+     * sent it before now: at once if a view at or past `version` has
+     * arrived, else after a ping's pong (which comes after them). A client
+     * that can see nothing new in a change gets no view for it (#158), so
+     * the view may be older than `version` and still current.
+     */
+    async viewAt(version, timeout) {
+      if (lastView && lastView.version >= version) return lastView;
+      await client.settled(timeout);
+      return lastView;
+    },
+    /** Resolve once everything the server sent before now has arrived. */
+    async settled(timeout) {
+      client.send({ t: "ping" });
+      await client.next((m) => m.t === "pong", timeout);
     },
     close() {
       ws.close();
