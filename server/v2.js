@@ -5,8 +5,9 @@
 //
 // Every socket was authenticated during the upgrade (server.js): it carries
 // the account behind its session cookie (ADR 0002). The member a socket joins
-// as is that account: member id = account id, name = display name. Account
-// changes reach live games through renameAccount() and revokeSessions().
+// as is that account: member id = account id, name = display name, avatar =
+// the account's avatar (#150). Account changes reach live games through
+// renameAccount(), setAccountAvatar() and revokeSessions().
 //
 // Each active session lives in memory (`live`) and is written through to the
 // SessionStore after every change. Node runs everything below on one thread,
@@ -29,6 +30,12 @@ const {
   parseClientMessage,
 } = require("../engine/protocol.ts");
 const { MAX_NAME } = require("../engine/core.ts");
+const { sameAvatar } = require("../engine/avatars.ts");
+
+/** An API account's avatar as an engine member's: just the URLs, or null. */
+function memberAvatar(avatar) {
+  return avatar ? { src: avatar.src, still: avatar.still } : null;
+}
 const { createTokenBucket } = require("./tokenBucket");
 
 /** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
@@ -916,13 +923,14 @@ function createHub({
       );
     }
 
-    // the name as it is now (the upgrade's, or a rename since)
+    // the name and avatar as they are now (the upgrade's, or a change since)
     const name = memberName(ws.account.displayName);
+    const avatar = ws.account.avatar;
     let changed = false;
     if (!existing) {
       changed = change(session, SYSTEM, {
         type: "addMember",
-        member: { id, kind: as, name },
+        member: { id, kind: as, name, avatar },
       }).ok;
     } else {
       if (!existing.connected) {
@@ -937,6 +945,14 @@ function createHub({
         changed =
           change(session, SYSTEM, { type: "setMemberName", member: id, name })
             .ok || changed;
+      }
+      if (!sameAvatar(existing.avatar, avatar)) {
+        changed =
+          change(session, SYSTEM, {
+            type: "setMemberAvatar",
+            member: id,
+            avatar,
+          }).ok || changed;
       }
     }
     ws.memberId = id;
@@ -1017,6 +1033,7 @@ function createHub({
       ws.account = {
         id: auth.account.id,
         displayName: auth.account.displayName,
+        avatar: memberAvatar(auth.account.avatar),
       };
       ws.sessionKey = auth.sessionKey;
       index(byAccount, ws.account.id, ws);
@@ -1046,6 +1063,26 @@ function createHub({
           type: "setMemberName",
           member: id,
           name,
+        });
+        if (result.ok) broadcastViews(session);
+      }
+    },
+
+    /**
+     * An account's avatar changed (#150, /api/me/avatar): show the new one
+     * in every live session it is in, at once, day or night. Sessions that
+     * aren't loaded are corrected when the account next joins.
+     */
+    setAccountAvatar({ id, avatar }) {
+      const next = memberAvatar(avatar);
+      for (const ws of byAccount.get(id) ?? []) ws.account.avatar = next;
+      for (const session of live.values()) {
+        const member = session.state.members[id];
+        if (!member || sameAvatar(member.avatar, next)) continue;
+        const result = change(session, SYSTEM, {
+          type: "setMemberAvatar",
+          member: id,
+          avatar: next,
         });
         if (result.ok) broadcastViews(session);
       }

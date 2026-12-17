@@ -10,6 +10,17 @@ export const rows: MatrixRows<MembershipCommand> = {
     { type: "setMemberName", member: "p1", name: "New name" },
     ["system"],
   ],
+  setMemberAvatar: [
+    {
+      type: "setMemberAvatar",
+      member: "p1",
+      avatar: {
+        src: "/static/avatars/fox.svg",
+        still: "/static/avatars/fox.svg",
+      },
+    },
+    ["system"],
+  ],
   removeMember: [{ type: "removeMember", member: "p1" }, ["system"]],
   assignListener: [
     { type: "assignListener", member: "spec", listener: "listener:abcdefgh" },

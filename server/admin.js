@@ -14,10 +14,15 @@
 // deletes an account exactly as DELETE /api/me does (server/accounts/
 // deletion.js): history anonymised, auth sessions and throttle row deleted,
 // the email freed. A running server hears of it (NOTIFY) and removes the
-// member from its live games. Asks for the email again unless --yes.
+// member from its live games. An uploaded avatar is deleted from
+// AVATAR_BUCKET (or AVATAR_DIR) when set, as in the server's environment
+// (#150). Asks for the email again unless --yes.
 const readline = require("readline");
 const { Client } = require("pg");
 const { deleteAccount } = require("./accounts/deletion");
+const { createAvatarStorage } = require("./accounts/avatarStorage");
+const { removeStoredAvatar, uploadKeyOf } = require("./accounts/avatars");
+const { avatarConfig } = require("./config");
 const { notifySessionsRevoked } = require("./accounts/notify");
 const { clearAccount } = require("./accounts/throttle");
 const { createPasswordHasher } = require("./accounts/passwords");
@@ -263,6 +268,22 @@ async function deleteAccountCommand(args, { env, stdin, stdout, stderr }) {
       `Deleted ${email.normalized}; ${deleted.sessionKeys.length} session(s) ` +
         `revoked, ${deleted.anonymised} game record(s) anonymised.\n`,
     );
+    const key = uploadKeyOf(deleted.avatar);
+    if (key) {
+      const storage = createAvatarStorage(avatarConfig(env, false));
+      if (storage) {
+        const logger = {
+          error: (msg, { error }) => stderr.write(`${msg}: ${error.message}\n`),
+        };
+        await removeStoredAvatar(storage, deleted.avatar, logger);
+        stdout.write("Deleted the uploaded avatar.\n");
+      } else {
+        stderr.write(
+          `Set AVATAR_BUCKET or AVATAR_DIR to delete the uploaded avatar ` +
+            `(avatars/${key}.webp and avatars/${key}-still.webp).\n`,
+        );
+      }
+    }
     return 0;
   } finally {
     await client.end();

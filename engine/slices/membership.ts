@@ -9,18 +9,32 @@ import {
   type Slice,
 } from "../core.ts";
 import type { Member, MemberId } from "../types.ts";
-import { boolean, literal, object, string } from "../validate.ts";
+import {
+  boolean,
+  literal,
+  nullable,
+  object,
+  optional,
+  string,
+} from "../validate.ts";
+import { validAvatar, type Avatar } from "../avatars.ts";
 import { locationOf } from "../state.ts";
 import { LISTENER_PATTERN } from "../voice.ts";
 import { settleConversations } from "./conversations.ts";
 
 /** Issued by the host when people connect. */
 export type MembershipCommand =
-  | { type: "addMember"; member: Omit<Member, "connected"> }
+  | {
+      type: "addMember";
+      member: Omit<Member, "connected" | "avatar"> & { avatar?: Avatar | null };
+    }
   | { type: "setConnected"; member: MemberId; connected: boolean }
   // names come from accounts: the host applies a changed display name, even
   // mid-game. Nobody in the game can rename anyone
   | { type: "setMemberName"; member: MemberId; name: string }
+  // avatars come from accounts too (#150): the host applies a change at
+  // once; null removes it
+  | { type: "setMemberAvatar"; member: MemberId; avatar: Avatar | null }
   // the host removes someone from the game: account deletion, or a member
   // taken out of a live game
   | { type: "removeMember"; member: MemberId }
@@ -41,6 +55,7 @@ export const membershipSlice: Slice<MembershipCommand> = {
         id: validId,
         kind: literal("storyteller", "player", "spectator"),
         name: validName,
+        avatar: optional(nullable(validAvatar)),
       }),
     }),
     allowed: system,
@@ -48,7 +63,12 @@ export const membershipSlice: Slice<MembershipCommand> = {
       if (Object.hasOwn(draft.members, member.id)) {
         reject("member already exists");
       }
-      draft.members[member.id] = { ...member, connected: true };
+      const { avatar, ...rest } = member;
+      draft.members[member.id] = {
+        ...rest,
+        connected: true,
+        ...(avatar ? { avatar } : {}),
+      };
     },
   },
 
@@ -111,6 +131,19 @@ export const membershipSlice: Slice<MembershipCommand> = {
     apply({ draft, command: { member, name } }) {
       requireMember(draft, member);
       draft.members[member].name = cleanName(name);
+    },
+  },
+
+  setMemberAvatar: {
+    validate: command("setMemberAvatar", {
+      member: validId,
+      avatar: nullable(validAvatar),
+    }),
+    allowed: system,
+    apply({ draft, command: { member, avatar } }) {
+      requireMember(draft, member);
+      if (avatar) draft.members[member].avatar = avatar;
+      else delete draft.members[member].avatar;
     },
   },
 };

@@ -1,5 +1,5 @@
 # Everything that serves the site: network, ALB, CloudFront and the app
-# bucket, ECS, RDS and the deploy role.
+# bucket, the avatars bucket, ECS, RDS and the deploy role.
 #
 # The root stack (infra/main.tf) instantiates this module only once both
 # certificates can be issued (site_enabled = true): an
@@ -88,6 +88,10 @@ variable "permissions_boundary_arn" {
 
 output "app_bucket" {
   value = aws_s3_bucket.app.id
+}
+
+output "avatars_bucket" {
+  value = aws_s3_bucket.avatars.id
 }
 
 output "cloudfront_distribution_id" {

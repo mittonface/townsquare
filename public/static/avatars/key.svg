@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Key</title>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#0f5d9b"/>
+      <stop offset="1" stop-color="#06223b"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="rotate(-45 256 256)">
+    <circle cx="256" cy="130" r="82" fill="#e8d5a3"/>
+    <circle cx="256" cy="130" r="40" fill="#0b3a63"/>
+    <rect x="236" y="200" width="40" height="250" rx="8" fill="#e8d5a3"/>
+    <path d="M276 340H330V374H276ZM276 400H316V430H276Z" fill="#e8d5a3"/>
+    <rect x="236" y="214" width="40" height="14" fill="#c9a75a"/>
+  </g>
+</svg>

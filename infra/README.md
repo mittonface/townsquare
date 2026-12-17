@@ -16,6 +16,7 @@ requests into `main`, and GitHub Actions applies them:
 flowchart LR
   B[Browser] -->|HTTPS + WSS<br/>play.ottawaplaysbotc.com| CF[CloudFront<br/>security headers]
   CF -->|default: OAC| S3[(S3: dist/)]
+  CF -->|/avatars/*: OAC| AV[(S3: avatars)]
   CF -->|/api/*, /v2/*<br/>HTTPS + secret header<br/>play-origin.ottawaplaysbotc.com| ALB[ALB<br/>CloudFront prefix list only]
   subgraph VPC [VPC, 2 AZs, no NAT]
     subgraph Public subnets
@@ -27,6 +28,7 @@ flowchart LR
     T -->|TLS :5432| DB
   end
   T -->|443| AWS[ECR, Secrets Manager,<br/>CloudWatch Logs, SSM]
+  T -->|443, S3 endpoint| AV
   GH[GitHub Actions<br/>main, OIDC] -.->|terraform apply| VPC
   GH -.->|S3 sync, invalidate| CF
   GH -.->|push image, roll service| T
@@ -42,6 +44,7 @@ flowchart LR
 | [`outputs.tf`](outputs.tf) | DNS records, and what the deploy jobs deploy to |
 | [`site/network.tf`](site/network.tf) | VPC, public and private subnets in 2 AZs, security groups, the free S3 gateway endpoint |
 | [`site/cdn.tf`](site/cdn.tf) | App bucket, CloudFront, security headers (CSP), the SPA fallback ([`spa-rewrite.js`](site/spa-rewrite.js)) |
+| [`site/avatars.tf`](site/avatars.tf) | The bucket for custom avatars players upload (served at `/avatars/*`) |
 | [`site/alb.tf`](site/alb.tf) | The ALB that only CloudFront can use |
 | [`site/ecs.tf`](site/ecs.tf) | ECR, the ECS cluster, task definition and service, their IAM roles, logs |
 | [`site/database.tf`](site/database.tf) | RDS and the Secrets Manager secrets (`DATABASE_URL`, `METRICS_TOKEN`) |
@@ -357,7 +360,12 @@ one is never cancelled (concurrency group `deploy-production`).
   else's.
 - **The task** accepts connections only from the ALB's security group. Its
   outbound traffic is HTTPS (AWS APIs) and Postgres to the database group.
-  It runs as the non-root `node` user.
+  It runs as the non-root `node` user. Its IAM role allows ECS Exec and
+  writing, reading and deleting `avatars/*` in the avatars bucket, nothing
+  else.
+- **Avatars** are in a private bucket like the app's (public access blocked,
+  ACLs off, encrypted, TLS only); only this distribution can read it, and
+  only `avatars/*`. See [Avatars](#avatars).
 - **RDS** is in private subnets with no route to the internet, accepts only the
   task's security group, is encrypted, requires TLS (`rds.force_ssl`), keeps
   7 days of automated backups and has deletion protection. A final snapshot is
@@ -400,6 +408,11 @@ CloudFront Function sends paths without a file extension to `/index.html` (the
 SPA fallback); it runs only on this behaviour, so the API's 401s and 404s are
 not rewritten.
 
+**`/avatars/*`** goes to the avatars bucket, also through Origin Access
+Control, read-only (GET and HEAD), cached with CachingOptimized and without
+the SPA fallback, so a missing avatar is S3's 403, not `index.html`. See
+[Avatars](#avatars).
+
 **`/api/*` and `/v2/*`** go to the ALB with caching disabled and the managed
 `AllViewerExceptHostHeader` origin request policy: every cookie (the
 `__Host-ts_session` session), every query string and every header, including
@@ -435,7 +448,7 @@ version check stops a stale write from overwriting a newer one.
 ## Why no NAT gateway
 
 The task needs outbound HTTPS to pull its image from ECR, read its secrets,
-write logs and (for ECS Exec) talk to SSM. The usual setup puts it in a private
+write logs, store avatars in S3 and (for ECS Exec) talk to SSM. The usual setup puts it in a private
 subnet behind a NAT gateway: about **USD 37/month** in ca-central-1 per AZ,
 plus USD 0.05/GB. Interface VPC endpoints for those services (ecr.api,
 ecr.dkr, secretsmanager, logs, ssmmessages) avoid the NAT but cost about
@@ -444,8 +457,8 @@ ecr.dkr, secretsmanager, logs, ssmmessages) avoid the NAT but cost about
 Instead the task runs in a **public subnet with a public IP** (USD 3.65/month)
 and a security group that admits nothing but the ALB, so nothing on the
 internet can connect to it; a public address without an inbound rule is no
-more reachable than a private one. Image layers come through the free S3
-gateway endpoint. The database stays in private subnets with no internet route
+more reachable than a private one. Image layers and avatars come through the
+free S3 gateway endpoint. The database stays in private subnets with no internet route
 at all. The trade-off: the task's outbound traffic isn't confined to AWS
 endpoints (its security group allows 443 to anywhere), which a private
 subnet with VPC endpoints and endpoint policies would give.
@@ -715,6 +728,54 @@ DNS is wrong.
    show no `401` for `/livekit/webhook`, and someone who isn't allowed in a
    room is removed at once, not after the 20 s sweep.
 
+### Avatars
+
+Players can upload their own avatar (#150). The game server stores it in
+S3, [`site/avatars.tf`](site/avatars.tf), and browsers load it from this
+site's own origin, so the CSP's `img-src 'self'` covers it. The built-in
+avatars aren't in the bucket: they ship with the app, under
+`/static/avatars/`.
+
+```
+browser --GET /avatars/<hash>.webp--> CloudFront --OAC--> townsquare-production-avatars-009960124252
+game server --PutObject / GetObject / DeleteObject avatars/*--> the same bucket (task role)
+```
+
+- **The bucket** (`townsquare-production-avatars-<account id>`) is private
+  like the app's: public access blocked, ACLs off, SSE-S3, TLS only. Its
+  policy lets this distribution `GetObject` under `avatars/` and nothing
+  else. Keys are `avatars/<32 hex>.webp` and `avatars/<32 hex>-still.webp`,
+  named by their content and uploaded with `Cache-Control: public,
+  max-age=31536000, immutable`, so the bucket isn't versioned: an object
+  is never overwritten with other bytes, and one the server deletes is
+  meant to be gone. Incomplete multipart uploads are cleaned up after 7
+  days.
+- **CloudFront's `/avatars/*`** behaviour sends the path as the key, GET and
+  HEAD only, cached (CachingOptimized follows the objects' headers), with
+  the security headers and without the SPA fallback. WebP is already
+  compressed, so CloudFront doesn't compress it again.
+- **The task role** may `PutObject`, `GetObject` and `DeleteObject` on
+  `avatars/*` only. Without `ListBucket`, S3 answers a missing key with 403
+  `AccessDenied` instead of 404; the server treats that as missing.
+- **The server** gets `AVATAR_BUCKET` (the bucket's name) and
+  `AVATAR_BUCKET_REGION` (`ca-central-1`) and uses the task role's
+  credentials. Without `AVATAR_BUCKET` (local development) it doesn't use
+  S3 ([`server/config.js`](../server/config.js)).
+- **Deleting doesn't purge CloudFront.** An avatar the server deletes can
+  still be served from CloudFront's edge caches, to anyone with its URL,
+  until they evict it. To remove one at once (a reported image):
+  **CloudFront → the distribution → Invalidations →** `/avatars/<key>`.
+- **Every power mode keeps it.** Avatars are user data, like the
+  database, and nothing about them costs money while idle, so the bucket,
+  its behaviour and the role's permission exist in `on`, `idle` and `off`.
+  The Deploy workflow never touches it (it syncs only the app bucket).
+- **It survives `terraform destroy`.** Unlike the app bucket, it has no
+  `force_destroy`: uploads can't be rebuilt from git, so Terraform refuses
+  to delete it while it holds anything. Power switches never delete it;
+  only [Teardown](#teardown) does, after emptying it.
+- **Cost:** pennies. Each avatar is two small WebP files (tens of KB), USD
+  0.025/GB-month in S3, and CloudFront caches them.
+
 ### Testing Terraform changes without AWS
 
 `terraform -chdir=infra init -backend=false && terraform -chdir=infra test`
@@ -723,8 +784,10 @@ phase creates ([`phases.tftest.hcl`](tests/phases.tftest.hcl)) and what each
 power mode keeps ([`power.tftest.hcl`](tests/power.tftest.hcl),
 [`power-site.tftest.hcl`](tests/power-site.tftest.hcl)), and LiveKit in
 every mode, on and off ([`livekit.tftest.hcl`](tests/livekit.tftest.hcl),
-[`livekit-site.tftest.hcl`](tests/livekit-site.tftest.hcl)). The plan
-workflow runs it too.
+[`livekit-site.tftest.hcl`](tests/livekit-site.tftest.hcl)), and the
+avatars bucket in every mode
+([`avatars.tftest.hcl`](tests/avatars.tftest.hcl)). The plan workflow runs
+it too.
 
 ## Cost (rough, USD/month, ca-central-1, light traffic)
 
@@ -735,7 +798,7 @@ workflow runs it too.
 | Fargate ARM64, 0.25 vCPU / 1 GiB, one task | ~9 |
 | Public IPv4: the task, and the ALB's two | ~11 |
 | Secrets Manager (2 secrets) | ~1 |
-| CloudFront, S3, ECR (20 images), CloudWatch Logs, state bucket | ~1–3 |
+| CloudFront, S3 (the app, avatars), ECR (20 images), CloudWatch Logs, state bucket | ~1–3 |
 | **Total** | **~USD 60** |
 
 With voice (`livekit_enabled = true`), LiveKit adds:
@@ -775,7 +838,7 @@ joining) need the backend.
 | --- | --- | --- | --- |
 | `on` | everything | – | – |
 | `idle` | the ALB; the game server is at 0 tasks, the database is **stopped** (storage still billed) | ~USD 25 (Fargate, the task's IP, RDS compute): ~35 left | ~10 minutes (start the database, start a task) |
-| `off` | CloudFront, S3, ECR, secrets, certificates, the VPC, logs, the ECS cluster and task definitions, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
+| `off` | CloudFront, S3 (the app, and players' avatars), ECR, secrets, certificates, the VPC, logs, the ECS cluster and task definitions, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
 
 **With voice** (`livekit_enabled`), LiveKit is fully down in `idle` and
 `off`: its instance (and root volume), the Elastic IP's association, the
@@ -922,10 +985,16 @@ All through pull requests, like any change:
 
 1. **Allow deletion.** In `terraform.tfvars` add `deletion_protection = false`;
    release it (the plan shows RDS and the ALB losing deletion protection).
+   Then **empty the avatars bucket**, which Terraform won't delete while it
+   holds anything ([Avatars](#avatars)): download it first if the uploads
+   should be kept, then, from CloudShell,
+   `aws s3 rm s3://townsquare-production-avatars-009960124252 --recursive`
+   (or **S3 → the bucket → Empty**). Uploads after this are lost too, so
+   switch power `off` first.
 2. **Destroy the site.** Set `site_enabled = false`; release it. The plan
    comment lists every resource being destroyed. On merge, RDS takes a final
-   snapshot (`townsquare-production-final`); the app bucket and ECR images
-   go with the stack. Secrets are deleted after a 7-day recovery window. Only
+   snapshot (`townsquare-production-final`); the app bucket, the (empty)
+   avatars bucket and ECR images go with the stack. Secrets are deleted after a 7-day recovery window. Only
    the two certificates (free) remain, and with Cloudflare, their validation
    records.
 3. **Remove DNS:** the `play` and `play-origin` CNAMEs (and the `livekit`

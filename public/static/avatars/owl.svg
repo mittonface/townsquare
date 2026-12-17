@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Owl</title>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#7a4a1e"/>
+      <stop offset="1" stop-color="#2a1608"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <path d="M0 440C120 400 390 400 512 440V512H0Z" fill="#1a0e05"/>
+  <path d="M150 150L190 90 240 140ZM362 150L322 90 272 140Z" fill="#e8d5a3"/>
+  <ellipse cx="256" cy="300" rx="130" ry="150" fill="#e8d5a3"/>
+  <path d="M126 270C100 300 110 380 150 410 170 360 160 310 150 270ZM386 270C412 300 402 380 362 410 342 360 352 310 362 270Z" fill="#b8924a"/>
+  <path d="M200 340q20 20 0 40M256 350q20 20 0 40M312 340q-20 20 0 40" fill="none" stroke="#c9a75a" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="200" cy="220" r="52" fill="#fff4d6" stroke="#c9a75a" stroke-width="8"/>
+  <circle cx="312" cy="220" r="52" fill="#fff4d6" stroke="#c9a75a" stroke-width="8"/>
+  <circle cx="200" cy="222" r="26" fill="#111"/>
+  <circle cx="312" cy="222" r="26" fill="#111"/>
+  <circle cx="208" cy="213" r="8" fill="#fff"/>
+  <circle cx="320" cy="213" r="8" fill="#fff"/>
+  <path d="M236 250H276L256 296Z" fill="#c8741a"/>
+</svg>

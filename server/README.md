@@ -93,6 +93,9 @@ once a new instance is up.
 | `LIVEKIT_URL` | unset (voice off) | The LiveKit server browsers connect to, `ws://` or `wss://`; the server calls its API on the same host over `http(s)`. Set all three `LIVEKIT_*` or none; see [Voice](#voice) |
 | `LIVEKIT_API_KEY` | unset | LiveKit API key |
 | `LIVEKIT_API_SECRET` | unset | LiveKit API secret (never sent to browsers or logged) |
+| `AVATAR_BUCKET` | unset | S3 bucket for uploaded avatars (objects under `avatars/`); credentials from the default chain (the ECS task role). See [Avatars](#avatars) |
+| `AVATAR_BUCKET_REGION` | `AWS_REGION` | The bucket's region |
+| `AVATAR_DIR` | a `townsquare-avatars` folder in the OS temp directory with `NODE_ENV=development`; else unset | Keep uploaded avatars in this directory instead, and serve them at `/avatars/` (development, tests). With neither this nor `AVATAR_BUCKET`, uploads answer `503 avatars_unavailable` and built-ins still work |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
 
 ### Allowed origins
@@ -318,6 +321,10 @@ changes reach live games at once:
   or not, and everyone there gets a new view, even mid-game or mid-vote. A
   stored session that isn't loaded is corrected when the account next joins
   it.
+- **Avatar** (`/api/me/avatar`, #150): the same way with `setMemberAvatar`,
+  day or night. A member's `avatar` (`{ src, still }`, or absent) is in
+  the views of everyone who may see the member, so a spectator's never
+  reaches players.
 - **Logout** (`POST /api/logout`) closes every socket of that auth session
   (all its tabs) with `{ t: "error", code: "signed_out" }` and close code
   **4002**. The account's other devices stay connected.
@@ -544,11 +551,16 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
 | `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
 | `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
-| `PATCH /api/me` | `{ displayName }` | `200 { id, email, displayName }`; the member is renamed in every live game |
+| `PATCH /api/me` | `{ displayName }` | `200` the account; the member is renamed in every live game |
+| `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `413 too_large`; `429` past the upload limit; `503 avatars_unavailable` without storage |
+| `PUT /api/me/avatar` | `{ builtin }` | `200` the account; `400 invalid_avatar` for an unknown id |
+| `DELETE /api/me/avatar` | `{}` | `200` the account, with no avatar |
 | `POST /api/me/password` | `{ currentPassword, newPassword }` | `204` and a new session cookie: every other auth session is revoked, and its sockets closed (4002), and this one's token is replaced. `403` for a wrong current password |
 | `GET /api/me/export` | | `200`, a JSON download (`Content-Disposition: attachment`) of the account's data; see [export and deletion](#export-and-deletion) |
 | `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, limited per account and IP |
 
+An account is `{ id, email, displayName, avatar }`, `avatar` being null,
+`{ kind: "builtin", id, src, still }` or `{ kind: "upload", src, still }`.
 Errors are `{ "error": code, "message": text }`. Every response has
 `Cache-Control: no-store`.
 
@@ -593,6 +605,7 @@ address or an IPv6 /48 (a routed /48 holds 65,536 /64s).
 | `email:<normalized>` | 30 logins from all networks, then 30 an hour (bounds the guesses at one account). A **known device** of the account skips it |
 | `ip:<client>`, and `ip:<network>` for IPv6 | Logins (and signed-in password checks): 10 a minute, burst 20, per client; 30 a minute, burst 60, per /48. Successful or not |
 | `account:<id>` | Password checks by a signed-in account (password change, deletion): 10, then 10 an hour |
+| `account:<id> avatar` | Avatar uploads: 10, then 10 an hour |
 | `ip:register:<client>`, `ip:register:<network>` | Registrations: 10 an hour per client (a deploy smoke test registers 2 a run), 20 an hour per /48 |
 | `global:register` | 300 registrations an hour from all clients: a safety ceiling far above a real sign-up burst (a game group of 20) |
 | `global:email-taken` | 100 `409 email_taken` answers an hour from all clients; past it, a taken email gets `429` instead |
@@ -634,18 +647,67 @@ with. With `NODE_ENV=development`, plain-HTTP requests whose `Host` is
 **CSRF.** Every non-GET request needs an `Origin` allowed by
 `ALLOWED_ORIGINS` (the same check as the WebSocket) and
 `Content-Type: application/json`, which a cross-site form can't send
-without a CORS preflight; the server never answers one. Once the app is
+without a CORS preflight; the server never answers one. An avatar upload
+needs an `image/png`, `image/jpeg`, `image/gif` or `image/webp`
+Content-Type instead, none of which is CORS-safelisted either. Once the app is
 served from one hostname (ADR 0002 phase 8), set `ALLOWED_ORIGINS` to
 exactly that origin.
+
+### Avatars
+
+Custom avatars (#150) show on a player's seat card and the storytellers'
+camera tiles whenever their camera is off, at night too. They belong to the
+account (`accounts.avatar`: `builtin:<id>`, `upload:<key>` or null) and
+every live game it is in gets them at once (above). Code:
+`server/accounts/avatarImage.js` (checks and re-encoding),
+`avatarStorage.js` (S3 and local storage), `avatars.js`, and
+`engine/avatars.ts` (the built-ins and URLs).
+
+- **Built-ins** ship with the app, `public/static/avatars/<id>.svg`
+  (original art; the ids are `BUILTIN_AVATARS` in `engine/avatars.ts`).
+- **Uploads** are decoded, never trusted by name or Content-Type: only
+  PNG, JPEG, GIF and WebP, recognised by their signature and then decoded
+  by libvips (`sharp`), with every other libvips loader (SVG, TIFF, HEIF,
+  PDF...) blocked in the server process. They are cropped square from the
+  centre, at most 512 px (never enlarged), a JPEG's EXIF orientation
+  applied, and written as WebP with no metadata. An animated GIF or WebP
+  stays animated (animated WebP; 256 px if 512 would pass 2 MB) within 120
+  frames, 20 seconds and 120 M pixels across frames; frames are at most
+  4096 x 4096. Each upload is stored twice: `<key>.webp` and
+  `<key>-still.webp`, its first frame, which the app shows to people who
+  prefer reduced motion. `<key>` is 128 bits of the SHA-256 of the account
+  id and the encoded image, so it changes with the content (the objects
+  are `Cache-Control: public, max-age=31536000, immutable`) and accounts
+  never share an object. At most 2 uploads are decoded at once per server
+  (`503 busy` past that), each within 15 seconds.
+- **Where**: with `AVATAR_BUCKET`, a private S3 bucket, key
+  `avatars/<name>`, served by CloudFront's `/avatars/*` behaviour on the
+  site's own origin (`infra/site/avatars.tf`), so the CSP's `img-src 'self'`
+  covers them; the task role may put, get and delete there only. With
+  `AVATAR_DIR` (or in development), a local directory that this server
+  serves at `GET /avatars/<name>` (Vite proxies it like `/api`). Only
+  content-hashed names are served.
+- **Replacing or removing** an upload deletes its objects; so does
+  deleting the account, after the deletion commits (the operator tool too,
+  when `AVATAR_BUCKET` or `AVATAR_DIR` is set). A failed delete is logged
+  and leaves an orphan, which costs only storage. CloudFront may serve a
+  deleted object from its cache until it is evicted or the next deploy's
+  invalidation; its URL can't be guessed.
+- **In the engine** a member's `avatar` is `{ src, still }` (validated
+  against the two URL shapes above), set by the host with `addMember` and
+  `setMemberAvatar` (`system` only).
 
 ### Export and deletion
 
 ADR 0002 section 7; the code is `server/accounts/export.js` and
 `server/accounts/deletion.js`.
 
-**`GET /api/me/export`** returns `{ exportVersion, account, sessions, games }`:
+**`GET /api/me/export`** returns `{ exportVersion, account, avatar, sessions, games, chatMessages }`:
 
 - `account`: id, email, display name, created and updated times;
+- `avatar`: null, the built-in (`kind`, `id`, URLs), or the upload: its
+  URLs, `contentType` (`image/webp`), `data` (the image, base64) and, for
+  an animation, `stillData` (its first frame);
 - `sessions`: each auth session's created, last seen and expiry times, user
   agent, and whether it made this request;
 - `games`: every finished game the account took part in: edition, script,
@@ -668,7 +730,8 @@ transaction it locks the account, anonymises its `game_participants` rows
 stay, so other players' histories still add up), deletes its auth sessions
 and its email's and account's `login_throttle` rows, deletes the account
 (its known devices go with it) (the email can
-register again at once) and sends `NOTIFY account_deleted`. Then the
+register again at once) and sends `NOTIFY account_deleted`. Then its
+uploaded avatar is deleted from storage, the
 member leaves every live game (above), and the answer is `204` with the
 cookie cleared. RDS backups keep the data until they expire.
 
@@ -706,6 +769,9 @@ over a channel you trust, and ask them to change it.
 ### HTTP endpoints
 
 - `/api/*`: the [accounts API](#accounts-api).
+- `GET /avatars/<key>.webp`, `GET /avatars/<key>-still.webp`: uploaded
+  [avatars](#avatars), only with local storage (`AVATAR_DIR` or
+  development); in production CloudFront serves them from S3.
 
 - `GET /healthz`: `200 {"status":"ok"}`, or `503` while shutting down.
 - `GET /metrics`: Prometheus metrics, only when `METRICS_TOKEN` is set, and
