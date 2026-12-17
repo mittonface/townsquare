@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import PlacesPanel from "@/components/PlacesPanel.vue";
-import SidePanel from "@/components/SidePanel.vue";
+import LeftDock from "@/components/layout/LeftDock.vue";
+import ConversationNotices from "@/components/ConversationNotices.vue";
 import Player from "@/components/Player.vue";
 import VoiceControls from "@/components/VoiceControls.vue";
 import { state as dialogs } from "@/utils/dialog";
@@ -349,9 +350,9 @@ describe("PlacesPanel", () => {
   });
 });
 
-describe("SidePanel", () => {
-  it("isn't offered in the offline grimoire (nobody to talk to)", () => {
-    const { wrapper } = mountWithGame(SidePanel);
+describe("the VOICE tab", () => {
+  it("isn't offered without anyone to talk to", () => {
+    const { wrapper } = mountWithGame(LeftDock);
     expect(wrapper.find('[data-test="panel-toggle"]').exists()).toBe(false);
   });
 
@@ -360,9 +361,13 @@ describe("SidePanel", () => {
       "p1",
       { type: "startConversation", with: ["p2"] },
     ]);
-    const { wrapper } = mountWithGame(SidePanel, { state, me: "p2" });
+    const { wrapper } = mountWithGame(LeftDock, {
+      state,
+      me: "p2",
+      layout: { left: null },
+    });
     expect(wrapper.find('[data-test="panel-badge"]').text()).toBe("1");
-    expect(wrapper.find('[data-test="side-panel"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="places"]').exists()).toBe(false);
     await click(wrapper, '[data-test="panel-toggle"]');
     expect(wrapper.find('[data-test="places"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="panel-toggle"]').text()).toContain(
@@ -372,26 +377,28 @@ describe("SidePanel", () => {
   });
 
   it("moves focus into the panel, and Escape closes it and focuses the button", async () => {
-    const { wrapper, ui } = mountWithGame(SidePanel, {
+    const { wrapper, layout } = mountWithGame(LeftDock, {
       state: aliceAndBob(),
       me: "p1",
+      layout: { left: null },
       mount: { attachTo: document.body },
     });
     await click(wrapper, '[data-test="panel-toggle"]');
-    expect(document.activeElement).toBe(
-      wrapper.find('[data-test="side-panel"]').element,
+    const panel = '[data-test="left-panel"][data-panel="voice"]';
+    expect(document.activeElement).toBe(wrapper.find(panel).element);
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await flush();
-    expect(ui.isPanelOpen).toBe(false);
-    expect(wrapper.find('[data-test="side-panel"]').exists()).toBe(false);
+    expect(layout.state.left).toBe(null);
+    expect(wrapper.find(panel).exists()).toBe(false);
     expect(document.activeElement).toBe(
       wrapper.find('[data-test="panel-toggle"]').element,
     );
   });
 
   it("toasts new invites and join requests", async () => {
-    const { client } = mountWithGame(SidePanel, {
+    const { client } = mountWithGame(ConversationNotices, {
       state: seatedGame(),
       me: "p2",
     });
@@ -406,7 +413,7 @@ describe("SidePanel", () => {
   });
 
   it("explains that nightfall ended your chat", async () => {
-    const { client } = mountWithGame(SidePanel, {
+    const { client } = mountWithGame(ConversationNotices, {
       state: aliceAndBob(),
       me: "p1",
     });

@@ -1,0 +1,150 @@
+// The edge tabs and docked panel frames (#148), shared by LeftDock.vue and
+// RightDock.vue (each imports this into its scoped styles).
+
+// a column of tabs down the edge, centred, written downwards
+.edge-tabs {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+
+  &.left {
+    left: 0;
+    .edge-tab {
+      border-left: 0;
+      border-radius: 0 10px 10px 0;
+    }
+    .badge {
+      right: -8px;
+    }
+  }
+  &.right {
+    right: 0;
+    .edge-tab {
+      border-right: 0;
+      border-radius: 10px 0 0 10px;
+    }
+    .badge {
+      left: -8px;
+    }
+  }
+}
+
+.edge-tab {
+  width: $edge-tab-width;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border: 3px solid black;
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  cursor: pointer;
+  font-size: 14px;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
+  transition:
+    color 200ms,
+    background 200ms;
+
+  .label {
+    writing-mode: vertical-rl;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    font-size: 11px;
+    font-weight: bold;
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: red;
+  }
+  &:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -4px;
+  }
+  &.open {
+    background: linear-gradient(to right, $townsfolk, rgba(0, 0, 0, 0.8));
+  }
+  // its panel floats: a dashed edge says "it's out in a window"
+  &.floating {
+    border-style: dashed;
+  }
+  // you're in a private chat or a public room
+  &.away:not(.open) {
+    background: rgba(31, 101, 255, 0.7);
+  }
+
+  .badge {
+    position: absolute;
+    top: -8px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: $demon;
+    color: white;
+    font-size: 11px;
+    line-height: 18px;
+    font-weight: bold;
+  }
+}
+
+// a docked panel beside the tabs
+.dock-frame {
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.9);
+  border: 3px solid black;
+  border-radius: 10px;
+  box-shadow: 0 0 10px black;
+  font-size: 80%;
+  overflow: hidden;
+  pointer-events: auto;
+  z-index: 70;
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.frame-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.frame-title {
+  flex: 1;
+  margin: 0;
+  font-size: 110%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.frame-button {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+  padding: 4px 6px;
+  font-size: 110%;
+  &:hover,
+  &:focus-visible {
+    opacity: 1;
+    color: red;
+  }
+  &[aria-pressed="true"] {
+    opacity: 1;
+  }
+}

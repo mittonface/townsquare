@@ -2,6 +2,8 @@
 //
 // What's in it:
 // - the account: id, email, display name, when it was created and updated;
+// - its avatar (#150): which built-in, or the uploaded image itself (the
+//   re-encoded WebP, base64, and its first frame if it is animated);
 // - its auth sessions: created, last seen, expiry, user agent, and which one
 //   made this request;
 // - every finished game it took part in: the game (edition, script, times,
@@ -20,19 +22,29 @@
 // participants' characters, told characters, alignments or results.
 
 /** Bumped when the shape changes, so a reader can tell. */
-const EXPORT_VERSION = 2; // 2: chatMessages
+const EXPORT_VERSION = 3; // 2: chatMessages, 3: avatar
+
+const { toAvatar } = require("./store");
+const { uploadKeyOf } = require("./avatars");
+const { objectNames } = require("./avatarStorage");
 
 const iso = (date) => (date ? date.toISOString() : null);
 
 /**
  * @param {import("pg").Pool} db
  * @param {string} accountId
- * @param {{currentSessionHash?: Buffer}} [options] the requesting session
+ * @param {{currentSessionHash?: Buffer,
+ *   avatarStorage?: import("./avatarStorage").AvatarStorage | null}} [options]
+ *   the requesting session, and where an uploaded avatar is
  * @returns {Promise<object | null>} null if the account doesn't exist
  */
-async function exportAccount(db, accountId, { currentSessionHash } = {}) {
+async function exportAccount(
+  db,
+  accountId,
+  { currentSessionHash, avatarStorage = null } = {},
+) {
   const accounts = await db.query(
-    `SELECT id, email, display_name, created_at, updated_at
+    `SELECT id, email, display_name, avatar, created_at, updated_at
      FROM accounts WHERE id = $1`,
     [accountId],
   );
@@ -108,6 +120,7 @@ async function exportAccount(db, accountId, { currentSessionHash } = {}) {
       createdAt: iso(account.created_at),
       updatedAt: iso(account.updated_at),
     },
+    avatar: await exportAvatar(account.avatar, avatarStorage),
     sessions: sessions.rows.map((s) => ({
       createdAt: iso(s.created_at),
       lastSeenAt: iso(s.last_seen_at),
@@ -134,6 +147,30 @@ async function exportAccount(db, accountId, { currentSessionHash } = {}) {
       sentAt: iso(m.sent_at),
       removedAt: iso(m.removed_at),
     })),
+  };
+}
+
+/**
+ * The avatar: a built-in's id and URL, or an upload's URLs and the image
+ * itself (`data` is null if it can't be read).
+ */
+async function exportAvatar(stored, storage) {
+  const avatar = toAvatar(stored);
+  const key = uploadKeyOf(stored);
+  if (!avatar || !key) return avatar;
+  const [imageName, stillName] = objectNames(key);
+  const read = async (name) => {
+    const bytes = storage ? await storage.get(name) : null;
+    return bytes ? bytes.toString("base64") : null;
+  };
+  const image = await read(imageName);
+  const still = await read(stillName);
+  return {
+    ...avatar,
+    contentType: "image/webp",
+    data: image,
+    // the same bytes for a still image: only an animation's is listed
+    stillData: still === image ? null : still,
   };
 }
 

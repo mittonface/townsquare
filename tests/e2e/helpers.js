@@ -295,7 +295,7 @@ async function claimSeat(page, name) {
 
 /** Text of the character name shown on a seat's token ("" if none). */
 async function roleName(seatLocator) {
-  const token = seatLocator.locator(".player > .token");
+  const token = seatLocator.locator(".player .token-spot > .token");
   if (!(await token.locator(".icon").count())) return "";
   return (await token.locator("svg.name text").textContent()).trim();
 }
@@ -335,7 +335,8 @@ function toast(page, text) {
  * and return it.
  */
 async function openPlaces(page) {
-  const panel = page.locator('[data-test="side-panel"]');
+  // the VOICE tab's panel, docked or floating (#148)
+  const panel = page.locator('[data-test="places"]');
   if (!(await panel.isVisible())) {
     await page.locator('[data-test="panel-toggle"]').click();
   }
@@ -344,8 +345,8 @@ async function openPlaces(page) {
 }
 
 /**
- * Open the text chat panel (the "Chat" tab at the right edge) if it isn't
- * open, and return it.
+ * Open the text chat panel (the TEXT tab at the left edge, #148) if it
+ * isn't open, and return it.
  */
 async function openTextChat(page) {
   const panel = page.locator('[data-test="chat-panel"]');

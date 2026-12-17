@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App.vue";
-import TextChatPanel from "@/components/TextChatPanel.vue";
+import LeftDock from "@/components/layout/LeftDock.vue";
 import Player from "@/components/Player.vue";
 import { settle, state as dialogs } from "@/utils/dialog";
 import {
@@ -43,12 +43,13 @@ const chatted = () =>
     ["spec", say("spectators", "hi watchers")],
   );
 
-/** Mount the panel as `me`, open (default) or closed. */
+/** Mount the left edge as `me`, the TEXT panel docked (default) or closed. */
 async function mountPanel(state, me, { open = true, thread = null } = {}) {
-  const mounted = mountWithGame(TextChatPanel, {
+  const mounted = mountWithGame(LeftDock, {
     state,
     me,
-    ui: { isChatOpen: open, chatThread: thread },
+    ui: { chatThread: thread },
+    layout: { left: open ? "text" : null },
   });
   await flush();
   return mounted;
@@ -139,58 +140,41 @@ describe("TextChatPanel threads", () => {
     expect(wrapper.text()).not.toContain("hi watchers");
   });
 
-  it("starts open on a wide screen; a collapse is remembered for the session", async () => {
-    sessionStorage.clear();
-    const first = mountWithGame(TextChatPanel, {
-      state: seatedGame(),
-      me: "p1",
-    });
+  it("is docked by default; closing it is remembered by this browser", async () => {
+    const first = mountWithGame(LeftDock, { state: seatedGame(), me: "p1" });
     await flush();
-    expect(first.ui.isChatOpen).toBe(true);
+    expect(first.layout.state.left).toBe("text");
     expect(first.wrapper.find('[data-test="chat-panel"]').exists()).toBe(true);
-    await first.wrapper.find('[data-test="chat-close"]').trigger("click");
-    expect(first.ui.isChatOpen).toBe(false);
-    // a new page load in the same session (a fresh store) keeps it closed
-    const again = mountWithGame(TextChatPanel, {
-      state: seatedGame(),
-      me: "p1",
-    });
-    expect(again.ui.isChatOpen).toBe(false);
+    expect(
+      first.wrapper
+        .find('[data-test="chat-toggle"]')
+        .attributes("aria-expanded"),
+    ).toBe("true");
+    await first.wrapper.find('[data-test="panel-close"]').trigger("click");
+    expect(first.layout.state.left).toBe(null);
+    expect(first.wrapper.find('[data-test="chat-panel"]').exists()).toBe(false);
+    // a new page load (a fresh store) keeps it closed
+    const again = mountWithGame(LeftDock, { state: seatedGame(), me: "p1" });
+    expect(again.layout.state.left).toBe(null);
     await again.wrapper.find('[data-test="chat-toggle"]').trigger("click");
-    const third = mountWithGame(TextChatPanel, {
-      state: seatedGame(),
-      me: "p1",
-    });
-    expect(third.ui.isChatOpen).toBe(true);
-    sessionStorage.clear();
-  });
-
-  it("starts closed on a phone held upright", () => {
-    sessionStorage.clear();
-    const original = window.matchMedia;
-    window.matchMedia = (query) => ({ matches: query.includes("portrait") });
-    try {
-      const { ui } = mountWithGame(TextChatPanel, {
-        state: seatedGame(),
-        me: "p1",
-      });
-      expect(ui.isChatOpen).toBe(false);
-    } finally {
-      window.matchMedia = original;
-    }
+    const third = mountWithGame(LeftDock, { state: seatedGame(), me: "p1" });
+    expect(third.layout.state.left).toBe("text");
   });
 
   it("isn't there outside a live game", () => {
-    const { wrapper } = mountWithGame(TextChatPanel, {});
+    const { wrapper } = mountWithGame(LeftDock, {});
     expect(wrapper.find('[data-test="chat-toggle"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="chat-panel"]').exists()).toBe(false);
   });
 });
 
 describe("TextChatPanel unread", () => {
   it("counts others' messages on the tab and each thread until read", async () => {
-    const { wrapper, ui } = await mountPanel(chatted(), "p1", { open: false });
+    const { wrapper, layout } = await mountPanel(chatted(), "p1", {
+      open: false,
+    });
     expect(wrapper.find('[data-test="chat-badge"]').text()).toBe("2");
-    ui.isChatOpen = true;
+    layout.openLeft("text");
     await flush();
     // Public is open, so read; Bob's DM still waits
     expect(wrapper.find('[data-test="chat-badge"]').text()).toBe("1");
@@ -352,10 +336,11 @@ describe("the envelope on a token", () => {
   const envelope = '[data-test="seat-message"]';
 
   it("shows on a neighbour's token and opens your DM with them", async () => {
-    const { wrapper, ui } = mountSeat("p1", 1);
+    const { wrapper, ui, layout } = mountSeat("p1", 1);
+    layout.state.left = null;
     await flush();
     await wrapper.find(envelope).trigger("click");
-    expect(ui.isChatOpen).toBe(true);
+    expect(layout.state.left).toBe("text");
     expect(ui.chatThread).toBe("dm:p1:p2");
     expect(ui.isInviting).toBe(false);
   });
@@ -398,7 +383,6 @@ describe("typing in the composer", () => {
         global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
       },
     });
-    ui.isChatOpen = true;
     await flush();
     const input = wrapper.find('[data-test="chat-input"]').element;
     const before = ui.isPublic;
@@ -409,5 +393,45 @@ describe("typing in the composer", () => {
     expect(ui.isInviting).toBe(false);
     expect(ui.isPublic).toBe(before);
     expect(ui.modals.reference).toBe(false);
+  });
+});
+
+describe("the text chat in a floating window", () => {
+  it("brings its window forward from the envelope, and typing there never triggers shortcuts", async () => {
+    const { wrapper, ui, layout } = mountWithGame(App, {
+      state: seatedGame(),
+      me: "p1",
+      layout: { left: null, floating: ["voice", "text"] },
+      mount: {
+        attachTo: document.body,
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    layout.state.rects = {
+      voice: { x: 40, y: 40, w: 300, h: 300 },
+      text: { x: 60, y: 60, w: 300, h: 300 },
+    };
+    layout.bringToFront("voice");
+    await flush();
+    const windows = wrapper.findAll('[data-test="floating-window"]');
+    expect(windows.map((w) => w.attributes("data-panel"))).toEqual([
+      "text",
+      "voice",
+    ]);
+    ui.openChat("dm:p1:p2");
+    await flush();
+    expect(layout.state.floating).toEqual(["voice", "text"]);
+    expect(layout.state.left).toBe(null);
+    const input = wrapper.find(
+      '[data-test="floating-window"][data-panel="text"] [data-test="chat-input"]',
+    ).element;
+    for (const key of ["g", "r", "n", "Enter", "Backspace", " "]) {
+      input.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+    }
+    await flush();
+    expect(ui.isPublic).toBe(false);
+    expect(ui.modals.reference).toBe(false);
+    expect(ui.modals.nightOrder).toBe(false);
+    expect(ui.isInviting).toBe(false);
   });
 });

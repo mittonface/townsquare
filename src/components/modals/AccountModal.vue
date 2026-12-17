@@ -32,6 +32,71 @@
           </button>
         </form>
 
+        <section class="avatar-settings" data-test="avatar-settings">
+          <h4>Avatar</h4>
+          <div class="avatar-row">
+            <div class="avatar-preview" data-test="avatar-preview">
+              <AvatarImage
+                :avatar="account.account.avatar"
+                :name="account.account.displayName"
+                alt="Your avatar"
+              />
+            </div>
+            <p class="note">
+              Shown on your seat when your camera is off. PNG, JPEG, GIF or WebP
+              up to 2 MB; animations play unless your device asks for reduced
+              motion.
+            </p>
+          </div>
+          <div class="builtins" role="group" aria-label="Built-in avatars">
+            <button
+              v-for="builtin in builtins"
+              :key="builtin.id"
+              type="button"
+              class="builtin"
+              :class="{ selected: selectedBuiltin === builtin.id }"
+              :aria-pressed="selectedBuiltin === builtin.id ? 'true' : 'false'"
+              :title="builtin.label"
+              :disabled="busy"
+              :data-test="`builtin-${builtin.id}`"
+              @click="chooseBuiltin(builtin.id)"
+            >
+              <img :src="builtin.url" :alt="builtin.label" draggable="false" />
+            </button>
+          </div>
+          <div class="button-group">
+            <button
+              type="button"
+              class="button townsfolk"
+              :disabled="busy"
+              data-test="upload-avatar"
+              @click="$refs.avatarFile.click()"
+            >
+              Upload image
+            </button>
+            <button
+              v-if="account.account.avatar"
+              type="button"
+              class="button"
+              :disabled="busy"
+              data-test="remove-avatar"
+              @click="removeAvatar"
+            >
+              Remove
+            </button>
+          </div>
+          <input
+            ref="avatarFile"
+            class="file-input"
+            type="file"
+            :accept="avatarTypes"
+            tabindex="-1"
+            aria-hidden="true"
+            data-test="avatar-file"
+            @change="uploadAvatar"
+          />
+        </section>
+
         <form @submit.prevent="savePassword" data-test="password-form">
           <label>
             Current password
@@ -118,7 +183,13 @@
 <script>
 import Modal from "./Modal";
 import SignInForm from "../SignInForm.vue";
-import { describeError } from "../../account/api.ts";
+import AvatarImage from "../AvatarImage.vue";
+import {
+  AVATAR_TYPES,
+  MAX_AVATAR_BYTES,
+  describeError,
+} from "../../account/api.ts";
+import { BUILTIN_AVATARS, builtinAvatarUrl } from "../../../engine/avatars.ts";
 import { useSession } from "../../game/session.ts";
 import { useAccountStore } from "../../stores/account.ts";
 
@@ -149,7 +220,7 @@ function saveJson(data, filename) {
 }
 
 export default {
-  components: { Modal, SignInForm },
+  components: { AvatarImage, Modal, SignInForm },
   setup() {
     return { account: useAccountStore() };
   },
@@ -163,6 +234,19 @@ export default {
     };
   },
   computed: {
+    builtins() {
+      return BUILTIN_AVATARS.map((a) => ({
+        ...a,
+        url: builtinAvatarUrl(a.id),
+      }));
+    },
+    avatarTypes() {
+      return AVATAR_TYPES.join(",");
+    },
+    selectedBuiltin() {
+      const avatar = this.account.account?.avatar;
+      return avatar?.kind === "builtin" ? avatar.id : null;
+    },
     open() {
       // the landing page shows the form itself (`inline`)
       return this.account.signInReason !== null && !this.account.signInInline;
@@ -204,6 +288,36 @@ export default {
           this.displayName = this.account.account.displayName;
           this.$dialog.toast("Display name saved");
         },
+      );
+    },
+    chooseBuiltin(id) {
+      return this.run(
+        () => this.account.setBuiltinAvatar(id),
+        "other",
+        () => this.$dialog.toast("Avatar saved"),
+      );
+    },
+    uploadAvatar(event) {
+      const input = event.target;
+      const file = input.files?.[0];
+      // the same file can be picked again after an error
+      input.value = "";
+      if (!file) return;
+      if (file.size > MAX_AVATAR_BYTES) {
+        this.error = "Images must be 2 MB or smaller.";
+        return;
+      }
+      return this.run(
+        () => this.account.uploadAvatar(file),
+        "other",
+        () => this.$dialog.toast("Avatar saved"),
+      );
+    },
+    removeAvatar() {
+      return this.run(
+        () => this.account.removeAvatar(),
+        "other",
+        () => this.$dialog.toast("Avatar removed"),
       );
     },
     savePassword() {
@@ -341,6 +455,64 @@ export default {
   .error {
     color: #ff6b6b;
     margin: 0 0 10px;
+  }
+
+  .avatar-settings {
+    margin-bottom: 15px;
+    h4 {
+      margin: 0 0 5px;
+    }
+    .avatar-row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .avatar-preview {
+      flex: none;
+      width: 72px;
+      height: 72px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 2px solid #e8d5a3;
+    }
+    .builtins {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .builtin {
+      padding: 0;
+      aspect-ratio: 1;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      overflow: hidden;
+      background: none;
+      cursor: pointer;
+      img {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      &.selected {
+        border-color: #e8d5a3;
+      }
+      &:focus-visible {
+        outline: 2px solid #008cf7;
+      }
+      &:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+    }
+    .button-group {
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .file-input {
+      display: none;
+    }
   }
 
   .your-data {

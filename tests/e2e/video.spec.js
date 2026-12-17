@@ -244,7 +244,13 @@ test("the storyteller turns one player's camera off, then everyone's", async ({
 
   // one player: from the seat's menu
   await seatMenu(st, "Alice", "Turn Camera Off");
-  await expect(aliceCard).toHaveCount(0, { timeout: 20_000 });
+  // her card stays, showing her initial instead (#148)
+  await expect(aliceCard).toHaveAttribute("data-live", "false", {
+    timeout: 20_000,
+  });
+  await expect(
+    seat(bob, "Alice").locator('[data-test="avatar-default"]'),
+  ).toHaveText("A");
   await expect(
     seat(alice, "Bob").locator('[data-test="video-tile"]'),
   ).toHaveAttribute("data-live", "true");

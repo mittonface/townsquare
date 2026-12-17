@@ -6,7 +6,9 @@ $minion: #ff6900;
 $demon: #ce0100;
 $traveller: #cc04ff;
 
-// The side panel (SidePanel.vue): a drawer beside the circle, or on a phone
-// held upright a sheet below it. The town square makes room for it.
+// The edge tabs' panels (#148, src/components/layout): docked beside the
+// circle, or on a narrow screen a sheet below it. The town square makes room
+// for them.
+$edge-tab-width: 30px;
 $panel-width: clamp(170px, calc((100vw - 100vh) / 2 - 64px), 300px);
 $panel-height: max(25vh, calc((100vh - 100vw) / 2 - 10px));

@@ -7,8 +7,7 @@
     :class="{
       night: view.public.phase.time === 'night',
       static: ui.isStatic,
-      'panel-open': ui.isPanelOpen,
-      'chat-open': ui.isChatOpen && chatAvailable,
+      narrow: layout.narrow,
     }"
     :style="{ backgroundImage }"
   >
@@ -28,7 +27,6 @@
         <Vote v-else ref="vote"></Vote>
       </transition>
       <TownSquare></TownSquare>
-      <StorytellerBar />
       <FocusView />
       <Menu ref="menu"></Menu>
       <EditionModal />
@@ -39,9 +37,10 @@
       <VoteHistoryModal />
       <GameStateModal />
       <StorytellerNotices />
-      <SidePanel />
-      <TextChatPanel />
-      <VoiceControls />
+      <ConversationNotices />
+      <LeftDock />
+      <RightDock />
+      <StatusBlock />
     </template>
     <AccountModal />
     <Gradients />
@@ -54,7 +53,6 @@
 import cssUrl from "./utils/cssUrl";
 import { computed, watch } from "vue";
 import {
-  chatAvailable as isChatAvailable,
   invitable,
   isStoryteller,
   myLocation,
@@ -64,8 +62,9 @@ import {
   useSession,
 } from "./game";
 import { dialog } from "./utils/dialog";
-import { shortcutBlocked } from "./utils/shortcuts";
+import { isTyping, shortcutBlocked } from "./utils/shortcuts";
 import { useUiStore } from "./stores/ui";
+import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
 import { OFFLINE_TEXT } from "./account/api.ts";
 import { version } from "../package.json";
@@ -87,11 +86,11 @@ import GameStateModal from "@/components/modals/GameStateModal";
 import AppDialog from "@/components/AppDialog";
 import AccountModal from "@/components/modals/AccountModal";
 import StorytellerNotices from "@/components/StorytellerNotices.vue";
-import VoiceControls from "@/components/VoiceControls.vue";
-import StorytellerBar from "@/components/StorytellerBar.vue";
 import FocusView from "@/components/FocusView.vue";
-import SidePanel from "@/components/SidePanel.vue";
-import TextChatPanel from "@/components/TextChatPanel.vue";
+import ConversationNotices from "@/components/ConversationNotices.vue";
+import LeftDock from "@/components/layout/LeftDock.vue";
+import RightDock from "@/components/layout/RightDock.vue";
+import StatusBlock from "@/components/layout/StatusBlock.vue";
 
 /** What to tell the person when a live game ends with an error. */
 export const SESSION_ERRORS = {
@@ -111,9 +110,10 @@ export default {
   components: {
     AccountModal,
     StorytellerNotices,
-    SidePanel,
-    TextChatPanel,
-    VoiceControls,
+    ConversationNotices,
+    LeftDock,
+    RightDock,
+    StatusBlock,
     AppDialog,
     GameStateModal,
     VoteHistoryModal,
@@ -129,7 +129,6 @@ export default {
     EditionModal,
     RolesModal,
     Gradients,
-    StorytellerBar,
     FocusView,
   },
   setup() {
@@ -156,6 +155,7 @@ export default {
       session,
       landingShown: computed(() => showsLanding(session)),
       ui: useUiStore(),
+      layout: useLayoutStore(),
       view: game.view,
       send: (command) => sendOrToast(game, command),
     };
@@ -173,10 +173,6 @@ export default {
      */
     showLanding() {
       return this.landingShown;
-    },
-    /** The text chat panel shows (and so takes room when open). */
-    chatAvailable() {
-      return isChatAvailable(this.view);
     },
     /** Someone could be invited to a private voice chat just now. */
     canInvite() {
@@ -209,6 +205,8 @@ export default {
   methods: {
     keyup(event) {
       if (this.showLanding) return;
+      // never while typing: a chat composer, docked or floating, or any field
+      if (isTyping(event.target)) return;
       const { key, ctrlKey, metaKey } = event;
       if (ctrlKey || metaKey) return;
       const storytellerOnly = (action) => this.isStoryteller && action();
@@ -390,21 +388,30 @@ ul {
   align-content: center;
   justify-content: center;
 
-  // room for the side panel (SidePanel.vue): the circle, town info and
-  // vote move aside so the panel never covers them
-  &.panel-open {
-    padding-left: calc(#{$panel-width} + 64px);
-    @media (orientation: portrait) {
-      padding-left: 0;
-      padding-bottom: calc(#{$panel-height} + 82px);
-    }
+  // room for the edge tabs (src/components/layout, #148), and for a docked
+  // panel beside them: the circle, town info and vote move aside so a panel
+  // never covers them. On a narrow screen a panel is a sheet below the
+  // circle instead.
+  &:has(.edge-tabs) {
+    padding-left: $edge-tab-width;
+    padding-right: $edge-tab-width;
   }
-  // and for the text chat panel (TextChatPanel.vue) at the right edge
-  &.chat-open {
-    padding-right: calc(#{$panel-width} + 64px);
-    @media (orientation: portrait) {
-      padding-right: 0;
-      padding-bottom: calc(#{$panel-height} + 82px);
+  &:has(.left-frame) {
+    padding-left: calc(#{$panel-width} + #{$edge-tab-width} + 24px);
+  }
+  &:has(.right-frame) {
+    padding-right: calc(#{$panel-width} + #{$edge-tab-width} + 24px);
+  }
+  &.narrow {
+    &:has(.left-frame),
+    &:has(.right-frame) {
+      padding-left: $edge-tab-width;
+      padding-right: $edge-tab-width;
+      padding-bottom: calc(#{$panel-height} + 20px);
+      // the sheet takes the bottom corner: the status block steps aside
+      .status-block {
+        display: none;
+      }
     }
   }
 
@@ -417,11 +424,13 @@ ul {
   }
 }
 
+// bottom centre: the status block (#148) has the bottom-right corner and
+// the left panels the bottom-left
 #version {
   position: absolute;
-  text-align: right;
-  right: 10px;
-  bottom: 10px;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
   font-size: 60%;
   opacity: 0.5;
 }

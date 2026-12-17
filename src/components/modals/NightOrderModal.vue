@@ -122,42 +122,8 @@ import cssUrl from "../../utils/cssUrl";
 import Modal from "./Modal";
 import { nightMarkerUrl } from "../../utils/assets";
 import { getImage } from "../../utils/roleImage";
-import {
-  isStoryteller,
-  roleById,
-  scriptRoles,
-  seatName,
-  sendOrToast,
-  useGame,
-  viewNightOrder,
-} from "../../game";
+import { isStoryteller, nightSheet, sendOrToast, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
-
-// What the engine's night order leaves to the sheet: the markers' wording.
-const MARKERS = {
-  dusk: {
-    name: "Dusk",
-    firstNightReminder: "Start the Night Phase.",
-    otherNightReminder: "Start the Night Phase.",
-  },
-  dawn: {
-    name: "Dawn",
-    firstNightReminder: "Wait a few seconds. End the Night Phase.",
-    otherNightReminder: "Wait for a few seconds. End the Night Phase.",
-  },
-  minioninfo: {
-    name: "Minion info",
-    team: "minion",
-    firstNightReminder:
-      "If there are 7 or more players, wake all Minions: Show the *THIS IS THE DEMON* token. Point to the Demon. Show the *THESE ARE YOUR MINIONS* token. Point to the other Minions.",
-  },
-  demoninfo: {
-    name: "Demon info & bluffs",
-    team: "demon",
-    firstNightReminder:
-      "If there are 7 or more players, wake the Demon: Show the *THESE ARE YOUR MINIONS* token. Point to all Minions. Show the *THESE CHARACTERS ARE NOT IN PLAY* token. Show 3 not-in-play good character tokens.",
-  },
-};
 
 export default {
   components: {
@@ -180,37 +146,7 @@ export default {
     },
     /** The engine's night order, as rows the template renders. */
     sheet() {
-      const order = viewNightOrder(this.view);
-      const progress = this.view.grimoire?.nightProgress ?? {};
-      const row = (entry, night) => {
-        const reminderKey = night + "Reminder";
-        const marker = MARKERS[entry.id];
-        const role = marker ? undefined : roleById(this.view, entry.id);
-        const info = marker ?? role;
-        if (!info) return null;
-        return {
-          id: entry.id,
-          name: info.name,
-          team: info.team,
-          image: role,
-          reminder: info[reminderKey],
-          players: entry.seats.map((seat) => ({
-            seat,
-            name: seatName(this.view, seat),
-            isDead: !!this.view.public.seatsById[seat]?.isDead,
-          })),
-          responded: Object.fromEntries(
-            entry.seats.map((seat) => [seat, !!progress[seat]?.[entry.id]]),
-          ),
-        };
-      };
-      const rows = (entries, night) =>
-        entries.map((entry) => row(entry, night)).filter(Boolean);
-      return {
-        roles: scriptRoles(this.view).length,
-        first: rows(order.first, "firstNight"),
-        other: rows(order.other, "otherNight"),
-      };
+      return nightSheet(this.view);
     },
   },
   methods: {

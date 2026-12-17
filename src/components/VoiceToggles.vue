@@ -3,6 +3,18 @@
     <button
       type="button"
       class="toggle"
+      :class="{ off: state.deafened }"
+      data-test="voice-deafen"
+      :aria-pressed="state.deafened"
+      :aria-label="speakerLabel"
+      :title="speakerLabel"
+      @click="voice.setDeafened(!state.deafened)"
+    >
+      <font-awesome-icon :icon="state.deafened ? 'volume-mute' : 'volume-up'" />
+    </button>
+    <button
+      type="button"
+      class="toggle"
       :class="{ off: state.muted }"
       data-test="voice-mute"
       :aria-pressed="state.muted"
@@ -14,18 +26,6 @@
       <font-awesome-icon
         :icon="state.muted ? 'microphone-slash' : 'microphone'"
       />
-    </button>
-    <button
-      type="button"
-      class="toggle"
-      :class="{ off: state.deafened }"
-      data-test="voice-deafen"
-      :aria-pressed="state.deafened"
-      :aria-label="speakerLabel"
-      :title="speakerLabel"
-      @click="voice.setDeafened(!state.deafened)"
-    >
-      <font-awesome-icon :icon="state.deafened ? 'volume-mute' : 'volume-up'" />
     </button>
     <button
       type="button"
@@ -44,9 +44,10 @@
 </template>
 
 <script>
-// Quick toggles beside the settings cog (#126): mute your microphone,
-// silence everyone else for you only ("deafen", which also mutes your
-// microphone; you can unmute it again while deafened), and your camera
+// Quick toggles at the top right (#126, in #148's order: speaker, mic,
+// camera): silence everyone else for you only ("deafen", which also mutes
+// your microphone; you can unmute it again while deafened), mute your
+// microphone, and your camera
 // (#129: off until you turn it on; while the game hides cameras, at night
 // or switched off by a storyteller, it waits and comes back by itself).
 import { useVoice } from "../game/voice";

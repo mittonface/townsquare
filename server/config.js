@@ -1,4 +1,6 @@
 const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { createLogger } = require("./logger");
 const { voiceConfig } = require("./voice");
 
@@ -84,10 +86,30 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
       trustProxy: number(env.TRUST_PROXY, 0, "TRUST_PROXY"),
     },
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
+    // uploaded avatars (#150): AVATAR_BUCKET (S3, production), else
+    // AVATAR_DIR, else a temporary directory in development; off otherwise
+    avatars: avatarConfig(env, development),
     // LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: all or none
     voice: voiceConfig(env) ?? undefined,
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
 }
 
-module.exports = { loadConfig };
+/** Where uploaded avatars go: an S3 bucket, a directory, or nowhere. */
+function avatarConfig(env, development) {
+  if (env.AVATAR_BUCKET) {
+    return definedOnly({
+      bucket: env.AVATAR_BUCKET,
+      region: env.AVATAR_BUCKET_REGION || env.AWS_REGION || undefined,
+      // a stand-in S3 (e.g. MinIO); never set in production
+      endpoint: env.AVATAR_S3_ENDPOINT || undefined,
+    });
+  }
+  if (env.AVATAR_DIR) return { dir: path.resolve(env.AVATAR_DIR) };
+  if (development) {
+    return { dir: path.join(os.tmpdir(), "townsquare-avatars") };
+  }
+  return undefined;
+}
+
+module.exports = { avatarConfig, loadConfig };

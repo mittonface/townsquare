@@ -95,13 +95,13 @@ test("join by a bare id, and by a pasted link", async ({ browser }) => {
   await joinButton(byId).click();
   await expectConnected(byId, { storyteller: false });
   await expect(landing(byId)).toHaveCount(0);
-  await expect(sessionIndicator(st)).toHaveText("1");
+  await expect(sessionIndicator(st)).toHaveText("2");
 
   const byLink = await openPerson(browser, "/", { name: "ByLink" });
   await joinInput(byLink).fill(`  ${link}  `);
   await byLink.keyboard.press("Enter");
   await expectConnected(byLink, { storyteller: false });
-  await expect(sessionIndicator(st)).toHaveText("2");
+  await expect(sessionIndicator(st)).toHaveText("3");
 });
 
 test("joining a session that doesn't exist says so and stays on the landing page", async ({
@@ -158,6 +158,6 @@ test("a session link while signed out: sign in, then land in that session", asyn
   await expect(accountForm(fresh)).toContainText("Sign in to join");
   await registerInForm(fresh, "Fresh");
   await expectConnected(fresh, { storyteller: false });
-  await expect(sessionIndicator(st)).toHaveText("2");
+  await expect(sessionIndicator(st)).toHaveText("3");
   await owner.close();
 });

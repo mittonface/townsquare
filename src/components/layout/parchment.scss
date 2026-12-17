@@ -1,0 +1,77 @@
+// The right panels' lists on parchment (#148): dark ink, team colours deep
+// enough to read on paper. Imported by CharactersPanel and NightOrderPanel.
+@import "../../vars.scss";
+
+$ink: #2b1d0e;
+
+.characters-panel,
+.night-panel {
+  padding: 4px 8px 10px;
+  color: $ink;
+}
+
+h3 {
+  margin: 8px 0 2px;
+  font-size: 120%;
+  text-align: left;
+  border-bottom: 1px solid rgba($ink, 0.3);
+}
+
+.townsfolk h3,
+.row.townsfolk .name {
+  color: darken($townsfolk, 15%);
+}
+.outsider h3,
+.row.outsider .name {
+  color: darken($outsider, 35%);
+}
+.minion h3,
+.row.minion .name {
+  color: darken($minion, 15%);
+}
+.demon h3,
+.row.demon .name {
+  color: $demon;
+}
+.traveller h3,
+.row.traveller .name {
+  color: darken($traveller, 10%);
+}
+.row.fabled .name,
+.row.loric .name {
+  color: darken($fabled, 40%);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.icon {
+  flex: 0 0 auto;
+  width: 2.4em;
+  height: 2.4em;
+  margin-top: -0.3em;
+  background-size: 100%;
+  background-repeat: no-repeat;
+  background-position: center 30%;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 0.3em;
+}
+
+.name {
+  font-weight: bold;
+}
+
+.ability {
+  font-size: 88%;
+  line-height: 1.3;
+  user-select: text;
+}

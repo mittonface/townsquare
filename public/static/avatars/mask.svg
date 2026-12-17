@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Mask</title>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#8c0e12"/>
+      <stop offset="1" stop-color="#2a0406"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <path d="M256 90C150 90 90 130 90 210 90 330 160 420 256 420 352 420 422 330 422 210 422 130 362 90 256 90Z" fill="#f3e6c4"/>
+  <path d="M130 220Q170 180 224 226 190 262 150 250Q134 244 130 220ZM382 220Q342 180 288 226 322 262 362 250 378 244 382 220Z" fill="#111"/>
+  <path d="M256 250L238 320H274Z" fill="#d8c79c"/>
+  <path d="M170 340Q256 410 342 340" fill="none" stroke="#8c0e12" stroke-width="14" stroke-linecap="round"/>
+  <path d="M256 100L226 150H286Z" fill="#c9a75a"/>
+  <path d="M92 190L40 150M420 190L472 150" stroke="#c9a75a" stroke-width="10" stroke-linecap="round"/>
+</svg>

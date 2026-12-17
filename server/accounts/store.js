@@ -2,6 +2,7 @@
 // Auth session tokens are 32 random bytes; only their SHA-256 is stored, so
 // a database leak doesn't leak sessions.
 const crypto = require("crypto");
+const { avatarFromStored } = require("../../engine/avatars.ts");
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Sliding expiry of an auth session. */
@@ -47,8 +48,26 @@ function truncateUserAgent(userAgent) {
   return [...userAgent].slice(0, USER_AGENT_MAX).join("");
 }
 
+/**
+ * An account's avatar (#150) as the API shows it: which kind, the built-in's
+ * id, and the URLs (engine/avatars.ts); null for none.
+ */
+function toAvatar(stored) {
+  const urls = avatarFromStored(stored);
+  if (!urls) return null;
+  const [kind, id] = stored.split(":", 2);
+  return kind === "builtin" ? { kind, id, ...urls } : { kind, ...urls };
+}
+
 function toAccount(row) {
-  return row && { id: row.id, email: row.email, displayName: row.display_name };
+  return (
+    row && {
+      id: row.id,
+      email: row.email,
+      displayName: row.display_name,
+      avatar: toAvatar(row.avatar),
+    }
+  );
 }
 
 /**
@@ -66,7 +85,7 @@ function createAccountStore(pool, now = Date.now) {
         `INSERT INTO accounts (email, email_normalized, password_hash, display_name)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (email_normalized) DO NOTHING
-         RETURNING id, email, display_name`,
+         RETURNING id, email, display_name, avatar`,
         [email, normalized, passwordHash, displayName],
       );
       return toAccount(rows[0]) || null;
@@ -75,7 +94,7 @@ function createAccountStore(pool, now = Date.now) {
     /** The account and its password hash, by normalised email; or null. */
     async findByEmail(normalized, db = pool) {
       const { rows } = await db.query(
-        `SELECT id, email, display_name, password_hash FROM accounts
+        `SELECT id, email, display_name, avatar, password_hash FROM accounts
          WHERE email_normalized = $1`,
         [normalized],
       );
@@ -96,10 +115,37 @@ function createAccountStore(pool, now = Date.now) {
     async setDisplayName(accountId, displayName) {
       const { rows } = await pool.query(
         `UPDATE accounts SET display_name = $2, updated_at = now()
-         WHERE id = $1 RETURNING id, email, display_name`,
+         WHERE id = $1 RETURNING id, email, display_name, avatar`,
         [accountId, displayName],
       );
       return toAccount(rows[0]) || null;
+    },
+
+    /**
+     * Set the account's avatar (`builtin:<id>`, `upload:<key>` or null).
+     * Resolves to the updated account and the value it replaced, or null if
+     * there is no such account.
+     */
+    async setAvatar(accountId, avatar) {
+      const { rows } = await pool.query(
+        `UPDATE accounts a SET avatar = $2, updated_at = now()
+         FROM (SELECT id, avatar FROM accounts WHERE id = $1 FOR UPDATE) old
+         WHERE a.id = old.id
+         RETURNING a.id, a.email, a.display_name, a.avatar,
+                   old.avatar AS previous`,
+        [accountId, avatar],
+      );
+      const row = rows[0];
+      return row ? { account: toAccount(row), previous: row.previous } : null;
+    },
+
+    /** Whether any account uses this stored avatar value. */
+    async avatarInUse(avatar) {
+      const { rows } = await pool.query(
+        "SELECT 1 FROM accounts WHERE avatar = $1 LIMIT 1",
+        [avatar],
+      );
+      return rows.length > 0;
     },
 
     /**
@@ -162,7 +208,8 @@ function createAccountStore(pool, now = Date.now) {
       if (!isWellFormedToken(token)) return null;
       const t = now();
       const { rows } = await pool.query(
-        `SELECT a.id, a.email, a.display_name, s.last_seen_at, s.created_at
+        `SELECT a.id, a.email, a.display_name, a.avatar, s.last_seen_at,
+                s.created_at
          FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
          WHERE s.token_hash = $1 AND s.expires_at > $2 AND s.created_at > $3`,
         [hashToken(token), new Date(t), new Date(t - SESSION_MAX_AGE)],
@@ -280,4 +327,5 @@ module.exports = {
   isWellFormedToken,
   sessionKey,
   newToken,
+  toAvatar,
 };

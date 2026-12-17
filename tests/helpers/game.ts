@@ -14,6 +14,8 @@ import {
   type StorageLike,
 } from "../../src/game/localClient.ts";
 import { useUiStore, type UiStore } from "../../src/stores/ui.ts";
+import { useLayoutStore } from "../../src/stores/layout.ts";
+import type { LayoutState } from "../../src/utils/layout.ts";
 
 export { as, must, seat, seatedGame, SYSTEM } from "../engine/fixtures.ts";
 
@@ -84,10 +86,14 @@ export interface MountWithGameOptions<P> extends TestClientOptions {
       | "isArtUnofficial"
       | "isImageOptIn"
       | "isMockAssignmentsAllowed"
-      | "isChatOpen"
       | "chatThread"
     >
   >;
+  /**
+   * Panel layout to start with (#148), e.g. `{ left: "voice" }`; the rest
+   * is the default (the text chat docked).
+   */
+  layout?: Partial<LayoutState>;
   /** Extra mount options (stubs, attachTo, ...). `global.plugins` are added to ours. */
   mount?: ComponentMountingOptions<Component>;
 }
@@ -104,6 +110,7 @@ export function mountWithGame<P extends Record<string, unknown>>(
   const {
     props,
     ui: uiState,
+    layout: layoutState,
     mount: mountOptions = {},
     ...clientOptions
   } = options;
@@ -112,6 +119,8 @@ export function mountWithGame<P extends Record<string, unknown>>(
   setActivePinia(pinia);
   const ui = useUiStore();
   if (uiState) ui.$patch(uiState);
+  const layout = useLayoutStore();
+  if (layoutState) Object.assign(layout.state, layoutState);
   const wrapper = mount(component, {
     ...mountOptions,
     props,
@@ -129,5 +138,5 @@ export function mountWithGame<P extends Record<string, unknown>>(
     },
   });
   mounted.add({ unmount: () => wrapper.unmount(), client });
-  return { wrapper, client, ui, playSound, track };
+  return { wrapper, client, ui, layout, playSound, track };
 }

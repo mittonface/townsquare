@@ -24,93 +24,28 @@
       ></Player>
     </ul>
 
-    <div
-      class="bluffs"
-      v-if="seats.length"
-      ref="bluffs"
-      :class="{ closed: !isBluffsOpen }"
-    >
-      <h3>
-        <span v-if="!isStoryteller">Other Characters</span>
-        <span v-else>Demon Bluffs</span>
-        <font-awesome-icon icon="times-circle" @click.stop="toggleBluffs" />
-        <font-awesome-icon icon="plus-circle" @click.stop="toggleBluffs" />
-      </h3>
-      <ul>
-        <li
-          v-for="(role, index) in bluffs"
-          :key="index"
-          @click="openBluffModal(index)"
-        >
-          <Token :role="role"></Token>
-        </li>
-      </ul>
-    </div>
-
-    <div
-      class="npcs"
-      :class="{ closed: !isNpcsOpen }"
-      v-if="npcs.length && seats.length"
-    >
-      <h3>
-        <span>NPCs</span>
-        <font-awesome-icon icon="times-circle" @click.stop="toggleNpcs" />
-        <font-awesome-icon icon="plus-circle" @click.stop="toggleNpcs" />
-      </h3>
-      <ul>
-        <li v-for="role in npcs" :key="role.id" @click="removeNpc(role.id)">
-          <div
-            class="night-order first"
-            v-if="nightNumbers[role.id]?.first && ui.isNightOrder"
-          >
-            <em>{{ nightNumbers[role.id].first }}</em>
-            <span class="description" v-if="role.firstNightReminder">
-              <span v-html="formatNightReminder(role.firstNightReminder)" />
-            </span>
-          </div>
-          <div
-            class="night-order other"
-            v-if="nightNumbers[role.id]?.other && ui.isNightOrder"
-          >
-            <em>{{ nightNumbers[role.id].other }}</em>
-            <span class="description" v-if="role.otherNightReminder">
-              <span v-html="formatNightReminder(role.otherNightReminder)" />
-            </span>
-          </div>
-          <Token :role="role"></Token>
-        </li>
-      </ul>
-    </div>
-
     <ReminderModal :seat="selectedSeat"></ReminderModal>
-    <RoleModal :seat="selectedSeat" :bluff="selectedBluff"></RoleModal>
+    <RoleModal :seat="selectedSeat" :bluff="ui.selectedBluff"></RoleModal>
   </div>
 </template>
 
 <script>
-import formatNightReminder from "../utils/formatNightReminder";
 import Player from "./Player";
-import Token from "./Token";
 import ReminderModal from "./modals/ReminderModal";
 import RoleModal from "./modals/RoleModal";
 import {
   canChooseSeatRole,
-  grimoireBluffs,
   isStoryteller,
   mySeat,
-  notebookBluffs,
-  npcsInPlay,
   seatDisplayName,
   sendOrToast,
   useGame,
-  viewNightNumbers,
 } from "../game";
 import { useUiStore } from "../stores/ui";
 
 export default {
   components: {
     Player,
-    Token,
     RoleModal,
     ReminderModal,
   },
@@ -129,64 +64,23 @@ export default {
     seats() {
       return this.view.public.seats;
     },
-    /** Demon bluffs for the storyteller; a player's own "other characters". */
-    bluffs() {
-      const bluffs = grimoireBluffs(this.view);
-      if (bluffs) return bluffs.map((role) => role || {});
-      return notebookBluffs(this.view).map((role) => role || {});
-    },
-    npcs() {
-      return npcsInPlay(this.view);
-    },
-    /** Night order badges (storytellers only; empty for players). */
-    nightNumbers() {
-      return viewNightNumbers(this.view);
-    },
   },
   data() {
     return {
       selectedSeat: null,
-      selectedBluff: null,
       // the seat a swap, move or nomination starts from
       swap: null,
       move: null,
       nominate: null,
-      isBluffsOpen: true,
-      isNpcsOpen: true,
-      // the bluffs were folded because the side panel opened in portrait
-      bluffsFoldedForPanel: false,
     };
   },
   watch: {
-    // on a phone held upright the side panel takes the space under the
-    // circle, so the bluffs fold away while it is open (and come back after)
-    "ui.isPanelOpen"(open) {
-      if (open) {
-        const portrait =
-          typeof window !== "undefined" &&
-          window.matchMedia?.("(orientation: portrait)").matches;
-        if (!portrait || !this.isBluffsOpen) return;
-        this.isBluffsOpen = false;
-        this.bluffsFoldedForPanel = true;
-      } else if (this.bluffsFoldedForPanel) {
-        this.isBluffsOpen = true;
-        this.bluffsFoldedForPanel = false;
-      }
+    // the BLUFFS panel (#148) chose a bluff slot for the role modal
+    "ui.selectedBluff"(bluff) {
+      if (bluff !== null) this.selectedSeat = null;
     },
   },
   methods: {
-    formatNightReminder,
-    toggleBluffs() {
-      this.bluffsFoldedForPanel = false;
-      this.isBluffsOpen = !this.isBluffsOpen;
-    },
-    toggleNpcs() {
-      this.isNpcsOpen = !this.isNpcsOpen;
-    },
-    async removeNpc(roleId) {
-      if (!this.isStoryteller) return;
-      await this.send({ type: "removeNpc", roleId });
-    },
     handleTrigger(seat, [method, params]) {
       if (typeof this[method] === "function") {
         this[method](seat, params);
@@ -201,18 +95,13 @@ export default {
     },
     openReminderModal(seat) {
       this.selectedSeat = seat;
-      this.selectedBluff = null;
+      this.ui.selectedBluff = null;
       this.ui.toggleModal("reminder");
     },
     openRoleModal(seat) {
       if (!canChooseSeatRole(this.view, seat)) return;
       this.selectedSeat = seat;
-      this.selectedBluff = null;
-      this.ui.toggleModal("role");
-    },
-    openBluffModal(index) {
-      this.selectedSeat = null;
-      this.selectedBluff = index;
+      this.ui.selectedBluff = null;
       this.ui.toggleModal("role");
     },
     async removePlayer(seat) {
@@ -310,11 +199,15 @@ export default {
     height: 100vw;
   }
 
+  // Seats (#148): upright square cards on an ellipse that fills the town
+  // square, their centres at --x / --y (-1..1, set by Player.vue), kept
+  // far enough in for the card and its name label
   > li {
     position: absolute;
-    left: 50%;
-    height: 50%;
-    transform-origin: 0 100%;
+    width: var(--card);
+    left: calc(50% + var(--x) * (50% - var(--card) / 2 - 8px));
+    top: calc(50% + var(--y) * (50% - var(--card) / 2 - 2.2em));
+    transform: translate(-50%, -50%);
     pointer-events: none;
 
     &:hover {
@@ -328,13 +221,7 @@ export default {
     }
 
     > .player {
-      margin-left: -50%;
       width: 100%;
-      pointer-events: all;
-    }
-    > .reminder {
-      margin-left: calc(-25% - 2.5px);
-      width: 50%;
       pointer-events: all;
     }
   }
@@ -344,10 +231,10 @@ export default {
   $angle: math.div(360, $item-count);
   $rot: 0;
 
-  // rotation and tooltip placement
+  // stacking and tooltip placement (the seats themselves are placed by
+  // their --x / --y)
   @for $i from 1 through $item-count {
     &:nth-child(#{$i}) {
-      transform: rotate($rot * 1deg);
       @if $i - 1 <= math.div($item-count, 2) {
         // first half of players
         z-index: $item-count - $i + 1;
@@ -393,10 +280,6 @@ export default {
         z-index: $i - 1;
       }
 
-      > * {
-        transform: rotate($rot * -1deg);
-      }
-
       // animation cascade
       .life,
       .token,
@@ -405,19 +288,6 @@ export default {
       .seat {
         animation-delay: ($i - 1) * 50ms;
         transition-delay: ($i - 1) * 50ms;
-      }
-
-      // move reminders closer to the sides of the circle
-      $q: math.div($item-count, 4);
-      $x: $i - 1;
-      @if $x < $q or ($x >= math.div($item-count, 2) and $x < $q * 3) {
-        .player {
-          margin-bottom: -10% + 20% * (1 - math.div($x % $q, $q));
-        }
-      } @else {
-        .player {
-          margin-bottom: -10% + 20% * math.div($x % $q, $q);
-        }
       }
     }
     $rot: $rot + $angle;
@@ -428,117 +298,6 @@ export default {
   .circle.size-#{$i} > li {
     @include on-circle($item-count: $i);
   }
-}
-
-/***** Demon bluffs / NPCs *******/
-#townsquare > .bluffs,
-#townsquare > .npcs {
-  position: absolute;
-  &.bluffs {
-    bottom: 10px;
-  }
-  &.npcs {
-    top: 10px;
-  }
-  left: 10px;
-  background: rgba(0, 0, 0, 0.5);
-  border-radius: 10px;
-  border: 3px solid black;
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
-  transform-origin: bottom left;
-  transform: scale(1);
-  opacity: 1;
-  transition: all 200ms ease-in-out;
-  z-index: 50;
-
-  > svg {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    cursor: pointer;
-    &:hover {
-      color: red;
-    }
-  }
-  h3 {
-    margin: 5px 1vh 0;
-    display: flex;
-    align-items: center;
-    align-content: center;
-    justify-content: center;
-    span {
-      flex-grow: 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    svg {
-      cursor: pointer;
-      flex-grow: 0;
-      &.fa-times-circle {
-        margin-left: 1vh;
-      }
-      &.fa-plus-circle {
-        margin-left: 1vh;
-        display: none;
-      }
-      &:hover path {
-        fill: url(#demon);
-        stroke-width: 30px;
-        stroke: white;
-      }
-    }
-  }
-  ul {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    li {
-      width: 14vh;
-      height: 14vh;
-      margin: 0 0.5%;
-      display: inline-block;
-      transition: all 250ms;
-    }
-
-    @media (orientation: portrait) {
-      li {
-        width: 16vw;
-        height: 16vw;
-      }
-    }
-  }
-  &.closed {
-    svg.fa-times-circle {
-      display: none;
-    }
-    svg.fa-plus-circle {
-      display: block;
-    }
-    ul li {
-      width: 0;
-      height: 0;
-      .night-order {
-        opacity: 0;
-      }
-      .token {
-        border-width: 0;
-      }
-    }
-  }
-}
-
-#townsquare.public > .bluffs {
-  opacity: 0;
-  transform: scale(0.1);
-}
-
-.npcs ul li .token:before {
-  content: " ";
-  opacity: 0;
-  transition: opacity 250ms;
-  background-image: url("../assets/x.webp");
-  z-index: 2;
 }
 
 /**** Night reminders ****/
@@ -678,25 +437,5 @@ export default {
   em:hover + .description {
     opacity: 1;
   }
-
-  // adjustment for npcs
-  .npcs &.first {
-    .description {
-      right: auto;
-      left: 40px;
-      &:after {
-        left: auto;
-        right: 100%;
-        margin-left: 0;
-        margin-right: 3px;
-        border-left-color: transparent;
-        border-right-color: $townsfolk;
-      }
-    }
-  }
-}
-
-#townsquare:not(.spectator) .npcs ul li:hover .token:before {
-  opacity: 1;
 }
 </style>

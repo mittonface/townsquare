@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Cat</title>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#4b2d6e"/>
+      <stop offset="1" stop-color="#150b24"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <path d="M110 110L228 170 120 270ZM402 110L284 170 392 270Z" fill="#4a5064"/>
+  <path d="M135 150L196 180 138 232ZM377 150L316 180 374 232Z" fill="#d98aa6"/>
+  <ellipse cx="256" cy="290" rx="168" ry="148" fill="#4a5064"/>
+  <path d="M256 150v50M214 158l8 40M298 158l-8 40" stroke="#2b2f3c" stroke-width="12" stroke-linecap="round"/>
+  <ellipse cx="190" cy="270" rx="36" ry="42" fill="#f2d24a"/>
+  <ellipse cx="322" cy="270" rx="36" ry="42" fill="#f2d24a"/>
+  <ellipse cx="190" cy="270" rx="9" ry="36" fill="#111"/>
+  <ellipse cx="322" cy="270" rx="9" ry="36" fill="#111"/>
+  <path d="M236 324H276L256 348Z" fill="#d98aa6"/>
+  <path d="M256 348Q256 374 226 372M256 348Q256 374 286 372" fill="none" stroke="#111" stroke-width="7" stroke-linecap="round"/>
+  <path d="M60 320L150 334M60 366L150 352M452 320L362 334M452 366L362 352" stroke="#d9ddec" stroke-width="6" stroke-linecap="round"/>
+</svg>

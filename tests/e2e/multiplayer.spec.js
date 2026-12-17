@@ -106,8 +106,8 @@ test("players claim seats and only see their own distributed character", async (
   await expectSeated(st, "Alice");
   await expectSeated(st, "Bob");
   await expect(seat(st, "Carol").locator("svg.seat")).toHaveCount(0);
-  // the ST's counter shows the two connected players
-  await expect(sessionIndicator(st)).toHaveText("2");
+  // the ST's counter shows everyone connected: the ST and two players
+  await expect(sessionIndicator(st)).toHaveText("3");
 
   // players each see the other's seat as taken
   await expect(seat(alice, "Bob").locator("svg.seat")).toBeVisible();
@@ -270,11 +270,12 @@ test("a player's view never contains grimoire data", async ({ browser }) => {
   await passOutCharacters(st, NAMES.length);
   const roles = await grimoire(st);
 
-  // ST: a demon bluff and a reminder on Bob's seat
-  await st.locator("#townsquare .bluffs li").first().click();
+  // ST: a demon bluff (in the BLUFFS tab) and a reminder on Bob's seat
+  await st.locator('[data-test="bluffs-toggle"]').click();
+  await st.locator('[data-test="bluff"]').first().click();
   await st.getByRole("dialog").locator("ul.tokens li").first().click();
   await expect(
-    st.locator("#townsquare .bluffs li .token .icon").first(),
+    st.locator('[data-test="bluff"] .token .icon').first(),
   ).toBeVisible();
   await seat(st, "Bob").hover();
   await seat(st, "Bob").locator(".reminder.add").click({ force: true });
@@ -289,7 +290,9 @@ test("a player's view never contains grimoire data", async ({ browser }) => {
   // the DOM: only Alice's own character, no reminders, no bluffs
   await expectOnlyOwnCharacter(alice, "Alice", roles);
   await expect(alice.locator("#townsquare .reminder:not(.add)")).toHaveCount(0);
-  await expect(alice.locator("#townsquare .bluffs .token .icon")).toHaveCount(
+  await alice.locator('[data-test="bluffs-toggle"]').click();
+  await expect(alice.locator('[data-test="bluffs-panel"]')).toBeVisible();
+  await expect(alice.locator('[data-test="bluff"] .token .icon')).toHaveCount(
     0,
   );
   await expect(alice.locator("#controls .nomlog-summary")).toBeHidden();
@@ -353,7 +356,7 @@ test("a player signs up from the share link, then renames mid-game and the story
 
 test("signing out disconnects from the live game", async ({ browser }) => {
   const { link, st, alice, bob } = await setupGame(browser);
-  await expect(sessionIndicator(st)).toHaveText("2");
+  await expect(sessionIndicator(st)).toHaveText("3");
 
   // Bob signs out from the menu
   const menu = await openMenu(bob, "broadcast-tower");
@@ -368,7 +371,7 @@ test("signing out disconnects from the live game", async ({ browser }) => {
   await expect(accountForm(bob)).toBeVisible();
 
   // the storyteller sees him disconnected; his seat is kept
-  await expect(sessionIndicator(st)).toHaveText("1");
+  await expect(sessionIndicator(st)).toHaveText("2");
   await expect(seat(st, "Bob").locator("svg.seat")).toHaveClass(/disconnected/);
   await expectSeated(st, "Alice");
   await expect(sessionIndicator(alice)).toHaveAttribute(
@@ -387,7 +390,7 @@ test("a player deletes their account mid-game; the storyteller sees them leave a
   browser,
 }) => {
   const { st, alice, bob } = await setupGame(browser);
-  await expect(sessionIndicator(st)).toHaveText("2");
+  await expect(sessionIndicator(st)).toHaveText("3");
   await expectSeated(st, "Bob");
 
   // Bob deletes his account from the account settings
@@ -419,7 +422,7 @@ test("a player deletes their account mid-game; the storyteller sees them leave a
   await expect(bob.locator('[data-test="landing"]')).toBeVisible();
 
   // the storyteller sees him leave: his seat is empty again
-  await expect(sessionIndicator(st)).toHaveText("1");
+  await expect(sessionIndicator(st)).toHaveText("2");
   await expect(seat(st, "Bob").locator("svg.seat")).toHaveCount(0);
   await expectSeated(st, "Alice");
 
@@ -447,6 +450,9 @@ test("a player deletes their account mid-game; the storyteller sees them leave a
 test("the storyteller adds empty seats; a player claims one and shows their name", async ({
   browser,
 }) => {
+  // unnamed empty seats show their number (#148): "Seat 2"
+  const empty = (page) =>
+    seats(page).filter({ has: page.locator(".name.unnamed") });
   const st = await openPerson(browser);
   const link = await hostSession(st, uniqueSessionId());
 
@@ -455,19 +461,21 @@ test("the storyteller adds empty seats; a player claims one and shows their name
   for (let i = 0; i < 3; i++) await stepper.add();
   await expect(stepper.count).toHaveText("3");
   await expect(seats(st)).toHaveCount(3);
-  await expect(seat(st, "Empty seat")).toHaveCount(3);
+  await expect(empty(st)).toHaveCount(3);
+  await expect(seat(st, "Seat 2")).toHaveCount(1);
   await expect(appDialog(st)).toHaveCount(0);
 
   // a player joins and takes the second seat with one click
   const zoe = await joinByLink(browser, link, "Zoe");
-  await expect(seat(zoe, "Empty seat")).toHaveCount(3);
+  await expect(empty(zoe)).toHaveCount(3);
+  await expect(seats(zoe).nth(1)).toContainText("Click to claim");
   await seats(zoe).nth(1).locator('[data-test="claim-seat"]').click();
 
   // everyone sees her account's display name on that seat
   for (const page of [st, zoe]) {
     await expect(seat(page, "Zoe")).toHaveCount(1);
     await expect(seats(page).nth(1)).toContainText("Zoe");
-    await expect(seat(page, "Empty seat")).toHaveCount(2);
+    await expect(empty(page)).toHaveCount(2);
   }
   await expect(seat(zoe, "Zoe").locator(".player")).toHaveClass(/\byou\b/);
 
@@ -479,5 +487,5 @@ test("the storyteller adds empty seats; a player claims one and shows their name
 
   // and she can leave it again
   await seatMenu(zoe, "Zoe", "Leave Seat");
-  await expect(seat(st, "Empty seat")).toHaveCount(1);
+  await expect(empty(st)).toHaveCount(1);
 });
