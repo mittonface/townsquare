@@ -891,6 +891,18 @@ const cases: Cases = {
       { type: "enterConversation", conversation: "__proto__" },
     ],
   },
+  enterRoom: {
+    valid: [
+      { type: "enterRoom", room: "tower" },
+      { type: "enterRoom", room: "potion-shop" },
+    ],
+    invalid: [
+      { type: "enterRoom" },
+      { type: "enterRoom", room: "c6" },
+      { type: "enterRoom", room: "Tower" },
+      { type: "enterRoom", room: "__proto__" },
+    ],
+  },
   leaveConversation: {
     valid: [{ type: "leaveConversation" }],
     invalid: [{ type: "leaveConversation", conversation: "c6" }],

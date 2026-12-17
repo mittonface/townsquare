@@ -23,6 +23,7 @@ import {
   storytellerThreadId,
   THREAD_PATTERN,
 } from "./slices/chat.ts";
+import { isRoom } from "./slices/conversations.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
 import type { ChatChannel, GameState, MemberKind } from "./types.ts";
@@ -404,6 +405,15 @@ function checkConversations(
     check(kind(m) === "spectator", `${m} has a spectator location`);
     check(has(byId, at), `spectator ${m} is in missing conversation ${at}`);
     check(!placed.has(m), `${m} is in two conversations`);
+    placed.set(m, at);
+  }
+  // public rooms: members only, real rooms, nobody also in a conversation,
+  // and closed at night
+  for (const [m, room] of Object.entries(state.roomOccupants)) {
+    check(kind(m) !== null, `${m} is in room ${room} but not in the game`);
+    check(isRoom(room), `${m} is in unknown room ${room}`);
+    check(!placed.has(m), `${m} is in a room and a conversation`);
+    check(!night, `${m} is in room ${room} at night`);
   }
 
   for (const i of invites) {

@@ -132,6 +132,14 @@ function checkView(state: GameState, viewer: string) {
   expect(Object.keys(v.spectatorLocations).every((k) => k === viewer)).toBe(
     true,
   );
+  // public rooms: exactly the storytellers and players in them, and the
+  // viewer; never another spectator
+  const rooms = Object.fromEntries(
+    Object.entries(state.roomOccupants).filter(
+      ([m]) => m === viewer || state.members[m]?.kind !== "spectator",
+    ),
+  );
+  expect(v.roomOccupants).toEqual(rooms);
 
   // requests only if addressed to you
   expect(v.requests.every((r) => r.to === viewer)).toBe(true);
@@ -418,13 +426,16 @@ describe("views never leak", () => {
     );
   }, 30_000); // 500 long runs: about 1.5 s locally, over 5 s on CI with coverage
 
-  it("the random search reaches conversations, with spectators and at night", () => {
+  it("the random search reaches conversations, with spectators and at night, and public rooms", () => {
     const seen = {
       conversation: 0,
       spectator: 0,
       night: 0,
       invite: 0,
       moreInvited: 0,
+      room: 0,
+      // a spectator in a room: hidden from players
+      hiddenInRoom: 0,
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
@@ -435,6 +446,11 @@ describe("views never leak", () => {
       const talk = Object.values(state.conversations.byId);
       if (talk.some((c) => c.members.length >= 2)) seen.conversation++;
       if (Object.keys(state.spectatorLocations).length) seen.spectator++;
+      const inRooms = Object.keys(state.roomOccupants);
+      if (inRooms.length) seen.room++;
+      if (inRooms.some((m) => state.members[m].kind === "spectator")) {
+        seen.hiddenInRoom++;
+      }
       if (talk.length && state.public.phase.time === "night") seen.night++;
       if (state.conversations.invites.length) seen.invite++;
       // invites into a conversation already going on (inviteToConversation)
@@ -446,7 +462,9 @@ describe("views never leak", () => {
         seen.moreInvited++;
       }
     }
-    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
+    for (const [what, count] of Object.entries(seen)) {
+      expect(count, what).toBeGreaterThan(10);
+    }
   });
 
   it("the random search reaches every chat channel, and removals", () => {

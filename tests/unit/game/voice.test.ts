@@ -486,6 +486,112 @@ describe("the microphone", () => {
   });
 });
 
+describe("deafening (silencing everyone else, for us only)", () => {
+  const hear = (name = "p2") => {
+    const friend = room().remoteParticipants.get(name)!;
+    room().emit(EVENTS.TrackSubscribed, new FakeTrack(), friend.audio, friend);
+    return Array.from(container.querySelectorAll("audio"));
+  };
+
+  it("mutes the microphone and silences what we hear, changing nothing for others", async () => {
+    const { client } = setup(player());
+    await client.join();
+    const [before] = hear();
+    expect(before.muted).toBe(false);
+    const allowed = room().permissions.length;
+    await client.setDeafened(true);
+    expect(client.state.value.deafened).toBe(true);
+    expect(client.state.value.muted).toBe(true);
+    expect(mics[0].isMuted).toBe(true);
+    expect(before.muted).toBe(true);
+    // what others hear of us is the mic's mute only: no new allow lists
+    expect(room().permissions).toHaveLength(allowed);
+    // and new speakers are silent too
+    expect(hear("st")[1].muted).toBe(true);
+  });
+
+  it("lets the microphone be unmuted while deafened, independently", async () => {
+    const { client } = setup(player());
+    await client.join();
+    await client.setDeafened(true);
+    await client.setMuted(false);
+    expect(mics[0].isMuted).toBe(false);
+    expect(client.state.value.deafened).toBe(true);
+    await client.setMuted(true);
+    expect(client.state.value.deafened).toBe(true);
+  });
+
+  it("restores hearing and the earlier microphone state when undeafened", async () => {
+    const { client } = setup(player());
+    await client.join();
+    const [audio] = hear();
+    await client.setDeafened(true);
+    await client.setDeafened(false);
+    expect(audio.muted).toBe(false);
+    expect(mics[0].isMuted).toBe(false);
+    expect(client.state.value.muted).toBe(false);
+  });
+
+  it("keeps a microphone that was already muted muted when undeafened", async () => {
+    const { client } = setup(player());
+    await client.join();
+    await client.setMuted(true);
+    await client.setDeafened(true);
+    await client.setDeafened(false);
+    expect(mics[0].isMuted).toBe(true);
+    expect(client.state.value.muted).toBe(true);
+  });
+
+  it("doesn't restore a microphone the person chose to mute while deafened", async () => {
+    const { client } = setup(player());
+    await client.join();
+    await client.setDeafened(true);
+    await client.setMuted(false);
+    await client.setMuted(true);
+    await client.setDeafened(false);
+    expect(mics[0].isMuted).toBe(true);
+  });
+
+  it("stays deafened and muted across a reconnect and a rejoin", async () => {
+    vi.useFakeTimers();
+    const { client } = setup(player());
+    await client.join();
+    await client.setDeafened(true);
+    room().emit(EVENTS.Reconnecting);
+    room().emit(EVENTS.Reconnected);
+    await Promise.resolve();
+    expect(mics[0].isMuted).toBe(true);
+    room().emit(EVENTS.Disconnected, 0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(rooms).toHaveLength(2);
+    expect(client.state.value.deafened).toBe(true);
+    expect(mics[1].isMuted).toBe(true);
+    const [audio] = hear();
+    expect(audio.muted).toBe(true);
+  });
+
+  it("is remembered when leaving and joining again", async () => {
+    const { client } = setup(player());
+    await client.join();
+    await client.setDeafened(true);
+    client.leave();
+    expect(client.state.value.deafened).toBe(true);
+    await client.join();
+    expect(client.state.value.deafened).toBe(true);
+    expect(client.state.value.muted).toBe(true);
+    expect(hear()[0].muted).toBe(true);
+  });
+
+  it("works for spectators, who have no microphone", async () => {
+    const { client } = setup(spectator());
+    await client.join();
+    await client.setDeafened(true);
+    expect(client.state.value.deafened).toBe(true);
+    expect(log).not.toContain("mic");
+    expect(hear("p2")[0].muted).toBe(true);
+  });
+});
+
 describe("reconnects and leaving", () => {
   it("goes quiet while LiveKit reconnects, and resends the allow list before speaking again", async () => {
     const { client } = setup(player());

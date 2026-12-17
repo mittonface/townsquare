@@ -1,39 +1,71 @@
 <template>
   <div class="places" data-test="places">
-    <!-- invites waiting for your answer -->
+    <header class="chats-header">
+      <h3>Chats</h3>
+      <button
+        v-if="here !== null"
+        type="button"
+        class="leave"
+        data-test="chat-leave"
+        title="Back to the town square"
+        aria-label="Back to the town square"
+        :disabled="busy"
+        @click="leave"
+      >
+        <font-awesome-icon icon="sign-out-alt" />
+      </button>
+    </header>
+    <!-- Chat Requests: voice invites waiting for your answer, oldest first -->
     <section
-      v-for="invite in invites"
-      :key="invite.id"
-      class="pending"
-      data-test="chat-invite"
+      v-if="requestList.length"
+      class="requests"
+      data-test="chat-requests"
     >
-      <p>
-        <strong>{{ nameOf(invite.from) }}</strong> invites you to a private
-        chat<template v-if="inviteMembers(invite)">
-          with {{ inviteMembers(invite) }}</template
-        >.
-      </p>
-      <div class="button-group">
-        <button
-          type="button"
-          class="button townsfolk"
-          data-test="chat-invite-accept"
-          :disabled="busy"
-          @click="respondToInvite(invite, true)"
+      <h4>Chat Requests</h4>
+      <ul>
+        <li
+          v-for="r in requestList"
+          :key="r.invite.id"
+          class="request-row"
+          data-test="chat-request-row"
         >
-          Accept
-        </button>
-        <button
-          type="button"
-          class="button"
-          data-test="chat-invite-decline"
-          :disabled="busy"
-          @click="respondToInvite(invite, false)"
-        >
-          Decline
-        </button>
-      </div>
+          <span class="incoming" aria-hidden="true">&larr;</span>
+          <span class="from" data-test="chat-request-from">{{ r.name }}</span>
+          <span
+            class="order"
+            data-test="chat-request-order"
+            :title="'Request number ' + r.order + ' received'"
+            >{{ r.order }}</span
+          >
+          <button
+            type="button"
+            class="answer accept"
+            data-test="chat-invite-accept"
+            :title="'Accept ' + r.name + '\'s private chat'"
+            :aria-label="'Accept ' + r.name + '\'s private chat'"
+            :disabled="busy"
+            @click="respondToInvite(r.invite, true)"
+          >
+            <font-awesome-icon icon="check" />
+          </button>
+          <button
+            type="button"
+            class="answer reject"
+            data-test="chat-invite-decline"
+            :title="'Reject ' + r.name + '\'s private chat'"
+            :aria-label="'Reject ' + r.name + '\'s private chat'"
+            :disabled="busy"
+            @click="respondToInvite(r.invite, false)"
+          >
+            <font-awesome-icon icon="times" />
+          </button>
+        </li>
+      </ul>
     </section>
+
+    <p class="where" data-test="place-here">
+      You're in <strong>{{ hereName }}</strong>
+    </p>
 
     <!-- join requests to your chat: any one member answers -->
     <section
@@ -67,128 +99,53 @@
       </div>
     </section>
 
-    <!-- picking people for a new chat, or to invite to yours -->
-    <section v-if="picker" class="picker" data-test="chat-picker">
-      <p>
-        {{
-          picker.conversation
-            ? "Invite to your chat:"
-            : "Start a private chat with:"
-        }}
-        <small>pick below, or click seats</small>
-      </p>
-      <ul>
-        <li v-for="m in candidates" :key="m.id">
-          <label :data-test="'pick-' + m.name">
-            <input
-              type="checkbox"
-              :checked="picker.selected.includes(m.id)"
-              @change="togglePick(m.id)"
-            />
-            {{ m.name
-            }}<small v-if="m.kind === 'storyteller'"> (storyteller)</small>
-          </label>
-        </li>
-        <li v-if="!candidates.length"><small>Nobody to invite.</small></li>
-      </ul>
-      <div class="button-group">
-        <button
-          type="button"
-          class="button townsfolk"
-          :class="{ disabled: !picker.selected.length }"
-          data-test="chat-picker-confirm"
-          :disabled="busy"
-          @click="confirmPick"
-        >
-          {{ picker.conversation ? "Invite" : "Start chat" }}
-          <template v-if="picker.selected.length">
-            ({{ picker.selected.length }})</template
-          >
-        </button>
-        <button
-          type="button"
-          class="button"
-          data-test="chat-picker-cancel"
-          @click="ui.chatPicker = null"
-        >
-          Cancel
-        </button>
-      </div>
-    </section>
-
-    <ul class="place-list">
+    <!-- private chats: who is in each, your own name highlighted -->
+    <ul class="chat-list">
       <li
-        v-for="place in placeList"
-        :key="place.id ?? 'square'"
+        v-for="place in chats"
+        :key="place.id"
         class="place"
-        :class="{ mine: place.isMine, square: place.id === null }"
-        :data-test="place.id === null ? 'place-square' : 'place-chat'"
-        :data-place="place.id ?? 'square'"
+        :class="{ mine: place.isMine }"
+        data-test="place-chat"
+        :data-place="place.id"
         :aria-current="place.isMine ? 'location' : undefined"
       >
-        <h4>
-          <font-awesome-icon
-            :icon="place.id === null ? 'users' : 'comment-dots'"
-          />
-          {{ place.name }}
-          <small v-if="place.isMine" class="here">you're here</small>
-        </h4>
-        <ul class="members">
-          <li
-            v-for="m in place.members"
-            :key="m.id"
-            :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+        <p class="names">
+          <template v-for="(m, i) in place.members" :key="m.id"
+            ><template v-if="i">, </template
+            ><span
+              :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+              :title="isST(m) ? 'storyteller' : undefined"
+              >{{ m.name || "Unnamed" }}</span
+            ></template
           >
-            {{ m.name || "Unnamed" }}
-            <small v-if="isST(m)">(storyteller)</small>
-            <small v-if="m.id === view.me?.id">(you)</small>
-          </li>
-          <li v-if="!place.members.length" class="empty">
-            <small>nobody</small>
-          </li>
-          <li
+          <span
             v-for="m in place.invited"
             :key="'invited-' + m.id"
             class="invited"
+            >, {{ m.name }} (invited)</span
           >
-            {{ m.name }} <small>(invited)</small>
-          </li>
           <!-- spectators: only storytellers (and the spectator) see them -->
-          <li
+          <span
             v-for="m in place.spectators"
             :key="'spec-' + m.id"
             class="spectator"
             data-test="place-spectator"
           >
             <font-awesome-icon icon="headphones" />
-            {{ m.name }}
-            <small>{{
-              m.id === view.me?.id ? "(you, listening)" : "(spectator)"
-            }}</small>
-          </li>
-        </ul>
-
+            {{ m.id === view.me?.id ? "you, listening" : m.name }}</span
+          >
+        </p>
         <div class="actions">
-          <template v-if="place.id === null">
+          <template v-if="place.isMine">
             <button
-              v-if="!place.isMine"
-              type="button"
-              class="button"
-              data-test="chat-leave"
-              :disabled="busy"
-              @click="leave"
-            >
-              <font-awesome-icon icon="sign-out-alt" /> Back to the square
-            </button>
-          </template>
-          <template v-else-if="place.isMine">
-            <button
-              v-if="canInviteMore && !picker"
+              v-if="canInviteMore"
               type="button"
               class="button"
               data-test="chat-invite-more"
-              :disabled="busy"
-              @click="startPicking(place.id)"
+              data-invite-keep
+              :aria-pressed="ui.isInviting"
+              @click="ui.toggleInviting()"
             >
               <font-awesome-icon icon="user-plus" /> Invite
             </button>
@@ -230,23 +187,86 @@
           </template>
         </div>
       </li>
+      <li v-if="!chats.length" class="empty">
+        <small>No private chats.</small>
+      </li>
+    </ul>
+
+    <!-- public rooms: anyone walks in by day -->
+    <h4 class="rooms-header">
+      Public rooms
+      <small v-if="isNight" class="closed">closed at night</small>
+    </h4>
+    <ul class="room-list">
+      <li
+        v-for="room in rooms"
+        :key="room.id"
+        class="place room"
+        :class="{ mine: room.isMine }"
+        data-test="place-room"
+        :data-place="room.id"
+        :aria-current="room.isMine ? 'location' : undefined"
+      >
+        <button
+          type="button"
+          class="room-button"
+          data-test="room-enter"
+          :disabled="busy || !canEnterRoom(room.id)"
+          :title="roomTitle(room)"
+          @click="enterRoom(room.id)"
+        >
+          <span class="room-name">{{ room.name }}</span>
+          <span class="occupants">
+            <small
+              v-if="!room.members.length && !room.spectators.length"
+              class="nobody"
+              >empty</small
+            >
+            <template v-for="(m, i) in room.members" :key="m.id"
+              ><template v-if="i">, </template
+              ><span
+                :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+                >{{ m.name || "Unnamed" }}</span
+              ></template
+            >
+            <span
+              v-for="m in room.spectators"
+              :key="'spec-' + m.id"
+              class="spectator"
+              data-test="place-spectator"
+            >
+              <font-awesome-icon icon="headphones" />
+              {{ m.id === view.me?.id ? "you, listening" : m.name }}</span
+            >
+          </span>
+        </button>
+      </li>
     </ul>
 
     <div class="footer">
       <button
-        v-if="canStart && !picker"
+        v-if="canStart"
         type="button"
-        class="button townsfolk"
+        class="button townsfolk request"
+        :class="{ active: ui.isInviting }"
         data-test="chat-start"
-        :disabled="busy"
-        @click="startPicking(null)"
+        data-invite-keep
+        :aria-pressed="ui.isInviting"
+        title="Enter"
+        @click="ui.toggleInviting()"
       >
-        <font-awesome-icon icon="comment-dots" /> Start private chat
+        <font-awesome-icon icon="comment-dots" /> Request Private Chat
       </button>
+      <p v-if="canStart && ui.isInviting" class="hint" data-test="invite-hint">
+        <small
+          >Click <font-awesome-icon icon="comments" /> above a player to invite
+          them. Enter or Escape stops.</small
+        >
+      </p>
       <p v-else-if="isNight && view.me?.kind === 'player'" class="hint">
         <small
           >At night, only the storyteller starts private chats. Players' chats
-          end at nightfall.</small
+          end, and the public rooms close, at nightfall.</small
         >
       </p>
       <p v-if="view.me?.kind === 'spectator'" class="hint">
@@ -257,22 +277,23 @@
 </template>
 
 <script>
-// The "Voice & places" tab of the side panel (SidePanel.vue): the town
-// square and every private chat with who is in it, your invites and the
-// join requests to your chat, and the buttons to start, invite to, ask to
-// join, enter and leave chats. Everything is an engine command
+// The Chats panel (SidePanel.vue, #125): where you are, every private chat
+// with who is in it, the five public rooms with who is in them (click one
+// to move there), your invites and the join requests to your chat, and the
+// buttons to start, invite to, ask to join, enter and leave chats. Everything is an engine command
 // (engine/slices/conversations.ts); the engine has the last word on what
 // is allowed, the buttons only follow its rules.
 import {
   canEnter,
+  canEnterRoom,
   canInviteMore,
   canRequestToJoin,
   canStartChat,
-  inviteCandidates,
+  chatRequests,
   memberName,
-  myInvites,
+  myLocation,
   myJoinRequest,
-  nameList,
+  placeName,
   places,
   requestsToMyChat,
   sendOrToast,
@@ -293,17 +314,25 @@ export default {
     placeList() {
       return places(this.view);
     },
-    invites() {
-      return myInvites(this.view);
+    chats() {
+      return this.placeList.filter((p) => p.kind === "chat");
+    },
+    rooms() {
+      return this.placeList.filter((p) => p.kind === "room");
+    },
+    here() {
+      return myLocation(this.view);
+    },
+    hereName() {
+      if (this.here === null) return "the town square";
+      const name = placeName(this.view, this.here);
+      return this.rooms.some((r) => r.id === this.here) ? `the ${name}` : name;
+    },
+    requestList() {
+      return chatRequests(this.view);
     },
     requests() {
       return requestsToMyChat(this.view);
-    },
-    picker() {
-      return this.ui.chatPicker;
-    },
-    candidates() {
-      return inviteCandidates(this.view, this.picker?.conversation ?? null);
     },
     canStart() {
       return canStartChat(this.view);
@@ -313,15 +342,6 @@ export default {
     },
     isNight() {
       return this.view.public.phase.time === "night";
-    },
-  },
-  watch: {
-    // a picker for a chat that ended (or you left) is no use
-    "view.conversations.byId"(byId) {
-      const c = this.picker?.conversation;
-      if (c && !byId[c]?.members.includes(this.view.me?.id)) {
-        this.ui.chatPicker = null;
-      }
     },
   },
   data() {
@@ -343,6 +363,17 @@ export default {
     canEnter(id) {
       return canEnter(this.view, id);
     },
+    canEnterRoom(id) {
+      return canEnterRoom(this.view, id);
+    },
+    roomTitle(room) {
+      if (room.isMine) return "You're here";
+      if (this.isNight) return "The public rooms are closed at night";
+      return `Go to the ${room.name}`;
+    },
+    enterRoom(room) {
+      return this.run({ type: "enterRoom", room });
+    },
     canRequest(id) {
       return canRequestToJoin(this.view, id);
     },
@@ -350,50 +381,13 @@ export default {
       return myJoinRequest(this.view, id);
     },
     invitedTo(id) {
-      return this.invites.some((i) => i.conversation === id);
+      return this.requestList.some((r) => r.invite.conversation === id);
     },
     isST(m) {
       return m.kind === "storyteller";
     },
     nameOf(id) {
       return memberName(this.view, id);
-    },
-    /** Who is in the chat an invite is to, besides the one inviting. */
-    inviteMembers(invite) {
-      const c = this.view.conversations.byId[invite.conversation];
-      if (!c) return "";
-      return nameList(
-        c.members.filter((m) => m !== invite.from).map((m) => this.nameOf(m)),
-      );
-    },
-    startPicking(conversation) {
-      this.ui.chatPicker = { conversation, selected: [] };
-    },
-    togglePick(id) {
-      const picker = this.ui.chatPicker;
-      if (!picker) return;
-      picker.selected = picker.selected.includes(id)
-        ? picker.selected.filter((m) => m !== id)
-        : [...picker.selected, id];
-    },
-    async confirmPick() {
-      const picker = this.ui.chatPicker;
-      if (!picker) return;
-      // someone picked may have left, or joined the chat, meanwhile
-      const still = new Set(this.candidates.map((m) => m.id));
-      const selected = picker.selected.filter((id) => still.has(id));
-      picker.selected = selected;
-      if (!selected.length) return;
-      const ok = await this.run(
-        picker.conversation
-          ? {
-              type: "inviteToConversation",
-              conversation: picker.conversation,
-              with: selected,
-            }
-          : { type: "startConversation", with: selected },
-      );
-      if (ok) this.ui.chatPicker = null;
     },
     respondToInvite(invite, accept) {
       return this.run({ type: "respondToInvite", invite: invite.id, accept });
@@ -438,7 +432,7 @@ p {
 }
 
 .pending,
-.picker {
+.requests {
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 8px;
@@ -449,58 +443,181 @@ p {
   }
 }
 
-.picker ul {
-  max-height: 30vh;
-  overflow-y: auto;
-  label {
+.requests {
+  h4 {
+    margin: 0 0 4px;
+    text-align: left;
+    font-family: inherit;
+    letter-spacing: 0;
+  }
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
+.request-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  .incoming {
+    opacity: 0.7;
+  }
+  .from {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: bold;
+  }
+  .order {
+    min-width: 1.5em;
+    text-align: center;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.2);
+    font-size: 85%;
+    padding: 0 4px;
+  }
+  .answer {
+    background: none;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    border-radius: 4px;
+    color: white;
     cursor: pointer;
-    display: block;
+    padding: 2px 6px;
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+    &.accept:hover:not(:disabled) {
+      color: #4caf50;
+    }
+    &.reject:hover:not(:disabled) {
+      color: red;
+    }
+  }
+}
+
+.footer .request.active {
+  outline: 2px solid white;
+}
+
+.chats-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  h3 {
+    margin: 0;
+    font-size: 120%;
+    letter-spacing: 0;
+  }
+  .leave {
+    background: none;
+    border: 0;
+    color: white;
+    cursor: pointer;
+    font-size: 110%;
+    padding: 2px 4px;
+    &:hover:not(:disabled) {
+      color: red;
+    }
+  }
+}
+
+.where {
+  opacity: 0.85;
+}
+
+.chat-list,
+.room-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  > .empty {
+    opacity: 0.6;
+    font-style: italic;
   }
 }
 
 .place {
   border-left: 3px solid transparent;
-  padding: 4px 0 4px 8px;
+  padding: 2px 0 2px 8px;
   border-radius: 4px;
 
   &.mine {
     border-left-color: $townsfolk;
     background: rgba(31, 101, 255, 0.15);
   }
+}
 
-  h4 {
-    text-align: left;
-    font-family: inherit;
+// your own name, wherever it is listed
+.me {
+  font-weight: bold;
+  color: $outsider;
+}
+.storyteller {
+  font-style: italic;
+}
+.invited,
+.spectator {
+  opacity: 0.7;
+  font-style: italic;
+}
+
+.rooms-header {
+  text-align: left;
+  font-family: inherit;
+  font-weight: bold;
+  letter-spacing: 0;
+  margin-top: 4px;
+  .closed {
+    font-weight: normal;
+    opacity: 0.7;
+    margin-left: 4px;
+  }
+}
+
+.room {
+  padding: 0;
+}
+
+.room-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: white;
+  font: inherit;
+  text-align: left;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .room-name {
     font-weight: bold;
-    letter-spacing: 0;
-    .here {
-      font-weight: normal;
-      color: $townsfolk;
-      margin-left: 4px;
+  }
+  .occupants {
+    font-size: 90%;
+    opacity: 0.85;
+    .nobody {
+      opacity: 0.6;
+      font-style: italic;
     }
   }
 }
 
-.members {
-  margin: 2px 0 2px 4px;
-  li {
-    line-height: 1.4;
-  }
-  .me {
-    font-weight: bold;
-  }
-  .storyteller {
-    color: #ddd;
-  }
-  .invited,
-  .empty {
-    opacity: 0.6;
-    font-style: italic;
-  }
-  .spectator {
-    opacity: 0.75;
-    font-style: italic;
-  }
+.mine .room-button:disabled {
+  opacity: 1;
 }
 
 .actions,
@@ -514,5 +631,15 @@ p {
 
 .hint {
   opacity: 0.8;
+}
+
+// a narrow panel wraps the label rather than overflowing
+.footer .request {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.2;
+  padding: 4px 8px;
 }
 </style>

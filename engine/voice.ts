@@ -100,10 +100,10 @@ export function voiceIdentity(
 /**
  * What `viewer`'s voice client needs: its identity (null for a spectator
  * who must ask for one), whether it may speak, who may hear it and whom it
- * should hear. Everyone in the same place (the town square, or the same
- * private conversation) hears every storyteller and player there, and is
- * heard by the listener ids there; spectators are heard by nobody. Null for
- * a viewer who isn't a member.
+ * should hear. Everyone in the same place (the town square, a private
+ * conversation or a public room) hears every storyteller and player there,
+ * and is heard by the listener ids there; spectators are heard by nobody.
+ * Null for a viewer who isn't a member.
  *
  * A player's lists name only people their view already lists, plus the
  * listener ids in the same place.

@@ -47,13 +47,16 @@
 import cssUrl from "./utils/cssUrl";
 import { watch } from "vue";
 import {
+  invitable,
   isStoryteller,
+  myLocation,
   mySeat,
   sendOrToast,
   useGame,
   useSession,
 } from "./game";
 import { dialog } from "./utils/dialog";
+import { shortcutBlocked } from "./utils/shortcuts";
 import { useUiStore } from "./stores/ui";
 import { useAccountStore } from "./stores/account.ts";
 import { OFFLINE_TEXT } from "./account/api.ts";
@@ -143,6 +146,10 @@ export default {
     };
   },
   computed: {
+    /** Someone could be invited to a private voice chat just now. */
+    canInvite() {
+      return invitable(this.view).length > 0;
+    },
     isStoryteller() {
       return isStoryteller(this.view);
     },
@@ -154,8 +161,22 @@ export default {
       return "";
     },
   },
+  watch: {
+    // nobody left to invite (night, a spectator, everyone asked): invite
+    // mode ends
+    canInvite(can) {
+      if (!can) this.ui.isInviting = false;
+    },
+  },
+  mounted() {
+    document.addEventListener("click", this.clickAway);
+  },
+  beforeUnmount() {
+    document.removeEventListener("click", this.clickAway);
+  },
   methods: {
-    keyup({ key, ctrlKey, metaKey }) {
+    keyup(event) {
+      const { key, ctrlKey, metaKey } = event;
       if (ctrlKey || metaKey) return;
       const storytellerOnly = (action) => this.isStoryteller && action();
       switch (key.toLocaleLowerCase()) {
@@ -190,7 +211,14 @@ export default {
         case "s":
           storytellerOnly(() => this.toggleNight());
           break;
+        case "enter":
+          if (!shortcutBlocked(event, this.ui.modals)) this.toggleInviting();
+          break;
+        case "backspace":
+          if (!shortcutBlocked(event, this.ui.modals)) this.leavePlace();
+          break;
         case "escape":
+          this.ui.isInviting = false;
           this.ui.toggleModal();
           break;
         case "arrowup":
@@ -200,6 +228,23 @@ export default {
           }
           break;
       }
+    },
+    /** [Enter]: start or stop inviting people to a private voice chat. */
+    toggleInviting() {
+      if (this.ui.isInviting) this.ui.isInviting = false;
+      else if (this.canInvite) this.ui.isInviting = true;
+    },
+    /** [Backspace]: leave the private chat or public room for the town square. */
+    leavePlace() {
+      if (myLocation(this.view) !== null) {
+        this.send({ type: "leaveConversation" });
+      }
+    },
+    /** A click anywhere but on the invite buttons ends invite mode. */
+    clickAway(event) {
+      if (!this.ui.isInviting) return;
+      if (event.target?.closest?.("[data-invite-keep]")) return;
+      this.ui.isInviting = false;
     },
     /** [A]: the menu's "add a seat" (empty live, named offline). */
     addSeat() {
@@ -314,9 +359,9 @@ ul {
   // room for the side panel (SidePanel.vue): the circle, town info and
   // vote move aside so the panel never covers them
   &.panel-open {
-    padding-right: calc(#{$panel-width} + 64px);
+    padding-left: calc(#{$panel-width} + 64px);
     @media (orientation: portrait) {
-      padding-right: 0;
+      padding-left: 0;
       padding-bottom: calc(#{$panel-height} + 82px);
     }
   }

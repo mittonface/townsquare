@@ -85,7 +85,7 @@ can rename anyone.
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
-| `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `leaveConversation` (and `settleConversations`, which other slices call) |
+| `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 
 ### Conversations
@@ -106,6 +106,13 @@ open day and night) or one private conversation.
 - **Joining:** a player sends `requestToJoin` (by day); any one current member approves it with
   `respondToJoinRequest`. Storytellers (listed, so seen) and spectators (never listed) just
   `enterConversation`, day or night. `leaveConversation` returns you to the town square.
+- **Public rooms (#125):** five fixed places (`PUBLIC_ROOMS`: Potion Shop, Tower, Cathedral,
+  Campfire, Riverside) anyone walks into by day with `enterRoom { room }`, no invite; still one
+  place per member (`roomOccupants`, member to room). A room is a place like any other:
+  storytellers and players there are listed to everyone, hear each other and leave the town
+  square's audio (`voiceFor`). Spectators there listen only and are hidden from everyone but
+  storytellers, as in private conversations. Nightfall closes the rooms: everyone in them
+  returns to the town square, and `enterRoom` is refused until day.
 - **Ending:** a conversation needs two people, or one waiting on a pending invite. At night it
   also needs a storyteller: nightfall ends player-only conversations (their members, spectators
   included, return to the town square) and drops join requests and players' invites; a

@@ -5,70 +5,44 @@
     :class="[status, { muted: state.muted }]"
     data-test="voice-controls"
   >
-    <!-- not in voice: one button to join (asks for the microphone) -->
+    <!-- voice stopped (role change, removed, joined elsewhere...): rejoin -->
     <button
-      v-if="status === 'off'"
+      v-if="status === 'off' && stopped"
       type="button"
       class="voice-button"
-      data-test="voice-join"
-      :title="
-        state.canPublish || isSpeaker
-          ? 'Join voice chat (asks for your microphone)'
-          : 'Listen to voice chat'
-      "
+      data-test="voice-rejoin"
+      title="Rejoin voice chat"
       @click="join"
     >
       <font-awesome-icon :icon="isSpeaker ? 'microphone' : 'headphones'" />
     </button>
-
-    <template v-else>
-      <button
-        v-if="state.canPublish"
-        type="button"
-        class="voice-button"
-        data-test="voice-mute"
-        :aria-pressed="state.muted"
-        :title="state.muted ? 'Unmute' : 'Mute'"
-        :disabled="status !== 'on'"
-        @click="setMuted(!state.muted)"
-      >
-        <font-awesome-icon
-          :icon="state.muted ? 'microphone-slash' : 'microphone'"
-        />
-      </button>
-      <span
-        v-else
-        class="voice-button listening"
-        title="Listening (spectators can't speak)"
-      >
-        <font-awesome-icon icon="headphones" />
-      </span>
-      <button
-        type="button"
-        class="voice-button leave"
-        data-test="voice-leave"
-        title="Leave voice chat"
-        @click="leave"
-      >
-        <font-awesome-icon icon="phone-slash" />
-      </button>
-      <span
-        class="voice-status"
-        data-test="voice-status"
-        :data-status="status"
-        role="status"
-      >
-        {{ statusText }}
-      </span>
-      <span class="voice-place" data-test="voice-place">{{ placeText }}</span>
-    </template>
+    <span
+      v-else-if="status !== 'off' && !state.canPublish"
+      class="voice-button listening"
+      title="Listening (spectators can't speak)"
+    >
+      <font-awesome-icon icon="headphones" />
+    </span>
+    <span
+      class="voice-status"
+      data-test="voice-status"
+      :data-status="status"
+      role="status"
+    >
+      {{ statusText }}
+    </span>
+    <span v-if="status !== 'off'" class="voice-place" data-test="voice-place">{{
+      placeText
+    }}</span>
   </div>
 </template>
 
 <script>
-// Voice chat controls (#38): a small button in the corner of a live game.
-// Join (asks for the microphone once), mute or unmute, leave. Who is
-// speaking shows on the seats (Player.vue).
+// Voice chat status (#38, #125): joining the game joins voice (see
+// src/game/voice/index.ts), so there is no join button. This shows whether
+// voice is on and where you are (so whom you hear), says why voice stopped,
+// and offers to rejoin then. Mute and deafen are beside the settings cog
+// (VoiceToggles.vue); who is speaking shows on the seats (Player.vue).
 import { myLocation, placeName, useGame } from "../game";
 import { useVoice } from "../game/voice";
 import { dialog } from "../utils/dialog";
@@ -79,9 +53,9 @@ const ERRORS = {
   voice_disabled: "Voice chat isn't available on this server.",
   joined_elsewhere: "You joined voice chat in another tab or device.",
   role_changed:
-    "Your role changed, so you left voice chat. Press the voice button to join again.",
+    "Your role changed, so you left voice chat. Press the voice button to rejoin.",
   removed:
-    "You left voice chat: you were signed out or away from the game too long. Press the voice button to join again.",
+    "You left voice chat: you were signed out or away from the game too long. Press the voice button to rejoin.",
   unavailable: "Voice chat is unavailable right now.",
   disconnected: "Lost the voice chat connection.",
   not_connected: "Not connected to the live game.",
@@ -94,6 +68,7 @@ export default {
     return {
       view: game.view,
       available: voice.available,
+      waiting: voice.waiting,
       voiceState: voice.state,
       voice,
     };
@@ -108,12 +83,23 @@ export default {
     isSpeaker() {
       return !!this.view.voice?.canPublish;
     },
-    /** Where you are, so who you hear: the town square or a private chat. */
+    /** Voice is off and won't start by itself: the person may rejoin. */
+    stopped() {
+      return (
+        !this.waiting &&
+        !!this.view.voice &&
+        this.state.error !== "voice_disabled"
+      );
+    },
+    /** Where you are, so who you hear: the town square, a chat or a room. */
     placeText() {
       return placeName(this.view, myLocation(this.view));
     },
     statusText() {
       switch (this.status) {
+        case "off":
+          if (this.waiting) return "Voice starts when you click";
+          return this.stopped ? "Voice off" : "";
         case "connecting":
           return "Joining…";
         case "reconnecting":
@@ -135,12 +121,6 @@ export default {
   methods: {
     join() {
       return this.voice.join();
-    },
-    leave() {
-      this.voice.leave();
-    },
-    setMuted(muted) {
-      return this.voice.setMuted(muted);
     },
   },
 };
@@ -186,10 +166,6 @@ export default {
   &.listening {
     cursor: default;
   }
-}
-
-.on:not(.muted) .voice-button[data-test="voice-mute"] {
-  background: rgba(31, 101, 255, 0.7);
 }
 
 .voice-place {

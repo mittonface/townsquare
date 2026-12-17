@@ -332,8 +332,8 @@ function toast(page, text) {
 }
 
 /**
- * Open the side panel's "Voice & places" tab (if it isn't open) and return
- * it.
+ * Open the Chats panel (the "Voice" tab at the left edge) if it isn't open,
+ * and return it.
  */
 async function openPlaces(page) {
   const panel = page.locator('[data-test="side-panel"]');
@@ -347,37 +347,42 @@ async function openPlaces(page) {
 /** The private chat in the places panel whose members include `name`. */
 function chatWith(panel, name) {
   return panel.locator('[data-test="place-chat"]', {
-    has: panel.page().locator(".members li", { hasText: name }),
+    has: panel.page().locator(".names", { hasText: name }),
   });
 }
 
 /**
- * Start a private chat from the places panel with the seats named `names`,
- * picked by clicking their seats.
+ * Start a private chat from the places panel: "Request Private Chat" turns on
+ * invite mode, and the speech bubble above each seat in `names` invites them.
  */
 async function startChat(page, names) {
   const panel = await openPlaces(page);
   await panel.locator('[data-test="chat-start"]').click();
   for (const name of names) {
-    await seat(page, name).locator('[data-test="seat-chat-pick"]').click();
+    await seat(page, name).locator('[data-test="seat-invite-voice"]').click();
+    await expect(
+      seat(page, name).locator('[data-test="seat-invite-voice"]'),
+    ).toHaveCount(0);
   }
-  await panel.locator('[data-test="chat-picker-confirm"]').click();
-  await expect(panel.locator('[data-test="chat-picker"]')).toHaveCount(0);
+  await panel.locator('[data-test="chat-start"]').click();
+  await expect(page.locator('[data-test="seat-invite"]')).toHaveCount(0);
   return panel;
 }
 
-/** Accept (or decline) the private chat invite waiting in the places panel. */
+/** Accept (or reject) the first Chat Request waiting in the places panel. */
 async function answerChatInvite(page, accept = true) {
   const panel = await openPlaces(page);
-  const invite = panel.locator('[data-test="chat-invite"]');
-  await invite
+  const rows = panel.locator('[data-test="chat-request-row"]');
+  const before = await rows.count();
+  await rows
+    .first()
     .locator(
       accept
         ? '[data-test="chat-invite-accept"]'
         : '[data-test="chat-invite-decline"]',
     )
     .click();
-  await expect(invite).toHaveCount(0);
+  await expect(rows).toHaveCount(before - 1);
   return panel;
 }
 

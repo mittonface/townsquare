@@ -1,5 +1,6 @@
 <template>
   <div v-if="available" class="side-panel-root">
+    <!-- the tab at the left edge: VOICE, with a mic -->
     <button
       type="button"
       ref="toggle"
@@ -7,14 +8,11 @@
       data-test="panel-toggle"
       :class="{ open: ui.isPanelOpen, away: here !== null }"
       :aria-expanded="ui.isPanelOpen"
-      :title="
-        ui.isPanelOpen
-          ? 'Hide voice and places'
-          : 'Voice and places: ' + hereName
-      "
+      :title="ui.isPanelOpen ? 'Hide chats' : 'Chats: you are in ' + hereName"
       @click="ui.togglePanel()"
     >
-      <font-awesome-icon icon="comments" />
+      <font-awesome-icon icon="microphone" />
+      <span class="label">Voice</span>
       <span
         v-if="pending"
         class="badge"
@@ -29,37 +27,22 @@
         v-if="ui.isPanelOpen"
         class="side-panel"
         data-test="side-panel"
-        aria-label="Voice and places"
+        aria-label="Chats"
         ref="panel"
         tabindex="-1"
       >
-        <!-- one tab for now; text chat (#112) adds channels next to it -->
-        <nav class="tabs" role="tablist">
-          <button
-            v-for="tab in tabs"
-            :key="tab.id"
-            type="button"
-            role="tab"
-            :aria-selected="tab.id === activeTab"
-            :class="{ active: tab.id === activeTab }"
-            :data-test="'panel-tab-' + tab.id"
-            @click="activeTab = tab.id"
-          >
-            <font-awesome-icon :icon="tab.icon" />
-            {{ tab.label }}
-          </button>
-          <button
-            type="button"
-            class="close"
-            title="Close"
-            data-test="panel-close"
-            @click="close"
-          >
-            <font-awesome-icon icon="times" />
-          </button>
-        </nav>
-        <div class="tab-body" role="tabpanel">
-          <PlacesPanel v-if="activeTab === 'places'" />
+        <button
+          type="button"
+          class="close"
+          title="Close"
+          aria-label="Close"
+          data-test="panel-close"
+          @click="close"
+        >
+          <font-awesome-icon icon="times" />
+        </button>
+        <div class="tab-body">
+          <PlacesPanel />
         </div>
       </aside>
     </transition>
@@ -67,12 +50,12 @@
 </template>
 
 <script>
-// The side panel of a live game: a button in the bottom-right corner (with
-// a badge for invites and join requests waiting for you) opens a drawer
-// with tabs. "Places" (who is in the town square and in each private chat)
-// is the only tab for now; text chat (#112) will add its own. It also tells
-// you, in toasts, about new invites and join requests and about nightfall
-// ending player-only chats, open or not.
+// The Chats panel of a live game (#125): a "Voice" tab at the left edge
+// (with a badge for invites and join requests waiting for you) opens a
+// drawer listing the private chats and the public rooms (PlacesPanel.vue).
+// It also tells you, in toasts, about new invites and join requests and
+// about nightfall ending player-only chats and closing the rooms, open or
+// not.
 import {
   endedAtNightfall,
   memberName,
@@ -80,6 +63,7 @@ import {
   myLocation,
   placeName,
   requestsToMyChat,
+  roomClosedAtNightfall,
   useGame,
 } from "../game";
 import { useUiStore } from "../stores/ui";
@@ -93,12 +77,6 @@ export default {
   setup() {
     const game = useGame();
     return { view: game.view, ui: useUiStore() };
-  },
-  data() {
-    return {
-      activeTab: "places",
-      tabs: [{ id: "places", label: "Voice & places", icon: "comments" }],
-    };
   },
   computed: {
     /** Conversations need two people who can talk: a live game. */
@@ -119,14 +97,11 @@ export default {
     },
   },
   watch: {
-    // opening moves focus into the panel (its first tab)
+    // opening moves focus into the panel
     "ui.isPanelOpen"(open) {
       if (!open) return;
       this.$nextTick(() => {
-        const panel = this.$refs.panel;
-        (panel?.querySelector("[role=tab]") ?? panel)?.focus({
-          preventScroll: true,
-        });
+        this.$refs.panel?.focus({ preventScroll: true });
       });
     },
     view(after, before) {
@@ -135,7 +110,7 @@ export default {
     },
     available(on) {
       if (!on) {
-        this.ui.chatPicker = null;
+        this.ui.isInviting = false;
         this.ui.togglePanel(false);
       }
     },
@@ -147,9 +122,13 @@ export default {
     window.removeEventListener("keydown", this.onKeydown);
   },
   methods: {
-    /** Escape closes the open panel (unless an in-app dialog takes it). */
+    /**
+     * Escape closes the open panel (unless an in-app dialog takes it, or
+     * invite mode does: App.vue ends that first).
+     */
     onKeydown(event) {
       if (event.key !== "Escape" || !this.ui.isPanelOpen) return;
+      if (this.ui.isInviting) return;
       if (document.querySelector('[data-test="dialog"]')) return;
       this.close();
     },
@@ -160,6 +139,12 @@ export default {
     },
     /** Toasts for what changed between two views. */
     announce(before, after) {
+      if (roomClosedAtNightfall(before, after)) {
+        dialog.toast(
+          "Night falls: the public rooms close, and you're back in the town square.",
+          TOAST,
+        );
+      }
       const nightfall = endedAtNightfall(before, after);
       if (nightfall) {
         dialog.toast(
@@ -217,33 +202,50 @@ export default {
   }
 }
 
+// a tab at the left edge, below the town info: VOICE with a mic, written
+// downwards
 .panel-toggle {
   position: absolute;
-  right: 10px;
-  bottom: 72px;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 60;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 3px solid black;
-  background: rgba(0, 0, 0, 0.5);
-  color: white;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+  padding: 10px 5px;
+  border: 3px solid black;
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
   cursor: pointer;
-  font-size: 16px;
-  padding: 0;
+  font-size: 14px;
   filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
   transition: color 200ms;
 
-  &:hover,
-  &.open {
+  .label {
+    writing-mode: vertical-rl;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    font-size: 11px;
+    font-weight: bold;
+  }
+
+  &:hover {
     color: red;
   }
-  // you're in a private chat
+  // you're in a private chat or a public room
   &.away {
     background: rgba(31, 101, 255, 0.7);
+  }
+  // beside the open panel
+  &.open {
+    left: calc(#{$panel-width} + 10px);
+    @media (orientation: portrait) {
+      left: 0;
+    }
   }
 
   .badge {
@@ -262,15 +264,15 @@ export default {
   }
 }
 
-// A drawer at the right edge, in the space beside the circle; on a phone
+// A drawer at the left edge, in the space beside the circle; on a phone
 // held upright, a sheet in the space below it. Either way it stays off the
 // grimoire where there is room, and is closed until you open it.
 .side-panel {
   position: absolute;
   z-index: 70;
   top: 60px;
-  right: 54px;
-  bottom: 72px; // above the voice controls (VoiceControls.vue)
+  left: 10px;
+  bottom: 72px;
   width: $panel-width;
   display: flex;
   flex-direction: column;
@@ -283,11 +285,26 @@ export default {
 
   @media (orientation: portrait) {
     top: auto;
-    left: 10px;
-    right: 54px;
+    left: 34px;
+    right: 10px;
     bottom: 72px;
     width: auto;
     height: $panel-height;
+  }
+
+  .close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    background: none;
+    border: none;
+    color: white;
+    cursor: pointer;
+    opacity: 0.6;
+    font-size: 120%;
+    &:hover {
+      opacity: 1;
+    }
   }
 }
 
@@ -295,36 +312,10 @@ export default {
   outline: none;
 }
 
-.tabs {
-  display: flex;
-  align-items: stretch;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-
-  button {
-    background: none;
-    border: none;
-    color: white;
-    font: inherit;
-    padding: 6px 10px;
-    cursor: pointer;
-    opacity: 0.6;
-    &.active,
-    &:hover {
-      opacity: 1;
-    }
-    &.active {
-      border-bottom: 2px solid $townsfolk;
-    }
-  }
-  .close {
-    margin-left: auto;
-  }
-}
-
 .tab-body {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 10px 10px;
+  padding: 8px 10px 10px;
 }
 
 .slide-enter-active,
@@ -335,7 +326,7 @@ export default {
 }
 .slide-enter-from,
 .slide-leave-to {
-  transform: translateX(20px);
+  transform: translateX(-20px);
   opacity: 0;
 }
 </style>

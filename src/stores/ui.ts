@@ -79,14 +79,10 @@ export const useUiStore = defineStore("ui", () => {
   /** The side panel (voice and places; text chat later) is open. */
   const isPanelOpen = ref(false);
   /**
-   * Picking people for a private chat: who is picked so far, and the chat to
-   * invite them to (null: start a new one). Null when not picking. Seats
-   * (Player.vue) and the panel share it.
+   * Invite mode: every other player's seat offers a voice invite (Enter, or
+   * the Chats panel's "Request Private Chat"). Seats and the panel share it.
    */
-  const chatPicker = ref<{
-    conversation: string | null;
-    selected: string[];
-  } | null>(null);
+  const isInviting = ref(false);
   const isMuted = ref(read(FLAGS.isMuted) !== null);
   const isStatic = ref(read(FLAGS.isStatic) !== null);
   const isArtUnofficial = ref(read(FLAGS.isArtUnofficial) !== null);
@@ -137,7 +133,7 @@ export const useUiStore = defineStore("ui", () => {
     isRolesDistributed,
     isNightOrder,
     isPanelOpen,
-    chatPicker,
+    isInviting,
     isMuted,
     isStatic,
     isArtUnofficial,
@@ -151,6 +147,7 @@ export const useUiStore = defineStore("ui", () => {
     toggleMenu: toggler(isMenuOpen),
     toggleNightOrder: toggler(isNightOrder),
     togglePanel: toggler(isPanelOpen),
+    toggleInviting: toggler(isInviting),
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),
     toggleUnofficial: toggler(isArtUnofficial),

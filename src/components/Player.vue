@@ -84,21 +84,26 @@
         :title="chatTitle"
       />
 
-      <!-- Picking people for a private chat: click a seat to pick it -->
-      <button
-        v-if="isPickable"
-        type="button"
-        class="chat-pick"
-        data-test="seat-chat-pick"
-        :class="{ picked: isPicked }"
-        :aria-pressed="isPicked"
-        :title="
-          isPicked ? 'Picked for the private chat' : 'Pick for a private chat'
-        "
-        @click.stop="togglePick"
+      <!-- Invite mode: what you can do with this player from here. Each
+           action is a button in this row; the text-message (DM, #112) envelope
+           goes beside the voice one. -->
+      <div
+        v-if="isInvitable"
+        class="invite-overlay"
+        data-test="seat-invite"
+        data-invite-keep
       >
-        <font-awesome-icon :icon="isPicked ? 'check' : 'user-plus'" />
-      </button>
+        <button
+          type="button"
+          class="invite-action"
+          data-test="seat-invite-voice"
+          :title="'Invite ' + displayName + ' to a private voice chat'"
+          :aria-label="'Invite ' + displayName + ' to a private voice chat'"
+          @click.stop="inviteToChat"
+        >
+          <font-awesome-icon icon="comments" />
+        </button>
+      </div>
 
       <!-- Ghost vote icon -->
       <font-awesome-icon
@@ -310,14 +315,13 @@ import cssUrl from "../utils/cssUrl";
 import { getImage } from "../utils/roleImage";
 import Token from "./Token";
 import {
-  canInviteMore,
-  canStartChat,
   chatOf,
-  inviteCandidates,
+  invitable,
   isStoryteller,
   myLocation,
   myNotebook,
   placeName,
+  voiceInviteCommand,
   mySeat,
   nextAlignment,
   notebookWithRole,
@@ -402,29 +406,19 @@ export default {
       if (this.chat === this.myChat) return "In your private chat";
       return `Away in ${placeName(this.view, this.chat)}`;
     },
-    /** A seat to pick while choosing people for a private chat. */
-    isPickable() {
-      const picker = this.ui.chatPicker;
+    /** Invite mode: this seat shows the invite overlay above its token. */
+    isInvitable() {
       const id = this.seatState.occupant;
-      if (!picker || !id) return false;
-      return inviteCandidates(this.view, picker.conversation).some(
-        (m) => m.id === id,
+      return (
+        this.ui.isInviting &&
+        !!id &&
+        invitable(this.view).some((m) => m.id === id)
       );
-    },
-    isPicked() {
-      return !!this.ui.chatPicker?.selected.includes(this.seatState.occupant);
     },
     /** "Invite to private chat" in the seat's menu. */
     canInviteToChat() {
       const id = this.seatState.occupant;
-      if (!id || id === this.view.me?.id) return false;
-      if (this.myChat) {
-        return (
-          canInviteMore(this.view) &&
-          inviteCandidates(this.view, this.myChat).some((m) => m.id === id)
-        );
-      }
-      return canStartChat(this.view);
+      return !!id && invitable(this.view).some((m) => m.id === id);
     },
     token() {
       return seatToken(this.view, this.seat);
@@ -613,25 +607,12 @@ export default {
         );
       }
     },
-    togglePick() {
-      const picker = this.ui.chatPicker;
-      const id = this.seatState.occupant;
-      if (!picker || !id) return;
-      picker.selected = picker.selected.includes(id)
-        ? picker.selected.filter((m) => m !== id)
-        : [...picker.selected, id];
-    },
     /** Start a private chat with the occupant, or invite them to yours. */
     async inviteToChat() {
       this.isMenuOpen = false;
       const member = this.seatState.occupant;
       if (!member) return;
-      const conversation = this.myChat;
-      const ok = await this.send(
-        conversation
-          ? { type: "inviteToConversation", conversation, with: [member] }
-          : { type: "startConversation", with: [member] },
-      );
+      const ok = await this.send(voiceInviteCommand(this.view, member));
       if (ok) {
         this.$dialog.toast(`Invited ${this.displayName} to a private chat`);
       }
@@ -1071,30 +1052,31 @@ li.move:not(.from) .player .overlay svg.move {
 }
 
 /****** Picking seats for a private chat ******/
-.player .chat-pick {
+.player .invite-overlay {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  aspect-ratio: 1;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 30;
-  border: none;
+  display: flex;
+  gap: 4px;
+}
+.player .invite-action {
+  border: 2px solid white;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.45);
+  width: 2em;
+  height: 2em;
+  background: rgba(0, 0, 0, 0.7);
   color: white;
-  font-size: 2em;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   transition: background 200ms;
 
-  &:hover {
-    color: $townsfolk;
-  }
-  &.picked {
-    background: rgba(31, 101, 255, 0.55);
-    color: white;
+  &:hover,
+  &:focus-visible {
+    background: $townsfolk;
   }
 }
 

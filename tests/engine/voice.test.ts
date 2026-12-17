@@ -422,8 +422,9 @@ describe("voice: properties", () => {
               const vb = voice(s, b);
               const together = locationOf(s, a) === locationOf(s, b);
               // b may hear a exactly when a speaks, b has an identity, and
-              // they're together; b subscribes to a exactly when a speaks
-              // and they're together
+              // they're together (town square, private chat or public
+              // room); b subscribes to a exactly when a speaks and they're
+              // together
               expect(
                 vb.identity !== null && va.hearers.includes(vb.identity),
               ).toBe(aSpeaks && together && vb.identity !== null);

@@ -7,6 +7,7 @@ export { permissions, isAllowed } from "./permissions.ts";
 export { createGame, seatDisplayName } from "./state.ts";
 export { gameRecord, playerResult, resolveAlignment } from "./result.ts";
 export { exportGame } from "./slices/game.ts";
+export { PUBLIC_ROOMS, isRoom } from "./slices/conversations.ts";
 export {
   chatNeighbours,
   cleanChatText,
