@@ -10,6 +10,7 @@ const {
   joinByLink,
   openPerson,
   openPlaces,
+  openTextChat,
   seat,
   uniqueSessionId,
 } = require("./helpers");
@@ -172,18 +173,17 @@ test("the shortcuts are ignored while typing in a field", async ({
     "false",
   );
 
-  // a text field inside the app (the text chat's input will be one)
-  await alice.evaluate(() => {
-    const input = document.createElement("input");
-    input.id = "typing-test";
-    document.querySelector("#app").appendChild(input);
-  });
-  const input = alice.locator("#typing-test");
+  // the text chat's composer: Backspace deletes, Enter sends
+  const textChat = await openTextChat(alice);
+  const input = textChat.locator('[data-test="chat-input"]');
   await input.focus();
   await input.pressSequentially("hi");
   await input.press("Backspace");
   await expect(input).toHaveValue("h");
   await input.press("Enter");
+  await expect(textChat.locator('[data-test="chat-message-text"]')).toHaveText([
+    "h",
+  ]);
   // still in the chat, and Enter didn't start invite mode
   await expect(here(alicePanel)).toHaveText("You're in Private chat 1");
   await expect(alicePanel.locator('[data-test="chat-start"]')).toHaveAttribute(

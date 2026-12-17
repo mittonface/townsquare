@@ -72,8 +72,11 @@ describe("Enter: invite mode", () => {
     const player = mountApp({ state: night, me: "p1" });
     await press(player.wrapper, "Enter");
     expect(player.ui.isInviting).toBe(true);
-    // no bubbles over the players' tokens: only the storyteller's tile
-    expect(player.wrapper.findAll('[data-test="seat-invite"]')).toHaveLength(0);
+    // no voice bubbles over the players' tokens (neighbours keep the
+    // text DM envelope): only the storyteller's tile
+    expect(
+      player.wrapper.findAll('[data-test="seat-invite-voice"]'),
+    ).toHaveLength(0);
 
     // storytellers' invites stand at night
     const teller = mountApp({ state: night, me: "st" });
@@ -85,13 +88,13 @@ describe("Enter: invite mode", () => {
     const { wrapper, ui, client } = mountApp({ state: seatedGame(), me: "p1" });
     await press(wrapper, "Enter");
     expect(ui.isInviting).toBe(true);
-    expect(wrapper.findAll('[data-test="seat-invite"]').length).toBeGreaterThan(
-      0,
-    );
+    expect(
+      wrapper.findAll('[data-test="seat-invite-voice"]').length,
+    ).toBeGreaterThan(0);
     client.act(as("st"), { type: "setPhase", time: "night" });
     await flush();
     expect(ui.isInviting).toBe(true);
-    expect(wrapper.findAll('[data-test="seat-invite"]')).toHaveLength(0);
+    expect(wrapper.findAll('[data-test="seat-invite-voice"]')).toHaveLength(0);
   });
 
   it("is ignored while typing in a field", async () => {

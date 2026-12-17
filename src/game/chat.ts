@@ -9,7 +9,11 @@
  * `v-html`.
  */
 import { computed, reactive, type ComputedRef } from "vue";
-import { chatNeighbours } from "../../engine/slices/chat.ts";
+import {
+  chatNeighbours,
+  neighbourThreadId,
+  storytellerThreadId,
+} from "../../engine/slices/chat.ts";
 import type {
   ChatChannel,
   ChatMessage,
@@ -20,7 +24,11 @@ import type {
 } from "../../engine/index.ts";
 import type { GameClient, SendResult } from "./client.ts";
 
-export { MAX_CHAT_TEXT } from "../../engine/slices/chat.ts";
+export {
+  MAX_CHAT_TEXT,
+  chatLength,
+  cleanChatText,
+} from "../../engine/slices/chat.ts";
 
 /** The order threads are listed in: public first, the spectator room last. */
 const ORDER: Record<ChatChannel, number> = {
@@ -147,6 +155,111 @@ export type LastRead = Record<string, number>;
 /** The LastRead key of a thread in a game. */
 export const lastReadKey = (gameNumber: number, thread: ChatThreadId) =>
   `${gameNumber}/${thread}`;
+
+/**
+ * Whether the chat panel shows: in a live game, with at least two people
+ * who can talk (the voice panel's test too).
+ */
+export const chatAvailable = (view: GameView): boolean =>
+  !!view.me && view.members.filter((m) => m.kind !== "spectator").length >= 2;
+
+/** An empty thread, as the engine would start it on its first message. */
+const emptyThread = (
+  id: ChatThreadId,
+  channel: ChatChannel,
+  players: MemberId[],
+): ChatThread => ({ id, channel, players, next: 1, messages: [] });
+
+/**
+ * The text-message thread the viewer would open with `member` from their
+ * token (#127's envelope), or null where no DM is allowed: a player gets
+ * their neighbour thread with an adjacent seat's occupant, a storyteller a
+ * player's storyteller thread. Spectators, and players with anyone else,
+ * get null.
+ */
+export function dmThreadWith(
+  view: GameView,
+  member: MemberId | null | undefined,
+): ChatThreadId | null {
+  const me = view.me;
+  if (!me || !member || member === me.id) return null;
+  if (me.kind === "player") {
+    return neighbourTargets(view, me.id).includes(member)
+      ? neighbourThreadId(me.id, member)
+      : null;
+  }
+  if (me.kind === "storyteller") {
+    const them = view.members.find((m) => m.id === member);
+    return them?.kind === "player" ? storytellerThreadId(member) : null;
+  }
+  return null;
+}
+
+/** A thread as the chat panel lists it: a summary, and the thread's players. */
+export interface ChatPanelThread extends ChatThreadSummary {
+  /** As ChatThread.players: who a neighbour or storyteller thread is between. */
+  players: MemberId[];
+}
+
+/**
+ * The threads the chat panel lists for the viewer, in panel order: those in
+ * their view, plus the ones they may start that have no messages yet. Every
+ * member gets Public; a player their Storyteller thread and a thread with
+ * each neighbour; spectators and storytellers the spectator room. A
+ * storyteller sees every thread there is, and a player's storyteller thread
+ * once they `open` it (from that player's token). Nobody outside the game
+ * gets any.
+ */
+export function chatPanelThreads(
+  view: GameView,
+  lastRead: LastRead = {},
+  open: ChatThreadId | null = null,
+): ChatPanelThread[] {
+  const me = view.me;
+  if (!me) return [];
+  const byId = new Map(chatThreads(view).map((t) => [t.id, t]));
+  const offer = (thread: ChatThread) => {
+    if (!byId.has(thread.id)) byId.set(thread.id, thread);
+  };
+  offer(emptyThread("public", "public", []));
+  if (me.kind === "player") {
+    offer(emptyThread(storytellerThreadId(me.id), "storyteller", [me.id]));
+    for (const other of neighbourTargets(view, me.id)) {
+      offer(
+        emptyThread(
+          neighbourThreadId(me.id, other),
+          "neighbour",
+          [me.id, other].sort(),
+        ),
+      );
+    }
+  } else {
+    offer(emptyThread("spectators", "spectators", []));
+  }
+  if (me.kind === "storyteller" && open?.startsWith("st:")) {
+    const player = open.slice(3);
+    if (dmThreadWith(view, player) === open) {
+      offer(emptyThread(open, "storyteller", [player]));
+    }
+  }
+  return [...byId.values()]
+    .sort(
+      (a, b) => ORDER[a.channel] - ORDER[b.channel] || a.id.localeCompare(b.id),
+    )
+    .map((thread) => ({
+      id: thread.id,
+      channel: thread.channel,
+      players: thread.players,
+      with: threadWith(view, thread),
+      messages: thread.messages,
+      unread: unreadCount(
+        thread,
+        me.id,
+        lastRead[lastReadKey(view.gameNumber, thread.id)] ?? 0,
+      ),
+      canPost: canPostIn(view, thread),
+    }));
+}
 
 export interface Chat {
   /** The viewer's threads, in panel order, with unread counts. */

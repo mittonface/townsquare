@@ -821,8 +821,14 @@ export default {
   &.open {
     transform: rotate(0deg);
   }
+  // closed, the turned-away list still has a box down the right edge: let
+  // clicks through it (to the text chat panel there), but not the cog's
+  &:not(.open) {
+    pointer-events: none;
+  }
 
   > svg {
+    pointer-events: auto;
     cursor: pointer;
     background: rgba(0, 0, 0, 0.5);
     border: 3px solid black;
