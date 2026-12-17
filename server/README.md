@@ -793,11 +793,11 @@ over a channel you trust, and ask them to change it.
   `players_concurrent` (open sockets), `sessions_concurrent`,
   `messages_incoming`, `messages_outgoing`, `commands_applied`,
   `commands_rejected`, `connection_terminated_spam`,
-  `connection_terminated_timeout`, `connection_terminated_backlog` and
-  `connection_refused_sockets` (#158), `internal_errors` (bugs caught
+  `connection_terminated_timeout`, `internal_errors` (bugs caught
   instead of crashing the server, labelled `where`: `message`,
   `disconnect`, `timer`, `account`, `voice` or `shutdown`; each closes only the socket
   concerned with 1011, or drops the timer),
+  `connection_terminated_backlog` and `connection_refused_sockets` (#158),
   `background_job_duration_seconds` and `background_job_failures` (labelled
   `job`: `heartbeat`, `auth sessions`, `hourly sweep`, `session sweep`,
   `voice sweep`; server/scheduler.js runs them, never two runs of one job

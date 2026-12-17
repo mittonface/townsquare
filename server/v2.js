@@ -38,10 +38,6 @@ function memberAvatar(avatar) {
 }
 const { createTokenBucket } = require("./tokenBucket");
 
-/** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
-const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
-/** The error a rate-limited chat message gets (the socket stays open). */
-const CHAT_RATE_LIMITED = "slow down: too many chat messages";
 /**
  * Backpressure (#158): past this many bytes waiting to go out on a socket,
  * views are no longer queued on it; it gets the latest one once it has
@@ -55,6 +51,10 @@ const MAX_BACKLOG = 8 * 1024 * 1024;
  * More are closed as rate limited (4003), so the client retries later.
  */
 const MAX_SOCKETS_PER_ACCOUNT = 5;
+/** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
+const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
+/** The error a rate-limited chat message gets (the socket stays open). */
+const CHAT_RATE_LIMITED = "slow down: too many chat messages";
 
 const SYSTEM = { kind: "system" };
 /** How long a revoked auth session's key is remembered (see revokeSessions). */
@@ -88,6 +88,9 @@ function memberName(displayName) {
  *   caught (#154) in a "message", "disconnect", "timer", "account" change,
  *   "voice" webhook or "shutdown" write
  * @param {() => number} [options.now]
+ * @param {{viewBacklog?: number, maxBacklog?: number,
+ *   socketsPerAccount?: number}} [options.limits] **tests only**: overrides
+ *   of VIEW_BACKLOG, MAX_BACKLOG and MAX_SOCKETS_PER_ACCOUNT
  * @param {number} [options.storytellerGrace] ms with no storyteller
  *   connected before the role opens to claims (ADR 0001 section 3)
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
@@ -107,9 +110,6 @@ function memberName(displayName) {
  *   session closes, so clients have time to reconnect after a restart
  * @param {number} [options.listenerPruneMs] the grid on which retired
  *   listener ids are dropped (schedulePrune)
- * @param {{viewBacklog?: number, maxBacklog?: number,
- *   socketsPerAccount?: number}} [options.limits] **tests only**: overrides
- *   of VIEW_BACKLOG, MAX_BACKLOG and MAX_SOCKETS_PER_ACCOUNT
  */
 function createHub({
   store,
@@ -118,6 +118,7 @@ function createHub({
   count,
   history = null,
   now = Date.now,
+  limits = {},
   storytellerGrace = 5 * 60 * 1000,
   timers = { setTimeout, clearTimeout },
   voice = null,
@@ -127,7 +128,6 @@ function createHub({
   startupGrace = 2 * 60 * 1000,
   chatRateLimit = CHAT_RATE_LIMIT,
   listenerPruneMs = 60 * 1000,
-  limits = {},
 }) {
   const viewBacklog = limits.viewBacklog ?? VIEW_BACKLOG;
   const maxBacklog = limits.maxBacklog ?? MAX_BACKLOG;
