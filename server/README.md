@@ -778,8 +778,11 @@ over a channel you trust, and ask them to change it.
   only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise):
   `players_concurrent` (open sockets), `sessions_concurrent`,
   `messages_incoming`, `messages_outgoing`, `commands_applied`,
-  `commands_rejected`, `connection_terminated_spam` and
-  `connection_terminated_timeout`. The relay's `channels_concurrent`,
+  `commands_rejected`, `connection_terminated_spam`,
+  `connection_terminated_timeout` and `internal_errors` (bugs caught
+  instead of crashing the server, labelled `where`: `message`,
+  `disconnect`, `timer`, `account` or `voice`; each closes only the socket
+  concerned with 1011, or drops the timer). The relay's `channels_concurrent`,
   `channel_sockets`, `connection_terminated_host` and
   `connection_terminated_player_validate` are gone.
 - Everything else: 404.
