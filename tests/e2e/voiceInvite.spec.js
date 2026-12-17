@@ -184,7 +184,9 @@ test("the shortcuts are ignored while typing in a field", async ({
   await expect(textChat.locator('[data-test="chat-message-text"]')).toHaveText([
     "h",
   ]);
-  // still in the chat, and Enter didn't start invite mode
+  // still in the chat, and Enter didn't start invite mode (the VOICE tab
+  // again: one left panel is docked at a time, #148)
+  await openPlaces(alice);
   await expect(here(alicePanel)).toHaveText("You're in Private chat 1");
   await expect(alicePanel.locator('[data-test="chat-start"]')).toHaveAttribute(
     "aria-pressed",

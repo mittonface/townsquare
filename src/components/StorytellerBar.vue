@@ -17,7 +17,7 @@
       :mirror="st.id === view.me?.id"
     >
       <template #placeholder>
-        <font-awesome-icon icon="book-open" />
+        <AvatarImage :avatar="st.avatar" :name="st.name || 'Storyteller'" />
       </template>
       <!-- Invite mode (#132): ask this storyteller for a private chat, day
            or night, like the bubbles over the players' tokens -->
@@ -51,11 +51,12 @@
 </template>
 
 <script>
-// The storytellers' cameras (#129), in a bar at the side: they have no token
-// to put a card by. Always there in a live game, with a placeholder while a
+// The storytellers' cameras (#129), in the top-left corner (#148): they have
+// no token to put a card by. Always there in a live game, with a placeholder while a
 // camera is off, because in invite mode it also carries the bubble to invite
 // that storyteller (#132), which players may do day and night.
 import VideoTile from "./VideoTile.vue";
+import AvatarImage from "./AvatarImage.vue";
 import {
   invitable,
   sendOrToast,
@@ -67,7 +68,7 @@ import { useVoice } from "../game/voice";
 import { useUiStore } from "../stores/ui";
 
 export default {
-  components: { VideoTile },
+  components: { AvatarImage, VideoTile },
   setup() {
     const game = useGame();
     const voice = useVoice();
@@ -118,35 +119,20 @@ export default {
 <style scoped lang="scss">
 @import "../vars.scss";
 
-// down the right edge, under the top-right controls, clear of the circle
+// the top-left corner (#148), at the top of LeftDock.vue's column, above a
+// docked panel; several storytellers stack
 .storyteller-bar {
-  position: absolute;
-  top: 56px;
-  right: 10px;
-  z-index: 40;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
+  flex-shrink: 0;
   pointer-events: none;
 }
 
-// The text chat panel (TextChatPanel.vue) takes the right edge from 60px
-// down when it's open beside the circle: the tiles move to its left, into
-// the gutter the app keeps for it (#app.chat-open's padding), where the
-// round circle leaves the corner free. On a phone held upright the panel
-// is a sheet at the bottom, so they stay at the edge.
-@media (orientation: landscape) {
-  :global(#app.chat-open .storyteller-bar) {
-    right: calc(#{$panel-width} + 22px);
-    top: 60px;
-  }
-  :global(#app.chat-open .storyteller-tile) {
-    width: clamp(72px, 9vmin, 120px);
-  }
-}
-
 .storyteller-tile {
-  width: clamp(80px, 11vmin, 150px);
+  width: clamp(100px, 15vmin, 180px);
+  max-width: 100%;
   font-size: clamp(9px, 1.2vmin, 13px);
   pointer-events: auto;
 }

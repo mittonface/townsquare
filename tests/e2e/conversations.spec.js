@@ -224,8 +224,11 @@ test("on a phone held upright the panel covers no seat, and Escape closes it", a
   await claimSeat(bob, "Bob");
   await startChat(alice, ["Bob"]);
   await answerChatInvite(bob);
-  // the panel and the folded bluffs keep clear of every seat
-  await expect(bob.locator("#townsquare > .bluffs")).toHaveClass(/closed/);
+  // the panel is a sheet below the circle, clear of every seat, and can't
+  // pop out (#148)
+  const sheet = bob.locator('[data-test="left-panel"][data-panel="voice"]');
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-test="panel-popout"]')).toHaveCount(0);
   await expect
     .poll(() =>
       bob.evaluate(() => {
@@ -235,19 +238,20 @@ test("on a phone held upright the panel covers no seat, and Escape closes it", a
           b.left < a.right &&
           a.top < b.bottom &&
           b.top < a.bottom;
-        const others = [
-          box(document.querySelector('[data-test="side-panel"]')),
-          box(document.querySelector("#townsquare > .bluffs")),
-        ];
+        const sheet = box(
+          document.querySelector(
+            '[data-test="left-panel"][data-panel="voice"]',
+          ),
+        );
         return [
           ...document.querySelectorAll("#townsquare .circle > li .player"),
-        ].filter((seat) => others.some((o) => hit(box(seat), o))).length;
+        ].filter((seat) => hit(box(seat), sheet)).length;
       }),
     )
     .toBe(0);
-  // Escape closes it, focus returns to its button, the bluffs come back
+  // Escape closes it, and focus returns to its tab
+  await sheet.focus();
   await bob.keyboard.press("Escape");
-  await expect(bob.locator('[data-test="side-panel"]')).toHaveCount(0);
+  await expect(sheet).toHaveCount(0);
   await expect(bob.locator('[data-test="panel-toggle"]')).toBeFocused();
-  await expect(bob.locator("#townsquare > .bluffs")).not.toHaveClass(/closed/);
 });

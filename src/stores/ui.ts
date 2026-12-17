@@ -5,6 +5,7 @@
  */
 import { defineStore } from "pinia";
 import { reactive, ref, watch } from "vue";
+import { useLayoutStore } from "./layout";
 
 export const MODALS = [
   "edition",
@@ -55,27 +56,6 @@ const write = (key: string, value: string | null) => {
   }
 };
 
-/** The text chat panel's open/closed choice, kept for this browser session. */
-const CHAT_OPEN_KEY = "chatOpen";
-
-/**
- * Whether the text chat panel starts open: as the person left it this
- * session, else open on a wide screen and closed on a phone held upright
- * (where it is a sheet over the space below the circle).
- */
-function initialChatOpen(): boolean {
-  try {
-    const saved = sessionStorage.getItem(CHAT_OPEN_KEY);
-    if (saved !== null) return saved === "1";
-  } catch {
-    // no session storage: fall back to the default
-  }
-  const portrait =
-    typeof window !== "undefined" &&
-    !!window.matchMedia?.("(orientation: portrait)").matches;
-  return !portrait;
-}
-
 /** Flip a flag, or set it when `value` is a boolean (the old toggle mutations' contract). */
 const toggler = (flag: { value: boolean }) => (value?: unknown) => {
   flag.value = typeof value === "boolean" ? value : !flag.value;
@@ -97,20 +77,20 @@ export const useUiStore = defineStore("ui", () => {
   /** True for 2 seconds after the storyteller sends characters: seats highlight. */
   const isRolesDistributed = ref(false);
   const isNightOrder = ref(true);
-  /** The side panel (voice and places; text chat later) is open. */
-  const isPanelOpen = ref(false);
+  /** The demon bluff (0-2) the role modal chooses for, if any. */
+  const selectedBluff = ref<number | null>(null);
   /**
    * Invite mode: every other player's seat offers a voice invite (Enter, or
    * the Chats panel's "Request Private Chat"). Seats and the panel share it.
    */
   const isInviting = ref(false);
-  /**
-   * The text chat panel (TextChatPanel.vue, at the right edge) is open: by
-   * default on a wide screen; the person's choice is kept for the session.
-   */
-  const isChatOpen = ref(initialChatOpen());
   /** The text chat thread the panel shows (null: the public chat). */
   const chatThread = ref<string | null>(null);
+  /**
+   * Where the viewer last read each text chat thread (keys: lastReadKey), in
+   * memory: the TEXT tab counts unread messages while the panel is closed.
+   */
+  const chatLastRead = reactive<Record<string, number>>({});
   const isMuted = ref(read(FLAGS.isMuted) !== null);
   const isStatic = ref(read(FLAGS.isStatic) !== null);
   const isArtUnofficial = ref(read(FLAGS.isArtUnofficial) !== null);
@@ -160,10 +140,10 @@ export const useUiStore = defineStore("ui", () => {
     isMenuOpen,
     isRolesDistributed,
     isNightOrder,
-    isPanelOpen,
+    selectedBluff,
     isInviting,
-    isChatOpen,
     chatThread,
+    chatLastRead,
     isMuted,
     isStatic,
     isArtUnofficial,
@@ -176,25 +156,14 @@ export const useUiStore = defineStore("ui", () => {
     toggleGrimoire: toggler(isPublic),
     toggleMenu: toggler(isMenuOpen),
     toggleNightOrder: toggler(isNightOrder),
-    togglePanel: toggler(isPanelOpen),
     toggleInviting: toggler(isInviting),
     /**
-     * Open or close the text chat panel (flip it with no argument), and
-     * remember that choice for the session. Closing it for the person (the
-     * voice sheet taking the space on a phone) sets isChatOpen instead.
+     * Open the text chat on a thread (it may have no messages yet): its tab's
+     * panel docks, or its floating window comes to the front.
      */
-    toggleChat(value?: unknown) {
-      toggler(isChatOpen)(value);
-      try {
-        sessionStorage.setItem(CHAT_OPEN_KEY, isChatOpen.value ? "1" : "0");
-      } catch {
-        // a blocked storage only forgets the choice
-      }
-    },
-    /** Open the text chat panel on a thread (it may have no messages yet). */
     openChat(thread: string) {
       chatThread.value = thread;
-      isChatOpen.value = true;
+      useLayoutStore().openLeft("text");
     },
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),

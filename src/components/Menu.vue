@@ -13,6 +13,7 @@
       <font-awesome-icon icon="book-dead" />
       {{ history.length + " " }}
     </span>
+    <VoiceToggles />
     <span
       class="session"
       :class="{
@@ -28,14 +29,17 @@
       "
       v-if="isLive"
       @click="leaveSession"
-      :title="`${playerCount} other players in this session${
+      :title="`${connectedCount} ${
+        connectedCount === 1 ? 'person' : 'people'
+      } connected to this session${
         live.ping ? ' (' + live.ping + 'ms latency)' : ''
-      }`"
+      }. Click to leave.`"
     >
-      <font-awesome-icon icon="broadcast-tower" />
-      {{ playerCount + " " }}
+      <font-awesome-icon icon="wifi" />
+      <span class="count" data-test="connected-count">{{
+        connectedCount
+      }}</span>
     </span>
-    <VoiceToggles />
     <div class="menu" :class="{ open: ui.isMenuOpen }">
       <font-awesome-icon icon="cog" @click="ui.toggleMenu()" />
       <ul>
@@ -97,6 +101,25 @@
                 :icon="['fas', ui.isNightOrder ? 'check-square' : 'square']"
               />
             </em>
+          </li>
+          <li
+            v-if="!isStoryteller"
+            data-test="show-night-orders"
+            @click="layout.toggleNightOrders()"
+          >
+            Show Night Order Tabs
+            <em>
+              <font-awesome-icon
+                :icon="[
+                  'fas',
+                  layout.state.showNightOrders ? 'check-square' : 'square',
+                ]"
+              />
+            </em>
+          </li>
+          <li data-test="reset-layout" @click="layout.reset()">
+            <small>Reset Panel Layout</small>
+            <em><font-awesome-icon icon="undo" /></em>
           </li>
           <li v-if="seats.length">
             Zoom
@@ -415,6 +438,7 @@ import {
 } from "../game";
 import { useAccountStore } from "../stores/account.ts";
 import { useUiStore } from "../stores/ui";
+import { useLayoutStore } from "../stores/layout";
 import { generateSessionId } from "../utils/sessionId";
 import { describeError, OFFLINE_TEXT } from "../account/api.ts";
 import StorytellerList from "./StorytellerList.vue";
@@ -442,6 +466,7 @@ export default {
       game,
       view: game.view,
       ui: useUiStore(),
+      layout: useLayoutStore(),
       account: useAccountStore(),
       voiceAvailable: useVoice().available,
       session,
@@ -481,10 +506,10 @@ export default {
     history() {
       return this.view.grimoire?.voteHistory ?? [];
     },
-    /** Other members connected to the live game. */
-    playerCount() {
+    /** Everyone connected to the live game, the viewer included. */
+    connectedCount() {
       return this.view.members.filter(
-        (m) => m.connected && m.id !== this.view.me?.id,
+        (m) => m.connected || m.id === this.view.me?.id,
       ).length;
     },
     showSendCharacters() {
@@ -795,6 +820,12 @@ export default {
     color: $demon;
     &.spectator {
       color: $townsfolk;
+    }
+    // how many people are connected, beside the connection icon
+    .count {
+      margin-left: 4px;
+      color: white;
+      text-shadow: 0 0 4px black;
     }
     &.reconnecting {
       animation: blink 1s infinite;

@@ -38,6 +38,8 @@ describe("the storyteller bar", () => {
     expect(tiles).toHaveLength(1);
     expect(tiles[0].attributes("data-live")).toBe("false");
     expect(tiles[0].text()).toContain("Storyteller");
+    // camera off: their avatar, or by default their initial (#150)
+    expect(tiles[0].find('[data-test="avatar-default"]').text()).toBe("S");
     // no invite bubble outside invite mode
     expect(wrapper.find('[data-test="storyteller-invite"]').exists()).toBe(
       false,
