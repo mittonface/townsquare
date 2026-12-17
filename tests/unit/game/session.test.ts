@@ -11,6 +11,7 @@ import { LocalGameClient } from "@/game/localClient";
 import { SwitchableGameClient } from "@/game/switchableClient";
 import {
   SESSION_KEY,
+  connectedPlayers,
   configureSession,
   createSession,
   parseSessionId,
@@ -149,8 +150,10 @@ describe("session: hosting", () => {
       connected: true,
       reconnecting: false,
       error: null,
-      playerCount: 2,
     });
+    // the state doesn't follow every view (#168)
+    expect(session.state.value).not.toHaveProperty("playerCount");
+    expect(connectedPlayers(game.view.value)).toBe(2);
     expect(session.state.value.ping).not.toBeNull();
     // who we are comes from the session cookie, not the message
     expect(net.latest.sentOf("join")).toEqual([

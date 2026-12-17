@@ -67,6 +67,20 @@ describe("seat cards", () => {
     expect(card(wrapper, "s1").find(".chair").exists()).toBe(false);
   });
 
+  it("sizes the cards by the shorter side, following a rotation (#168)", async () => {
+    const { wrapper, layout } = mountWithGame(TownSquare, {
+      state: seatedGame(),
+    });
+    layout.viewport = { w: 1400, h: 900 };
+    await wrapper.vm.$nextTick();
+    const first = () => wrapper.find(".circle > li").attributes("style");
+    expect(first()).toMatch(/--card: [\d.]+vh/);
+    // the phone turns upright: the layout store sees the resize
+    layout.viewport = { w: 400, h: 850 };
+    await wrapper.vm.$nextTick();
+    expect(first()).toMatch(/--card: [\d.]+vw/);
+  });
+
   it("places each seat on the ellipse, with its label above in the top half", () => {
     const { wrapper } = mountWithGame(TownSquare, { state: seatedGame() });
     const lis = wrapper.findAll(".circle > li");
