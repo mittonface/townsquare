@@ -567,6 +567,28 @@ describe("reconnects and leaving", () => {
     expect(client.state.value.status).toBe("on");
   });
 
+  // Power switching (infra/README.md): the game server can be up while
+  // LiveKit is still starting, or down. Tokens are minted, connecting fails.
+  it("shows 'unavailable' when LiveKit is down, without throwing", async () => {
+    vi.useFakeTimers();
+    const { client } = setup(player(), {
+      createRoom: () => {
+        const r = new FakeRoom(log);
+        r.failConnect = true;
+        rooms.push(r);
+        return r;
+      },
+    });
+    await client.join();
+    await vi.advanceTimersByTimeAsync(1000 * (MAX_REJOINS + 2));
+    expect(client.state.value).toMatchObject({
+      status: "off",
+      error: "unavailable",
+    });
+    expect(rooms).toHaveLength(MAX_REJOINS + 1);
+    expect(mics.every((m) => m.stopped)).toBe(true);
+  });
+
   it("leaves: disconnects, releases the microphone and removes audio", async () => {
     const { client } = setup(player());
     await client.join();

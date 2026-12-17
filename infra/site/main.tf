@@ -43,6 +43,10 @@ variable "power" { type = string }
 variable "db_final_snapshot_identifier" { type = string }
 variable "db_restore_snapshot_identifier" { type = string }
 variable "server_task_definition" { type = string }
+variable "livekit_enabled" { type = bool }
+variable "livekit_domain_name" { type = string }
+variable "turn_domain_name" { type = string }
+variable "livekit_instance_type" { type = string }
 
 # Power modes (infra/README.md): what runs in each.
 locals {
@@ -55,6 +59,11 @@ locals {
   # Switching off is under way: the database's final snapshot is named, and
   # the database and ALB lose their deletion protection so they can go.
   releasing = var.db_final_snapshot_identifier != ""
+  # LiveKit (livekit.tf): what persists while it's enabled (the Elastic IP,
+  # the certificate volume, the secret), and the compute, only while power
+  # is on (the instance and the ECS service)
+  livekit_enabled = var.livekit_enabled
+  livekit_running = var.livekit_enabled && var.power == "on"
 }
 
 variable "app_certificate_arn" {
@@ -125,6 +134,30 @@ output "ecs_container" {
 
 output "deploy_role_arn" {
   value = aws_iam_role.deploy.arn
+}
+
+# The LIVEKIT_* the game server gets (names, and LIVEKIT_URL's value): none
+# without voice
+output "server_livekit_variables" {
+  value = merge(
+    { for e in local.server_livekit_environment : e.name => e.value },
+    { for e in local.server_livekit_secrets : e.name => "(secret)" },
+  )
+}
+
+# null unless livekit_enabled
+output "livekit" {
+  value = local.livekit_enabled ? {
+    url         = local.livekit_url
+    health_url  = "https://${var.livekit_domain_name}/"
+    public_ip   = aws_eip.livekit[0].public_ip
+    running     = local.livekit_running
+    ecs_cluster = aws_ecs_cluster.main.name
+    ecs_service = local.livekit_service
+    secret_arn  = aws_secretsmanager_secret.livekit[0].arn
+    volume_id   = aws_ebs_volume.livekit_data[0].id
+    images      = [local.livekit_image, local.caddy_image]
+  } : null
 }
 
 output "network" {

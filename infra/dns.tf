@@ -12,6 +12,8 @@
 #     and Origin checks would see Cloudflare instead of the browser.
 #   - play-origin: CloudFront must reach the ALB directly; the ALB admits only
 #     CloudFront's address ranges.
+#   - livekit, turn: WebRTC media and TURN go to LiveKit's own address, and
+#     Cloudflare's proxy only carries HTTP(S).
 #
 # ttl = 1 is Cloudflare's "Auto".
 #
@@ -73,4 +75,21 @@ resource "cloudflare_dns_record" "origin" {
   ttl     = 1
   proxied = false
   comment = "CloudFront's origin: the ALB. Terraform-managed."
+}
+
+# LiveKit (livekit_enabled): both names on its Elastic IP. Kept in every
+# power mode, like the address, so power on changes no DNS.
+resource "cloudflare_dns_record" "livekit" {
+  for_each = local.dns_automated && local.site_enabled && var.livekit_enabled ? {
+    livekit = { name = var.livekit_domain_name, comment = "LiveKit signalling (voice). Terraform-managed." }
+    turn    = { name = var.turn_domain_name, comment = "LiveKit TURN/TLS (voice). Terraform-managed." }
+  } : {}
+
+  zone_id = var.cloudflare_zone_id
+  name    = each.value.name
+  type    = "A"
+  content = module.site[0].livekit.public_ip
+  ttl     = 1
+  proxied = false
+  comment = each.value.comment
 }

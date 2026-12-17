@@ -52,6 +52,7 @@ variables {
   db_final_snapshot_identifier   = ""
   db_restore_snapshot_identifier = ""
   server_task_definition         = ""
+  livekit_enabled                = false
 }
 
 run "on_by_default" {
