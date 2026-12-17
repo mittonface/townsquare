@@ -118,6 +118,12 @@ with the app (protocol version 2). Anything else (not JSON, a binary frame,
 an unknown type) is answered with `bad_message`, or dropped if binary; the
 socket stays open.
 
+The protocol is served by the hub: `createHub` in `v2.js` puts together
+its parts in `hub/` (sessions and their storage, sockets, views, voice
+enforcement, the vote and claims clocks, effects, the client's messages,
+account changes) and owns the one way a session changes: `change`, or
+`changeAndPublish` to also send the views and perform the effects.
+
 **The upgrade is authenticated** (ADR 0002 section 4). The browser sends the
 [session cookie](#accounts-api) with the WebSocket upgrade, and the server
 checks it before the socket opens:
@@ -425,8 +431,8 @@ write per change made a chat burst hundreds of writes and MBs of WAL, and a
 slow or unreachable database queued a state copy per change without bound.
 Now at most one write per session is in flight and one is queued behind it;
 the queued one reads the state when it starts, so it writes the latest, and
-first waits up to 250 ms (`PERSIST_DELAY` in `v2.js`) for more changes: at
-most 4 writes a second per session. A new session's first write (its row)
+first waits up to 250 ms (`PERSIST_DELAY` in `hub/sessions.js`) for more
+changes: at most 4 writes a second per session. A new session's first write (its row)
 doesn't wait, and neither do shutdown, closing a session and `flush()`, so
 a deploy loses nothing; a crash loses at most the last 250 ms. A failed
 write is logged and counted (`session_write_failures`); the next change
@@ -504,8 +510,8 @@ phases only add code:
 #### Game history
 
 When a storyteller sends `endGame`, the engine emits a `gameEnded` effect and
-the hub (`perform` in `v2.js`) hands it to `server/history/writer.js`, which
-writes the game, its participants, votes and ballots in one transaction (one
+the hub (`perform` in `hub/effects.js`) hands it to
+`server/history/writer.js`, which writes the game, its participants, votes and ballots in one transaction (one
 multi-row INSERT per table, #157). The
 effect holds every character, so it is **never forwarded to a client**. The
 write waits for the session's row to be stored (history points at its
