@@ -75,7 +75,7 @@ export function apply(
   }
   draft.version += 1;
   // listener ids of spectators who moved or left are retired (engine/voice.ts)
-  syncListeners(draft, state);
+  syncListeners(draft);
   // chat never names someone who left the game, or a spectator to players
   settleChat(draft);
   // a camera switch names only current players

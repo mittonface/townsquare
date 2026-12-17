@@ -92,6 +92,8 @@ function memberName(displayName) {
  *   the voice sweep and webhook remove nobody
  * @param {number} [options.startupGrace] ms after start during which no
  *   session closes, so clients have time to reconnect after a restart
+ * @param {number} [options.listenerPruneMs] the grid on which retired
+ *   listener ids are dropped (schedulePrune)
  */
 function createHub({
   store,
@@ -108,6 +110,7 @@ function createHub({
   voiceStartupGrace = 2 * 60 * 1000,
   startupGrace = 2 * 60 * 1000,
   chatRateLimit = CHAT_RATE_LIMIT,
+  listenerPruneMs = 60 * 1000,
 }) {
   const startedAt = now();
   /** A sweep is running (sweepVoice): the next one waits its turn. */
@@ -430,6 +433,8 @@ function createHub({
     live.delete(session.id);
     cancelTick(session);
     cancelGrace(session);
+    timers.clearTimeout(session.pruneTimer);
+    session.pruneTimer = null;
     for (const member of [...session.voiceExits.keys()]) {
       cancelVoiceExit(session, member);
     }
@@ -481,7 +486,31 @@ function createHub({
     leaveVoice(session, before);
     syncCameras(session, before);
     watchStorytellers(session);
+    schedulePrune(session);
     return result;
+  }
+
+  /**
+   * Retired listener ids (engine/voice.ts) are dropped only by
+   * `pruneListeners`, in an update that does nothing else, so no id ever
+   * vanishes as another appears (#161). One pending timer per session while
+   * any id is retired, firing on a fixed `listenerPruneMs` grid rather than
+   * a delay after the move, so its timing says less about whose id it was.
+   */
+  function schedulePrune(session) {
+    if (session.pruneTimer || closed) return;
+    if (session.state.voiceListeners.every((e) => e.member !== null)) return;
+    session.pruneTimer = timers.setTimeout(
+      () => {
+        session.pruneTimer = null;
+        if (live.get(session.id) !== session) return;
+        if (change(session, SYSTEM, { type: "pruneListeners" }).ok) {
+          broadcastViews(session);
+        }
+      },
+      listenerPruneMs - (now() % listenerPruneMs),
+    );
+    session.pruneTimer?.unref?.();
   }
 
   // ---------------------------------------------------------------- voice
@@ -1567,6 +1596,7 @@ function createHub({
       for (const session of live.values()) {
         cancelTick(session);
         cancelGrace(session);
+        timers.clearTimeout(session.pruneTimer);
         for (const member of [...session.voiceExits.keys()]) {
           cancelVoiceExit(session, member);
         }

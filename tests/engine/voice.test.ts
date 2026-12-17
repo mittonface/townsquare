@@ -55,6 +55,9 @@ const listen = (s: GameState, member: string, listener: string) =>
 const nudge = (s: GameState) =>
   must(s, as("st"), { type: "setPhase", time: s.public.phase.time });
 
+/** The host's timer drops the retired listener ids (#161). */
+const prune = (s: GameState) => must(s, SYSTEM, { type: "pruneListeners" });
+
 /** p1 and p2 accept st's invite into a new conversation; returns its id. */
 function whisper(s: GameState): [GameState, string] {
   s = must(s, as("st"), { type: "startConversation", with: ["p1", "p2"] });
@@ -134,8 +137,10 @@ describe("voice: identities", () => {
     // a fresh id for the new place, unrelated to the old one
     s = listen(s, "spec", L2);
     expect(voice(s, "p1").hearers).toEqual([L2, "p2", "st"]);
-    // once an update changes nobody named, the old id is gone
+    // other commands keep it; the host's prune drops it
     s = nudge(s);
+    expect(voice(s, "p3").hearers).toEqual([L1]);
+    s = prune(s);
     expect(voice(s, "p3").hearers).toEqual([]);
     expect(listenerIds(s)).toEqual(new Set([L2]));
     expect(checkInvariants(s)).toEqual([]);
@@ -181,7 +186,7 @@ describe("voice: identities", () => {
     });
   });
 
-  it("a promoted spectator's listener id stays (owned by nobody) in the update that names them, and goes in a later quiet one", () => {
+  it("a promoted spectator's listener id stays (owned by nobody) in the update that names them, and goes in a later prune", () => {
     let s = listen(seatedGame(), "spec", L1);
     s = must(s, as("st"), { type: "requestPromotion", member: "spec" });
     s = must(s, as("spec"), {
@@ -193,7 +198,7 @@ describe("voice: identities", () => {
     expect(voiceIdentity(s, "spec")).toBe("spec");
     // named now, and L1 is still there: the two don't change together
     expect(voice(s, "p1").hearers).toEqual([L1, "p2", "p3", "spec", "st"]);
-    s = nudge(s);
+    s = prune(s);
     expect(voice(s, "p1").hearers).toEqual(["p2", "p3", "spec", "st"]);
   });
 
@@ -210,7 +215,63 @@ describe("voice: identities", () => {
     s = must(s, SYSTEM, { type: "removeMember", member: "p4" });
     expect(listenerIds(s).has(L1)).toBe(true);
     s = nudge(s);
+    expect(listenerIds(s).has(L1)).toBe(true);
+    s = prune(s);
     expect(listenerIds(s).has(L1)).toBe(false);
+  });
+
+  it("only the host's prune drops retired ids, and it changes nothing else; with none it is refused", () => {
+    expect(apply(seatedGame(), SYSTEM, { type: "pruneListeners" }).ok).toBe(
+      false,
+    );
+    let s = listen(seatedGame(), "spec", L1);
+    // an owned id is never pruned
+    expect(apply(s, SYSTEM, { type: "pruneListeners" }).ok).toBe(false);
+    s = must(s, as("spec"), { type: "enterRoom", room: "tower" });
+    s = listen(s, "spec", L2);
+    const before = s;
+    s = prune(s);
+    expect(s.voiceListeners).toEqual([{ id: L2, member: "spec", at: "tower" }]);
+    expect({ ...s, version: 0, voiceListeners: [] }).toEqual({
+      ...before,
+      version: 0,
+      voiceListeners: [],
+    });
+    expect(apply(s, as("st"), { type: "pruneListeners" }).ok).toBe(false);
+  });
+
+  /**
+   * #161: by day a camera's viewers are every listener id, at night only
+   * those in the same place. Daybreak used to be a "quiet" update that
+   * also dropped retired ids, so p1 saw the spectator's old id vanish just
+   * as their new one (heard by p3 in the square) appeared.
+   */
+  it("a change in who sees cameras never drops a listener id (#161)", () => {
+    const [first, c] = whisper(seatedGame());
+    let s = first;
+    s = must(s, as("st"), { type: "setPhase", time: "night" });
+    s = must(s, as("spec"), { type: "enterConversation", conversation: c });
+    s = listen(s, "spec", L1);
+    expect(voice(s, "p1").viewers).toContain(L1);
+    s = must(s, as("spec"), { type: "leaveConversation" });
+    s = listen(s, "spec", L2);
+    expect(voice(s, "p1").viewers).toEqual([L1, "p2", "st"]);
+    for (const [actor, command] of [
+      [as("st"), { type: "setPhase", time: "day" }],
+      [as("st"), { type: "setCamerasOff", off: true }],
+      [as("st"), { type: "setCamerasOff", off: false }],
+      [as("st"), { type: "setCameraBlocked", member: "p1", blocked: true }],
+      [as("st"), { type: "setCameraBlocked", member: "p1", blocked: false }],
+      [as("st"), { type: "setPhase", time: "night" }],
+    ] as [Actor, Command][]) {
+      const next = must(s, actor, command);
+      expect(listenerIds(next), command.type).toEqual(listenerIds(s));
+      s = next;
+    }
+    s = must(s, as("st"), { type: "setPhase", time: "day" });
+    expect(voice(s, "p1").viewers).toEqual([L1, L2, "p2", "p3", "st"]);
+    s = prune(s);
+    expect(voice(s, "p1").viewers).toEqual([L2, "p2", "p3", "st"]);
   });
 
   it("drops the old format on load: nobody has an id until they join voice again", () => {
@@ -379,6 +440,27 @@ const voiceSteps: fc.Arbitrary<Step> = fc.oneof(
     ),
     weight: 3,
   },
+  {
+    // what widens or narrows who sees a camera (#161): the scope of the
+    // camera lists changes without anyone moving
+    arbitrary: fc.constantFrom<Step>(
+      [as("st"), { type: "setPhase", time: "day" }],
+      [as("st"), { type: "setPhase", time: "night" }],
+      [as("st"), { type: "setCamerasOff", off: true }],
+      [as("st"), { type: "setCamerasOff", off: false }],
+      [as("st"), { type: "setCameraBlocked", member: "p1", blocked: true }],
+      [as("st"), { type: "setCameraBlocked", member: "p1", blocked: false }],
+      [as("spec"), { type: "leaveConversation" }],
+      [SYSTEM, { type: "pruneListeners" }],
+      (s: GameState): Resolved => {
+        const c = Object.keys(s.conversations.byId)[0];
+        return c
+          ? [as("spec"), { type: "enterConversation", conversation: c }]
+          : null;
+      },
+    ),
+    weight: 3,
+  },
   { arbitrary: fc.tuple(actorArb, commandArb), weight: 1 },
 );
 
@@ -398,11 +480,27 @@ function states(steps: Step[]): GameState[] {
   return out;
 }
 
-/** The listener ids (not member ids) in a viewer's allow list. */
-const listenersIn = (s: GameState, viewer: string) =>
-  (voiceFor(s, viewer)?.hearers ?? []).filter((id) =>
-    id.startsWith("listener:"),
+/**
+ * Every listener id anywhere in a viewer's view (their microphone's
+ * `hearers`, their camera's `viewers`, and anything else that might ever
+ * carry one), but not their own identity.
+ */
+const seenListeners = new WeakMap<GameState, Map<string, string[]>>();
+const listenersIn = (s: GameState, viewer: string) => {
+  // each state is compared with the one before and the one after: build
+  // each view once
+  let cache = seenListeners.get(s);
+  if (!cache) seenListeners.set(s, (cache = new Map()));
+  const hit = cache.get(viewer);
+  if (hit) return hit;
+  const own = voiceIdentity(s, viewer);
+  const found = JSON.stringify(view(s, viewer)).match(
+    /listener:[A-Za-z0-9_-]+/g,
   );
+  const ids = [...new Set(found ?? [])].filter((id) => id !== own).sort();
+  cache.set(viewer, ids);
+  return ids;
+};
 
 describe("voice: properties", () => {
   it("for any command sequence, allow lists and hearing lists agree and follow locations", () => {
@@ -475,7 +573,7 @@ describe("voice: properties", () => {
       { numRuns: 400 },
     );
     expect(roleChanges).toBeGreaterThan(100);
-  });
+  }, 30_000);
 
   /**
    * Colluding observers: players (and the storyteller) in different places
@@ -483,10 +581,11 @@ describe("voice: properties", () => {
    * the same update in which another sees one appear, they can link the
    * two: the spectator who left one place is the one who arrived in the
    * other. So no update may both drop and add listener ids, in the state
-   * or in the lists of any observers who stayed put.
+   * or in the views of any observers who stayed put: their microphone's
+   * allow list and their camera's (#161), whose scope changes with the
+   * phase and the camera settings without anyone moving.
    */
   it("colluding observers never see one listener id vanish as another appears", () => {
-    let linkable = 0;
     // updates that add an id while a retired one is waiting: the case
     // that must not also drop it
     let pressure = 0;
@@ -518,7 +617,10 @@ describe("voice: properties", () => {
               for (const id of was) if (!now.has(id)) vanished.add(id);
               for (const id of now) if (!was.has(id)) appeared.add(id);
             }
-            if (vanished.size && appeared.size) linkable++;
+            expect(
+              vanished.size && appeared.size,
+              `${[...vanished]} vanished as ${[...appeared]} appeared`,
+            ).toBeFalsy();
             if (added.length && prev.voiceListeners.some((e) => !e.member)) {
               pressure++;
             }
@@ -527,9 +629,8 @@ describe("voice: properties", () => {
       ),
       { numRuns: 400 },
     );
-    expect(linkable).toBe(0);
     expect(pressure).toBeGreaterThan(10);
-  });
+  }, 30_000); // a view per observer per step: several seconds on CI with coverage
 
   it("a spectator's listener id never follows them to another place", () => {
     fc.assert(
