@@ -10,7 +10,7 @@ import {
   validId,
   type Slice,
 } from "../core.ts";
-import { isTraveller } from "../scripts.ts";
+import { resetSeatTokens, travellerRoleFor } from "../state.ts";
 import {
   boolean,
   integer,
@@ -39,12 +39,7 @@ function setRole(
   if (roleId === null) delete draft.grimoire.roles[seat];
   else draft.grimoire.roles[seat] = { roleId, alignment };
   // Travellers are public
-  draft.public.seatsById[seat].travellerRole = isTraveller(
-    draft.public.script,
-    roleId,
-  )
-    ? roleId
-    : null;
+  draft.public.seatsById[seat].travellerRole = travellerRoleFor(draft, roleId);
 }
 
 /** The storyteller's grimoire: characters and reminders. */
@@ -158,7 +153,8 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     },
   },
 
-  // Mirrors the storyteller branch of clearRoles in store/modules/players.js.
+  // Clear the characters for a new deal: roles, reminders, bluffs, night
+  // progress and every seat's marks; vote history and seating stay.
   clearRoles: {
     validate: command("clearRoles", {}),
     allowed: storyteller,
@@ -167,13 +163,7 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
       draft.grimoire.reminders = {};
       draft.grimoire.bluffs = [null, null, null];
       draft.grimoire.nightProgress = {};
-      for (const seat of Object.values(draft.public.seatsById)) {
-        seat.travellerRole = null;
-        seat.isDead = false;
-        seat.ghostVoteUsed = false;
-        seat.hasTwoVotes = false;
-        seat.handRaised = false;
-      }
+      resetSeatTokens(draft);
     },
   },
 

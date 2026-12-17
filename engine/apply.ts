@@ -13,7 +13,7 @@ import type {
   Effect,
   GameState,
 } from "./types.ts";
-import type { Result, Validator } from "./validate.ts";
+import { isObject, type Result, type Validator } from "./validate.ts";
 
 export { MAX_SEATS } from "./core.ts";
 
@@ -27,10 +27,7 @@ const clip = (s: string) => (s.length > 32 ? `${s.slice(0, 32)}...` : s);
  * a fresh copy with only the checked fields.
  */
 export function validateCommand(input: unknown): Result<Command> {
-  const type =
-    input && typeof input === "object" && !Array.isArray(input)
-      ? (input as { type?: unknown }).type
-      : undefined;
+  const type = isObject(input) ? input.type : undefined;
   if (!isCommandType(type)) {
     const name = typeof type === "string" ? clip(type) : typeof type;
     const error = `unknown command ${name}`;
@@ -54,7 +51,7 @@ export function validateCommand(input: unknown): Result<Command> {
 export function apply(
   state: GameState,
   actor: Actor,
-  input: Command,
+  input: unknown,
 ): ApplyResult {
   const validated = validateCommand(input);
   if (!validated.ok) return { ok: false, error: validated.error };

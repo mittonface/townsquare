@@ -1,6 +1,6 @@
 import { command, reject, storyteller, type Slice } from "../core.ts";
 import { gameRecord } from "../result.ts";
-import { createGame } from "../state.ts";
+import { emptyBallots, emptyGrimoire, resetSeatTokens } from "../state.ts";
 import type { Side } from "../types.ts";
 import { literal } from "../validate.ts";
 
@@ -44,23 +44,16 @@ export const endgameSlice: Slice<EndgameCommand> = {
       if (draft.public.nomination) {
         effects.push({ type: "voteClock", action: "cancel" });
       }
-      const fresh = createGame();
-      draft.grimoire = fresh.grimoire;
-      draft.told = fresh.told;
-      draft.ballots = fresh.ballots;
+      draft.grimoire = emptyGrimoire();
+      draft.told = {};
+      draft.ballots = emptyBallots();
       draft.public.nomination = null;
       draft.public.markedSeat = null;
-      draft.public.phase = fresh.public.phase;
+      draft.public.phase = { time: "day", number: 0 };
       draft.public.result = null;
       draft.gameNumber += 1;
       draft.chat = {}; // each game its own chat (history has the old one)
-      for (const seat of Object.values(draft.public.seatsById)) {
-        seat.travellerRole = null;
-        seat.isDead = false;
-        seat.ghostVoteUsed = false;
-        seat.hasTwoVotes = false;
-        seat.handRaised = false;
-      }
+      resetSeatTokens(draft);
     },
   },
 };

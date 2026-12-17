@@ -64,6 +64,11 @@ const make = <T>(fn: (input: unknown) => Result<T>): Validator<T> => fn;
 /** A key a record or object must never carry. */
 export const FORBIDDEN_KEYS: readonly string[] = ["__proto__"];
 
+/** Any non-null object that isn't an array (a parsed JSON object). */
+export const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** An object literal: `isObject`, with no prototype but Object's (or none). */
 const isPlainObject = (v: unknown): v is Record<string, unknown> => {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
   const proto = Object.getPrototypeOf(v);

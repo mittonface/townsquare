@@ -7,6 +7,7 @@
  * `parseClientMessage`; the engine validates the commands themselves.
  */
 import type { Command, Effect, GameView, Member } from "./types.ts";
+import { isObject } from "./validate.ts";
 
 /**
  * Bumped on incompatible changes; sent in `welcome`. 2: accounts (ADR 0002),
@@ -39,6 +40,15 @@ export type ClientMessage =
    * when `view.voice.identity` or `canPublish` changes.
    */
   | { t: "voiceToken"; id: CommandId };
+
+/**
+ * A client message as the server parses it: a command is only an object
+ * with a string `type` until `apply()` has validated it (the client is
+ * untrusted), so it isn't typed as a `Command` here.
+ */
+export type ReceivedMessage =
+  | Exclude<ClientMessage, { t: "command" }>
+  | { t: "command"; id: CommandId; command: Record<string, unknown> };
 
 // ------------------------------------------------------------ server -> client
 
@@ -146,9 +156,6 @@ export const CLOSE_CODES = {
 
 const JOIN_AS: readonly string[] = ["storyteller", "player", "spectator"];
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
 const isCommandId = (v: unknown): v is CommandId =>
   (typeof v === "string" && v.length > 0 && v.length <= 64) ||
   (typeof v === "number" && Number.isFinite(v));
@@ -160,7 +167,7 @@ const isCommandId = (v: unknown): v is CommandId =>
  * field besides `t` and `as` (e.g. the old `member` credential) is refused:
  * nobody can name the member they join as.
  */
-export function parseClientMessage(text: string): ClientMessage | null {
+export function parseClientMessage(text: string): ReceivedMessage | null {
   let msg: unknown;
   try {
     msg = JSON.parse(text);
@@ -181,7 +188,8 @@ export function parseClientMessage(text: string): ClientMessage | null {
       const { id, command } = msg;
       if (!isCommandId(id)) return null;
       if (!isObject(command) || typeof command.type !== "string") return null;
-      return { t: "command", id, command: command as Command };
+      // only shaped like a command: apply() validates it
+      return { t: "command", id, command };
     }
     case "ping":
       return { t: "ping" };

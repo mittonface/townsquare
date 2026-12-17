@@ -46,6 +46,7 @@
  *
  * Pure, like the rest of the engine.
  */
+import { anyStoryteller, isNight } from "./state.ts";
 import { locationOf } from "./state.ts";
 import type { GameState, MemberId, PlaceId, VoiceView } from "./types.ts";
 
@@ -102,8 +103,6 @@ export function voiceIdentity(
   return entryOf(state, member)?.id ?? null;
 }
 
-const isNight = (state: GameState) => state.public.phase.time === "night";
-
 /**
  * Is `member` (a speaker, or a spectator listening) in a private
  * conversation with a storyteller in it?
@@ -116,11 +115,7 @@ function inStorytellerConversation(
   if (here === null || !Object.hasOwn(state.conversations.byId, here)) {
     return false;
   }
-  return state.conversations.byId[here].members.some(
-    (m) =>
-      Object.hasOwn(state.members, m) &&
-      state.members[m].kind === "storyteller",
-  );
+  return anyStoryteller(state, state.conversations.byId[here].members);
 }
 
 /**
