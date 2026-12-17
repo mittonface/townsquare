@@ -48,7 +48,7 @@ locals {
 
   livekit_ports = {
     https     = { protocol = "tcp", port = 443, why = "WSS signalling and TURN/TLS (Caddy, by SNI)" }
-    http      = { protocol = "tcp", port = 80, why = "Let's Encrypt HTTP-01 challenges (Caddy)" }
+    http      = { protocol = "tcp", port = 80, why = "Lets Encrypt HTTP-01 challenges (Caddy)" }
     ice_tcp   = { protocol = "tcp", port = 7881, why = "WebRTC media over TCP (ICE)" }
     media_udp = { protocol = "udp", port = 7882, why = "WebRTC media, single UDP port" }
   }
