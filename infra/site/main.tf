@@ -58,7 +58,7 @@ locals {
   # the database exists (stopped while idle, by the Power workflow)
   db_enabled = var.power != "off"
   # Switching off is under way: the database's final snapshot is named, and
-  # the database and ALB lose their deletion protection so they can go.
+  # it loses its deletion protection so it can go.
   releasing = var.db_final_snapshot_identifier != ""
   # LiveKit (livekit.tf): what persists while it's enabled (the Elastic IP,
   # the certificate volume, the secret), and the compute, only while power

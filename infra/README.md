@@ -930,15 +930,15 @@ What each switch does, in order:
   creates the ECS service on that revision; roll the service onto the image
   and wait for that deployment.
 - **→ `off`:** start the database if it's stopped (RDS can't modify a stopped
-  instance); a first apply (with the `on` configuration, where both exist),
-  targeted at the database and ALB that are in the state (skipped if
-  neither is; from `idle` only the database is), names the final snapshot
+  instance); a first apply, targeted at the database (skipped if it isn't
+  in the state), names the final snapshot
   `townsquare-production-power-off-<UTC time>-<run id>-<attempt>` and lifts
-  their deletion protection; plan; store the mode (with the snapshot's
-  name); scale the service to 0; apply, which destroys the ECS service, the
-  ALB, its listener, rule and target group, the `play-origin` record, and
-  deletes the database after its final snapshot; check the snapshot is
-  available.
+  its deletion protection; plan; store the mode (with the snapshot's
+  name); scale the service to 0 (if there is one); apply, which destroys
+  the ECS service, the ALB, its listener, rule and target group and the
+  `play-origin` record (if power was `on`), and deletes the database after
+  its final snapshot; check the snapshot is available. (The ALB has no
+  deletion protection: every switch to `idle` or `off` deletes it.)
 - **→ `on`** from `off`: find the newest `townsquare-production-power-off-*`
   snapshot (it refuses to go on without one rather than create an empty
   database); register a task definition revision with this commit's image
@@ -1026,7 +1026,7 @@ exists) before acting.
 All through pull requests, like any change:
 
 1. **Allow deletion.** In `terraform.tfvars` add `deletion_protection = false`;
-   release it (the plan shows RDS and the ALB losing deletion protection).
+   release it (the plan shows RDS losing deletion protection).
    Then **empty the avatars bucket**, which Terraform won't delete while it
    holds anything ([Avatars](#avatars)): download it first if the uploads
    should be kept, then, from CloudShell,

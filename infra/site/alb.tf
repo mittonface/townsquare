@@ -39,8 +39,10 @@ resource "aws_lb" "main" {
   # pings every 30 s)
   idle_timeout               = 3600
   drop_invalid_header_fields = true
-  # lifted while switching off (see local.releasing)
-  enable_deletion_protection = var.deletion_protection && !local.releasing
+  # Off: every switch to idle or off deletes it and every switch on creates
+  # it again. It holds no data and all its settings are here, so protection
+  # would only make each switch lift it first (the database keeps its own).
+  enable_deletion_protection = false
 }
 
 resource "aws_lb_target_group" "server" {

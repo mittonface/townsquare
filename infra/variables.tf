@@ -82,8 +82,8 @@ variable "db_final_snapshot_identifier" {
   description = <<-EOT
     Set by the Power workflow to switch off: the name of the database's final
     snapshot (townsquare-production-power-off-<UTC time>). While set, the
-    database and the ALB lose their deletion protection, so power = "off"
-    can delete them. Required with power = "off".
+    database loses its deletion protection, so power = "off" can delete it.
+    Required with power = "off".
   EOT
   type        = string
   default     = ""
@@ -230,7 +230,7 @@ variable "log_retention_days" {
 }
 
 variable "deletion_protection" {
-  description = "Protect the database and load balancer from deletion. Set false (and apply) before terraform destroy."
+  description = "Protect the database from deletion. Set false (and apply) before terraform destroy. (The load balancer has none: every power switch to idle or off deletes it.)"
   type        = bool
   default     = true
 }

@@ -92,8 +92,8 @@ run "on_runs_everything" {
   }
 
   assert {
-    condition     = aws_db_instance.main[0].deletion_protection && aws_lb.main[0].enable_deletion_protection
-    error_message = "Normally the database and the ALB are protected from deletion."
+    condition     = aws_db_instance.main[0].deletion_protection && !aws_lb.main[0].enable_deletion_protection
+    error_message = "The database is protected from deletion; the ALB isn't (every switch to idle or off deletes it)."
   }
 
   assert {
@@ -169,10 +169,9 @@ run "idle_stops_the_server_and_the_alb" {
   }
 }
 
-# The Power workflow's first apply when switching off: the `on`
-# configuration (where both the database and the ALB exist), targeted at
-# them, plus the snapshot name, so the deletion has what it needs in the
-# state.
+# The Power workflow's first apply when switching off: the idle
+# configuration, targeted at the database, plus the snapshot name, so the
+# deletion has what it needs in the state.
 run "releasing_lifts_deletion_protection" {
   command = plan
 
@@ -181,7 +180,7 @@ run "releasing_lifts_deletion_protection" {
   }
 
   variables {
-    power                        = "on"
+    power                        = "idle"
     db_final_snapshot_identifier = "townsquare-production-power-off-20261216-153000"
   }
 
@@ -191,12 +190,12 @@ run "releasing_lifts_deletion_protection" {
   }
 
   assert {
-    condition     = !aws_db_instance.main[0].deletion_protection && !aws_lb.main[0].enable_deletion_protection
-    error_message = "Deletion protection is lifted so power off can delete them."
+    condition     = !aws_db_instance.main[0].deletion_protection
+    error_message = "Deletion protection is lifted so power off can delete it."
   }
 
   assert {
-    condition     = length(aws_db_instance.main) == 1 && length(aws_lb.main) == 1
+    condition     = length(aws_db_instance.main) == 1
     error_message = "Releasing alone deletes nothing."
   }
 }
