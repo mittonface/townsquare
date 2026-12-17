@@ -51,7 +51,7 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { computed } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import {
   invitable,
   isStoryteller,
@@ -67,29 +67,62 @@ import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
 import { version } from "../package.json";
-import TownSquare from "./components/TownSquare";
-import TownInfo from "./components/TownInfo";
-import Menu from "./components/Menu";
-import RolesModal from "./components/modals/RolesModal";
-import EditionModal from "./components/modals/EditionModal";
-import Intro from "./components/Intro";
 import Landing from "./components/Landing.vue";
 import { showsLanding, watchSessionNotices } from "./game/landing.ts";
-import ReferenceModal from "./components/modals/ReferenceModal";
-import Vote from "./components/Vote";
 import Gradients from "./components/Gradients";
-import NightOrderModal from "./components/modals/NightOrderModal";
-import NpcModal from "@/components/modals/NpcModal";
-import VoteHistoryModal from "@/components/modals/VoteHistoryModal";
-import GameStateModal from "@/components/modals/GameStateModal";
 import AppDialog from "@/components/AppDialog";
-import AccountModal from "@/components/modals/AccountModal";
-import StorytellerNotices from "@/components/StorytellerNotices.vue";
-import FocusView from "@/components/FocusView.vue";
-import ConversationNotices from "@/components/ConversationNotices.vue";
-import LeftDock from "@/components/layout/LeftDock.vue";
-import RightDock from "@/components/layout/RightDock.vue";
-import StatusBlock from "@/components/layout/StatusBlock.vue";
+
+// Everything but the landing page loads on demand, so the landing page
+// paints from a small entry chunk (#169)
+const TownSquare = defineAsyncComponent(
+  () => import("./components/TownSquare"),
+);
+const TownInfo = defineAsyncComponent(() => import("./components/TownInfo"));
+const Menu = defineAsyncComponent(() => import("./components/Menu"));
+const RolesModal = defineAsyncComponent(
+  () => import("./components/modals/RolesModal"),
+);
+const EditionModal = defineAsyncComponent(
+  () => import("./components/modals/EditionModal"),
+);
+const Intro = defineAsyncComponent(() => import("./components/Intro"));
+const ReferenceModal = defineAsyncComponent(
+  () => import("./components/modals/ReferenceModal"),
+);
+const Vote = defineAsyncComponent(() => import("./components/Vote"));
+const NightOrderModal = defineAsyncComponent(
+  () => import("./components/modals/NightOrderModal"),
+);
+const NpcModal = defineAsyncComponent(
+  () => import("@/components/modals/NpcModal"),
+);
+const VoteHistoryModal = defineAsyncComponent(
+  () => import("@/components/modals/VoteHistoryModal"),
+);
+const GameStateModal = defineAsyncComponent(
+  () => import("@/components/modals/GameStateModal"),
+);
+const AccountModal = defineAsyncComponent(
+  () => import("@/components/modals/AccountModal"),
+);
+const StorytellerNotices = defineAsyncComponent(
+  () => import("@/components/StorytellerNotices.vue"),
+);
+const FocusView = defineAsyncComponent(
+  () => import("@/components/FocusView.vue"),
+);
+const ConversationNotices = defineAsyncComponent(
+  () => import("@/components/ConversationNotices.vue"),
+);
+const LeftDock = defineAsyncComponent(
+  () => import("@/components/layout/LeftDock.vue"),
+);
+const RightDock = defineAsyncComponent(
+  () => import("@/components/layout/RightDock.vue"),
+);
+const StatusBlock = defineAsyncComponent(
+  () => import("@/components/layout/StatusBlock.vue"),
+);
 
 export default {
   components: {
@@ -249,7 +282,8 @@ export default {
     },
     /** [A]: the menu's "+", one more empty seat for a player to claim. */
     addSeat() {
-      return this.$refs.menu.addEmptySeat();
+      // (the menu loads on demand: nothing to add to before it has)
+      return this.$refs.menu?.addEmptySeat();
     },
     async toggleNight() {
       const night = this.view.public.phase.time !== "night";
@@ -279,19 +313,13 @@ export default {
 
 @font-face {
   font-family: "Papyrus";
-  src: url("assets/fonts/papyrus.eot"); /* IE9*/
-  src:
-    url("assets/fonts/papyrus.eot?#iefix") format("embedded-opentype"),
-    /* IE6-IE8 */ url("assets/fonts/papyrus.woff2") format("woff2"),
-    /* chrome firefox */ url("assets/fonts/papyrus.woff") format("woff"),
-    /* chrome firefox */ url("assets/fonts/papyrus.ttf") format("truetype"),
-    /* chrome firefox opera Safari, Android, iOS 4.2+*/
-      url("assets/fonts/papyrus.svg#PapyrusW01") format("svg"); /* iOS 4.1- */
+  src: url("assets/fonts/papyrus.woff2") format("woff2");
+  font-display: swap;
 }
 
 @font-face {
   font-family: PiratesBay;
-  src: url("assets/fonts/piratesbay.ttf");
+  src: url("assets/fonts/piratesbay.woff2") format("woff2");
   font-display: swap;
 }
 
