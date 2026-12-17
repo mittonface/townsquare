@@ -1,23 +1,61 @@
 version: 2
+# Version updates, weekly. Security updates (for Dependabot alerts) are not
+# limited by the schedule, the cooldown or the ignore rules below.
+#
+# Groups: a dependency goes to the first group that matches it. Packages that
+# must move together (Font Awesome; Vite + Vitest; the ESLint toolchain) get
+# one pull request for every update type, majors included, so a major never
+# arrives half-done (#199 bumped only the brands icons, #197 only Vitest's
+# coverage plugin). Everything else is grouped by minor/patch; other majors
+# come one per pull request.
+#
+# Pull requests opened by Dependabot skip the changelog check
+# (changelog-check.yml): a dependency bump that changes something visible gets
+# its fragment in a pull request of our own.
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+      day: monday
+    # let a new release age a few days before proposing it
+    cooldown:
+      default-days: 5
     groups:
+      fontawesome:
+        patterns: ["@fortawesome/*"]
+      vite-vitest:
+        patterns: ["vite", "vitest", "@vitest/*", "@vitejs/*"]
+      lint:
+        # ESLint 9+ needs the flat-config migration: one pull request for all
+        patterns:
+          - "eslint"
+          - "eslint-*"
+          - "@typescript-eslint/*"
+          - "@vue/eslint-config-*"
+          - "prettier"
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /server
     schedule:
       interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
     groups:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
-    directory: /
+    # the workflows (/) and the composite actions they use
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
     groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+      # one pull request, majors included: the deploy actions can only be
+      # tried by a release, so one change to check there instead of several
+      actions:
+        patterns: ["*"]

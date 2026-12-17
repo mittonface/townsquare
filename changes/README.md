@@ -17,6 +17,9 @@ Rules:
   so file names are unique and entries sort predictably.
 - A change that needs no entry (CI-only tweaks, typos) takes the `no changelog`
   label instead.
+- Dependabot's pull requests skip the check. When a dependency update changes
+  something players or storytellers notice, the pull request of our own that
+  carries it (or follows it) adds the fragment.
 
 ## Cutting a release
 

@@ -28,7 +28,14 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
+          # Dependency bumps (.github/dependabot.yml): one that changes
+          # something visible gets its entry in a pull request of our own
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            echo "Opened by Dependabot: skipped."
+            exit 0
+          fi
           if echo "$LABELS" | jq -e 'index("no changelog")' >/dev/null; then
             echo "Labelled 'no changelog': skipped."
             exit 0
