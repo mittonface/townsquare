@@ -160,6 +160,49 @@ export function myInvites(view: GameView): ConversationInvite[] {
   return me ? view.conversations.invites.filter((i) => i.to === me) : [];
 }
 
+/** A pending voice invite to the viewer, numbered in the order received. */
+export interface ChatRequest {
+  invite: ConversationInvite;
+  /** The inviter's name. */
+  name: string;
+  /** 1 = the first received of the requests still pending. */
+  order: number;
+}
+
+/** The viewer's pending voice invites, oldest first (ids are i<number>). */
+export function chatRequests(view: GameView): ChatRequest[] {
+  const n = (id: string) => Number(id.replace(/\D/g, "")) || 0;
+  return [...myInvites(view)]
+    .sort((a, b) => n(a.id) - n(b.id))
+    .map((invite, i) => ({
+      invite,
+      name: memberName(view, invite.from),
+      order: i + 1,
+    }));
+}
+
+/** The private chat the viewer is in (null: the square or a public room). */
+export function myChat(view: GameView): ConversationId | null {
+  return chatOf(view, view.me?.id);
+}
+
+/**
+ * Who the invite-mode overlay can offer a voice invite to: nobody for
+ * spectators, nor for players at night (the engine enforces it too).
+ */
+export function invitable(view: GameView): Member[] {
+  if (!canStartChat(view)) return [];
+  return inviteCandidates(view, myChat(view));
+}
+
+/** The command that invites `member` to a private voice chat with the viewer. */
+export function voiceInviteCommand(view: GameView, member: MemberId) {
+  const conversation = myChat(view);
+  return conversation
+    ? ({ type: "inviteToConversation", conversation, with: [member] } as const)
+    : ({ type: "startConversation", with: [member] } as const);
+}
+
 /** Join requests to the viewer's chat, waiting for a member to answer. */
 export function requestsToMyChat(view: GameView): JoinRequest[] {
   const here = myLocation(view);
