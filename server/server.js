@@ -63,6 +63,15 @@ const CLOSE_CODES = {
 
 function noop() {}
 
+/** Resolve once `promise` settles or `ms` have passed, whichever is first. */
+function settled(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise.then(noop, noop),
+    new Promise((resolve) => (timer = setTimeout(resolve, ms))),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /** Constant-time check of an "Authorization: Bearer <token>" header. */
 function isAuthorized(header, token) {
   const digest = (value) => crypto.createHash("sha256").update(value).digest();
@@ -193,6 +202,17 @@ async function createServer(options = {}) {
   register.setDefaultLabels({ app: "clocktower-online" });
 
   let shuttingDown = false;
+  /**
+   * Background work that uses the database (account checks, deletions,
+   * sweeps): close() waits for it before closing the pool (#155).
+   */
+  const pending = new Set();
+  function track(promise) {
+    pending.add(promise);
+    const done = () => pending.delete(promise);
+    promise.then(done, done);
+    return promise;
+  }
   const server = tls ? https.createServer(tls) : http.createServer();
   const isAllowedOrigin = createOriginCheck(allowedOrigins);
   const avatarStorage =
@@ -373,8 +393,10 @@ async function createServer(options = {}) {
         pool,
         {
           onDeleted: (deleted) =>
-            removeDeletedAccount(deleted).catch((error) =>
-              logger.error("removing a deleted account failed", { error }),
+            track(
+              removeDeletedAccount(deleted).catch((error) =>
+                logger.error("removing a deleted account failed", { error }),
+              ),
             ),
           onRevoked: (keys, reason) => hub.revokeSessions(keys, reason),
         },
@@ -449,11 +471,13 @@ async function createServer(options = {}) {
       return;
     }
     checkingSessions = true;
-    checkAuthSessions()
-      .catch((error) =>
-        logger.error("checking auth sessions failed", { error }),
-      )
-      .finally(() => (checkingSessions = false));
+    track(
+      checkAuthSessions()
+        .catch((error) =>
+          logger.error("checking auth sessions failed", { error }),
+        )
+        .finally(() => (checkingSessions = false)),
+    );
   }
 
   // start ping interval timer
@@ -474,15 +498,18 @@ async function createServer(options = {}) {
   // expired auth sessions, stale login throttling, and the names of
   // sessions that closed long enough ago to be used again
   const sweep = setInterval(() => {
-    accounts.sweep().catch((error) => {
-      logger.error("sweeping accounts failed", { error });
-    });
-    store.forgetEnded?.(now() - endedSessionMemory).then(
+    track(
+      accounts.sweep().catch((error) => {
+        logger.error("sweeping accounts failed", { error });
+      }),
+    );
+    const forgetting = store.forgetEnded?.(now() - endedSessionMemory).then(
       (forgotten) => {
         if (forgotten) logger.info("ended sessions forgotten", { forgotten });
       },
       (error) => logger.error("forgetting ended sessions failed", { error }),
     );
+    if (forgetting) track(forgetting);
   }, sweepInterval);
   sweep.unref();
 
@@ -681,22 +708,22 @@ async function createServer(options = {}) {
     clearInterval(sweep);
     clearInterval(sessionSweep);
     clearInterval(voiceSweep);
+    // no more changes; each session with anyone connected gets one last
+    // write, everyone disconnected (#155)
     hub.close();
     accountEvents?.close();
-    // every socket's "close" handler (hub.disconnect) has run once these
-    // resolve: they are added after it
-    const socketsClosed = [...wss.clients].map(
-      (ws) => new Promise((resolve) => ws.once("close", resolve)),
-    );
-    closing = new Promise((resolve) => {
+    closing = (async () => {
+      // that last write lands before the clients are told to reconnect
+      // (1001), so the task they reconnect to loads it, and nothing from
+      // here overwrites what they do there. Bounded: a store that doesn't
+      // answer mustn't keep the sockets open
+      await settled(hub.flush(), shutdownTimeout);
+      // every socket's "close" handler (hub.disconnect) has run once these
+      // resolve: they are added after it
+      const socketsClosed = [...wss.clients].map(
+        (ws) => new Promise((resolve) => ws.once("close", resolve)),
+      );
       const httpClosed = new Promise((resolve) => server.close(resolve));
-      // once every socket is gone, finish the pending writes (members marked
-      // disconnected, expiry times) before closing the database
-      Promise.all([httpClosed, ...socketsClosed])
-        .then(() => hub.flush())
-        .then(() => pool?.end())
-        .catch((error) => logger.error("closing the store failed", { error }))
-        .then(() => resolve());
       for (const ws of wss.clients) ws.close(1001, "Server shutting down");
       const force = setTimeout(() => {
         for (const ws of wss.clients) ws.terminate();
@@ -704,7 +731,16 @@ async function createServer(options = {}) {
       }, shutdownTimeout);
       force.unref();
       wss.close();
-    });
+      await Promise.all([httpClosed, ...socketsClosed]);
+      // then whatever else is still using the database: writes, sessions
+      // being closed, a sweep, account checks
+      try {
+        await Promise.all([hub.flush(), ...pending]);
+        await pool?.end();
+      } catch (error) {
+        logger.error("closing the store failed", { error });
+      }
+    })();
     return closing;
   }
 
