@@ -5,7 +5,7 @@
 // member has a chat rate limit of their own.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { delay, seatedGame, startV2Server } from "./helpers";
+import { seatedGame, startV2Server } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { CHAT_RATE_LIMITED } = require("../../../server/v2.js");
@@ -145,9 +145,12 @@ describe("chat visibility on the wire", () => {
 
 describe("chat rate limit", () => {
   let srv;
+  // the buckets refill by this clock, so the test needn't wait (#160)
+  let t = 1_000_000;
   beforeAll(async () => {
     srv = await startV2Server({
       chatRateLimit: { burst: 3, perSecond: 2 },
+      now: () => t,
     });
   });
   afterAll(() => srv.stop());
@@ -177,7 +180,7 @@ describe("chat rate limit", () => {
     expect((await say(b, "mine")).ok).toBe(true);
     expect((await say(st, "and mine")).ok).toBe(true);
     // it refills
-    await delay(600);
+    t += 600;
     expect((await say(a, "5")).ok).toBe(true);
     expect(st.view.chat.public.messages.map((m) => m.text)).not.toContain("4");
   });

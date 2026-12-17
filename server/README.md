@@ -801,6 +801,9 @@ over a channel you trust, and ask them to change it.
   at once). The relay's `channels_concurrent`,
   `channel_sockets`, `connection_terminated_host` and
   `connection_terminated_player_validate` are gone.
+  Failures the live game survives: `chat_history_failures` (a chat message
+  or removal not recorded in history), `voice_remove_failures` and
+  `voice_camera_failures` (a LiveKit change that failed twice), #160.
 - Everything else: 404.
 
 ### Using it from code

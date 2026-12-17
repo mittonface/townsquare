@@ -1,0 +1,1 @@
+- Server cleanup: failed chat-history records and failed LiveKit removals and camera changes are now counted in metrics (the hub called counters the server never defined), the close codes come from the engine protocol only, and the slowest server tests use injected clocks instead of real waits (#160)
