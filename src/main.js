@@ -4,7 +4,7 @@ import App from "./App";
 import {
   configureSession,
   createGamePlugin,
-  LocalGameClient,
+  PlaceholderGameClient,
   resolveServerUrl,
   SwitchableGameClient,
 } from "./game";
@@ -105,9 +105,10 @@ const ui = useUiStore(pinia);
 // the signed-in account (GET /api/me); live games need one, and the
 // landing page asks for it first
 const account = useAccountStore(pinia);
-// the offline grimoire, and the client components use: it follows the live
-// session (a RemoteGameClient) while one is hosted or joined
-const local = new LocalGameClient({ isMuted: () => ui.isMuted });
+// the client components use: it follows the live session (a
+// RemoteGameClient) while one is hosted or joined, and shows an empty,
+// unchanging game behind the landing page otherwise (#166)
+const local = new PlaceholderGameClient();
 const game = new SwitchableGameClient(local);
 const session = configureSession({
   game,
