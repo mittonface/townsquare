@@ -1,12 +1,15 @@
 // The accounts HTTP API under /api/ (ADR 0002 sections 2 and 4): register,
-// login, logout, me, display name and password changes. JSON only.
+// login, logout, me, display name, avatar and password changes. JSON only,
+// except an avatar upload, whose body is the image.
 //
 // Security notes (the ADR has the reasoning):
 // - Auth sessions are an httpOnly, Secure, SameSite=Strict, __Host- cookie
 //   holding 32 random bytes; the database keeps only their SHA-256.
 // - Every non-GET request needs an allowed Origin (ALLOWED_ORIGINS, as for
 //   the WebSocket) and Content-Type: application/json, which a cross-site
-//   form can't send without a CORS preflight; we never answer one.
+//   form can't send without a CORS preflight; we never answer one. An
+//   avatar upload needs an image/* Content-Type instead, which isn't
+//   CORS-safelisted either.
 // - Login answers the same 401 for an unknown email and a wrong password,
 //   and verifies against a dummy hash for unknown emails so timing matches.
 // - Throttling is in throttle.js.
@@ -15,6 +18,10 @@ const { createAccountStore, hashToken, sessionKey } = require("./store");
 const { deleteAccount } = require("./deletion");
 const { exportAccount } = require("./export");
 const { createThrottle } = require("./throttle");
+const { AvatarImageError, LIMITS, processAvatar } = require("./avatarImage");
+const { objectNames } = require("./avatarStorage");
+const { removeStoredAvatar, uploadKey } = require("./avatars");
+const { isBuiltinAvatar } = require("../../engine/avatars.ts");
 const { HasherBusyError, createPasswordHasher } = require("./passwords");
 const {
   normalizeDisplayName,
@@ -29,6 +36,8 @@ const { DEVICE_LIFETIME, SESSION_LIFETIME } = require("./store");
 const NO_EVENTS = {
   /** The account's display name changed: rename it in its live games. */
   displayNameChanged() {},
+  /** The account's avatar changed (#150): show it in its live games. */
+  avatarChanged() {},
   /** These auth sessions (sessionKey values) ended: close their sockets. */
   sessionsRevoked() {},
   /**
@@ -57,6 +66,13 @@ const SECURE_DEVICE_COOKIE = "__Host-ts_device";
 const INSECURE_DEVICE_COOKIE = "ts_device";
 
 const JSON_TYPE = /^application\/json\s*(;\s*charset="?utf-8"?\s*)?$/i;
+/**
+ * An avatar upload's Content-Type. Only a CSRF guard (none of these is
+ * CORS-safelisted): what the bytes are is decided by decoding them.
+ */
+const IMAGE_TYPE = /^image\/(png|jpeg|gif|webp)\s*(;.*)?$/i;
+/** Avatar uploads decoded at once, across the server (CPU and memory). */
+const MAX_AVATAR_JOBS = 2;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const INVALID_CREDENTIALS = {
@@ -239,6 +255,15 @@ function closeIfUnread(req) {
  * The /api handler when there is no database: every endpoint is 503, and so
  * is every /v2 upgrade (live games need accounts).
  */
+/** The stored value (`builtin:<id>`, `upload:<key>`) of an API account. */
+function avatarValueOf(account) {
+  const avatar = account?.avatar;
+  if (!avatar) return null;
+  if (avatar.kind === "builtin") return `builtin:${avatar.id}`;
+  const match = /^\/avatars\/([0-9a-f]{32})\.webp$/.exec(avatar.src);
+  return match ? `upload:${match[1]}` : null;
+}
+
 function createUnavailableApi() {
   return {
     available: false,
@@ -273,6 +298,11 @@ function createUnavailableApi() {
  * @param {number} [options.maxBodyBytes=4096]
  * @param {Partial<typeof NO_EVENTS>} [options.events] live-game hooks for
  *   display name changes and revoked auth sessions
+ * @param {import("./avatarStorage").AvatarStorage | null} [options.avatarStorage]
+ *   where uploaded avatars go (#150); without it uploads answer 503 and
+ *   built-ins still work
+ * @param {object} [options.avatarLimits] **tests only**: overrides of
+ *   avatarImage.js LIMITS
  */
 function createAccountsApi({
   pool,
@@ -286,6 +316,8 @@ function createAccountsApi({
   trustProxy = 0,
   maxBodyBytes = MAX_BODY_BYTES,
   events,
+  avatarStorage = null,
+  avatarLimits,
 }) {
   events = { ...NO_EVENTS, ...events };
   trustProxy = Math.max(0, Math.floor(trustProxy));
@@ -364,6 +396,19 @@ function createAccountsApi({
       TOO_MANY_ATTEMPTS.message,
       { "Retry-After": String(Math.max(1, Math.ceil(retryAfter / 1000))) },
     );
+  }
+
+  let avatarJobs = 0;
+
+  /** The account changed avatar: tell its games, then drop the old upload. */
+  async function avatarSet(updated) {
+    if (!updated) throw new HttpError(401, "not_logged_in", "Not logged in");
+    events.avatarChanged(updated.account);
+    const before = updated.previous;
+    if (before && before !== avatarValueOf(updated.account)) {
+      await removeStoredAvatar(avatarStorage, before, logger);
+    }
+    return updated.account;
   }
 
   function check(body, fields) {
@@ -561,6 +606,8 @@ function createAccountsApi({
           client.release();
         }
         if (deleted) {
+          // the uploaded avatar goes too (#150)
+          await removeStoredAvatar(avatarStorage, deleted.avatar, logger);
           // the member leaves every live game before we answer
           try {
             await events.accountDeleted({
@@ -596,12 +643,104 @@ function createAccountsApi({
       },
     },
 
+    "/api/me/avatar": {
+      /**
+       * Upload an avatar (#150): the body is the image itself (PNG, JPEG,
+       * GIF or WebP, at most 2 MB). It is decoded, cropped square, re-encoded
+       * as WebP and stored under a content-hashed key.
+       */
+      POST: Object.assign(
+        async function upload(req, res) {
+          const { account } = await requireAccount(req, res);
+          if (!avatarStorage) {
+            throw new HttpError(
+              503,
+              "avatars_unavailable",
+              "Uploading avatars isn't available on this server",
+            );
+          }
+          const allowed = await throttle.avatarUpload({
+            accountId: account.id,
+          });
+          if (!allowed.ok) throw throttled(allowed.retryAfter);
+          if (avatarJobs >= MAX_AVATAR_JOBS) {
+            throw new HttpError(503, "busy", "Server busy, try again shortly", {
+              "Retry-After": "5",
+            });
+          }
+          avatarJobs += 1;
+          let encoded;
+          try {
+            const limit = avatarLimits?.maxBytes ?? LIMITS.maxBytes;
+            const input = await readBody(req, limit);
+            encoded = await processAvatar(input, avatarLimits);
+          } catch (error) {
+            if (error instanceof AvatarImageError) {
+              throw new HttpError(
+                error.code === "too_large" ? 413 : 400,
+                error.code,
+                error.message,
+              );
+            }
+            if (error instanceof HttpError && error.status === 413) {
+              throw new HttpError(
+                413,
+                "too_large",
+                "Images must be 2 MB or smaller",
+                error.headers,
+              );
+            }
+            throw error;
+          } finally {
+            avatarJobs -= 1;
+          }
+          const key = uploadKey(account.id, encoded.image);
+          const [imageName, stillName] = objectNames(key);
+          // the still first: a client that sees the account has both
+          await avatarStorage.put(stillName, encoded.still);
+          await avatarStorage.put(imageName, encoded.image);
+          const updated = await avatarSet(
+            await store.setAvatar(account.id, `upload:${key}`),
+          );
+          logger.info("avatar uploaded", {
+            animated: encoded.animated,
+            frames: encoded.frames,
+            bytes: encoded.image.length,
+          });
+          send(res, 200, updated);
+        },
+        { body: "image" },
+      ),
+      /** Choose a built-in avatar: `{ "builtin": "<id>" }`. */
+      async PUT(req, res, body) {
+        const { account } = await requireAccount(req, res);
+        check(body, ["builtin"]);
+        if (!isBuiltinAvatar(body.builtin)) {
+          throw badRequest("No such built-in avatar", "invalid_avatar");
+        }
+        const updated = await avatarSet(
+          await store.setAvatar(account.id, `builtin:${body.builtin}`),
+        );
+        send(res, 200, updated);
+      },
+      /** Remove the avatar: back to the default. */
+      async DELETE(req, res, body) {
+        const { account } = await requireAccount(req, res);
+        check(body, []);
+        const updated = await avatarSet(
+          await store.setAvatar(account.id, null),
+        );
+        send(res, 200, updated);
+      },
+    },
+
     "/api/me/export": {
       /** Everything we hold about the account, as a JSON download. */
       async GET(req, res) {
         const { account, token } = await requireAccount(req, res);
         const data = await exportAccount(pool, account.id, {
           currentSessionHash: hashToken(token),
+          avatarStorage,
         });
         if (!data) throw new HttpError(401, "not_logged_in", "Not logged in");
         logger.info("account exported", { games: data.games.length });
@@ -689,14 +828,26 @@ function createAccountsApi({
         if (!isAllowedOrigin(req.headers.origin)) {
           throw new HttpError(403, "forbidden_origin", "Origin not allowed");
         }
-        if (!JSON_TYPE.test(String(req.headers["content-type"] || ""))) {
+        const type = String(req.headers["content-type"] || "");
+        if (handler.body === "image") {
+          // the handler reads the body itself, once it knows who is asking
+          if (!IMAGE_TYPE.test(type)) {
+            throw new HttpError(
+              415,
+              "unsupported_media_type",
+              "Content-Type must be image/png, image/jpeg, image/gif or image/webp",
+            );
+          }
+        } else if (!JSON_TYPE.test(type)) {
           throw new HttpError(
             415,
             "unsupported_media_type",
             "Content-Type must be application/json",
           );
         }
-        body = parseJson(await readBody(req, maxBodyBytes));
+        if (handler.body !== "image") {
+          body = parseJson(await readBody(req, maxBodyBytes));
+        }
       }
       const address = clientAddress(req, trustProxy);
       req.clientKey = clientKey(address);

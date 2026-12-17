@@ -105,7 +105,8 @@ resource "aws_iam_role_policy" "execution_secrets" {
   policy = data.aws_iam_policy_document.execution_secrets.json
 }
 
-# The server's own role: only ECS Exec (node admin.js), nothing else.
+# The server's own role: ECS Exec (node admin.js) and the custom avatars it
+# stores (avatars.tf), nothing else.
 resource "aws_iam_role" "task" {
   name                 = "${local.name}-server-task"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -128,6 +129,22 @@ resource "aws_iam_role_policy" "task_exec" {
   name   = "ecs-exec"
   role   = aws_iam_role.task.id
   policy = data.aws_iam_policy_document.task_exec.json
+}
+
+# Write, read and delete avatars, under avatars/ only. No s3:ListBucket, so a
+# missing key reads as 403 AccessDenied rather than 404, which the server
+# treats as missing.
+data "aws_iam_policy_document" "task_avatars" {
+  statement {
+    actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.avatars.arn}/avatars/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "task_avatars" {
+  name   = "avatars"
+  role   = aws_iam_role.task.id
+  policy = data.aws_iam_policy_document.task_avatars.json
 }
 
 # --- Task and service -------------------------------------------------------
@@ -181,6 +198,9 @@ resource "aws_ecs_task_definition" "server" {
       # appends CloudFront's, so the client is the second entry from the end.
       { name = "TRUST_PROXY", value = "2" },
       { name = "LOG_LEVEL", value = var.server_log_level },
+      # custom avatars go to S3 (avatars.tf), with the task role
+      { name = "AVATAR_BUCKET", value = aws_s3_bucket.avatars.bucket },
+      { name = "AVATAR_BUCKET_REGION", value = var.region },
       ],
       local.server_livekit_environment,
     )

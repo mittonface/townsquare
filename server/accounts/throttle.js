@@ -20,7 +20,9 @@
 //     device cookie, see store.js) skips it, so an attacker who keeps it full
 //     can't keep the owner out on a browser they have logged in on before;
 //   - `account:<id>`: wrong-password guesses on signed-in requests (password
-//     change, deletion), which never touch the email's keys.
+//     change, deletion), which never touch the email's keys;
+//   - `account:<id> avatar`: avatar uploads (#150), which decode and
+//     re-encode images, so cost CPU.
 // - **Email locks**, keyed `email:<normalized> net:<network>` (a network is
 //   an IPv4 address or an IPv6 prefix): `failures` counts failed logins to
 //   that email from that network. From the 5th on, each one locks the pair
@@ -61,6 +63,8 @@ const DEFAULT_LIMITS = Object.freeze({
   emailGlobal: { burst: 30, interval: HOUR / 30 },
   // per account, signed-in password checks: 10, then 10 an hour
   account: { burst: 10, interval: HOUR / 10 },
+  // per account, avatar uploads (#150): 10, then 10 an hour
+  avatarUpload: { burst: 10, interval: HOUR / 10 },
   // per email and network: 5 failures, then 1 min doubling to at most 15 min
   email: {
     failures: 5,
@@ -133,7 +137,8 @@ function lockKey(email, net) {
 async function clearAccount(db, { email, accountId }) {
   await db.query(
     `DELETE FROM login_throttle
-     WHERE key = $1 OR starts_with(key, $1 || ' ') OR key = $2`,
+     WHERE key = $1 OR starts_with(key, $1 || ' ')
+        OR key = $2 OR starts_with(key, $2 || ' ')`,
     [`email:${email}`, `account:${accountId}`],
   );
 }
@@ -157,6 +162,7 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
     emailTaken: { ...DEFAULT_LIMITS.emailTaken, ...limits.emailTaken },
     emailGlobal: { ...DEFAULT_LIMITS.emailGlobal, ...limits.emailGlobal },
     account: { ...DEFAULT_LIMITS.account, ...limits.account },
+    avatarUpload: { ...DEFAULT_LIMITS.avatarUpload, ...limits.avatarUpload },
     email: { ...DEFAULT_LIMITS.email, ...limits.email },
   };
 
@@ -260,6 +266,13 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
       return attempt({
         ...ipBuckets(ip, net, L.loginIp, L.loginNet),
         [`account:${accountId}`]: (row, t) => stepBucket(row, t, L.account),
+      });
+    },
+    /** Count an avatar upload by an account (#150). */
+    avatarUpload({ accountId }) {
+      return attempt({
+        [`account:${accountId} avatar`]: (row, t) =>
+          stepBucket(row, t, L.avatarUpload),
       });
     },
     /** Count a registration from client `ip` on network `net`. */

@@ -191,6 +191,24 @@ export const useAccountStore = defineStore("account", () => {
     return account.value;
   }
 
+  /** Upload an avatar (#150); everyone in your live games sees it at once. */
+  async function uploadAvatar(image: Blob) {
+    account.value = await api.uploadAvatar(image);
+    return account.value;
+  }
+
+  /** Use a built-in avatar. */
+  async function setBuiltinAvatar(id: string) {
+    account.value = await api.setBuiltinAvatar(id);
+    return account.value;
+  }
+
+  /** Remove the avatar: back to the default. */
+  async function removeAvatar() {
+    account.value = await api.removeAvatar();
+    return account.value;
+  }
+
   /** Change the password; your other devices are signed out. */
   async function changePassword(input: {
     currentPassword: string;
@@ -238,6 +256,9 @@ export const useAccountStore = defineStore("account", () => {
     login,
     logout,
     setDisplayName,
+    uploadAvatar,
+    setBuiltinAvatar,
+    removeAvatar,
     changePassword,
     exportData,
     deleteAccount,

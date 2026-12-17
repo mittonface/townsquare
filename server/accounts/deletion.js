@@ -11,7 +11,9 @@
 //   3. delete its auth sessions (returning their keys, so the server can close
 //      their sockets) and its email's and account's login-throttle rows (its
 //      known devices go with the account);
-//   4. delete the account, which frees the email at once;
+//   4. delete the account, which frees the email at once (its avatar value
+//      is returned: the caller deletes an uploaded avatar's objects once
+//      this has committed, #150);
 //   5. NOTIFY account_deleted, so a server (also one the operator tool isn't
 //      part of) removes the member from its live games. Postgres delivers it
 //      only on commit.
@@ -34,13 +36,15 @@ const { clearAccount } = require("./throttle");
  * @param {import("pg").ClientBase} client
  * @param {{id?: string, emailNormalized?: string}} which
  * @returns {Promise<{id: string, email: string, sessionKeys: string[],
- *   anonymised: number} | null>} null if there is no such account
+ *   anonymised: number, avatar: string | null} | null>} null if there is no
+ *   such account. `avatar` is the stored value (server/accounts/avatars.js
+ *   removeStoredAvatar deletes an upload's objects)
  */
 async function deleteAccount(client, { id, emailNormalized }) {
   await client.query("BEGIN");
   try {
     const { rows } = await client.query(
-      `SELECT id, email, email_normalized FROM accounts
+      `SELECT id, email, email_normalized, avatar FROM accounts
        WHERE ${id ? "id = $1" : "email_normalized = $1"} FOR UPDATE`,
       [id ?? emailNormalized],
     );
@@ -91,6 +95,7 @@ async function deleteAccount(client, { id, emailNormalized }) {
       email: account.email,
       sessionKeys,
       anonymised: anonymised.rowCount,
+      avatar: account.avatar,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

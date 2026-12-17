@@ -15,7 +15,11 @@ export const ALICE: Account = {
   id: "8c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
   email: "alice@example.com",
   displayName: "Alice",
+  avatar: null,
 };
+
+/** What a fake upload stores: a made-up key per upload. */
+let uploads = 0;
 
 export interface FakeApi extends AccountApi {
   /** The signed-in account (what the cookie would say), or null. */
@@ -71,7 +75,12 @@ export function fakeAccountApi(
           "An account with this email already exists",
         );
       }
-      const account = { id: crypto.randomUUID(), email, displayName };
+      const account: Account = {
+        id: crypto.randomUUID(),
+        email,
+        displayName,
+        avatar: null,
+      };
       accounts.set(email, account);
       passwords.set(email, password);
       api.current = account;
@@ -97,6 +106,37 @@ export function fakeAccountApi(
       step("setDisplayName");
       api.current = { ...api.current!, displayName };
       accounts.set(api.current.email, api.current);
+      return api.current;
+    }),
+    uploadAvatar: vi.fn(async (image: Blob) => {
+      step("uploadAvatar");
+      if (!image.size) {
+        throw new ApiError(400, "invalid_image", "That file isn't an image");
+      }
+      uploads += 1;
+      const key = uploads.toString(16).padStart(32, "0");
+      api.current = {
+        ...api.current!,
+        avatar: {
+          kind: "upload",
+          src: `/avatars/${key}.webp`,
+          still: `/avatars/${key}-still.webp`,
+        },
+      };
+      return api.current;
+    }),
+    setBuiltinAvatar: vi.fn(async (id: string) => {
+      step("setBuiltinAvatar");
+      const url = `/static/avatars/${id}.svg`;
+      api.current = {
+        ...api.current!,
+        avatar: { kind: "builtin", id, src: url, still: url },
+      };
+      return api.current;
+    }),
+    removeAvatar: vi.fn(async () => {
+      step("removeAvatar");
+      api.current = { ...api.current!, avatar: null };
       return api.current;
     }),
     changePassword: vi.fn(async ({ currentPassword, newPassword }) => {

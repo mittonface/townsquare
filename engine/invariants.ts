@@ -11,6 +11,7 @@ import {
   MAX_SEATS,
   MAX_TEXT,
 } from "./core.ts";
+import { validAvatar } from "./avatars.ts";
 import { isTraveller } from "./scripts.ts";
 import { LISTENER_PATTERN } from "./voice.ts";
 import { locationOf } from "./state.ts";
@@ -72,6 +73,10 @@ export function checkInvariants(state: GameState): string[] {
     check(typeof member.name === "string", `member ${id} name`);
     check(member.name.length <= MAX_NAME, `member ${id} name is too long`);
     check(typeof member.connected === "boolean", `member ${id} connected`);
+    check(
+      member.avatar === undefined || validAvatar(member.avatar).ok,
+      `member ${id} avatar`,
+    );
   }
 
   // seats: the order and the table hold the same seats, once each

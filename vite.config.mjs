@@ -2,13 +2,14 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { fileURLToPath } from "node:url";
 
-// The game server, which the dev server and `vite preview` proxy /api and /v2
-// to: the app talks to its own origin, as in production (ADR 0002), so the
-// session cookie works without CORS.
+// The game server, which the dev server and `vite preview` proxy /api, /v2
+// and /avatars (uploaded avatars, #150) to: the app talks to its own origin,
+// as in production (ADR 0002), so the session cookie works without CORS.
 const GAME_SERVER = process.env.GAME_SERVER_URL || "http://localhost:8001";
 const proxy = {
   "/api": { target: GAME_SERVER },
   "/v2": { target: GAME_SERVER, ws: true },
+  "/avatars": { target: GAME_SERVER },
 };
 
 export default defineConfig({

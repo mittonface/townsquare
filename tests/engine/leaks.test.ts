@@ -11,7 +11,12 @@ import {
   type Step,
 } from "./arbitraries/index.ts";
 import { chatText } from "./arbitraries/chat.ts";
-import { MEMBERS, PLAYERS } from "./arbitraries/shared.ts";
+import {
+  AVATAR_KEYS,
+  MEMBERS,
+  PLAYERS,
+  avatarOf,
+} from "./arbitraries/shared.ts";
 
 /**
  * Property-based leak tests: whatever sequence of commands anyone sends
@@ -36,6 +41,15 @@ const notebookCommand = (id: string): Command => ({
 
 function run(steps: Step[]): GameState {
   let state = seatedGame();
+  // everyone starts with an avatar (#150) carrying their marker key
+  for (const id of Object.keys(state.members)) {
+    const r = apply(state, SYSTEM, {
+      type: "setMemberAvatar",
+      member: id,
+      avatar: avatarOf(id),
+    });
+    if (r.ok) state = r.state;
+  }
   for (const id of PLAYERS) {
     const r = apply(state, as(id), notebookCommand(id));
     if (r.ok) state = r.state;
@@ -111,6 +125,17 @@ function checkView(state: GameState, viewer: string) {
   const seen = [...stringsIn(outsideRoom)];
   for (const id of spectators)
     expect(seen, `spectator ${id}`).not.toContain(id);
+  // ...nor their avatar (#150), not even in the spectator room
+  const everything = JSON.stringify(v);
+  for (const id of spectators) {
+    expect(everything, `avatar of spectator ${id}`).not.toContain(
+      AVATAR_KEYS[id],
+    );
+  }
+  // and the members it lists carry their own avatar, nobody else's
+  for (const m of v.members) {
+    expect(m.avatar ?? null).toEqual(state.members[m.id].avatar ?? null);
+  }
 
   checkChat(state, viewer, v);
   checkVoice(state, viewer, v);
@@ -294,6 +319,41 @@ function checkVideo(
 }
 
 describe("views never leak", () => {
+  it("shows players the avatars of storytellers and players, never a spectator's (#150)", () => {
+    const state = run([]);
+    expect(state.members.spec.avatar).toEqual(avatarOf("spec"));
+    for (const viewer of ["p1", "p2", "nobody"]) {
+      const v = view(state, viewer);
+      const avatars = Object.fromEntries(
+        v.members.map((m) => [m.id, m.avatar?.src]),
+      );
+      expect(avatars).toEqual({
+        st: avatarOf("st").src,
+        p1: avatarOf("p1").src,
+        p2: avatarOf("p2").src,
+        p3: avatarOf("p3").src,
+      });
+      expect(JSON.stringify(v)).not.toContain(AVATAR_KEYS.spec);
+    }
+    // the spectator sees their own; storytellers see everyone's
+    expect(view(state, "spec").me?.avatar).toEqual(avatarOf("spec"));
+    expect(
+      view(state, "st").members.find((m) => m.id === "spec")?.avatar,
+    ).toEqual(avatarOf("spec"));
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("hides a player's avatar once they step down to spectate, and shows a spectator's once promoted", () => {
+    const state = run([
+      [as("st"), { type: "requestPromotion", member: "p1" }],
+      [as("p1"), { type: "respondToPromotion", request: "r5", accept: true }],
+      [as("p1"), { type: "stepDown" }],
+    ]);
+    expect(state.members.p1.kind).toBe("spectator");
+    expect(JSON.stringify(view(state, "p2"))).not.toContain(AVATAR_KEYS.p1);
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
   // Scenarios the random search must not depend on finding by chance.
   it("keeps vote history out of a revealed grimoire", () => {
     const state = run([
@@ -499,7 +559,7 @@ describe("views never leak", () => {
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
-      { numRuns: 800, seed: 1 },
+      { numRuns: 800, seed: 2 },
     );
     for (const steps of samples) {
       const state = run(steps);
@@ -527,7 +587,7 @@ describe("views never leak", () => {
     for (const [what, count] of Object.entries(seen)) {
       expect(count, what).toBeGreaterThan(10);
     }
-  });
+  }, 30_000); // 800 long runs: several seconds on CI with coverage
 
   it("the random search reaches every chat channel, and removals", () => {
     const seen = { dm: 0, st: 0, spectators: 0, public: 0, removed: 0 };

@@ -284,6 +284,38 @@ describe("createAccountApi", () => {
     });
   });
 
+  it("uploads an avatar as the request body, with an image Content-Type (#150)", async () => {
+    const fetch = fetchReturning(200, ALICE);
+    const api = createAccountApi({ fetch });
+    const gif = new Blob([new Uint8Array([1])], { type: "image/gif" });
+    await api.uploadAvatar(gif);
+    expect(fetch).toHaveBeenLastCalledWith("/api/me/avatar", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "image/gif" },
+      body: gif,
+    });
+    // a file the browser can't type still gets an image type: the server
+    // decides what it is by decoding it
+    const unknown = new Blob([new Uint8Array([1])]);
+    await api.uploadAvatar(unknown);
+    expect(fetch.mock.lastCall?.[1]?.headers).toEqual({
+      "Content-Type": "image/png",
+    });
+    await api.setBuiltinAvatar("fox");
+    expect(fetch).toHaveBeenLastCalledWith("/api/me/avatar", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ builtin: "fox" }),
+    });
+    await api.removeAvatar();
+    expect(fetch.mock.lastCall?.[1]).toMatchObject({
+      method: "DELETE",
+      body: "{}",
+    });
+  });
+
   it("exports with GET /api/me/export and deletes with DELETE /api/me", async () => {
     const data = { exportVersion: 1, account: ALICE, sessions: [], games: [] };
     const exportFetch = fetchReturning(200, data);

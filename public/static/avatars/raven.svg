@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Raven</title>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#2a3566"/>
+      <stop offset="1" stop-color="#0b1026"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <path d="M150 84A52 52 0 1 0 186 156 42 42 0 0 1 150 84Z" fill="#e8d5a3"/>
+  <path d="M120 400h272" stroke="#6b5a3a" stroke-width="14" stroke-linecap="round"/>
+  <path d="M70 380L190 330 226 380Z" fill="#8a93b8"/>
+  <path d="M170 330C170 230 230 190 300 190 360 190 400 240 392 300 384 360 330 396 250 396 200 396 170 370 170 330Z" fill="#aab2d0"/>
+  <path d="M190 300C230 270 300 270 340 320 320 370 250 380 205 350Z" fill="#69729a"/>
+  <circle cx="330" cy="204" r="52" fill="#aab2d0"/>
+  <path d="M372 176L462 222 374 240Z" fill="#e8d5a3"/>
+  <circle cx="340" cy="196" r="9" fill="#0b1026"/>
+  <circle cx="343" cy="193" r="3" fill="#fff"/>
+  <path d="M232 396v-14M270 396v-14" stroke="#e8d5a3" stroke-width="8" stroke-linecap="round"/>
+</svg>
