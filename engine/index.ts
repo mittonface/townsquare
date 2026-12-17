@@ -1,7 +1,7 @@
 export { apply, validateCommand, MAX_SEATS } from "./apply.ts";
 export { checkInvariants } from "./invariants.ts";
 export { normalizeState } from "./normalize.ts";
-export { view } from "./view.ts";
+export { view, viewToSend } from "./view.ts";
 export {
   AVATAR_URL_PATTERN,
   BUILTIN_AVATARS,

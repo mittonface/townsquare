@@ -20,7 +20,8 @@ const {
   createGame,
   mayPublishCamera,
   normalizeState,
-  view,
+  // every view here is serialised at once and dropped: no copies (#158)
+  viewToSend: view,
   voiceIdentity,
 } = require("../engine/index.ts");
 const {

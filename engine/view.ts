@@ -19,7 +19,10 @@ import type {
   ToldInfo,
 } from "./types.ts";
 
-const copy = <T>(value: T): T => structuredClone(value);
+/** How a view takes a part of the state: a deep copy, or the part itself. */
+type Copy = <T>(value: T) => T;
+const deepCopy: Copy = (value) => structuredClone(value);
+const share: Copy = (value) => value;
 
 /**
  * Everything `viewer` may see. Built from whole partitions (see the table in
@@ -30,6 +33,27 @@ const copy = <T>(value: T): T => structuredClone(value);
  * the property-based leak tests in tests/engine/leaks.test.ts.
  */
 export function view(state: GameState, viewer: MemberId | null): GameView {
+  return buildView(state, viewer, deepCopy);
+}
+
+/**
+ * The same view as `view()`, field for field, but sharing objects with the
+ * state instead of copying them (#158): copying was most of the cost of a
+ * server broadcast, which only serialises each view at once. Never mutate
+ * it or keep it past the state's next change; a client keeps `view()`'s.
+ */
+export function viewToSend(
+  state: GameState,
+  viewer: MemberId | null,
+): GameView {
+  return buildView(state, viewer, share);
+}
+
+function buildView(
+  state: GameState,
+  viewer: MemberId | null,
+  copy: Copy,
+): GameView {
   const me =
     viewer !== null && Object.hasOwn(state.members, viewer)
       ? state.members[viewer]
@@ -46,21 +70,21 @@ export function view(state: GameState, viewer: MemberId | null): GameView {
     // spectators are invisible to everyone except storytellers (and themselves)
     members: Object.values(state.members)
       .filter((m) => isST || m.kind !== "spectator" || m.id === viewer)
-      .map(copy),
+      .map((x) => copy(x)),
     public: copy(state.public),
-    ballots: ballotsFor(state, viewer, kind),
-    grimoire: grimoireFor(state, isST),
-    told: toldFor(state, viewer, kind),
-    notebook: notebookFor(state, viewer),
-    requests: requestsFor(state, viewer, isST),
-    conversations: conversationsFor(seen, viewer, isST),
-    spectatorLocations: spectatorLocationsFor(state, viewer, isST),
+    ballots: ballotsFor(state, viewer, kind, copy),
+    grimoire: grimoireFor(state, isST, copy),
+    told: toldFor(state, viewer, kind, copy),
+    notebook: notebookFor(state, viewer, copy),
+    requests: requestsFor(state, viewer, isST, copy),
+    conversations: conversationsFor(seen, viewer, isST, copy),
+    spectatorLocations: spectatorLocationsFor(state, viewer, isST, copy),
     roomOccupants: roomOccupantsFor(state, viewer, isST),
     // who may hear the viewer and whom they hear; spectators only as opaque
     // listener ids
     voice: voiceFor(seen, viewer),
     // whole threads, only those the viewer may read: no ids or counts of others
-    chat: chatFor(state, me),
+    chat: chatFor(state, me, copy),
   };
 }
 
@@ -108,6 +132,7 @@ function conversationsFor(
   state: GameState,
   viewer: MemberId | null,
   isST: boolean,
+  copy: Copy,
 ): Conversations {
   const { byId, invites, joinRequests } = state.conversations;
   const mine = (id: ConversationId) =>
@@ -118,10 +143,10 @@ function conversationsFor(
     byId: copy(byId),
     invites: invites
       .filter((i) => isST || i.to === viewer || mine(i.conversation))
-      .map(copy),
+      .map((x) => copy(x)),
     joinRequests: joinRequests
       .filter((r) => isST || r.from === viewer || mine(r.conversation))
-      .map(copy),
+      .map((x) => copy(x)),
   };
 }
 
@@ -130,6 +155,7 @@ function spectatorLocationsFor(
   state: GameState,
   viewer: MemberId | null,
   isST: boolean,
+  copy: Copy,
 ): Record<MemberId, ConversationId> {
   if (isST) return copy(state.spectatorLocations);
   if (viewer && Object.hasOwn(state.spectatorLocations, viewer)) {
@@ -166,6 +192,7 @@ function ballotsFor(
   state: GameState,
   viewer: MemberId | null,
   kind: MemberKind,
+  copy: Copy,
 ): Ballots {
   if (kind === "storyteller" || !state.public.settings.secretVote) {
     return copy(state.ballots);
@@ -179,7 +206,11 @@ function ballotsFor(
   return { votes };
 }
 
-function grimoireFor(state: GameState, isST: boolean): Grimoire | null {
+function grimoireFor(
+  state: GameState,
+  isST: boolean,
+  copy: Copy,
+): Grimoire | null {
   if (isST) return copy(state.grimoire);
   if (!state.grimoire.revealed) return null;
   // revealed at the end of the game, but vote history stays storyteller-only
@@ -190,6 +221,7 @@ function toldFor(
   state: GameState,
   viewer: MemberId | null,
   kind: MemberKind,
+  copy: Copy,
 ): Record<MemberId, ToldInfo> {
   if (kind === "storyteller") return copy(state.told);
   if (kind === "player" && viewer && Object.hasOwn(state.told, viewer)) {
@@ -202,6 +234,7 @@ function toldFor(
 function notebookFor(
   state: GameState,
   viewer: MemberId | null,
+  copy: Copy,
 ): Notebook | null {
   return viewer && Object.hasOwn(state.notebooks, viewer)
     ? copy(state.notebooks[viewer])
@@ -215,6 +248,7 @@ function notebookFor(
 function chatFor(
   state: GameState,
   viewer: Member | null,
+  copy: Copy,
 ): Record<ChatThreadId, ChatThread> {
   const out: Record<ChatThreadId, ChatThread> = {};
   for (const [id, thread] of Object.entries(state.chat)) {
@@ -227,6 +261,9 @@ function requestsFor(
   state: GameState,
   viewer: MemberId | null,
   isST: boolean,
+  copy: Copy,
 ): Request[] {
-  return state.requests.filter((r) => isST || r.to === viewer).map(copy);
+  return state.requests
+    .filter((r) => isST || r.to === viewer)
+    .map((x) => copy(x));
 }

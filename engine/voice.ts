@@ -47,7 +47,7 @@
  * Pure, like the rest of the engine.
  */
 import { locationOf } from "./state.ts";
-import type { GameState, MemberId, VoiceView } from "./types.ts";
+import type { GameState, MemberId, PlaceId, VoiceView } from "./types.ts";
 
 /** Not a valid member id (engine/core.ts ID_PATTERN), so never one. */
 export const LISTENER_PREFIX = "listener:";
@@ -138,13 +138,52 @@ export function mayPublishCamera(state: GameState, member: MemberId): boolean {
 }
 
 /**
- * Do `a` and `b` see each other's cameras (if on)? By day, everyone does;
- * at night, only two people in the same storyteller conversation.
+ * Per-member facts voiceFor asks of every member for every viewer: where
+ * they are, whether they're with a storyteller, whether they may publish a
+ * camera. Worked out once per state (#158), not once per member per viewer,
+ * which made a broadcast's views quadratic. Only for finished states: a
+ * view's (the engine never changes a state once it has been viewed; apply
+ * works on a copy).
  */
-const shareVideo = (state: GameState, a: MemberId, b: MemberId) =>
-  !isNight(state) ||
-  (inStorytellerConversation(state, a) &&
-    locationOf(state, a) === locationOf(state, b));
+interface Facts {
+  place(member: MemberId): PlaceId | null;
+  camera(member: MemberId): boolean;
+  /**
+   * Do `a` and `b` see each other's cameras (if on)? By day, everyone
+   * does; at night, only two people in the same storyteller conversation.
+   */
+  shareVideo(a: MemberId, b: MemberId): boolean;
+}
+
+const factsByState = new WeakMap<GameState, Facts>();
+
+function factsOf(state: GameState): Facts {
+  const known = factsByState.get(state);
+  if (known) return known;
+  const places = new Map<MemberId, PlaceId | null>();
+  const withStoryteller = new Map<MemberId, boolean>();
+  const cameras = new Map<MemberId, boolean>();
+  const remember = <T>(map: Map<MemberId, T>, member: MemberId, f: () => T) => {
+    if (!map.has(member)) map.set(member, f());
+    return map.get(member) as T;
+  };
+  const place = (member: MemberId) =>
+    remember(places, member, () => locationOf(state, member));
+  const storytellerConversation = (member: MemberId) =>
+    remember(withStoryteller, member, () =>
+      inStorytellerConversation(state, member),
+    );
+  const night = isNight(state);
+  const facts: Facts = {
+    place,
+    camera: (member) =>
+      remember(cameras, member, () => mayPublishCamera(state, member)),
+    shareVideo: (a, b) =>
+      !night || (storytellerConversation(a) && place(a) === place(b)),
+  };
+  factsByState.set(state, facts);
+  return facts;
+}
 
 /**
  * What `viewer`'s voice client needs: its identity (null for a spectator
@@ -164,13 +203,12 @@ export function voiceFor(
 ): VoiceView | null {
   if (viewer === null || !Object.hasOwn(state.members, viewer)) return null;
   const me = state.members[viewer];
-  const here = locationOf(state, viewer);
+  const facts = factsOf(state);
+  const here = facts.place(viewer);
   const speakers = Object.values(state.members)
     .filter(
       (m) =>
-        m.id !== viewer &&
-        m.kind !== "spectator" &&
-        locationOf(state, m.id) === here,
+        m.id !== viewer && m.kind !== "spectator" && facts.place(m.id) === here,
     )
     .map((m) => m.id);
   const canPublish = me.kind !== "spectator";
@@ -180,7 +218,7 @@ export function voiceFor(
     .map((e) => e.id);
   // cameras (#129): not scoped by place by day, only the storyteller
   // conversation at night
-  const canPublishVideo = mayPublishCamera(state, viewer);
+  const canPublishVideo = facts.camera(viewer);
   const night = isNight(state);
   const viewers = canPublishVideo
     ? [
@@ -189,7 +227,7 @@ export function voiceFor(
             (m) =>
               m.id !== viewer &&
               m.kind !== "spectator" &&
-              shareVideo(state, viewer, m.id),
+              facts.shareVideo(viewer, m.id),
           )
           .map((m) => m.id),
         ...state.voiceListeners
@@ -200,9 +238,7 @@ export function voiceFor(
   const seeing = Object.values(state.members)
     .filter(
       (m) =>
-        m.id !== viewer &&
-        mayPublishCamera(state, m.id) &&
-        shareVideo(state, viewer, m.id),
+        m.id !== viewer && facts.camera(m.id) && facts.shareVideo(viewer, m.id),
     )
     .map((m) => m.id)
     .sort();

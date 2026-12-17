@@ -1,0 +1,1 @@
+- The live game server builds everyone's view about 6 times faster: it no longer deep-copies the game for each view it is about to send, works out each member's place and camera rules once per change instead of once per viewer, and only re-checks chat senders when someone joins, leaves or changes role (#158)
