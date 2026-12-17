@@ -7,6 +7,7 @@ import {
   DISCONNECT,
   EVENTS,
   MAX_REJOINS,
+  REMOVED_WAIT_MS,
   VoiceClient,
   type MicrophoneLike,
   type RoomLike,
@@ -160,23 +161,30 @@ let container: HTMLElement;
 let tokens: VoiceTokenResult[];
 let micError: Error | null;
 
-/** A client whose token() answers with the identity of the latest view. */
+/**
+ * A client whose token() answers like the server: with the identity of the
+ * latest view, first giving a spectator without one a new listener id (and
+ * sending the view with it).
+ */
 function setup(initial: VoiceView | null, deps: Partial<VoiceDeps> = {}) {
   let current = initial;
+  let assigned = 0;
   const client = new VoiceClient({
-    token: vi.fn(async () => {
+    token: vi.fn(async (): Promise<VoiceTokenResult> => {
       log.push("token");
-      return (
-        tokens.shift() ??
-        (current
-          ? {
-              ok: true as const,
-              url: "ws://lk",
-              token: `jwt-${current.identity}`,
-              identity: current.identity,
-            }
-          : { ok: false as const, error: "not_joined" as const })
-      );
+      const queued = tokens.shift();
+      if (queued) return queued;
+      if (!current) return { ok: false, error: "not_joined" };
+      if (current.identity === null) {
+        current = { ...current, identity: `listener:new${++assigned}` };
+        client.update(current);
+      }
+      return {
+        ok: true,
+        url: "ws://lk",
+        token: `jwt-${current.identity}`,
+        identity: current.identity!,
+      };
     }),
     createRoom: () => {
       const room = new FakeRoom(log);
@@ -368,34 +376,83 @@ describe("following the view", () => {
     expect(client.state.value.speaking).toEqual(["p1"]);
   });
 
-  it("rejoins with a new token when its identity changes (a promoted spectator)", async () => {
+  it("a spectator without a listener id gets one with the token", async () => {
+    const { client } = setup(spectator({ identity: null }));
+    await client.join();
+    expect(room().connectedWith!.token).toBe("jwt-listener:new1");
+    expect(client.state.value.status).toBe("on");
+  });
+
+  it("a spectator who moves rejoins under a new listener id", async () => {
     const { client, view } = setup(spectator());
     await client.join();
     const first = room();
-    view(player({ identity: "spec" }));
+    // moved into a conversation: the old id is retired
+    view(spectator({ identity: null, hearing: ["p2"] }));
     await vi.waitFor(() => expect(rooms).toHaveLength(2));
     await vi.waitFor(() => expect(client.state.value.status).toBe("on"));
     expect(first.disconnected).toBe(true);
-    expect(room().connectedWith!.token).toBe("jwt-spec");
-    // they never asked to speak: the microphone waits for an unmute
-    expect(log).not.toContain("mic");
-    expect(client.state.value).toMatchObject({ canPublish: true, muted: true });
-    await client.setMuted(false);
-    expect(room().published).toHaveLength(1);
-    expect(client.state.value.muted).toBe(false);
+    expect(room().connectedWith!.token).toBe("jwt-listener:new1");
+    expect(room().remoteParticipants.get("p2")!.audio.subscribed).toBe(true);
+    expect(room().remoteParticipants.get("st")!.audio.subscribed).toBe(false);
   });
 
-  it("stops publishing when a storyteller becomes a spectator", async () => {
+  it("leaves, without rejoining, when a spectator is promoted", async () => {
+    const { client, view } = setup(spectator());
+    await client.join();
+    view(player({ identity: "spec" }));
+    expect(room().disconnected).toBe(true);
+    expect(client.state.value).toMatchObject({
+      status: "off",
+      error: "role_changed",
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(rooms).toHaveLength(1);
+    // pressing the button again joins as a speaker
+    await client.join();
+    expect(rooms).toHaveLength(2);
+    expect(room().connectedWith!.token).toBe("jwt-spec");
+    expect(room().published).toHaveLength(1);
+  });
+
+  it("leaves, without rejoining, when a storyteller becomes a spectator", async () => {
     const { client, view } = setup(player({ identity: "st" }));
     await client.join();
     expect(room().published).toHaveLength(1);
-    view(spectator({ identity: "listener:2" }));
-    await vi.waitFor(() => expect(rooms).toHaveLength(2));
-    await vi.waitFor(() => expect(client.state.value.status).toBe("on"));
+    view(spectator({ identity: null }));
     expect(mics[0].stopped).toBe(true);
-    expect(room().published).toEqual([]);
-    expect(room().connectedWith!.token).toBe("jwt-listener:2");
-    expect(client.state.value.canPublish).toBe(false);
+    expect(client.state.value).toMatchObject({
+      status: "off",
+      error: "role_changed",
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(rooms).toHaveLength(1);
+  });
+
+  it("a removal whose view arrives just after still ends voice for a role change", async () => {
+    const { client, view } = setup(player({ identity: "st" }));
+    await client.join();
+    room().emit(EVENTS.Disconnected, DISCONNECT.PARTICIPANT_REMOVED);
+    expect(client.state.value.status).toBe("reconnecting");
+    view(spectator({ identity: null }));
+    expect(client.state.value).toMatchObject({
+      status: "off",
+      error: "role_changed",
+    });
+    expect(rooms).toHaveLength(1);
+  });
+
+  it("stops when the server removes it for no reason the view shows (signed out, gone too long)", async () => {
+    vi.useFakeTimers();
+    const { client } = setup(player());
+    await client.join();
+    room().emit(EVENTS.Disconnected, DISCONNECT.PARTICIPANT_REMOVED);
+    await vi.advanceTimersByTimeAsync(REMOVED_WAIT_MS);
+    expect(rooms).toHaveLength(1);
+    expect(client.state.value).toMatchObject({
+      status: "off",
+      error: "removed",
+    });
   });
 
   it("leaves when it is no longer a member", async () => {
@@ -459,7 +516,7 @@ describe("reconnects and leaving", () => {
     const { client } = setup(player());
     await client.join();
     await client.setMuted(true);
-    room().emit(EVENTS.Disconnected, 4); // e.g. PARTICIPANT_REMOVED
+    room().emit(EVENTS.Disconnected, 0); // LiveKit gave up
     expect(client.state.value.status).toBe("reconnecting");
     await vi.advanceTimersByTimeAsync(1000);
     expect(rooms).toHaveLength(2);

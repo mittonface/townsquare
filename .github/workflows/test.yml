@@ -95,7 +95,8 @@ jobs:
       - run: npm run fetch-assets
       - run: npx playwright install --with-deps chromium
       # a LiveKit dev server for tests/e2e/voice.spec.js: the release binary
-      # from GitHub (checksum pinned), not the Docker image (pulls fail here)
+      # from GitHub (not the Docker image: pulls fail here). The sha256 is the
+      # one in the v1.14.1 release's own checksums.txt
       - name: Start LiveKit
         env:
           LIVEKIT_VERSION: 1.14.1

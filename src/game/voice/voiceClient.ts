@@ -10,15 +10,25 @@
  *   and subscribe to those speakers' microphones only, unsubscribing the
  *   moment someone leaves the list.
  *
- * Spectators get a listen-only token under an opaque identity: they never
- * publish. The microphone is only asked for when someone who may speak
- * joins (or first unmutes), never before.
+ * Spectators get a listen-only token under an opaque listener id: they
+ * never publish. The microphone is only asked for when someone who may
+ * speak joins (or first unmutes), never before.
+ *
+ * Identity changes (ADR 0001 section 7):
+ * - A spectator's listener id is retired whenever they move; their view
+ *   then has no identity, and we ask for a token again, which comes with a
+ *   new id.
+ * - A role change to or from spectator ends voice: the server removes us
+ *   and we don't rejoin by ourselves. Rejoining at once would make our new
+ *   identity appear in everyone's lists right as the old one vanished,
+ *   linking a spectator's listener id to a named member.
  *
  * Reconnects: LiveKit resumes dropped connections itself (`Reconnecting` /
  * `Reconnected`); the microphone is muted meanwhile and the allow list sent
  * again before it is unmuted, since a fully re-joined participant starts
- * out allowing everyone. If LiveKit gives up, or the server removes us
- * (our role changed), we join again with a fresh token, backing off.
+ * out allowing everyone. If LiveKit gives up we join again with a fresh
+ * token, backing off. If the server removes us (signed out, gone too long)
+ * we stop.
  */
 import { shallowReadonly, shallowRef, type Ref } from "vue";
 import type { VoiceView } from "../../../engine/index.ts";
@@ -42,7 +52,14 @@ export const EVENTS = {
 export const DISCONNECT = {
   CLIENT_INITIATED: 1,
   DUPLICATE_IDENTITY: 2,
+  PARTICIPANT_REMOVED: 4,
 } as const;
+
+/**
+ * After the server removes us, how long to wait for a view explaining why
+ * (a spectator who moved needs a new id) before giving up.
+ */
+export const REMOVED_WAIT_MS = 3000;
 
 export interface PublicationLike {
   readonly kind: string; // "audio" | "video"
@@ -120,7 +137,8 @@ export interface VoiceState {
   speaking: string[];
   /**
    * Why voice stopped or the microphone failed: "mic_denied",
-   * "voice_disabled", "joined_elsewhere", "unavailable", …; null when fine.
+   * "voice_disabled", "joined_elsewhere", "role_changed", "removed",
+   * "unavailable", …; null when fine.
    */
   error: string | null;
 }
@@ -138,10 +156,6 @@ export const MAX_REJOINS = 5;
 
 const defaultDelay = (attempt: number) => Math.min(30_000, 1000 * 2 ** attempt);
 
-/** Same identity and right to speak: the same token still fits. */
-const sameMember = (a: VoiceView | null, b: VoiceView | null) =>
-  !!a && !!b && a.identity === b.identity && a.canPublish === b.canPublish;
-
 export class VoiceClient {
   readonly state: Readonly<Ref<VoiceState>>;
   readonly #state = shallowRef<VoiceState>(OFF);
@@ -150,6 +164,12 @@ export class VoiceClient {
   #voice: VoiceView | null = null;
   /** What the current room connection was made for. */
   #joinedAs: VoiceView | null = null;
+  /** The identity we last connected as (kept while rejoining). */
+  #lastIdentity: string | null = null;
+  /** Whether we may speak, as when they pressed the button. */
+  #role: boolean | null = null;
+  /** A join is under way: it reads the latest view itself. */
+  #joining = false;
   #room: RoomLike | null = null;
   #mic: MicrophoneLike | null = null;
   /** The person wants to be in voice (they pressed the button). */
@@ -179,10 +199,16 @@ export class VoiceClient {
       this.leave();
       return;
     }
-    if (this.#room && !sameMember(this.#joinedAs, voice)) {
-      // promoted, stepped down…: our token no longer fits; the server
-      // removes the old identity from the room too. Someone who couldn't
-      // speak before unmutes to get their microphone asked for.
+    if (this.#role !== null && voice.canPublish !== this.#role) {
+      // promoted, stepped down…: the server removes our old identity; the
+      // person joins again when they choose to (see the top of the file)
+      this.leave();
+      this.#set({ error: "role_changed" });
+      return;
+    }
+    if (this.#joining) return;
+    if (this.#lastIdentity !== null && voice.identity !== this.#lastIdentity) {
+      // a spectator who moved: their listener id was retired; get a new one
       void this.#join();
       return;
     }
@@ -198,8 +224,10 @@ export class VoiceClient {
     if (!this.#voice) return;
     this.#wanted = true;
     this.#rejoins = 0;
+    this.#role = this.#voice.canPublish;
     this.#useMic = this.#voice.canPublish;
     this.#wantMuted = false;
+    this.#set({ error: null });
     await this.#join();
   }
 
@@ -210,6 +238,9 @@ export class VoiceClient {
     this.#clearRetry();
     this.#teardown();
     this.#useMic = false;
+    this.#role = null;
+    this.#lastIdentity = null;
+    this.#joining = false;
     this.#state.value = { ...OFF, error: this.#state.value.error };
   }
 
@@ -246,6 +277,15 @@ export class VoiceClient {
 
   async #join(): Promise<void> {
     const generation = ++this.#generation;
+    this.#joining = true;
+    try {
+      await this.#connect(generation);
+    } finally {
+      if (generation === this.#generation) this.#joining = false;
+    }
+  }
+
+  async #connect(generation: number): Promise<void> {
     this.#clearRetry();
     this.#teardown();
     const voice = this.#voice;
@@ -296,6 +336,7 @@ export class VoiceClient {
     if (generation !== this.#generation) return;
     this.#room = room;
     this.#joinedAs = current;
+    this.#lastIdentity = current.identity;
     this.#listen(room, generation);
     try {
       await room.connect(token.url, token.token, { autoSubscribe: false });
@@ -461,7 +502,23 @@ export class VoiceClient {
         this.#set({ error: "joined_elsewhere" });
         return;
       }
-      // removed by the server (our role changed) or LiveKit gave up
+      if (reason === DISCONNECT.PARTICIPANT_REMOVED) {
+        // the server removed us. A view saying why may already be here (or
+        // follow): a spectator who moved rejoins with a new id, a role
+        // change ends voice. Otherwise (signed out, gone too long) stop.
+        this.#set({ status: "reconnecting", speaking: [] });
+        if (this.#voice) this.update(this.#voice);
+        if (this.#joining || !this.#wanted) return;
+        this.#clearRetry();
+        this.#retryTimer = setTimeout(() => {
+          this.#retryTimer = null;
+          if (!this.#wanted || this.#joining || this.#room) return;
+          this.leave();
+          this.#set({ error: "removed" });
+        }, REMOVED_WAIT_MS);
+        return;
+      }
+      // LiveKit gave up: join again
       this.#retryLater("disconnected");
     });
   }

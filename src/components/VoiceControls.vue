@@ -77,6 +77,9 @@ const ERRORS = {
     "No microphone: allow it in your browser to speak. You can still listen.",
   voice_disabled: "Voice chat isn't available on this server.",
   joined_elsewhere: "You joined voice chat in another tab or device.",
+  role_changed:
+    "Your role changed, so you left voice chat. Press the voice button to join again.",
+  removed: "You were removed from voice chat.",
   unavailable: "Voice chat is unavailable right now.",
   disconnected: "Lost the voice chat connection.",
   not_connected: "Not connected to the live game.",

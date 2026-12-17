@@ -22,6 +22,7 @@ const {
   hostSession,
   joinByLink,
   openPerson,
+  receivedViews,
   seat,
   uniqueSessionId,
 } = require("./helpers");
@@ -181,8 +182,9 @@ test("players and the storyteller talk in the square; a private conversation is 
   }
 
   // Bob becomes a storyteller and the storyteller steps down to spectate:
-  // the server removes the old speaker from the room, and their client
-  // rejoins as a hidden listener who still hears everyone
+  // the server removes the old speaker from the room and their client does
+  // not rejoin by itself (that would link the new listener id to them);
+  // pressing the button again joins as a hidden listener
   await sendAs(
     st,
     session,
@@ -198,6 +200,17 @@ test("players and the storyteller talk in the square; a private conversation is 
     accept: true,
   }));
   await sendAs(st, session, () => ({ type: "stepDown" }));
+  await expect(st.locator('[data-test="voice-join"]')).toBeVisible();
+  await expect.poll(() => playing(st)).toBe(0);
+  await expect.poll(() => playing(alice)).toBe(1);
+  // no listener id in the players' lists until the spectator joins voice
+  const listeners = (page) =>
+    receivedViews(page)
+      .at(-1)
+      .voice.hearers.filter((id) => id.startsWith("listener:"));
+  expect(listeners(alice)).toEqual([]);
+  await joinVoice(st);
+  await expect.poll(() => listeners(alice).length).toBe(1);
   await expect(st.locator('[data-test="voice-mute"]')).toHaveCount(0);
   await expect(st.locator('[data-test="voice-status"]')).toHaveText(
     "Listening",
