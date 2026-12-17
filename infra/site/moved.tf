@@ -23,6 +23,11 @@ moved {
 }
 
 moved {
+  from = aws_ecs_service.server
+  to   = aws_ecs_service.server[0]
+}
+
+moved {
   from = aws_db_instance.main
   to   = aws_db_instance.main[0]
 }

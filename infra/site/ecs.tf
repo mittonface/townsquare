@@ -131,6 +131,7 @@ resource "aws_iam_role_policy" "task_exec" {
 
 locals {
   server_container = "server"
+  server_service   = "server"
 }
 
 resource "aws_ecs_task_definition" "server" {
@@ -200,10 +201,19 @@ resource "aws_ecs_task_definition" "server" {
   ]
 }
 
+# Power off destroys the service with the ALB (an in-place removal of its
+# only load balancer isn't reliable); power on creates it again, on the
+# revision the Power workflow registers with the current image
+# (server_task_definition), never on Terraform's own, whose image doesn't
+# exist. idle keeps it, at 0 tasks.
 resource "aws_ecs_service" "server" {
-  name            = "server"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.server.arn
+  count = local.alb_enabled ? 1 : 0
+
+  name    = local.server_service
+  cluster = aws_ecs_cluster.main.id
+  # only when created: the deploy workflow registers revisions with new
+  # images afterwards (ignore_changes below)
+  task_definition = var.server_task_definition != "" ? var.server_task_definition : aws_ecs_task_definition.server.arn
   # 0 unless power is on (infra/README.md, "Power modes")
   desired_count = local.server_running ? var.server_desired_count : 0
   launch_type   = "FARGATE"
@@ -221,7 +231,6 @@ resource "aws_ecs_service" "server" {
   }
 
   # migrations run on start; give them time before health checks count
-  # (unused while power is off: no load balancer, no health checks)
   health_check_grace_period_seconds = 60
 
   network_configuration {
@@ -230,17 +239,10 @@ resource "aws_ecs_service" "server" {
     assign_public_ip = true # no NAT gateway: see network.tf
   }
 
-  # Power off destroys the target group: the service stays (at 0 tasks, on
-  # the revision the last deploy registered) and gets it back, in place,
-  # when power comes on. Kept rather than recreated, because a new service
-  # would start on Terraform's own revision, whose image doesn't exist.
-  dynamic "load_balancer" {
-    for_each = local.alb_enabled ? [1] : []
-    content {
-      target_group_arn = aws_lb_target_group.server[0].arn
-      container_name   = local.server_container
-      container_port   = local.server_port
-    }
+  load_balancer {
+    target_group_arn = aws_lb_target_group.server[0].arn
+    container_name   = local.server_container
+    container_port   = local.server_port
   }
 
   # the deploy workflow registers revisions with new images

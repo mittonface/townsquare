@@ -52,6 +52,7 @@ variables {
   power                          = "on"
   db_final_snapshot_identifier   = ""
   db_restore_snapshot_identifier = ""
+  server_task_definition         = ""
 }
 
 run "phase_1_only_certificates" {

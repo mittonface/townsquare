@@ -61,7 +61,7 @@ variable "power" {
   description = <<-EOT
     on: everything runs. idle: the game server scales to 0 and the database
     is stopped (by the Power workflow; Terraform can't stop RDS), the ALB
-    stays. off: idle, and the ALB, its DNS record and the database are
+    stays. off: idle, and the ECS service, the ALB, its DNS record and the database are
     destroyed, the database after a final snapshot (db_final_snapshot_identifier).
     CloudFront, S3, ECR, secrets, certificates, the VPC and logs stay in every
     mode. Never set here: the Power workflow stores it, and every workflow
@@ -105,6 +105,13 @@ variable "db_restore_snapshot_identifier" {
     power-off snapshot, when power comes back on (the workflows look it up).
     Ignored while the database exists, so it never replaces it.
   EOT
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "server_task_definition" {
+  description = "Task definition ARN the ECS service is created on, when power comes back on (the Power workflow registers it with the current image). Ignored while the service exists; empty: Terraform's own revision."
   type        = string
   default     = ""
   nullable    = false

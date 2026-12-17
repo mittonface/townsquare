@@ -57,6 +57,7 @@ variables {
   power                          = "on"
   db_final_snapshot_identifier   = ""
   db_restore_snapshot_identifier = ""
+  server_task_definition         = ""
 }
 
 run "on_runs_everything" {
@@ -77,7 +78,7 @@ run "on_runs_everything" {
   }
 
   assert {
-    condition     = aws_ecs_service.server.desired_count == 1 && length(aws_ecs_service.server.load_balancer) == 1
+    condition     = length(aws_ecs_service.server) == 1 && aws_ecs_service.server[0].desired_count == 1 && length(aws_ecs_service.server[0].load_balancer) == 1
     error_message = "on: one task, behind the target group."
   }
 
@@ -122,12 +123,12 @@ run "idle_stops_the_server_keeps_the_alb" {
   }
 
   assert {
-    condition     = aws_ecs_service.server.desired_count == 0
-    error_message = "idle: no tasks."
+    condition     = aws_ecs_service.server[0].desired_count == 0
+    error_message = "idle: the service stays, with no tasks."
   }
 
   assert {
-    condition     = length(aws_lb.main) == 1 && length(aws_lb_target_group.server) == 1 && length(aws_ecs_service.server.load_balancer) == 1
+    condition     = length(aws_lb.main) == 1 && length(aws_lb_target_group.server) == 1 && length(aws_ecs_service.server) == 1 && length(aws_ecs_service.server[0].load_balancer) == 1
     error_message = "idle keeps the ALB and target group."
   }
 
@@ -200,8 +201,8 @@ run "off_keeps_only_the_cheap_parts" {
   }
 
   assert {
-    condition     = aws_ecs_service.server.desired_count == 0 && length(aws_ecs_service.server.load_balancer) == 0
-    error_message = "off: the service stays, with no tasks and no load balancer, so power on doesn't recreate it."
+    condition     = length(aws_ecs_service.server) == 0 && output.ecs_service == "server"
+    error_message = "off: no ECS service (it goes with the target group); its name stays known."
   }
 
   assert {
@@ -252,7 +253,24 @@ run "on_restores_from_the_snapshot" {
   }
 
   assert {
-    condition     = length(aws_lb.main) == 1 && aws_ecs_service.server.desired_count == 1 && length(aws_ecs_service.server.load_balancer) == 1
+    condition     = length(aws_lb.main) == 1 && length(aws_ecs_service.server) == 1 && aws_ecs_service.server[0].desired_count == 1 && length(aws_ecs_service.server[0].load_balancer) == 1
     error_message = "Power on brings back the ALB and the task."
+  }
+}
+
+run "on_creates_the_service_on_the_workflows_revision" {
+  command = plan
+
+  module {
+    source = "./site"
+  }
+
+  variables {
+    server_task_definition = "arn:aws:ecs:ca-central-1:009960124252:task-definition/townsquare-production-server:42"
+  }
+
+  assert {
+    condition     = aws_ecs_service.server[0].task_definition == "arn:aws:ecs:ca-central-1:009960124252:task-definition/townsquare-production-server:42"
+    error_message = "A recreated service starts on the revision with the current image, not Terraform's :initial one."
   }
 }

@@ -548,7 +548,7 @@ joining) need the backend.
 | --- | --- | --- | --- |
 | `on` | everything | – | – |
 | `idle` | the ALB; the game server is at 0 tasks, the database is **stopped** (storage still billed) | ~USD 25 (Fargate, the task's IP, RDS compute): ~35 left | ~10 minutes (start the database, start a task) |
-| `off` | CloudFront, S3, ECR, secrets, certificates, the VPC, logs, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
+| `off` | CloudFront, S3, ECR, secrets, certificates, the VPC, logs, the ECS cluster and task definitions, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
 
 > [!WARNING]
 > Switching to `idle` or `off` **disconnects every live game**. Games are
@@ -586,22 +586,35 @@ What each switch does, in order:
   apply (desired count 1, the ALB forwards again); roll the service onto this
   commit's image (or the last one it ran) and wait for that deployment.
 - **→ `off`:** start the database if it's stopped (RDS can't modify a stopped
-  instance); a first, targeted apply names the final snapshot
-  `townsquare-production-power-off-<UTC time>` and lifts the deletion
-  protection of the database and the ALB; plan; store the mode (with the
-  snapshot's name); scale the service to 0; apply, which destroys the ALB,
-  its listener, rule and target group, the `play-origin` record, and deletes
-  the database after its final snapshot; check the snapshot is available.
-  The ECS service stays, at 0 tasks, without a load balancer.
+  instance); a first apply, targeted at the database and ALB that are in the
+  state (skipped if neither is), names the final snapshot
+  `townsquare-production-power-off-<UTC time>-<run id>-<attempt>` and lifts
+  their deletion protection; plan; store the mode (with the snapshot's
+  name); scale the service to 0; apply, which destroys the ECS service, the
+  ALB, its listener, rule and target group, the `play-origin` record, and
+  deletes the database after its final snapshot; check the snapshot is
+  available.
 - **→ `on`** from `off`: find the newest `townsquare-production-power-off-*`
   snapshot (it refuses to go on without one rather than create an empty
-  database); plan; store the mode; apply, which recreates the ALB and its
-  record and restores the database from the snapshot under the same name;
-  then roll the service as above.
+  database); register a task definition revision with this commit's image
+  (or the newest in ECR); plan; store the mode; apply, which recreates the
+  ALB and its record, restores the database from the snapshot under the
+  same name, and creates the ECS service on that revision (never on
+  Terraform's own, whose `:initial` image doesn't exist); then roll the
+  service as above.
+
+Every Power plan goes through a guard
+([`check-db-plan.sh`](../.github/scripts/check-db-plan.sh)) before it is
+applied: it may delete the database only in `off`, with the named final
+snapshot and never skipping it, may create it only from the restore
+snapshot, and may never replace it. The targeted `off` apply may only
+update in place.
 
 **AWS starts a stopped database again after 7 days.** A daily schedule in
 `power.yml` (on `develop`, the default branch) dispatches `power.yml` on
-`main` with `mode=recheck`, which stops it again while the mode is `idle`.
+`main` with `mode=recheck`, which, in the same concurrency group as
+switches and deploys, reads the stored mode and the database's status and
+stops it only if the mode is `idle` and the database is `available`.
 (GitHub turns off schedules in a repository with no activity for 60 days;
 for long breaks, use `off`.)
 
@@ -640,6 +653,15 @@ for long breaks, use `off`.)
   only renews certificates that are in use: after a long `off` close to its
   expiry (13 months after issue), check its status in **Certificate
   Manager** before switching on.
+
+### Queued runs
+
+Power runs, the daily check and deploys share one concurrency group
+(`deploy-production`): one runs at a time and none is cancelled halfway.
+But GitHub keeps only **one pending** run per group: if a Power run is
+waiting behind a deploy and another run is queued, the waiting one is
+cancelled. After starting a switch, check the **Actions** tab that it ran,
+and run it again if it was cancelled.
 
 ### If a switch fails
 

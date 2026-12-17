@@ -42,6 +42,7 @@ variable "cloudfront_price_class" { type = string }
 variable "power" { type = string }
 variable "db_final_snapshot_identifier" { type = string }
 variable "db_restore_snapshot_identifier" { type = string }
+variable "server_task_definition" { type = string }
 
 # Power modes (infra/README.md): what runs in each.
 locals {
@@ -110,7 +111,8 @@ output "ecs_cluster" {
 }
 
 output "ecs_service" {
-  value = aws_ecs_service.server.name
+  # a fixed name: the service doesn't exist while power is off
+  value = local.server_service
 }
 
 output "ecs_task_family" {

@@ -45,6 +45,7 @@ module "site" {
   power                          = var.power
   db_final_snapshot_identifier   = var.db_final_snapshot_identifier
   db_restore_snapshot_identifier = var.db_restore_snapshot_identifier
+  server_task_definition         = var.server_task_definition
 
   app_certificate_arn      = aws_acm_certificate_validation.app[0].certificate_arn
   origin_certificate_arn   = aws_acm_certificate_validation.origin[0].certificate_arn
