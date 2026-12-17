@@ -344,6 +344,19 @@ async function openPlaces(page) {
   return panel;
 }
 
+/**
+ * Open the text chat panel (the "Chat" tab at the right edge) if it isn't
+ * open, and return it.
+ */
+async function openTextChat(page) {
+  const panel = page.locator('[data-test="chat-panel"]');
+  if (!(await panel.isVisible())) {
+    await page.locator('[data-test="chat-toggle"]').click();
+  }
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
 /** The private chat in the places panel whose members include `name`. */
 function chatWith(panel, name) {
   return panel.locator('[data-test="place-chat"]', {
@@ -423,6 +436,7 @@ module.exports = {
   receivedViews,
   toast,
   openPlaces,
+  openTextChat,
   chatWith,
   startChat,
   answerChatInvite,

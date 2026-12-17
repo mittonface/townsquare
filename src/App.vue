@@ -8,6 +8,7 @@
       night: view.public.phase.time === 'night',
       static: ui.isStatic,
       'panel-open': ui.isPanelOpen,
+      'chat-open': ui.isChatOpen && chatAvailable,
     }"
     :style="{ backgroundImage }"
   >
@@ -37,6 +38,7 @@
     <Gradients />
     <StorytellerNotices />
     <SidePanel />
+    <TextChatPanel />
     <VoiceControls />
     <AppDialog />
     <span id="version">v{{ version }}</span>
@@ -47,6 +49,7 @@
 import cssUrl from "./utils/cssUrl";
 import { watch } from "vue";
 import {
+  chatAvailable as isChatAvailable,
   invitable,
   isStoryteller,
   myLocation,
@@ -79,6 +82,7 @@ import AccountModal from "@/components/modals/AccountModal";
 import StorytellerNotices from "@/components/StorytellerNotices.vue";
 import VoiceControls from "@/components/VoiceControls.vue";
 import SidePanel from "@/components/SidePanel.vue";
+import TextChatPanel from "@/components/TextChatPanel.vue";
 
 /** What to tell the person when a live game ends with an error. */
 export const SESSION_ERRORS = {
@@ -98,6 +102,7 @@ export default {
     AccountModal,
     StorytellerNotices,
     SidePanel,
+    TextChatPanel,
     VoiceControls,
     AppDialog,
     GameStateModal,
@@ -146,6 +151,10 @@ export default {
     };
   },
   computed: {
+    /** The text chat panel shows (and so takes room when open). */
+    chatAvailable() {
+      return isChatAvailable(this.view);
+    },
     /** Someone could be invited to a private voice chat just now. */
     canInvite() {
       return invitable(this.view).length > 0;
@@ -362,6 +371,14 @@ ul {
     padding-left: calc(#{$panel-width} + 64px);
     @media (orientation: portrait) {
       padding-left: 0;
+      padding-bottom: calc(#{$panel-height} + 82px);
+    }
+  }
+  // and for the text chat panel (TextChatPanel.vue) at the right edge
+  &.chat-open {
+    padding-right: calc(#{$panel-width} + 64px);
+    @media (orientation: portrait) {
+      padding-right: 0;
       padding-bottom: calc(#{$panel-height} + 82px);
     }
   }
