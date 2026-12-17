@@ -1,21 +1,24 @@
 <template>
-  <div id="controls">
+  <div id="controls" data-test="controls">
     <!-- Vue 3 drops whitespace after an interpolation that ends an element,
          so the counters add their trailing space explicitly -->
-    <span
+    <button
+      type="button"
       class="nomlog-summary"
+      data-test="vote-history-toggle"
       v-show="isStoryteller && history.length"
       @click="ui.toggleModal('voteHistory')"
-      :title="`${history.length} recent ${
-        history.length == 1 ? 'nomination' : 'nominations'
-      }`"
+      :title="historyTitle"
+      :aria-label="`Vote history: ${historyTitle}`"
     >
       <font-awesome-icon icon="book-skull" />
       {{ history.length + " " }}
-    </span>
+    </button>
     <VoiceToggles />
-    <span
+    <button
+      type="button"
       class="session"
+      data-test="session-indicator"
       :class="{
         spectator: !isStoryteller,
         reconnecting: live.reconnecting,
@@ -27,126 +30,199 @@
             ? 'reconnecting'
             : 'connecting'
       "
+      :data-role="isStoryteller ? 'storyteller' : 'player'"
       @click="leaveSession"
-      :title="`${connectedCount} ${
-        connectedCount === 1 ? 'person' : 'people'
-      } connected to this session${
-        live.ping ? ' (' + live.ping + 'ms latency)' : ''
-      }. Click to leave.`"
+      :title="sessionTitle"
+      :aria-label="`Leave session: ${sessionTitle}`"
     >
       <font-awesome-icon icon="wifi" />
       <span class="count" data-test="connected-count">{{
         connectedCount
       }}</span>
-    </span>
-    <div class="menu" :class="{ open: ui.isMenuOpen }">
-      <font-awesome-icon icon="gear" @click="ui.toggleMenu()" />
-      <ul>
-        <li class="tabs" :class="tab">
-          <font-awesome-icon icon="book-open" @click="tab = 'grimoire'" />
-          <font-awesome-icon icon="tower-broadcast" @click="tab = 'session'" />
-          <font-awesome-icon
-            icon="users"
-            v-if="isStoryteller"
-            @click="tab = 'players'"
-          />
-          <font-awesome-icon
-            icon="user-group"
-            v-if="isStoryteller"
-            @click="tab = 'storytellers'"
-          />
-          <font-awesome-icon icon="masks-theater" @click="tab = 'characters'" />
-          <font-awesome-icon icon="question" @click="tab = 'help'" />
+    </button>
+    <div class="menu" data-test="menu" :class="{ open: ui.isMenuOpen }">
+      <button
+        type="button"
+        class="toggle"
+        data-test="menu-toggle"
+        aria-label="Menu"
+        aria-controls="menu-items"
+        :aria-expanded="ui.isMenuOpen ? 'true' : 'false'"
+        @click="ui.toggleMenu()"
+      >
+        <font-awesome-icon icon="gear" />
+      </button>
+      <!-- closed, the list is turned away: out of the tab order too -->
+      <ul id="menu-items" :inert="!ui.isMenuOpen">
+        <li class="tabs">
+          <template v-for="t in tabs" :key="t.name">
+            <button
+              v-if="!t.storyteller || isStoryteller"
+              type="button"
+              :class="{ active: tab === t.name }"
+              :data-test="`menu-tab-${t.name}`"
+              :aria-label="t.label"
+              :title="t.label"
+              :aria-pressed="pressed(tab === t.name)"
+              @click="tab = t.name"
+            >
+              <font-awesome-icon :icon="t.icon" />
+            </button>
+          </template>
         </li>
 
         <template v-if="tab === 'grimoire'">
           <!-- Grimoire -->
           <li class="headline">Grimoire</li>
-          <li @click="ui.toggleGrimoire()" v-if="seats.length">
-            <template v-if="!ui.isPublic">Hide</template>
-            <template v-if="ui.isPublic">Show</template>
-            <em>[G]</em>
-          </li>
-          <li @click="toggleNight" v-if="isStoryteller">
-            <template v-if="!isNight">Switch to Night</template>
-            <template v-if="isNight">Switch to Day</template>
-            <em>[S]</em>
-          </li>
-          <li
-            @click="ui.toggleNightOrder()"
-            v-if="seats.length && isStoryteller"
-          >
-            Night Order
-            <em>
-              <font-awesome-icon
-                :icon="['fas', ui.isNightOrder ? 'square-check' : 'square']"
-              />
-            </em>
-          </li>
-          <li
-            v-if="!isStoryteller"
-            data-test="show-night-orders"
-            @click="layout.toggleNightOrders()"
-          >
-            Show Night Order Tabs
-            <em>
-              <font-awesome-icon
-                :icon="[
-                  'fas',
-                  layout.state.showNightOrders ? 'square-check' : 'square',
-                ]"
-              />
-            </em>
-          </li>
-          <li data-test="reset-layout" @click="layout.reset()">
-            <small>Reset Panel Layout</small>
-            <em><font-awesome-icon icon="arrow-rotate-left" /></em>
-          </li>
           <li v-if="seats.length">
+            <button type="button" class="item" @click="ui.toggleGrimoire()">
+              <template v-if="!ui.isPublic">Hide</template>
+              <template v-if="ui.isPublic">Show</template>
+              <em>[G]</em>
+            </button>
+          </li>
+          <li v-if="isStoryteller">
+            <button type="button" class="item" @click="toggleNight">
+              <template v-if="!isNight">Switch to Night</template>
+              <template v-if="isNight">Switch to Day</template>
+              <em>[S]</em>
+            </button>
+          </li>
+          <li v-if="seats.length && isStoryteller">
+            <button
+              type="button"
+              class="item"
+              :aria-pressed="pressed(ui.isNightOrder)"
+              @click="ui.toggleNightOrder()"
+            >
+              Night Order
+              <em>
+                <font-awesome-icon
+                  :icon="['fas', ui.isNightOrder ? 'square-check' : 'square']"
+                />
+              </em>
+            </button>
+          </li>
+          <li v-if="!isStoryteller">
+            <button
+              type="button"
+              class="item"
+              data-test="show-night-orders"
+              :aria-pressed="pressed(layout.state.showNightOrders)"
+              @click="layout.toggleNightOrders()"
+            >
+              Show Night Order Tabs
+              <em>
+                <font-awesome-icon
+                  :icon="[
+                    'fas',
+                    layout.state.showNightOrders ? 'square-check' : 'square',
+                  ]"
+                />
+              </em>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="item"
+              data-test="reset-layout"
+              @click="layout.reset()"
+            >
+              <small>Reset Panel Layout</small>
+              <em><font-awesome-icon icon="arrow-rotate-left" /></em>
+            </button>
+          </li>
+          <li v-if="seats.length" class="stepper" data-test="zoom">
             Zoom
             <em>
-              <font-awesome-icon
+              <button
+                type="button"
+                class="icon"
+                data-test="zoom-out"
+                aria-label="Zoom out"
+                title="Zoom out"
                 @click="ui.setZoom(ui.zoom - 1)"
-                icon="magnifying-glass-minus"
-              />
+              >
+                <font-awesome-icon icon="magnifying-glass-minus" />
+              </button>
               {{ Math.round(100 + ui.zoom * 10) }}%
-              <font-awesome-icon
+              <button
+                type="button"
+                class="icon"
+                data-test="zoom-in"
+                aria-label="Zoom in"
+                title="Zoom in"
                 @click="ui.setZoom(ui.zoom + 1)"
-                icon="magnifying-glass-plus"
-              />
+              >
+                <font-awesome-icon icon="magnifying-glass-plus" />
+              </button>
             </em>
           </li>
-          <li @click="setBackground">
-            Background Image
-            <em><font-awesome-icon icon="image" /></em>
+          <li>
+            <button type="button" class="item" @click="setBackground">
+              Background Image
+              <em><font-awesome-icon icon="image" /></em>
+            </button>
           </li>
-          <li @click="ui.toggleUnofficial()">
-            <small>Use Unofficial Art</small>
-            <em
-              ><font-awesome-icon
-                :icon="['fas', ui.isArtUnofficial ? 'square-check' : 'square']"
-            /></em>
+          <li>
+            <button
+              type="button"
+              class="item"
+              :aria-pressed="pressed(ui.isArtUnofficial)"
+              @click="ui.toggleUnofficial()"
+            >
+              <small>Use Unofficial Art</small>
+              <em
+                ><font-awesome-icon
+                  :icon="[
+                    'fas',
+                    ui.isArtUnofficial ? 'square-check' : 'square',
+                  ]"
+              /></em>
+            </button>
           </li>
-          <li v-if="isCustomScript" @click="imageOptIn">
-            <small>Show Custom Images</small>
-            <em
-              ><font-awesome-icon
-                :icon="['fas', ui.isImageOptIn ? 'square-check' : 'square']"
-            /></em>
+          <li v-if="isCustomScript">
+            <button
+              type="button"
+              class="item"
+              :aria-pressed="pressed(ui.isImageOptIn)"
+              @click="imageOptIn"
+            >
+              <small>Show Custom Images</small>
+              <em
+                ><font-awesome-icon
+                  :icon="['fas', ui.isImageOptIn ? 'square-check' : 'square']"
+              /></em>
+            </button>
           </li>
-          <li @click="ui.toggleStatic()">
-            Disable Animations
-            <em
-              ><font-awesome-icon
-                :icon="['fas', ui.isStatic ? 'square-check' : 'square']"
-            /></em>
+          <li>
+            <button
+              type="button"
+              class="item"
+              :aria-pressed="pressed(ui.isStatic)"
+              @click="ui.toggleStatic()"
+            >
+              Disable Animations
+              <em
+                ><font-awesome-icon
+                  :icon="['fas', ui.isStatic ? 'square-check' : 'square']"
+              /></em>
+            </button>
           </li>
-          <li @click="ui.toggleMuted()">
-            Mute Sounds
-            <em
-              ><font-awesome-icon
-                :icon="['fas', ui.isMuted ? 'volume-xmark' : 'volume-high']"
-            /></em>
+          <li>
+            <button
+              type="button"
+              class="item"
+              :aria-pressed="pressed(ui.isMuted)"
+              @click="ui.toggleMuted()"
+            >
+              Mute Sounds
+              <em
+                ><font-awesome-icon
+                  :icon="['fas', ui.isMuted ? 'volume-xmark' : 'volume-high']"
+              /></em>
+            </button>
           </li>
         </template>
 
@@ -155,22 +231,27 @@
           <li class="headline">
             {{ !isStoryteller ? "Playing" : "Hosting" }}
           </li>
-          <li
-            v-if="account.signedIn"
-            class="account"
-            data-test="account-menu"
-            @click="account.openAccount()"
-          >
-            <small>Signed in as</small>
-            <em>{{ account.account.displayName }}</em>
+          <li v-if="account.signedIn" class="account">
+            <button
+              type="button"
+              class="item"
+              data-test="account-menu"
+              @click="account.openAccount()"
+            >
+              <small>Signed in as</small>
+              <em>{{ account.account.displayName }}</em>
+            </button>
           </li>
-          <li
-            v-else-if="account.available"
-            data-test="sign-in-menu"
-            @click="account.openAccount()"
-          >
-            Sign In / Register
-            <em><font-awesome-icon icon="user" /></em>
+          <li v-else-if="account.available">
+            <button
+              type="button"
+              class="item"
+              data-test="sign-in-menu"
+              @click="account.openAccount()"
+            >
+              Sign In / Register
+              <em><font-awesome-icon icon="user" /></em>
+            </button>
           </li>
           <li v-if="live.ping">
             <small>
@@ -179,82 +260,140 @@
             </small>
             <em>{{ live.ping }}ms</em>
           </li>
-          <li @click="copySessionUrl">
-            Copy Player Link
-            <em><font-awesome-icon icon="copy" /></em>
+          <li>
+            <button type="button" class="item" @click="copySessionUrl">
+              Copy Player Link
+              <em><font-awesome-icon icon="copy" /></em>
+            </button>
           </li>
-          <li
-            v-if="isStoryteller && showSendCharacters"
-            @click="sendCharacters"
-          >
-            Send Characters
-            <em><font-awesome-icon icon="seedling" /></em>
+          <li v-if="isStoryteller && showSendCharacters">
+            <button type="button" class="item" @click="sendCharacters">
+              Send Characters
+              <em><font-awesome-icon icon="seedling" /></em>
+            </button>
           </li>
-          <li v-if="isStoryteller" @click="ui.toggleModal('voteHistory')">
-            Vote History<em>[V]</em>
+          <li v-if="isStoryteller">
+            <button
+              type="button"
+              class="item"
+              @click="ui.toggleModal('voteHistory')"
+            >
+              Vote History<em>[V]</em>
+            </button>
           </li>
-          <li v-if="isStoryteller" @click="setSecretVote">
-            Secret Vote
-            <em
-              ><font-awesome-icon
-                :icon="[
-                  'fas',
-                  view.public.settings.secretVote ? 'square-check' : 'square',
-                ]"
-            /></em>
+          <li v-if="isStoryteller">
+            <button
+              type="button"
+              class="item"
+              data-test="secret-vote"
+              :aria-pressed="pressed(view.public.settings.secretVote)"
+              @click="setSecretVote"
+            >
+              Secret Vote
+              <em
+                ><font-awesome-icon
+                  :icon="[
+                    'fas',
+                    view.public.settings.secretVote ? 'square-check' : 'square',
+                  ]"
+              /></em>
+            </button>
           </li>
-          <li v-if="isStoryteller" @click="setTwoVotes">
-            Voting Twice
-            <em
-              ><font-awesome-icon
-                :icon="[
-                  'fas',
-                  view.public.settings.twoVotesEnabled
-                    ? 'square-check'
-                    : 'square',
-                ]"
-            /></em>
+          <li v-if="isStoryteller">
+            <button
+              type="button"
+              class="item"
+              data-test="two-votes"
+              :aria-pressed="pressed(view.public.settings.twoVotesEnabled)"
+              @click="setTwoVotes"
+            >
+              Voting Twice
+              <em
+                ><font-awesome-icon
+                  :icon="[
+                    'fas',
+                    view.public.settings.twoVotesEnabled
+                      ? 'square-check'
+                      : 'square',
+                  ]"
+              /></em>
+            </button>
           </li>
-          <li
-            v-if="isStoryteller && voiceAvailable"
-            data-test="cameras-allowed"
-            @click="setCamerasOff"
-          >
-            Cameras
-            <em
-              ><font-awesome-icon
-                :icon="[
-                  'fas',
-                  view.public.cameras.off ? 'square' : 'square-check',
-                ]"
-            /></em>
+          <li v-if="isStoryteller && voiceAvailable">
+            <button
+              type="button"
+              class="item"
+              data-test="cameras-allowed"
+              :aria-pressed="pressed(!view.public.cameras.off)"
+              @click="setCamerasOff"
+            >
+              Cameras
+              <em
+                ><font-awesome-icon
+                  :icon="[
+                    'fas',
+                    view.public.cameras.off ? 'square' : 'square-check',
+                  ]"
+              /></em>
+            </button>
           </li>
           <template v-if="isStoryteller">
             <template v-if="!view.public.result">
-              <li data-test="end-game-good" @click="endGame('good')">
-                End Game: Good Wins
-                <em><font-awesome-icon icon="flag-checkered" /></em>
+              <li>
+                <button
+                  type="button"
+                  class="item"
+                  data-test="end-game-good"
+                  @click="endGame('good')"
+                >
+                  End Game: Good Wins
+                  <em><font-awesome-icon icon="flag-checkered" /></em>
+                </button>
               </li>
-              <li data-test="end-game-evil" @click="endGame('evil')">
-                End Game: Evil Wins
-                <em><font-awesome-icon icon="flag-checkered" /></em>
+              <li>
+                <button
+                  type="button"
+                  class="item"
+                  data-test="end-game-evil"
+                  @click="endGame('evil')"
+                >
+                  End Game: Evil Wins
+                  <em><font-awesome-icon icon="flag-checkered" /></em>
+                </button>
               </li>
             </template>
-            <li v-else data-test="new-game" @click="newGame">
-              New Game
-              <em><font-awesome-icon icon="arrow-rotate-right" /></em>
+            <li v-else>
+              <button
+                type="button"
+                class="item"
+                data-test="new-game"
+                @click="newGame"
+              >
+                New Game
+                <em><font-awesome-icon icon="arrow-rotate-right" /></em>
+              </button>
             </li>
           </template>
-          <li @click="leaveSession">
-            Leave Session
-            <em>{{ live.sessionId }}</em>
+          <li>
+            <button
+              type="button"
+              class="item"
+              data-test="leave-session"
+              @click="leaveSession"
+            >
+              Leave Session
+              <em>{{ live.sessionId }}</em>
+            </button>
           </li>
-          <li
-            v-if="account.signedIn"
-            data-test="sign-out-menu"
-            @click="signOut"
-          >
-            Sign Out
+          <li v-if="account.signedIn">
+            <button
+              type="button"
+              class="item"
+              data-test="sign-out-menu"
+              @click="signOut"
+            >
+              Sign Out
+            </button>
           </li>
         </template>
 
@@ -262,37 +401,53 @@
           <!-- Users -->
           <li class="headline">Players</li>
           <!-- the quick seat count: empty seats, no names to type -->
-          <li class="seat-count" data-test="seat-count">
+          <li class="stepper" data-test="seat-count">
             Seats
             <em>
-              <font-awesome-icon
-                icon="circle-minus"
+              <button
+                type="button"
+                class="icon"
                 data-test="remove-seat"
                 title="Remove an empty seat"
+                aria-label="Remove an empty seat"
                 :class="{ disabled: !hasEmptySeat }"
+                :aria-disabled="hasEmptySeat ? 'false' : 'true'"
                 @click.stop="removeEmptySeat"
-              />
+              >
+                <font-awesome-icon icon="circle-minus" />
+              </button>
               <span class="count">{{ seats.length }}</span>
-              <font-awesome-icon
-                icon="circle-plus"
+              <button
+                type="button"
+                class="icon"
                 data-test="add-seat"
                 title="Add an empty seat [A]"
+                aria-label="Add an empty seat"
                 :class="{ disabled: seats.length >= maxSeats }"
+                :aria-disabled="seats.length >= maxSeats ? 'true' : 'false'"
                 @click.stop="addEmptySeat"
-              />
+              >
+                <font-awesome-icon icon="circle-plus" />
+              </button>
             </em>
           </li>
-          <li @click="lowerHands" v-if="seats.length">
-            Lower All Hands
-            <em><font-awesome-icon icon="hands" /></em>
+          <li v-if="seats.length">
+            <button type="button" class="item" @click="lowerHands">
+              Lower All Hands
+              <em><font-awesome-icon icon="hands" /></em>
+            </button>
           </li>
-          <li @click="randomizeSeatings" v-if="seats.length > 2">
-            Randomize
-            <em><font-awesome-icon icon="dice" /></em>
+          <li v-if="seats.length > 2">
+            <button type="button" class="item" @click="randomizeSeatings">
+              Randomize
+              <em><font-awesome-icon icon="dice" /></em>
+            </button>
           </li>
-          <li @click="clearPlayers" v-if="seats.length">
-            Remove All
-            <em><font-awesome-icon icon="trash-can" /></em>
+          <li v-if="seats.length">
+            <button type="button" class="item" @click="clearPlayers">
+              Remove All
+              <em><font-awesome-icon icon="trash-can" /></em>
+            </button>
           </li>
         </template>
 
@@ -302,79 +457,101 @@
         <template v-if="tab === 'characters'">
           <!-- Characters -->
           <li class="headline">Characters</li>
-          <li v-if="isStoryteller" @click="ui.toggleModal('edition')">
-            Select Edition
-            <em>[E]</em>
+          <li v-if="isStoryteller">
+            <button
+              type="button"
+              class="item"
+              @click="ui.toggleModal('edition')"
+            >
+              Select Edition
+              <em>[E]</em>
+            </button>
           </li>
-          <li
-            @click="ui.toggleModal('roles')"
-            v-if="isStoryteller && seats.length > 4"
-          >
-            Choose & Assign
-            <em>[C]</em>
+          <li v-if="isStoryteller && seats.length > 4">
+            <button type="button" class="item" @click="ui.toggleModal('roles')">
+              Choose & Assign
+              <em>[C]</em>
+            </button>
           </li>
-          <li v-if="isStoryteller" @click="ui.toggleModal('npc')">
-            Add NPCs
-            <em><font-awesome-icon icon="dragon" /></em>
+          <li v-if="isStoryteller">
+            <button type="button" class="item" @click="ui.toggleModal('npc')">
+              Add NPCs
+              <em><font-awesome-icon icon="dragon" /></em>
+            </button>
           </li>
-          <li @click="clearRoles" v-if="seats.length">
-            Clear All
-            <em><font-awesome-icon icon="trash-can" /></em>
+          <li v-if="seats.length">
+            <button type="button" class="item" @click="clearRoles">
+              Clear All
+              <em><font-awesome-icon icon="trash-can" /></em>
+            </button>
           </li>
         </template>
 
         <template v-if="tab === 'help'">
           <!-- Help -->
           <li class="headline">Help</li>
-          <li @click="ui.toggleModal('reference')">
-            Reference Sheet
-            <em>[R]</em>
-          </li>
-          <li @click="ui.toggleModal('nightOrder')">
-            Night Order Sheet
-            <em>[N]</em>
-          </li>
-          <li @click="ui.toggleModal('gameState')">
-            Game State JSON
-            <em><font-awesome-icon icon="file-code" /></em>
-          </li>
-          <li @click="ui.toggleMockAssignments()">
-            Mock Assignments
-            <em
-              ><font-awesome-icon
-                :icon="[
-                  'fas',
-                  ui.isMockAssignmentsAllowed ? 'square-check' : 'square',
-                ]"
-            /></em>
+          <li>
+            <button
+              type="button"
+              class="item"
+              @click="ui.toggleModal('reference')"
+            >
+              Reference Sheet
+              <em>[R]</em>
+            </button>
           </li>
           <li>
-            <small>
-              <a href="https://discord.gg/botc" target="_blank">
-                Join Unofficial Discord
-              </a>
-            </small>
-            <em>
-              <a href="https://discord.gg/botc" target="_blank">
-                <font-awesome-icon :icon="['fab', 'discord']" />
-              </a>
-            </em>
+            <button
+              type="button"
+              class="item"
+              @click="ui.toggleModal('nightOrder')"
+            >
+              Night Order Sheet
+              <em>[N]</em>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="item"
+              @click="ui.toggleModal('gameState')"
+            >
+              Game State JSON
+              <em><font-awesome-icon icon="file-code" /></em>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="item"
+              :aria-pressed="pressed(ui.isMockAssignmentsAllowed)"
+              @click="ui.toggleMockAssignments()"
+            >
+              Mock Assignments
+              <em
+                ><font-awesome-icon
+                  :icon="[
+                    'fas',
+                    ui.isMockAssignmentsAllowed ? 'square-check' : 'square',
+                  ]"
+              /></em>
+            </button>
+          </li>
+          <li>
+            <a class="item" href="https://discord.gg/botc" target="_blank">
+              <small>Join Unofficial Discord</small>
+              <em><font-awesome-icon :icon="['fab', 'discord']" /></em>
+            </a>
           </li>
           <li>
             <a
+              class="item"
               href="https://github.com/nicholas-eden/townsquare"
               target="_blank"
             >
               Source Code
+              <em><font-awesome-icon :icon="['fab', 'github']" /></em>
             </a>
-            <em>
-              <a
-                href="https://github.com/nicholas-eden/townsquare"
-                target="_blank"
-              >
-                <font-awesome-icon :icon="['fab', 'github']" />
-              </a>
-            </em>
           </li>
         </template>
       </ul>
@@ -401,6 +578,21 @@ import VoiceToggles from "./VoiceToggles.vue";
 import { useVoice } from "../game/voice";
 
 const MAX_SEATS = 20;
+
+/** The menu's tabs, in order; some only for storytellers. */
+const TABS = [
+  { name: "grimoire", icon: "book-open", label: "Grimoire" },
+  { name: "session", icon: "tower-broadcast", label: "Live session" },
+  { name: "players", icon: "users", label: "Players", storyteller: true },
+  {
+    name: "storytellers",
+    icon: "user-group",
+    label: "Storytellers",
+    storyteller: true,
+  },
+  { name: "characters", icon: "masks-theater", label: "Characters" },
+  { name: "help", icon: "question", label: "Help" },
+];
 
 /** A shuffled copy (Fisher-Yates), leaving the original untouched. */
 const shuffled = (list) => {
@@ -435,8 +627,20 @@ export default {
     };
   },
   computed: {
+    tabs() {
+      return TABS;
+    },
     isStoryteller() {
       return isStoryteller(this.view);
+    },
+    historyTitle() {
+      const n = this.history.length;
+      return `${n} recent ${n == 1 ? "nomination" : "nominations"}`;
+    },
+    sessionTitle() {
+      const n = this.connectedCount;
+      const ping = this.live.ping ? ` (${this.live.ping}ms latency)` : "";
+      return `${n} ${n === 1 ? "person" : "people"} connected to this session${ping}. Click to leave.`;
     },
     seats() {
       return this.view.public.seats;
@@ -472,6 +676,10 @@ export default {
     },
   },
   methods: {
+    /** aria-pressed for a toggle item. */
+    pressed(on) {
+      return on ? "true" : "false";
+    },
     toastError(error) {
       this.$dialog.toast(
         error instanceof Error ? error.message : String(error),
@@ -677,19 +885,28 @@ export default {
     }
   }
 
-  > span {
+  > button {
     display: inline-block;
     cursor: pointer;
     z-index: 5;
     margin-top: 7px;
     margin-left: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    line-height: inherit;
+    &:focus-visible {
+      outline: 2px solid white;
+      border-radius: 4px;
+    }
   }
 
-  span.nomlog-summary {
+  .nomlog-summary {
     color: $townsfolk;
   }
 
-  span.session {
+  .session {
     color: $demon;
     &.spectator {
       color: $townsfolk;
@@ -731,24 +948,86 @@ export default {
     pointer-events: none;
   }
 
-  > svg {
+  // the cog
+  > .toggle {
     pointer-events: auto;
     cursor: pointer;
+    color: white;
     background: rgba(0, 0, 0, 0.5);
     border: 3px solid black;
     width: 40px;
     height: 50px;
-    margin-bottom: -8px;
+    margin: 0 0 -8px auto;
+    display: block;
     border-bottom: 0;
     border-radius: 10px 10px 0 0;
     padding: 5px 5px 15px;
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    &:hover,
+    &:focus-visible {
+      color: red;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+    }
   }
 
-  a {
-    color: white;
+  // a menu entry: the whole row is the button (or link)
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    align-self: stretch;
+    flex-grow: 1;
+    min-height: 30px;
+    margin: 0;
+    padding: 2px 5px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     text-decoration: none;
-    &:hover {
+    cursor: pointer;
+    &:hover,
+    &:focus-visible {
       color: red;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: -3px;
+    }
+  }
+
+  // a small icon button inside a row (zoom, the seat stepper)
+  .icon {
+    padding: 0 2px;
+    margin: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 250ms;
+    &:hover,
+    &:focus-visible {
+      color: red;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+      border-radius: 4px;
+    }
+    &.disabled {
+      opacity: 0.3;
+      cursor: default;
+      &:hover {
+        color: inherit;
+      }
     }
   }
 
@@ -777,42 +1056,53 @@ export default {
         font-size: 16px;
       }
 
+      // a row that is a button: the button takes the row's padding
+      &:has(> .item) {
+        padding: 0;
+      }
+
       &.tabs {
         display: flex;
         padding: 0;
-        svg {
+        button {
           flex-grow: 1;
           flex-shrink: 0;
-          height: 35px;
+          flex-basis: 0;
+          // 35px of icon and padding, plus the 3px border (border-box)
+          height: 38px;
+          margin: 0;
+          border: 0;
           border-bottom: 3px solid black;
           border-right: 3px solid black;
           padding: 5px 0;
+          background: none;
+          color: inherit;
           cursor: pointer;
           transition: color 250ms;
-          &:hover {
+          svg {
+            display: block;
+            height: 100%;
+            margin: 0 auto;
+          }
+          &:hover,
+          &:focus-visible {
             color: red;
+          }
+          &:focus-visible {
+            outline: 2px solid white;
+            outline-offset: -4px;
           }
           &:last-child {
             border-right: 0;
           }
+          &.active {
+            background: linear-gradient(
+              to bottom,
+              $townsfolk 0%,
+              rgba(0, 0, 0, 0.5) 100%
+            );
+          }
         }
-        &.grimoire .fa-book-open,
-        &.players .fa-users,
-        &.settings .fa-tools,
-        &.characters .fa-masks-theater,
-        &.session .fa-tower-broadcast,
-        &.help .fa-question {
-          background: linear-gradient(
-            to bottom,
-            $townsfolk 0%,
-            rgba(0, 0, 0, 0.5) 100%
-          );
-        }
-      }
-
-      &:not(.headline):not(.tabs):not(.seat-count):hover {
-        cursor: pointer;
-        color: red;
       }
 
       em {
@@ -822,28 +1112,18 @@ export default {
         font-size: 80%;
       }
 
-      // the "- N +" seat stepper
-      &.seat-count em {
+      // "- 100% +" (zoom) and "- N +" (seats)
+      &.stepper em {
         display: flex;
         align-items: center;
+        gap: 4px;
+      }
+      &.seat-count em {
+        gap: 0;
         font-size: 100%;
         .count {
           min-width: 2em;
           text-align: center;
-        }
-        svg {
-          cursor: pointer;
-          transition: color 250ms;
-          &:hover {
-            color: red;
-          }
-          &.disabled {
-            opacity: 0.3;
-            cursor: default;
-            &:hover {
-              color: inherit;
-            }
-          }
         }
       }
     }

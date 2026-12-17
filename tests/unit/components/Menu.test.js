@@ -75,7 +75,8 @@ const clickItem = async (wrapper, tab, text) => {
   await nextTick();
   const li = item(wrapper, text);
   expect(li, `menu item "${text}"`).toBeTruthy();
-  await li.trigger("click");
+  // the entry's button (or link) fills the row
+  await li.find(".item").trigger("click");
   await new Promise((r) => setTimeout(r));
 };
 
@@ -117,7 +118,7 @@ describe("Menu: grimoire tab", () => {
   it("zooms and sets the background", async () => {
     const { wrapper, ui } = mountMenu();
     await nextTick();
-    const [out, inn] = item(wrapper, "Zoom").findAll("font-awesome-icon-stub");
+    const [out, inn] = item(wrapper, "Zoom").findAll("button");
     await inn.trigger("click");
     expect(ui.zoom).toBe(1);
     await out.trigger("click");
@@ -146,14 +147,14 @@ describe("Menu: grimoire tab", () => {
 
   it("opens and closes the menu", async () => {
     const { wrapper, ui } = mountMenu();
-    await wrapper.find(".menu > font-awesome-icon-stub").trigger("click");
+    await wrapper.find('[data-test="menu-toggle"]').trigger("click");
     expect(ui.isMenuOpen).toBe(true);
   });
 
   it("hides storyteller items from a player", async () => {
     const { wrapper } = mountMenu({ me: "p1" });
     expect(item(wrapper, "Switch to Night")).toBeUndefined();
-    expect(wrapper.findAll(".tabs font-awesome-icon-stub")).toHaveLength(4);
+    expect(wrapper.findAll(".tabs button")).toHaveLength(4);
   });
 });
 
@@ -450,7 +451,7 @@ describe("Menu: session tab", () => {
       const { wrapper, client, ui } = mountMenu({ state });
       wrapper.vm.tab = "session";
       await nextTick();
-      item(wrapper, "Send Characters").trigger("click");
+      item(wrapper, "Send Characters").find(".item").trigger("click");
       await vi.advanceTimersByTimeAsync(0);
       expect(client.view.value.told.p1).toEqual({ roleId: "imp" });
       expect(ui.isRolesDistributed).toBe(true);

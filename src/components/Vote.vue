@@ -1,5 +1,5 @@
 <template>
-  <div id="vote" v-if="nomination">
+  <div id="vote" data-test="vote" v-if="nomination">
     <div class="arrows">
       <span class="nominee" :style="nomineeStyle"></span>
       <span class="nominator" :style="nominatorStyle"></span>
@@ -22,15 +22,29 @@
       <template v-if="isStoryteller">
         <div v-if="!started" class="buttons">
           Time per player:
-          <font-awesome-icon
-            @mousedown.prevent="setVotingSpeed(-100)"
-            icon="circle-minus"
-          />
+          <button
+            type="button"
+            class="speed"
+            data-test="vote-slower"
+            aria-label="Less time per player"
+            title="Less time per player"
+            @mousedown.prevent
+            @click="setVotingSpeed(-100)"
+          >
+            <font-awesome-icon icon="circle-minus" />
+          </button>
           {{ nomination.speedMs / 1000 }}s
-          <font-awesome-icon
-            @mousedown.prevent="setVotingSpeed(100)"
-            icon="circle-plus"
-          />
+          <button
+            type="button"
+            class="speed"
+            data-test="vote-faster"
+            aria-label="More time per player"
+            title="More time per player"
+            @mousedown.prevent
+            @click="setVotingSpeed(100)"
+          >
+            <font-awesome-icon icon="circle-plus" />
+          </button>
         </div>
         <div v-if="anySeatEmpty && !started">
           <em>
@@ -40,39 +54,76 @@
           </em>
         </div>
         <div class="button-group">
-          <div
+          <button
+            type="button"
             class="button townsfolk"
+            data-test="vote-countdown"
             v-if="!nomination.inProgress"
             @click="countdown"
           >
             Countdown
-          </div>
-          <div class="button" v-if="!nomination.inProgress" @click="start">
+          </button>
+          <button
+            type="button"
+            class="button"
+            data-test="vote-start"
+            v-if="!nomination.inProgress"
+            @click="start"
+          >
             <template v-if="nomination.lockedUpTo"> Restart </template>
             <template v-else> Start </template>
-          </div>
+          </button>
           <template v-else>
-            <div
+            <button
+              type="button"
               class="button townsfolk"
+              data-test="vote-pause"
               :class="{ disabled: !nomination.lockedUpTo }"
+              :aria-disabled="disabled(!nomination.lockedUpTo)"
               @click="pause"
             >
               <template v-if="!nomination.paused"> Pause </template>
               <template v-else> Resume </template>
-            </div>
-            <div class="button" @click="stop">Reset</div>
+            </button>
+            <button
+              type="button"
+              class="button"
+              data-test="vote-reset"
+              @click="stop"
+            >
+              Reset
+            </button>
           </template>
-          <div class="button demon" @click="finish">Close</div>
+          <button
+            type="button"
+            class="button demon"
+            data-test="vote-close"
+            @click="finish"
+          >
+            Close
+          </button>
         </div>
         <div class="button-group mark" v-if="!isTraveller">
-          <div
+          <button
+            type="button"
             class="button"
+            data-test="vote-mark"
             :class="{ disabled: nomination.nominee === view.public.markedSeat }"
+            :aria-disabled="
+              disabled(nomination.nominee === view.public.markedSeat)
+            "
             @click="setMarked"
           >
             Mark for execution
-          </div>
-          <div class="button" @click="removeMarked">Clear mark</div>
+          </button>
+          <button
+            type="button"
+            class="button"
+            data-test="vote-clear-mark"
+            @click="removeMarked"
+          >
+            Clear mark
+          </button>
         </div>
       </template>
       <template v-else-if="canVote">
@@ -80,28 +131,37 @@
           {{ nomination.speedMs / 1000 }} seconds between votes
         </div>
         <div class="button-group">
-          <div
+          <button
+            type="button"
             class="button townsfolk"
-            @click="vote(0)"
+            data-test="vote-down"
             :class="{ disabled: !currentVote }"
+            :aria-pressed="currentVote ? 'false' : 'true'"
+            @click="vote(0)"
           >
             Hand DOWN
-          </div>
-          <div
+          </button>
+          <button
+            type="button"
             class="button demon"
-            @click="vote(1)"
+            data-test="vote-up"
             :class="{ disabled: currentVote === 1 }"
+            :aria-pressed="currentVote === 1 ? 'true' : 'false'"
+            @click="vote(1)"
           >
             Hand UP
-          </div>
-          <div
+          </button>
+          <button
+            type="button"
             class="button demon"
-            @click="vote(2)"
+            data-test="vote-twice"
             :class="{ disabled: currentVote === 2 }"
+            :aria-pressed="currentVote === 2 ? 'true' : 'false'"
+            @click="vote(2)"
             v-if="player.hasTwoVotes"
           >
             x2
-          </div>
+          </button>
         </div>
       </template>
       <div v-else-if="!player">Please claim a seat to vote.</div>
@@ -242,6 +302,10 @@ export default {
       if (ballot === this.currentVote) return false;
       return this.send({ type: "vote", seat: this.seat, value: ballot });
     },
+    /** aria-disabled for a button that looks disabled. */
+    disabled(flag) {
+      return flag ? "true" : "false";
+    },
     setVotingSpeed(diff) {
       const ms = steppedSpeed(this.nomination.speedMs, diff);
       if (ms !== null) this.send({ type: "setVotingSpeed", ms });
@@ -300,12 +364,36 @@ export default {
     filter: drop-shadow(0 0 1px #000000) drop-shadow(0 0 1px #000000);
   }
 
-  .buttons svg {
+  // App.vue's .button look, on real buttons
+  .button {
+    font: inherit;
+    font-weight: bold;
+    line-height: 170%;
+    text-shadow: inherit;
+    &:focus-visible {
+      outline: 2px solid #008cf7;
+      outline-offset: 2px;
+    }
+  }
+
+  // the time per player's "-" and "+"
+  .speed {
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     cursor: pointer;
-    &:hover path {
+    &:hover :deep(path),
+    &:focus-visible :deep(path) {
       fill: url(#demon);
       stroke-width: 30px;
       stroke: white;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+      border-radius: 50%;
     }
   }
 }

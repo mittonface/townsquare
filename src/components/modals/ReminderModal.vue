@@ -5,6 +5,7 @@
       <li
         v-for="reminder in availableReminders"
         class="reminder"
+        data-test="reminder-option"
         :class="[reminder.id, { match: queryMatches(reminder.name) }]"
         :key="reminder.id + ' ' + reminder.name"
         @click="addReminder(reminder)"

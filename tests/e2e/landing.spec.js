@@ -21,8 +21,8 @@ const landingError = (page) => page.locator('[data-test="landing-error"]');
 
 /** Nothing of the game, offline or live, is on the page. */
 async function expectNoGrimoire(page) {
-  await expect(page.locator("#townsquare")).toHaveCount(0);
-  await expect(page.locator("#controls")).toHaveCount(0);
+  await expect(page.locator('[data-test="townsquare"]')).toHaveCount(0);
+  await expect(page.locator('[data-test="controls"]')).toHaveCount(0);
 }
 
 test("signed out, the root is only a sign in / register screen", async ({

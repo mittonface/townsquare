@@ -106,7 +106,9 @@ test("invite mode ends on Enter, Escape and a click elsewhere, and starts from t
 
   await app.press("Enter");
   await expect(bubble(alice, "Bob")).toBeVisible();
-  await alice.locator("#townsquare").click({ position: { x: 5, y: 5 } });
+  await alice
+    .locator('[data-test="townsquare"]')
+    .click({ position: { x: 5, y: 5 } });
   await expect(bubble(alice, "Bob")).toHaveCount(0);
 
   // the Request Private Chat button does the same as Enter

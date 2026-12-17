@@ -110,11 +110,12 @@
         :data-place="place.id"
         :aria-current="place.isMine ? 'location' : undefined"
       >
-        <p class="names">
+        <p class="names" data-test="place-members">
           <template v-for="(m, i) in place.members" :key="m.id"
             ><template v-if="i">, </template
             ><span
               :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+              data-test="place-member"
               :title="isST(m) ? 'storyteller' : undefined"
               >{{ m.name || "Unnamed" }}</span
             ></template
@@ -216,7 +217,7 @@
           @click="enterRoom(room.id)"
         >
           <span class="room-name">{{ room.name }}</span>
-          <span class="occupants">
+          <span class="occupants" data-test="room-occupants">
             <small
               v-if="!room.members.length && !room.spectators.length"
               class="nobody"
@@ -226,6 +227,8 @@
               ><template v-if="i">, </template
               ><span
                 :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
+                data-test="room-occupant"
+                :data-me="m.id === view.me?.id ? 'true' : 'false'"
                 >{{ m.name || "Unnamed" }}</span
               ></template
             >

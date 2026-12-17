@@ -143,10 +143,10 @@ describe("Vote (storyteller)", () => {
 
   it("changes the voting speed within 0.5s to 4s", async () => {
     const { wrapper, client } = mountWithGame(Vote, { state: nominated() });
-    const [minus, plus] = wrapper.findAll(".buttons font-awesome-icon-stub");
-    await plus.trigger("mousedown");
+    const [minus, plus] = wrapper.findAll(".buttons button");
+    await plus.trigger("click");
     expect(nomination(client).speedMs).toBe(1100);
-    for (let i = 0; i < 20; i++) await minus.trigger("mousedown");
+    for (let i = 0; i < 20; i++) await minus.trigger("click");
     expect(nomination(client).speedMs).toBe(500);
     expect(wrapper.text()).toContain("0.5s");
   });
