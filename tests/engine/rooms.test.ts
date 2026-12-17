@@ -226,20 +226,20 @@ describe("voice in a room", () => {
 
   it("everyone in a room hears everyone else there, storytellers included, and nobody in the town square", () => {
     const s = tower();
-    expect(voiceFor(s, "p1")).toEqual({
+    expect(voiceFor(s, "p1")).toMatchObject({
       identity: "p1",
       canPublish: true,
       hearers: ["p2", "st"],
       hearing: ["p2", "st"],
     });
-    expect(voiceFor(s, "st")).toEqual({
+    expect(voiceFor(s, "st")).toMatchObject({
       identity: "st",
       canPublish: true,
       hearers: ["p1", "p2"],
       hearing: ["p1", "p2"],
     });
     // the town square lost them all
-    expect(voiceFor(s, "p3")).toEqual({
+    expect(voiceFor(s, "p3")).toMatchObject({
       identity: "p3",
       canPublish: true,
       hearers: [],
@@ -249,7 +249,7 @@ describe("voice in a room", () => {
 
   it("a spectator in a room hears its storytellers and players, and can't publish", () => {
     let s = tower();
-    expect(voiceFor(s, "spec")).toEqual({
+    expect(voiceFor(s, "spec")).toMatchObject({
       identity: null,
       canPublish: false,
       hearers: [],

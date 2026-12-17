@@ -48,7 +48,10 @@ describe("voice on", () => {
   let rooms;
 
   beforeAll(async () => {
-    rooms = { removeParticipant: vi.fn(async () => {}) };
+    rooms = {
+      removeParticipant: vi.fn(async () => {}),
+      updateParticipant: vi.fn(async () => ({})),
+    };
     srv = await startV2Server({
       voice: { url: URL, apiKey: KEY, apiSecret: SECRET },
       voiceClient: createVoice({
@@ -137,6 +140,10 @@ describe("voice on", () => {
       canPublish: false,
       hearers: [],
       hearing: [game.a.me.id, game.b.me.id, game.st.me.id].sort(),
+      // watches every camera by day, never publishes one (#129)
+      canPublishVideo: false,
+      viewers: [],
+      seeing: [game.a.me.id, game.b.me.id, game.st.me.id].sort(),
     });
   });
 

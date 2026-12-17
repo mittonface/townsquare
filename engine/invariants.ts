@@ -233,6 +233,17 @@ export function checkInvariants(state: GameState): string[] {
     check(typeof value === "boolean", `setting ${key}`);
   }
   check(Object.keys(pub.settings).length === 2, "unknown settings");
+  check(typeof pub.cameras.off === "boolean", "cameras.off");
+  check(
+    new Set(pub.cameras.blocked).size === pub.cameras.blocked.length,
+    "a camera blocked twice",
+  );
+  for (const id of pub.cameras.blocked) {
+    check(
+      has(members, id) && members[id].kind === "player",
+      `camera of ${id}, not a player, off`,
+    );
+  }
 
   checkConversations(state, check);
   checkVoiceListeners(state, check);

@@ -180,3 +180,94 @@ describe("removeParticipant", () => {
     );
   });
 });
+
+describe("cameras (#129)", () => {
+  it("a speaker allowed a camera may publish the microphone and the camera", () => {
+    expect(
+      grantFor({ room: "abc", canPublish: true, canPublishVideo: true })
+        .canPublishSources,
+    ).toEqual([TrackSource.MICROPHONE, TrackSource.CAMERA]);
+    // a listener's grant never has one
+    expect(
+      grantFor({ room: "abc", canPublish: false, canPublishVideo: true }),
+    ).toMatchObject({ canPublish: false, hidden: true });
+  });
+
+  it("mints the camera into the token only when allowed", async () => {
+    const { voice } = setup();
+    const sources = async (canPublishVideo) =>
+      (
+        await decode(
+          await voice.mintToken({
+            room: "abc",
+            identity: "p1",
+            canPublish: true,
+            canPublishVideo,
+          }),
+        )
+      ).video.canPublishSources;
+    expect(await sources(true)).toEqual(["microphone", "camera"]);
+    expect(await sources(false)).toEqual(["microphone"]);
+  });
+
+  it("grants and takes away the camera with the whole permission, mic kept", async () => {
+    const rooms = { updateParticipant: vi.fn(async () => ({})) };
+    const { voice } = setup(rooms);
+    expect(await voice.setCameraAllowed("abc", "p1", false)).toBe(true);
+    expect(rooms.updateParticipant).toHaveBeenLastCalledWith("abc", "p1", {
+      permission: {
+        canSubscribe: true,
+        canPublish: true,
+        canPublishData: false,
+        canUpdateMetadata: false,
+        hidden: false,
+        canPublishSources: [TrackSource.MICROPHONE],
+      },
+    });
+    await voice.setCameraAllowed("abc", "p1", true);
+    expect(
+      rooms.updateParticipant.mock.lastCall[2].permission.canPublishSources,
+    ).toEqual([TrackSource.MICROPHONE, TrackSource.CAMERA]);
+  });
+
+  it("treats someone not in the room as nothing to do, and passes on other failures", async () => {
+    const fail = (error) => ({
+      updateParticipant: vi.fn(async () => {
+        throw error;
+      }),
+    });
+    const notFound = Object.assign(new Error("no"), { status: 404 });
+    expect(
+      await setup(fail(notFound)).voice.setCameraAllowed("abc", "p1", false),
+    ).toBe(false);
+    const down = Object.assign(new Error("unavailable"), { status: 503 });
+    await expect(
+      setup(fail(down)).voice.setCameraAllowed("abc", "p1", false),
+    ).rejects.toThrow("unavailable");
+  });
+
+  it("lists whether each participant may publish a camera and does", async () => {
+    const rooms = {
+      listParticipants: vi.fn(async () => [
+        {
+          identity: "p1",
+          permission: {
+            canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA],
+          },
+          tracks: [{ source: TrackSource.CAMERA }],
+        },
+        {
+          identity: "p2",
+          permission: { canPublishSources: [TrackSource.MICROPHONE] },
+          tracks: [{ source: TrackSource.MICROPHONE }],
+        },
+        { identity: "listener:x" },
+      ]),
+    };
+    expect(await setup(rooms).voice.listParticipants("abc")).toEqual([
+      { identity: "p1", cameraAllowed: true, camera: true },
+      { identity: "p2", cameraAllowed: false, camera: false },
+      { identity: "listener:x", cameraAllowed: false, camera: false },
+    ]);
+  });
+});

@@ -194,7 +194,15 @@ Alongside the engine, the server owns:
   **`hidden: true`** grant, with an opaque per-session identity. No player's client receives an
   event or signalling frame naming them. They are subscribed like any other listener, which
   means they must appear in the speakers' allow lists (see the spectator rule in §7).
-- **Video later** is the same model: camera tracks follow the same permissions.
+- **Video** (#129) is the same model with its own audience per track: each publisher's
+  permissions list `allowedTrackSids` per identity (its hearers get the microphone, its
+  viewers the camera), so one publisher's microphone and camera reach different people.
+  Cameras aren't scoped like audio: by day everyone sees every camera; at night only the
+  members of a storyteller's private conversation see each other. Who may publish a camera
+  at all is enforced by the **server**, through the LiveKit grant (camera source granted or
+  removed with `UpdateParticipant` as the game changes, with the `track_published` webhook
+  and the sweep as backstops), so a modified client can't stay visible at night or after a
+  storyteller turned its camera off.
 
 **Rejected: server-controlled subscriptions.** The original design gave tokens
 `canSubscribe: false` and had the control plane subscribe people with `UpdateSubscriptions`. In

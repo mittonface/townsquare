@@ -14,6 +14,9 @@ const speaker: VoiceView = {
   canPublish: false, // no microphone to fake
   hearers: [],
   hearing: [],
+  canPublishVideo: false,
+  viewers: [],
+  seeing: [],
 };
 
 function setup({
