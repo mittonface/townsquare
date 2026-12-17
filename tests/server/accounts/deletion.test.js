@@ -4,8 +4,10 @@
 // anonymised (other players' rows untouched), the email is free again, and
 // live games lose the member while carrying on for everyone else.
 import crypto from "node:crypto";
+import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, describeDb } from "../db/helpers.js";
+import { silentLogger } from "../helpers.js";
 import { historyRows, seedGame, seedMessage } from "./history.js";
 import {
   PASSWORD,
@@ -14,6 +16,12 @@ import {
   startAccountsServer,
   tokenOf,
 } from "./helpers.js";
+
+const require = createRequire(import.meta.url);
+const { deleteAccount } = require("../../../server/accounts/deletion.js");
+const {
+  listenForAccountEvents,
+} = require("../../../server/accounts/notify.js");
 
 const cookie = (token) => `__Host-ts_session=${token}`;
 
@@ -537,5 +545,55 @@ describeDb("DELETE /api/me", () => {
       bob4.send({ t: "ping" });
       expect(await bob4.next((m) => m.t === "pong")).toEqual({ t: "pong" });
     });
+  });
+});
+
+// #157: the server that deleted an account through the API has removed it
+// from its games already; its own notification used to make it look the
+// account up in every stored session a second time.
+describeDb("account deleted notifications", () => {
+  let db;
+  let listener;
+  beforeAll(async () => {
+    db = await createTestDatabase();
+  });
+  afterAll(async () => {
+    listener?.close();
+    await db?.drop();
+  });
+
+  it("carry the deleting server's origin, which skips its own", async () => {
+    const heard = [];
+    listener = await listenForAccountEvents(
+      db.pool,
+      {
+        onDeleted: (deleted) => heard.push(deleted.id),
+        onRevoked() {},
+        origin: "this-server",
+      },
+      silentLogger,
+    );
+    const remove = async (email, origin) => {
+      const { rows } = await db.pool.query(
+        `INSERT INTO accounts (email, email_normalized, password_hash, display_name)
+         VALUES ($1, $1, '$argon2id$x', 'X') RETURNING id`,
+        [email],
+      );
+      const client = await db.pool.connect();
+      try {
+        await deleteAccount(
+          client,
+          { id: rows[0].id },
+          origin ? { origin } : undefined,
+        );
+      } finally {
+        client.release();
+      }
+      return rows[0].id;
+    };
+    await remove("ours@example.com", "this-server");
+    const theirs = await remove("theirs@example.com", "another-server");
+    const operator = await remove("operator@example.com");
+    await expect.poll(() => heard).toEqual([theirs, operator]);
   });
 });
