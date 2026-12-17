@@ -5,7 +5,10 @@ on:
     branches:
       - main
       - develop
-# bash -eo pipefail for any run: step (none yet), like the other workflows
+permissions:
+  contents: read
+  pull-requests: read
+# bash -eo pipefail for any run: step, like the other workflows
 defaults:
   run:
     shell: bash
@@ -14,12 +17,28 @@ jobs:
     name: Check Actions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      # Pull requests add a fragment under changes/ (changes/README.md) instead
+      # of editing CHANGELOG.md, which would conflict with every other open
+      # pull request. The release pull request (develop to main) edits
+      # CHANGELOG.md itself (npm run changelog:release). The "no changelog"
+      # label skips the check. No third-party action: the GitHub CLI is enough.
       - name: Changelog check
-        uses: Zomzog/changelog-checker@v1.3.0
-        with:
-          fileName: CHANGELOG.md
-          noChangelogLabel: no changelog
-          checkNotification: Simple
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          if echo "$LABELS" | jq -e 'index("no changelog")' >/dev/null; then
+            echo "Labelled 'no changelog': skipped."
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | select(.status != "removed") | .filename')
+          if echo "$files" | grep -E '^(CHANGELOG\.md|changes/[^/]+\.md)$' \
+              | grep -qv '^changes/README\.md$'; then
+            echo "Changelog entry found."
+            exit 0
+          fi
+          echo "::error::Add a changelog fragment changes/<issue-or-pr>-<slug>.md (see changes/README.md), or label the pull request 'no changelog'."
+          exit 1

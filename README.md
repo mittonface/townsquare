@@ -121,6 +121,11 @@ variables from [`server/.env.example`](server/.env.example). See
 
 ## [Contributing](CONTRIBUTING.md)
 
+Pull requests add a changelog fragment under `changes/` ([changes/README.md](changes/README.md)) instead of
+editing `CHANGELOG.md`. CI runs on each pull request, and again on every push to `develop` and `main`: that
+run tests the merged result, so several pull requests merged close together are checked together. If it goes
+red, fix `develop` forward with a new pull request rather than waiting for the next one to notice.
+
 ## Acknowledgements and Copyrights
 
 * [Blood on the Clocktower](https://bloodontheclocktower.com/) is a trademark of Steven Medway and [The Pandemonium Institute](https://www.thepandemoniuminstitute.com/)

@@ -13,6 +13,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "fetch-assets": "node scripts/fetch-assets.mjs",
+    "changelog:release": "node scripts/changelog-release.mjs",
     "dev:server": "cross-env NODE_ENV=development node server/index.js",
     "migrate": "node server/db/migrate.js",
     "serve:local": "vite",
