@@ -1,7 +1,8 @@
 # Game engine
 
-A pure TypeScript module that owns the game state. The same code runs in the browser (the
-offline grimoire, `src/game/localClient.ts`) and on the server (live games, `server/v2.js`).
+A pure TypeScript module that owns the game state. It runs on the server (live games,
+`server/v2.js`) and in the component tests' harness (`tests/helpers/localClient.ts`, once the
+offline grimoire, which the app no longer has). The browser app only uses its views and types.
 See [ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md) and the
 [engine design](../docs/design/game-engine.md); progress is tracked in #60.
 
@@ -39,7 +40,8 @@ const myView = view(state, "p1"); // only what p1 may see
 ### Effects
 
 `apply` returns effects for the host to perform; the engine never performs them itself. The
-offline grimoire (`src/game/localClient.ts`) and the server (`server/v2.js`) are the hosts:
+server (`server/v2.js`) and the test harness (`tests/helpers/localClient.ts`, "the offline
+grimoire" below) are the hosts:
 
 | Effect | Who performs it |
 | --- | --- |
@@ -85,7 +87,7 @@ motion (`src/components/AvatarImage.vue`).
 
 | Slice | Commands |
 | --- | --- |
-| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar` |
+| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `assignListener`, `pruneListeners` |
 | `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters` |
@@ -191,9 +193,12 @@ passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to su
   (`listener:<random>`, in `voiceListeners`, never sent to anyone as such): the host assigns one
   with `assignListener` when the spectator joins voice. A move, leaving the game or a role
   change **retires** it (owner null; still allowed where it was), so the next one is new and an
-  id never follows anyone between places. Retired ids are dropped only in an update in which no
-  storyteller or player appears or disappears, so an id never changes together with a named
-  member (ADR 0001 section 7).
+  id never follows anyone between places. Retired ids are dropped only by `pruneListeners`, a
+  `system` command the host sends on a timer (the server every minute, on the minute) in an
+  update that does nothing else (#161). So listener ids appear in one update and vanish in
+  another, never both, never with a named member appearing or disappearing, and never together
+  with a change in who may see a camera (whose `viewers` cover every listener id by day and the
+  same place at night) (ADR 0001 section 7).
 - A player's lists name only people their view already lists, plus the listener ids of
   spectators in the same place: a player can tell an unnamed listener is there, never who
   (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.

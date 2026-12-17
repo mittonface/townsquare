@@ -411,6 +411,7 @@ import {
   viewNightNumbers,
 } from "../game";
 import { useUiStore } from "../stores/ui";
+import { useLayoutStore } from "../stores/layout";
 import { useVoice } from "../game/voice";
 import { cardSize, seatPlacement } from "../utils/seatLayout";
 
@@ -426,6 +427,7 @@ export default {
     return {
       view: game.view,
       ui: useUiStore(),
+      layout: useLayoutStore(),
       speaking: useVoice().speaking,
       voiceState: useVoice().state,
       voiceAvailable: useVoice().available,
@@ -584,7 +586,9 @@ export default {
      * variables the stylesheet turns into a position, and the card's size.
      */
     placementStyle() {
-      const unit = window.innerWidth > window.innerHeight ? "vh" : "vw";
+      // the layout store's viewport follows resizes and rotation (#168)
+      const { w, h } = this.layout.viewport;
+      const unit = w > h ? "vh" : "vw";
       const size = cardSize(this.view.public.seats.length) + this.ui.zoom;
       const p = this.placement;
       return {
