@@ -50,6 +50,24 @@ env:
   TF_INPUT: "0"
 
 jobs:
+  # "Run workflow" picks the default branch (develop), where every job below
+  # is skipped: fail loudly instead of silently doing nothing.
+  wrong-branch:
+    name: Run this from main
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Explain
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          msg="Power runs only from main, not '$REF'. In \"Run workflow\", set \"Use workflow from\" to main, or run: gh workflow run power.yml --ref main -f mode=<on|idle|off>"
+          echo "::error::$msg"
+          echo "### ❌ Nothing changed" >> "$GITHUB_STEP_SUMMARY"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
   # The schedule runs on develop, which may not use the production
   # environment (main only): hand over to main.
   schedule:
