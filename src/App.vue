@@ -7,6 +7,7 @@
     :class="{
       night: view.public.phase.time === 'night',
       static: ui.isStatic,
+      'panel-open': ui.isPanelOpen,
     }"
     :style="{ backgroundImage }"
   >
@@ -35,6 +36,7 @@
     <AccountModal />
     <Gradients />
     <StorytellerNotices />
+    <SidePanel />
     <VoiceControls />
     <AppDialog />
     <span id="version">v{{ version }}</span>
@@ -73,6 +75,7 @@ import AppDialog from "@/components/AppDialog";
 import AccountModal from "@/components/modals/AccountModal";
 import StorytellerNotices from "@/components/StorytellerNotices.vue";
 import VoiceControls from "@/components/VoiceControls.vue";
+import SidePanel from "@/components/SidePanel.vue";
 
 /** What to tell the person when a live game ends with an error. */
 export const SESSION_ERRORS = {
@@ -91,6 +94,7 @@ export default {
   components: {
     AccountModal,
     StorytellerNotices,
+    SidePanel,
     VoiceControls,
     AppDialog,
     GameStateModal,
@@ -306,6 +310,16 @@ ul {
   align-items: center;
   align-content: center;
   justify-content: center;
+
+  // room for the side panel (SidePanel.vue): the circle, town info and
+  // vote move aside so the panel never covers them
+  &.panel-open {
+    padding-right: calc(#{$panel-width} + 64px);
+    @media (orientation: portrait) {
+      padding-right: 0;
+      padding-bottom: calc(#{$panel-height} + 82px);
+    }
+  }
 
   // disable all animations
   &.static *,

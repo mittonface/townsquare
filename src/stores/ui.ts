@@ -76,6 +76,17 @@ export const useUiStore = defineStore("ui", () => {
   /** True for 2 seconds after the storyteller sends characters: seats highlight. */
   const isRolesDistributed = ref(false);
   const isNightOrder = ref(true);
+  /** The side panel (voice and places; text chat later) is open. */
+  const isPanelOpen = ref(false);
+  /**
+   * Picking people for a private chat: who is picked so far, and the chat to
+   * invite them to (null: start a new one). Null when not picking. Seats
+   * (Player.vue) and the panel share it.
+   */
+  const chatPicker = ref<{
+    conversation: string | null;
+    selected: string[];
+  } | null>(null);
   const isMuted = ref(read(FLAGS.isMuted) !== null);
   const isStatic = ref(read(FLAGS.isStatic) !== null);
   const isArtUnofficial = ref(read(FLAGS.isArtUnofficial) !== null);
@@ -125,6 +136,8 @@ export const useUiStore = defineStore("ui", () => {
     isMenuOpen,
     isRolesDistributed,
     isNightOrder,
+    isPanelOpen,
+    chatPicker,
     isMuted,
     isStatic,
     isArtUnofficial,
@@ -137,6 +150,7 @@ export const useUiStore = defineStore("ui", () => {
     toggleGrimoire: toggler(isPublic),
     toggleMenu: toggler(isMenuOpen),
     toggleNightOrder: toggler(isNightOrder),
+    togglePanel: toggler(isPanelOpen),
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),
     toggleUnofficial: toggler(isArtUnofficial),

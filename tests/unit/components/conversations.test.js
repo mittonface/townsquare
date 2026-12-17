@@ -1,0 +1,343 @@
+import { describe, expect, it } from "vitest";
+import PlacesPanel from "@/components/PlacesPanel.vue";
+import SidePanel from "@/components/SidePanel.vue";
+import Player from "@/components/Player.vue";
+import VoiceControls from "@/components/VoiceControls.vue";
+import { state as dialogs } from "@/utils/dialog";
+import { endedAtNightfall, places } from "@/game/conversations.ts";
+import { view } from "../../../engine/index.ts";
+import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
+
+// seatedGame(): storyteller "st", players p1 Alice (s1), p2 Bob, p3 Cara,
+// spectator "spec"; ids start at 5, so the first chat is c5.
+
+const flush = () => new Promise((r) => setTimeout(r));
+
+const run = (state, ...steps) =>
+  steps.reduce((s, [who, command]) => must(s, as(who), command), state);
+
+/** p1 (Alice) and p2 (Bob) in c5. */
+const aliceAndBob = () =>
+  run(
+    seatedGame(),
+    ["p1", { type: "startConversation", with: ["p2"] }],
+    ["p2", { type: "respondToInvite", invite: "i6", accept: true }],
+  );
+
+const texts = (wrapper, selector) =>
+  wrapper.findAll(selector).map((w) => w.text().replace(/\s+/g, " ").trim());
+
+const click = async (wrapper, selector) => {
+  await wrapper.find(selector).trigger("click");
+  await flush();
+};
+
+describe("PlacesPanel", () => {
+  it("lists the square and each chat with its members, highlighting yours", () => {
+    const { wrapper } = mountWithGame(PlacesPanel, {
+      state: aliceAndBob(),
+      me: "p1",
+    });
+    expect(texts(wrapper, '[data-test="place-square"] .members li')).toEqual([
+      "Cara",
+      "Storyteller (storyteller)",
+    ]);
+    const chat = wrapper.find('[data-test="place-chat"]');
+    expect(chat.text()).toContain("Private chat 1");
+    expect(texts(chat, ".members li")).toEqual(["Alice (you)", "Bob"]);
+    expect(chat.classes()).toContain("mine");
+    expect(chat.attributes("aria-current")).toBe("location");
+    expect(wrapper.find('[data-test="place-square"]').classes()).not.toContain(
+      "mine",
+    );
+  });
+
+  it("starts a chat with the people picked, who accept from their invite", async () => {
+    const { wrapper, client, ui } = mountWithGame(PlacesPanel, {
+      state: seatedGame(),
+      me: "p1",
+    });
+    await click(wrapper, '[data-test="chat-start"]');
+    expect(ui.chatPicker).toEqual({ conversation: null, selected: [] });
+    // candidates in seat order, then storytellers; never spectators
+    expect(texts(wrapper, '[data-test="chat-picker"] label')).toEqual([
+      "Bob",
+      "Cara",
+      "Storyteller (storyteller)",
+    ]);
+    await wrapper.find('[data-test="pick-Bob"] input').setValue(true);
+    await click(wrapper, '[data-test="chat-picker-confirm"]');
+    expect(client.view.value.conversations.byId.c5.members).toEqual(["p1"]);
+    expect(client.view.value.conversations.invites).toMatchObject([
+      { from: "p1", to: "p2" },
+    ]);
+    expect(ui.chatPicker).toBeNull();
+    expect(wrapper.find('[data-test="place-chat"]').text()).toContain(
+      "Bob (invited)",
+    );
+  });
+
+  it("shows an invite with accept and decline", async () => {
+    const state = run(seatedGame(), [
+      "p1",
+      { type: "startConversation", with: ["p2"] },
+    ]);
+    const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p2" });
+    expect(texts(wrapper, '[data-test="chat-invite"] p')).toEqual([
+      "Alice invites you to a private chat.",
+    ]);
+    await click(wrapper, '[data-test="chat-invite-accept"]');
+    expect(client.view.value.conversations.byId.c5.members).toEqual([
+      "p1",
+      "p2",
+    ]);
+    expect(wrapper.find('[data-test="chat-invite"]').exists()).toBe(false);
+  });
+
+  it("declining ends a chat nobody else was invited to", async () => {
+    const state = run(seatedGame(), [
+      "p1",
+      { type: "startConversation", with: ["p2"] },
+    ]);
+    const { wrapper, client } = mountWithGame(PlacesPanel, { state, me: "p2" });
+    await click(wrapper, '[data-test="chat-invite-decline"]');
+    expect(client.view.value.conversations.byId).toEqual({});
+  });
+
+  it("a player asks to join; any member lets them in", async () => {
+    const asking = mountWithGame(PlacesPanel, {
+      state: aliceAndBob(),
+      me: "p3",
+    });
+    await click(asking.wrapper, '[data-test="chat-request"]');
+    expect(asking.wrapper.find('[data-test="chat-requested"]').exists()).toBe(
+      true,
+    );
+    // Bob didn't start the chat, and still decides
+    const bob = mountWithGame(PlacesPanel, {
+      state: asking.client.state,
+      me: "p2",
+    });
+    expect(texts(bob.wrapper, '[data-test="join-request"] p')).toEqual([
+      "Cara asks to join your chat.",
+    ]);
+    await click(bob.wrapper, '[data-test="join-request-approve"]');
+    expect(bob.client.view.value.conversations.byId.c5.members).toEqual([
+      "p1",
+      "p2",
+      "p3",
+    ]);
+  });
+
+  it("a member invites more people", async () => {
+    const { wrapper, client } = mountWithGame(PlacesPanel, {
+      state: aliceAndBob(),
+      me: "p2",
+    });
+    await click(wrapper, '[data-test="chat-invite-more"]');
+    expect(texts(wrapper, '[data-test="chat-picker"] label')).toEqual([
+      "Cara",
+      "Storyteller (storyteller)",
+    ]);
+    await wrapper.find('[data-test="pick-Cara"] input').setValue(true);
+    await click(wrapper, '[data-test="chat-picker-confirm"]');
+    expect(client.view.value.conversations.invites).toMatchObject([
+      { conversation: "c5", from: "p2", to: "p3" },
+    ]);
+  });
+
+  it("leaving goes back to the square", async () => {
+    const { wrapper, client } = mountWithGame(PlacesPanel, {
+      state: aliceAndBob(),
+      me: "p1",
+    });
+    await click(wrapper, '[data-test="chat-leave"]');
+    // Bob was left alone, so the chat ended
+    expect(client.view.value.conversations.byId).toEqual({});
+    expect(wrapper.find('[data-test="chat-leave"]').exists()).toBe(false);
+  });
+
+  it("storytellers enter any chat, and see the spectators and where they are", async () => {
+    const state = run(aliceAndBob(), [
+      "spec",
+      { type: "enterConversation", conversation: "c5" },
+    ]);
+    const { wrapper, client } = mountWithGame(PlacesPanel, { state });
+    expect(wrapper.find('[data-test="chat-request"]').exists()).toBe(false);
+    expect(
+      texts(wrapper, '[data-test="place-chat"] [data-test="place-spectator"]'),
+    ).toEqual(["Spectator (spectator)"]);
+    await click(wrapper, '[data-test="chat-enter"]');
+    expect(client.view.value.conversations.byId.c5.members).toEqual([
+      "p1",
+      "p2",
+      "st",
+    ]);
+  });
+
+  it("players never see spectators", () => {
+    const state = run(aliceAndBob(), [
+      "spec",
+      { type: "enterConversation", conversation: "c5" },
+    ]);
+    const { wrapper } = mountWithGame(PlacesPanel, { state, me: "p1" });
+    expect(wrapper.find('[data-test="place-spectator"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Spectator");
+  });
+
+  it("spectators listen in, and see only where they are themselves", async () => {
+    const { wrapper, client } = mountWithGame(PlacesPanel, {
+      state: aliceAndBob(),
+      me: "spec",
+    });
+    expect(wrapper.find('[data-test="chat-start"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="chat-enter"]').text()).toContain(
+      "Listen in",
+    );
+    await click(wrapper, '[data-test="chat-enter"]');
+    expect(client.view.value.spectatorLocations).toEqual({ spec: "c5" });
+    expect(texts(wrapper, '[data-test="place-spectator"]')).toEqual([
+      "Spectator (you, listening)",
+    ]);
+  });
+
+  it("at night players can't start chats or ask to join", () => {
+    const state = run(
+      seatedGame(),
+      ["st", { type: "startConversation", with: ["p1"] }],
+      ["p1", { type: "respondToInvite", invite: "i6", accept: true }],
+      ["st", { type: "setPhase", time: "night" }],
+    );
+    const { wrapper } = mountWithGame(PlacesPanel, { state, me: "p2" });
+    expect(wrapper.find('[data-test="chat-start"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="chat-request"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain(
+      "only the storyteller starts private chats",
+    );
+  });
+});
+
+describe("SidePanel", () => {
+  it("isn't offered in the offline grimoire (nobody to talk to)", () => {
+    const { wrapper } = mountWithGame(SidePanel);
+    expect(wrapper.find('[data-test="panel-toggle"]').exists()).toBe(false);
+  });
+
+  it("opens the places tab, and badges what waits for you", async () => {
+    const state = run(seatedGame(), [
+      "p1",
+      { type: "startConversation", with: ["p2"] },
+    ]);
+    const { wrapper } = mountWithGame(SidePanel, { state, me: "p2" });
+    expect(wrapper.find('[data-test="panel-badge"]').text()).toBe("1");
+    expect(wrapper.find('[data-test="side-panel"]').exists()).toBe(false);
+    await click(wrapper, '[data-test="panel-toggle"]');
+    expect(wrapper.find('[data-test="panel-tab-places"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="chat-invite"]').exists()).toBe(true);
+  });
+
+  it("toasts new invites and join requests", async () => {
+    const { client } = mountWithGame(SidePanel, {
+      state: seatedGame(),
+      me: "p2",
+    });
+    // another member's command, applied to the same game
+    client.act(as("p1"), { type: "startConversation", with: ["p2"] });
+    await flush();
+    client.act(as("p3"), { type: "requestToJoin", conversation: "c5" });
+    await flush();
+    expect(dialogs.toasts.map((t) => t.message)).toContain(
+      "Alice invites you to a private chat",
+    );
+  });
+
+  it("explains that nightfall ended your chat", async () => {
+    const { client } = mountWithGame(SidePanel, {
+      state: aliceAndBob(),
+      me: "p1",
+    });
+    client.act(as("st"), { type: "setPhase", time: "night" });
+    await flush();
+    expect(dialogs.toasts.map((t) => t.message).join("\n")).toContain(
+      "Night falls: your private chat ended",
+    );
+  });
+});
+
+describe("seats", () => {
+  const mountSeat = (state, seat, me = "st") =>
+    mountWithGame(Player, { state, me, props: { seat } });
+
+  it("show who is away in a private chat, and who is in yours", () => {
+    const state = aliceAndBob();
+    const [s1, s2, s3] = state.public.seats;
+    const cara = mountSeat(state, s1, "p3").wrapper;
+    expect(cara.find('[data-test="seat-in-chat"]').attributes("title")).toBe(
+      "Away in Private chat 1",
+    );
+    const bob = mountSeat(state, s1, "p2").wrapper;
+    expect(bob.find('[data-test="seat-in-chat"]').classes()).toContain(
+      "with-me",
+    );
+    expect(
+      mountSeat(state, s3, "p1")
+        .wrapper.find('[data-test="seat-in-chat"]')
+        .exists(),
+    ).toBe(false);
+    expect(s2).toBeTruthy();
+  });
+
+  it("are picked by clicking them while choosing people", async () => {
+    const state = seatedGame();
+    const [, s2] = state.public.seats;
+    const { wrapper, ui } = mountSeat(state, s2, "p1");
+    expect(wrapper.find('[data-test="seat-chat-pick"]').exists()).toBe(false);
+    ui.chatPicker = { conversation: null, selected: [] };
+    await flush();
+    await click(wrapper, '[data-test="seat-chat-pick"]');
+    expect(ui.chatPicker.selected).toEqual(["p2"]);
+    await click(wrapper, '[data-test="seat-chat-pick"]');
+    expect(ui.chatPicker.selected).toEqual([]);
+  });
+
+  it("offer 'Invite to private chat' in their menu", async () => {
+    const state = seatedGame();
+    const [, s2] = state.public.seats;
+    const { wrapper, client } = mountSeat(state, s2, "p1");
+    await click(wrapper, ".player > .name");
+    await click(wrapper, '[data-test="seat-invite-to-chat"]');
+    expect(client.view.value.conversations.invites).toMatchObject([
+      { from: "p1", to: "p2" },
+    ]);
+  });
+});
+
+describe("conversation helpers", () => {
+  it("says which chats nightfall ended, and whether you were in one", () => {
+    const day = aliceAndBob();
+    const night = must(day, as("st"), { type: "setPhase", time: "night" });
+    expect(endedAtNightfall(view(day, "p1"), view(night, "p1"))).toEqual({
+      ended: 1,
+      mine: true,
+    });
+    expect(endedAtNightfall(view(day, "p3"), view(night, "p3"))).toEqual({
+      ended: 1,
+      mine: false,
+    });
+    expect(endedAtNightfall(view(night, "p3"), view(night, "p3"))).toBeNull();
+  });
+
+  it("lists the town square first, players in seat order", () => {
+    const list = places(view(aliceAndBob(), "st"));
+    expect(list.map((p) => p.name)).toEqual(["Town square", "Private chat 1"]);
+    expect(list[0].members.map((m) => m.id)).toEqual(["p3", "st"]);
+    expect(list[0].isMine).toBe(true);
+  });
+});
+
+describe("VoiceControls", () => {
+  it("is hidden without voice", () => {
+    const { wrapper } = mountWithGame(VoiceControls, { state: aliceAndBob() });
+    expect(wrapper.find('[data-test="voice-place"]').exists()).toBe(false);
+  });
+});

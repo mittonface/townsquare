@@ -319,6 +319,61 @@ async function passOutCharacters(page, playerCount) {
   await expect(modal).toBeHidden();
 }
 
+/** A toast (dialog.toast) whose text contains `text`. */
+function toast(page, text) {
+  return page.locator('[data-test="toast"]', { hasText: text });
+}
+
+/**
+ * Open the side panel's "Voice & places" tab (if it isn't open) and return
+ * it.
+ */
+async function openPlaces(page) {
+  const panel = page.locator('[data-test="side-panel"]');
+  if (!(await panel.isVisible())) {
+    await page.locator('[data-test="panel-toggle"]').click();
+  }
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** The private chat in the places panel whose members include `name`. */
+function chatWith(panel, name) {
+  return panel.locator('[data-test="place-chat"]', {
+    has: panel.page().locator(".members li", { hasText: name }),
+  });
+}
+
+/**
+ * Start a private chat from the places panel with the seats named `names`,
+ * picked by clicking their seats.
+ */
+async function startChat(page, names) {
+  const panel = await openPlaces(page);
+  await panel.locator('[data-test="chat-start"]').click();
+  for (const name of names) {
+    await seat(page, name).locator('[data-test="seat-chat-pick"]').click();
+  }
+  await panel.locator('[data-test="chat-picker-confirm"]').click();
+  await expect(panel.locator('[data-test="chat-picker"]')).toHaveCount(0);
+  return panel;
+}
+
+/** Accept (or decline) the private chat invite waiting in the places panel. */
+async function answerChatInvite(page, accept = true) {
+  const panel = await openPlaces(page);
+  const invite = panel.locator('[data-test="chat-invite"]');
+  await invite
+    .locator(
+      accept
+        ? '[data-test="chat-invite-accept"]'
+        : '[data-test="chat-invite-decline"]',
+    )
+    .click();
+  await expect(invite).toHaveCount(0);
+  return panel;
+}
+
 /** The views (GameView) this page received from the server, in order. */
 function receivedViews(page) {
   return page.wsFrames
@@ -354,4 +409,9 @@ module.exports = {
   roleName,
   passOutCharacters,
   receivedViews,
+  toast,
+  openPlaces,
+  chatWith,
+  startChat,
+  answerChatInvite,
 };
