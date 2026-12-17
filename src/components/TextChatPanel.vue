@@ -327,7 +327,10 @@ export default {
             : "Storyteller";
         case "neighbour":
           return this.isStoryteller
-            ? thread.players.map((p) => this.name(p)).join(" & ")
+            ? thread.players
+                .map((p) => this.name(p))
+                .sort((a, b) => a.localeCompare(b))
+                .join(" & ")
             : this.name(thread.with[0]);
       }
       return "";
