@@ -250,10 +250,10 @@ export default {
             left: 100%;
           }
         }
-        .player .overlay svg.hand.fa-hand-paper {
+        .player .overlay svg.hand.fa-hand {
           transform: scaleX(-100%);
         }
-        .player.hand-raised .overlay svg.hand.fa-hand-paper {
+        .player.hand-raised .overlay svg.hand.fa-hand {
           transform: scaleX(-100%) rotateZ(45deg) translateY(-35%);
         }
         .fold-enter-active,

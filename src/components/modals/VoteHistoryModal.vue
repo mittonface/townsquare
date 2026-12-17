@@ -6,7 +6,7 @@
   >
     <font-awesome-icon
       @click="clear"
-      icon="trash-alt"
+      icon="trash-can"
       class="clear"
       title="Clear vote history"
     />
@@ -23,7 +23,7 @@
           <td>Votes</td>
           <td>Majority</td>
           <td>
-            <font-awesome-icon icon="user-friends" />
+            <font-awesome-icon icon="user-group" />
             Voters
           </td>
         </tr>
@@ -36,14 +36,14 @@
           <td>{{ record.kind }}{{ record.secret ? " (secret)" : "" }}</td>
           <td>
             {{ record.count }}
-            <font-awesome-icon icon="hand-paper" />
+            <font-awesome-icon icon="hand" />
           </td>
           <td>
             {{ record.majority }}
             <font-awesome-icon
               :icon="[
                 'fas',
-                record.count >= record.majority ? 'check-square' : 'square',
+                record.count >= record.majority ? 'square-check' : 'square',
               ]"
             />
           </td>

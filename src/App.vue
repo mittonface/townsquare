@@ -318,6 +318,16 @@ export default {
   font-display: swap;
 }
 
+// The layout was built on Font Awesome 5's icons: as wide as their glyphs
+// (Font Awesome 7 makes every icon 1.25em wide by default), and sized like
+// everything else here, padding included (7 sets content-box on them)
+:root {
+  --fa-width: auto;
+}
+.svg-inline--fa {
+  box-sizing: border-box;
+}
+
 html,
 body {
   font-size: 1.2em;

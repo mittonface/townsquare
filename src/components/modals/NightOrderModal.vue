@@ -41,7 +41,7 @@
                     <font-awesome-icon
                       :icon="[
                         'fas',
-                        role.responded[player.seat] ? 'check-square' : 'square',
+                        role.responded[player.seat] ? 'square-check' : 'square',
                       ]"
                     />
                   </div>
@@ -93,7 +93,7 @@
                     <font-awesome-icon
                       :icon="[
                         'fas',
-                        role.responded[player.seat] ? 'check-square' : 'square',
+                        role.responded[player.seat] ? 'square-check' : 'square',
                       ]"
                     />
                     {{ player.name }}

@@ -65,7 +65,7 @@
             :aria-label="'Pop ' + panelTitle(docked) + ' out into a window'"
             @click="popOut(docked)"
           >
-            <font-awesome-icon icon="external-link-alt" />
+            <font-awesome-icon icon="up-right-from-square" />
           </button>
           <button
             type="button"
@@ -75,7 +75,7 @@
             :aria-label="'Close ' + panelTitle(docked)"
             @click="close"
           >
-            <font-awesome-icon icon="times" />
+            <font-awesome-icon icon="xmark" />
           </button>
         </header>
         <component

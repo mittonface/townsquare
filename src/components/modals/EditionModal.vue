@@ -77,7 +77,7 @@
       />
       <div class="button-group">
         <div class="button" @click="openUpload">
-          <font-awesome-icon icon="file-upload" /> Upload JSON
+          <font-awesome-icon icon="file-arrow-up" /> Upload JSON
         </div>
         <div class="button" @click="promptURL">
           <font-awesome-icon icon="link" /> Enter URL
@@ -86,7 +86,7 @@
           <font-awesome-icon icon="clipboard" /> Use JSON from Clipboard
         </div>
         <div class="button" @click="isCustom = false">
-          <font-awesome-icon icon="undo" /> Back
+          <font-awesome-icon icon="arrow-rotate-left" /> Back
         </div>
       </div>
     </div>

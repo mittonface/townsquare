@@ -30,43 +30,44 @@
       </span>
       <span>
         {{ stats.alive }}
-        <font-awesome-icon class="alive" icon="heartbeat" />
+        <font-awesome-icon class="alive" icon="heart-pulse" />
       </span>
       <span>
-        {{ stats.votes }} <font-awesome-icon class="votes" icon="vote-yea" />
+        {{ stats.votes }}
+        <font-awesome-icon class="votes" icon="check-to-slot" />
       </span>
     </li>
     <li v-if="stats.setup">
       <span>
         {{ stats.setup.townsfolk }}
-        <font-awesome-icon class="townsfolk" icon="user-friends" />
+        <font-awesome-icon class="townsfolk" icon="user-group" />
       </span>
       <span>
         {{ stats.setup.outsider }}
         <font-awesome-icon
           class="outsider"
-          :icon="stats.setup.outsider > 1 ? 'user-friends' : 'user'"
+          :icon="stats.setup.outsider > 1 ? 'user-group' : 'user'"
         />
       </span>
       <span>
         {{ stats.setup.minion }}
         <font-awesome-icon
           class="minion"
-          :icon="stats.setup.minion > 1 ? 'user-friends' : 'user'"
+          :icon="stats.setup.minion > 1 ? 'user-group' : 'user'"
         />
       </span>
       <span>
         {{ stats.setup.demon }}
         <font-awesome-icon
           class="demon"
-          :icon="stats.setup.demon > 1 ? 'user-friends' : 'user'"
+          :icon="stats.setup.demon > 1 ? 'user-group' : 'user'"
         />
       </span>
       <span v-if="stats.travellers">
         {{ stats.travellers }}
         <font-awesome-icon
           class="traveller"
-          :icon="stats.travellers > 1 ? 'user-friends' : 'user'"
+          :icon="stats.travellers > 1 ? 'user-group' : 'user'"
         />
       </span>
       <span v-if="view.public.phase.time === 'night'">

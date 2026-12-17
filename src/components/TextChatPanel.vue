@@ -65,7 +65,7 @@
             aria-label="Remove this message"
             @click="remove(message)"
           >
-            <font-awesome-icon icon="trash-alt" />
+            <font-awesome-icon icon="trash-can" />
           </button>
           <em
             v-if="message.removed"

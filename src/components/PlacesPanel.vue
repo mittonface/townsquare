@@ -12,7 +12,7 @@
         :disabled="busy"
         @click="leave"
       >
-        <font-awesome-icon icon="sign-out-alt" />
+        <font-awesome-icon icon="right-from-bracket" />
       </button>
     </header>
     <!-- Chat Requests: voice invites waiting for your answer, oldest first -->
@@ -57,7 +57,7 @@
             :disabled="busy"
             @click="respondToInvite(r.invite, false)"
           >
-            <font-awesome-icon icon="times" />
+            <font-awesome-icon icon="xmark" />
           </button>
         </li>
       </ul>

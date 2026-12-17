@@ -153,7 +153,7 @@
 
         <!-- Ghost vote icon -->
         <font-awesome-icon
-          icon="vote-yea"
+          icon="check-to-slot"
           class="has-vote"
           v-if="seatState.isDead && !seatState.ghostVoteUsed"
           @click="setGhostVoteUsed(true)"
@@ -162,7 +162,7 @@
 
         <!-- Two votes icon -->
         <font-awesome-icon
-          icon="sign-language"
+          icon="hands"
           class="two-votes"
           v-if="seatState.hasTwoVotes"
           @click="setTwoVotes(false)"
@@ -171,33 +171,33 @@
 
         <!-- Overlay icons -->
         <div class="overlay">
-          <font-awesome-icon icon="hand-paper" class="hand" />
+          <font-awesome-icon icon="hand" class="hand" />
           <font-awesome-icon
-            icon="hand-paper"
+            icon="hand"
             class="vote first-vote"
             @click="vote()"
           />
           <font-awesome-icon
-            icon="hand-paper"
+            icon="hand"
             class="vote second-vote"
             @click="vote()"
           />
-          <font-awesome-icon icon="times" class="vote" @click="vote()" />
+          <font-awesome-icon icon="xmark" class="vote" @click="vote()" />
           <font-awesome-icon icon="question" class="vote" @click="vote()" />
           <font-awesome-icon
-            icon="times-circle"
+            icon="circle-xmark"
             class="cancel"
             title="Cancel"
             @click="cancel()"
           />
           <font-awesome-icon
-            icon="exchange-alt"
+            icon="right-left"
             class="swap"
             @click="swapPlayer(seat)"
             title="Swap seats with this player"
           />
           <font-awesome-icon
-            icon="redo-alt"
+            icon="rotate-right"
             class="move"
             @click="movePlayer(seat)"
             title="Move player to this seat"
@@ -242,7 +242,7 @@
             class="raise-hand"
             v-if="isMine && !view.public.nomination"
           >
-            <font-awesome-icon icon="hand-paper" />
+            <font-awesome-icon icon="hand" />
             Raise Hand
           </li>
           <li
@@ -266,7 +266,7 @@
             class="rename"
             v-if="isStoryteller && !seatState.occupant"
           >
-            <font-awesome-icon icon="user-edit" />
+            <font-awesome-icon icon="user-pen" />
             Rename
           </li>
           <template v-if="isStoryteller">
@@ -275,7 +275,7 @@
               class="toggle-two-votes"
               v-if="view.public.settings.twoVotesEnabled"
             >
-              <font-awesome-icon icon="sign-language" class="two-votes-icon" />
+              <font-awesome-icon icon="hands" class="two-votes-icon" />
               Has Two Votes
             </li>
             <li
@@ -283,7 +283,7 @@
               class="move-player"
               :class="{ disabled: isVoting }"
             >
-              <font-awesome-icon icon="redo-alt" />
+              <font-awesome-icon icon="rotate-right" />
               Move Player
             </li>
             <li
@@ -291,7 +291,7 @@
               class="swap-player"
               :class="{ disabled: isVoting }"
             >
-              <font-awesome-icon icon="exchange-alt" />
+              <font-awesome-icon icon="right-left" />
               Swap Seats
             </li>
             <li
@@ -299,7 +299,7 @@
               class="remove-player"
               :class="{ disabled: isVoting }"
             >
-              <font-awesome-icon icon="times-circle" />
+              <font-awesome-icon icon="circle-xmark" />
               Remove
             </li>
             <li @click="emptySeat" v-if="seatState.occupant" class="empty-seat">
@@ -322,7 +322,7 @@
               v-if="seatState.occupant"
               class="invite-storyteller"
             >
-              <font-awesome-icon icon="user-friends" />
+              <font-awesome-icon icon="user-group" />
               Invite as co-storyteller
             </li>
             <template v-if="!view.public.nomination">
@@ -1028,11 +1028,11 @@ $token: 58%;
     }
 
     &:hover *,
-    &.fa-hand-paper * {
+    &.fa-hand * {
       fill: url(#demon);
     }
 
-    &.hand.fa-hand-paper {
+    &.hand.fa-hand {
       height: 55%;
       transform: none;
       transform-origin: center 175%;
@@ -1042,51 +1042,48 @@ $token: 58%;
       }
     }
 
-    &.fa-times *,
+    &.fa-xmark *,
     &.fa-question * {
       fill: url(#townsfolk);
     }
   }
 }
 
-.player.hand-raised .overlay svg.hand.fa-hand-paper {
+.player.hand-raised .overlay svg.hand.fa-hand {
   opacity: 1;
   transform: rotateZ(45deg) translateY(-35%);
 }
 
-#townsquare.vote .player .overlay svg.hand.fa-hand-paper {
+#townsquare.vote .player .overlay svg.hand.fa-hand {
   opacity: 0;
 }
 
 // other player voted yes, but is not locked yet
-#townsquare.vote .player.vote-yes .overlay svg.vote.fa-hand-paper {
+#townsquare.vote .player.vote-yes .overlay svg.vote.fa-hand {
   opacity: 0.5;
   transform: scale(1);
 }
 
-#townsquare.vote
-  .player:not(.vote-twice)
-  .overlay
-  svg.second-vote.fa-hand-paper {
+#townsquare.vote .player:not(.vote-twice) .overlay svg.second-vote.fa-hand {
   opacity: 0 !important;
 }
 
-#townsquare.vote .player.two-votes .overlay svg.first-vote.fa-hand-paper {
+#townsquare.vote .player.two-votes .overlay svg.first-vote.fa-hand {
   right: 50%;
 }
 
-#townsquare.vote .player.two-votes .overlay svg.second-vote.fa-hand-paper {
+#townsquare.vote .player.two-votes .overlay svg.second-vote.fa-hand {
   left: 50%;
 }
 
 // you voted yes | a locked vote yes | a locked vote no
-#townsquare.vote .player.you.vote-yes .overlay svg.vote.fa-hand-paper,
-#townsquare.vote .player.vote-lock.vote-yes .overlay svg.vote.fa-hand-paper,
+#townsquare.vote .player.you.vote-yes .overlay svg.vote.fa-hand,
+#townsquare.vote .player.vote-lock.vote-yes .overlay svg.vote.fa-hand,
 #townsquare.vote .player.vote-lock.vote-hidden .overlay svg.vote.fa-question,
 #townsquare.vote
   .player.vote-lock:not(.vote-yes):not(.vote-hidden)
   .overlay
-  svg.vote.fa-times {
+  svg.vote.fa-xmark {
   opacity: 1;
   transform: scale(1);
 }

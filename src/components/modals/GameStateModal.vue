@@ -16,7 +16,7 @@
         <font-awesome-icon icon="copy" /> Copy JSON
       </div>
       <div class="button demon" @click="load" v-if="isStoryteller">
-        <font-awesome-icon icon="cog" /> Load State
+        <font-awesome-icon icon="gear" /> Load State
       </div>
     </div>
   </Modal>

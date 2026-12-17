@@ -31,7 +31,7 @@
                 <font-awesome-icon
                   :icon="[
                     'fas',
-                    row.responded[player.seat] ? 'check-square' : 'square',
+                    row.responded[player.seat] ? 'square-check' : 'square',
                   ]"
                 />
                 {{ player.name }}

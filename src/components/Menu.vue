@@ -10,7 +10,7 @@
         history.length == 1 ? 'nomination' : 'nominations'
       }`"
     >
-      <font-awesome-icon icon="book-dead" />
+      <font-awesome-icon icon="book-skull" />
       {{ history.length + " " }}
     </span>
     <VoiceToggles />
@@ -40,22 +40,22 @@
       }}</span>
     </span>
     <div class="menu" :class="{ open: ui.isMenuOpen }">
-      <font-awesome-icon icon="cog" @click="ui.toggleMenu()" />
+      <font-awesome-icon icon="gear" @click="ui.toggleMenu()" />
       <ul>
         <li class="tabs" :class="tab">
           <font-awesome-icon icon="book-open" @click="tab = 'grimoire'" />
-          <font-awesome-icon icon="broadcast-tower" @click="tab = 'session'" />
+          <font-awesome-icon icon="tower-broadcast" @click="tab = 'session'" />
           <font-awesome-icon
             icon="users"
             v-if="isStoryteller"
             @click="tab = 'players'"
           />
           <font-awesome-icon
-            icon="user-friends"
+            icon="user-group"
             v-if="isStoryteller"
             @click="tab = 'storytellers'"
           />
-          <font-awesome-icon icon="theater-masks" @click="tab = 'characters'" />
+          <font-awesome-icon icon="masks-theater" @click="tab = 'characters'" />
           <font-awesome-icon icon="question" @click="tab = 'help'" />
         </li>
 
@@ -79,7 +79,7 @@
             Night Order
             <em>
               <font-awesome-icon
-                :icon="['fas', ui.isNightOrder ? 'check-square' : 'square']"
+                :icon="['fas', ui.isNightOrder ? 'square-check' : 'square']"
               />
             </em>
           </li>
@@ -93,26 +93,26 @@
               <font-awesome-icon
                 :icon="[
                   'fas',
-                  layout.state.showNightOrders ? 'check-square' : 'square',
+                  layout.state.showNightOrders ? 'square-check' : 'square',
                 ]"
               />
             </em>
           </li>
           <li data-test="reset-layout" @click="layout.reset()">
             <small>Reset Panel Layout</small>
-            <em><font-awesome-icon icon="undo" /></em>
+            <em><font-awesome-icon icon="arrow-rotate-left" /></em>
           </li>
           <li v-if="seats.length">
             Zoom
             <em>
               <font-awesome-icon
                 @click="ui.setZoom(ui.zoom - 1)"
-                icon="search-minus"
+                icon="magnifying-glass-minus"
               />
               {{ Math.round(100 + ui.zoom * 10) }}%
               <font-awesome-icon
                 @click="ui.setZoom(ui.zoom + 1)"
-                icon="search-plus"
+                icon="magnifying-glass-plus"
               />
             </em>
           </li>
@@ -124,28 +124,28 @@
             <small>Use Unofficial Art</small>
             <em
               ><font-awesome-icon
-                :icon="['fas', ui.isArtUnofficial ? 'check-square' : 'square']"
+                :icon="['fas', ui.isArtUnofficial ? 'square-check' : 'square']"
             /></em>
           </li>
           <li v-if="isCustomScript" @click="imageOptIn">
             <small>Show Custom Images</small>
             <em
               ><font-awesome-icon
-                :icon="['fas', ui.isImageOptIn ? 'check-square' : 'square']"
+                :icon="['fas', ui.isImageOptIn ? 'square-check' : 'square']"
             /></em>
           </li>
           <li @click="ui.toggleStatic()">
             Disable Animations
             <em
               ><font-awesome-icon
-                :icon="['fas', ui.isStatic ? 'check-square' : 'square']"
+                :icon="['fas', ui.isStatic ? 'square-check' : 'square']"
             /></em>
           </li>
           <li @click="ui.toggleMuted()">
             Mute Sounds
             <em
               ><font-awesome-icon
-                :icon="['fas', ui.isMuted ? 'volume-mute' : 'volume-up']"
+                :icon="['fas', ui.isMuted ? 'volume-xmark' : 'volume-high']"
             /></em>
           </li>
         </template>
@@ -199,7 +199,7 @@
               ><font-awesome-icon
                 :icon="[
                   'fas',
-                  view.public.settings.secretVote ? 'check-square' : 'square',
+                  view.public.settings.secretVote ? 'square-check' : 'square',
                 ]"
             /></em>
           </li>
@@ -210,7 +210,7 @@
                 :icon="[
                   'fas',
                   view.public.settings.twoVotesEnabled
-                    ? 'check-square'
+                    ? 'square-check'
                     : 'square',
                 ]"
             /></em>
@@ -225,7 +225,7 @@
               ><font-awesome-icon
                 :icon="[
                   'fas',
-                  view.public.cameras.off ? 'square' : 'check-square',
+                  view.public.cameras.off ? 'square' : 'square-check',
                 ]"
             /></em>
           </li>
@@ -242,7 +242,7 @@
             </template>
             <li v-else data-test="new-game" @click="newGame">
               New Game
-              <em><font-awesome-icon icon="redo" /></em>
+              <em><font-awesome-icon icon="arrow-rotate-right" /></em>
             </li>
           </template>
           <li @click="leaveSession">
@@ -266,7 +266,7 @@
             Seats
             <em>
               <font-awesome-icon
-                icon="minus-circle"
+                icon="circle-minus"
                 data-test="remove-seat"
                 title="Remove an empty seat"
                 :class="{ disabled: !hasEmptySeat }"
@@ -274,7 +274,7 @@
               />
               <span class="count">{{ seats.length }}</span>
               <font-awesome-icon
-                icon="plus-circle"
+                icon="circle-plus"
                 data-test="add-seat"
                 title="Add an empty seat [A]"
                 :class="{ disabled: seats.length >= maxSeats }"
@@ -284,7 +284,7 @@
           </li>
           <li @click="lowerHands" v-if="seats.length">
             Lower All Hands
-            <em><font-awesome-icon icon="sign-language" /></em>
+            <em><font-awesome-icon icon="hands" /></em>
           </li>
           <li @click="randomizeSeatings" v-if="seats.length > 2">
             Randomize
@@ -292,7 +292,7 @@
           </li>
           <li @click="clearPlayers" v-if="seats.length">
             Remove All
-            <em><font-awesome-icon icon="trash-alt" /></em>
+            <em><font-awesome-icon icon="trash-can" /></em>
           </li>
         </template>
 
@@ -319,7 +319,7 @@
           </li>
           <li @click="clearRoles" v-if="seats.length">
             Clear All
-            <em><font-awesome-icon icon="trash-alt" /></em>
+            <em><font-awesome-icon icon="trash-can" /></em>
           </li>
         </template>
 
@@ -344,7 +344,7 @@
               ><font-awesome-icon
                 :icon="[
                   'fas',
-                  ui.isMockAssignmentsAllowed ? 'check-square' : 'square',
+                  ui.isMockAssignmentsAllowed ? 'square-check' : 'square',
                 ]"
             /></em>
           </li>
@@ -799,8 +799,8 @@ export default {
         &.grimoire .fa-book-open,
         &.players .fa-users,
         &.settings .fa-tools,
-        &.characters .fa-theater-masks,
-        &.session .fa-broadcast-tower,
+        &.characters .fa-masks-theater,
+        &.session .fa-tower-broadcast,
         &.help .fa-question {
           background: linear-gradient(
             to bottom,

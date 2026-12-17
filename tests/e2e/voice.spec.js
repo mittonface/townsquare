@@ -222,7 +222,7 @@ test("players and the storyteller talk in the square; a private conversation is 
   await seatMenu(st, "Bob", "Invite as co-storyteller");
   await bob.locator('[data-test="promotion-accept"]').click();
   await expectConnected(bob, { storyteller: true });
-  const menu = await openMenu(st, "user-friends");
+  const menu = await openMenu(st, "user-group");
   await menu.locator('[data-test="step-down"]').click();
   await answerDialog(st, true);
   await expectConnected(st, { storyteller: false });

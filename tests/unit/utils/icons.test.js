@@ -53,12 +53,12 @@ describe("Font Awesome icons (#165)", () => {
   it("finds the icons used in every way the source uses them", () => {
     const used = usedIcons();
     for (const key of [
-      "fas cog", // icon="…"
-      "fas check-square", // :icon="['fas', … ? 'check-square' : 'square']"
+      "fas gear", // icon="…"
+      "fas square-check", // :icon="['fas', … ? 'square-check' : 'square']"
       "fab discord", // :icon="['fab', 'discord']"
       "fas hourglass-half", // icon: "…"
       "fas mask", // LEFT_ICONS
-      "fas compress-alt", // :icon="… ? 'compress-alt' : 'expand-alt'"
+      "fas down-left-and-up-right-to-center", // :icon="… ? … : …"
     ]) {
       expect(used.has(key), key).toBe(true);
     }

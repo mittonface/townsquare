@@ -92,7 +92,7 @@ test("the storyteller invites a player to co-storytell, then steps down", async 
   await expectGrimoire(st, roles);
 
   // the original storyteller steps down from the Storytellers tab
-  const menu = await openMenu(st, "user-friends");
+  const menu = await openMenu(st, "user-group");
   await expect(menu.locator('[data-test="storyteller"]')).toHaveCount(2);
   await menu.locator('[data-test="step-down"]').click();
   await answerDialog(st, true);
