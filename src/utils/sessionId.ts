@@ -10,8 +10,8 @@ export const SESSION_ID_LENGTH = 10;
  */
 export function generateSessionId(
   length = SESSION_ID_LENGTH,
-  crypto = globalThis.crypto,
-) {
+  crypto: Pick<Crypto, "getRandomValues"> = globalThis.crypto,
+): string {
   const size = SESSION_ID_ALPHABET.length;
   // the largest multiple of `size` that fits in a byte
   const limit = 256 - (256 % size);

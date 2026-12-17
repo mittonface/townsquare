@@ -103,7 +103,7 @@ const REASONS = {
 export default {
   props: {
     /** What happens once signed in: "host", "join" or "account" (none: "account"). */
-    reason: { type: String, default: null },
+    reason: { type: [String, null], default: null },
   },
   setup() {
     return { account: useAccountStore() };
@@ -125,7 +125,9 @@ export default {
     },
   },
   mounted() {
-    this.$nextTick(() => this.$refs.email?.focus());
+    this.$nextTick(() =>
+      /** @type {HTMLInputElement | undefined} */ (this.$refs.email)?.focus(),
+    );
   },
   methods: {
     switchTo(mode) {
@@ -148,7 +150,8 @@ export default {
           await this.account.login({ email, password: this.password });
         }
         this.password = "";
-        this.$dialog.toast(`Signed in as ${this.account.account.displayName}`);
+        const name = this.account.account?.displayName ?? email;
+        this.$dialog.toast(`Signed in as ${name}`);
       } catch (error) {
         this.error = describeError(error, register ? "register" : "login");
       } finally {

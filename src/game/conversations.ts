@@ -19,9 +19,14 @@ import type {
 } from "../../engine/index.ts";
 
 /** A place: the town square (`id` null), a private chat or a public room. */
-export interface Place {
-  id: PlaceId | null;
-  kind: "square" | "chat" | "room";
+export type Place = PlaceCommon &
+  (
+    | { id: null; kind: "square" }
+    | { id: PlaceId; kind: "chat" }
+    | { id: PlaceId; kind: "room" }
+  );
+
+interface PlaceCommon {
   /** "Town square", "Private chat 1", ..., or the room's name ("Tower"). */
   name: string;
   /** Storytellers and players there, in arrival order (the square: seat order). */

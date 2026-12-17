@@ -25,20 +25,22 @@
   </Modal>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent } from "vue";
+import type { Command, RoleDefinition } from "../../../engine/index.ts";
 import { availableNpcs, sendOrToast, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
-import Modal from "./Modal";
-import Token from "../Token";
+import Modal from "./Modal.vue";
+import Token from "../Token.vue";
 
-export default {
+export default defineComponent({
   components: { Token, Modal },
   setup() {
     const game = useGame();
     return {
       view: game.view,
       ui: useUiStore(),
-      send: (command) => sendOrToast(game, command),
+      send: (command: Command) => sendOrToast(game, command),
     };
   },
   computed: {
@@ -51,17 +53,17 @@ export default {
   },
   data() {
     return {
-      type: "fabled",
+      type: "fabled" as "fabled" | "loric",
     };
   },
   methods: {
-    async addNpc(role) {
+    async addNpc(role: RoleDefinition) {
       if (await this.send({ type: "addNpc", roleId: role.id })) {
         this.ui.toggleModal("npc");
       }
     },
   },
-};
+});
 </script>
 
 <style scoped lang="scss">

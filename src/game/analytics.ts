@@ -11,7 +11,7 @@
  * reported once.
  */
 import type { Effect } from "../../engine/index.ts";
-import { track as defaultTrack } from "../utils/analytics.js";
+import { track as defaultTrack } from "../utils/analytics.ts";
 
 export type AnalyticsEffect = Extract<Effect, { type: "analytics" }>;
 export type Track = (event: string, params: Record<string, unknown>) => void;

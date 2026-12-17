@@ -70,41 +70,43 @@ import { useAccountStore } from "./stores/account.ts";
 import { version } from "../package.json";
 import Landing from "./components/Landing.vue";
 import { showsLanding, watchSessionNotices } from "./game/landing.ts";
-import Gradients from "./components/Gradients";
-import AppDialog from "@/components/AppDialog";
+import Gradients from "./components/Gradients.vue";
+import AppDialog from "@/components/AppDialog.vue";
 
 // Everything but the landing page loads on demand, so the landing page
 // paints from a small entry chunk (#169)
 const TownSquare = defineAsyncComponent(
-  () => import("./components/TownSquare"),
+  () => import("./components/TownSquare.vue"),
 );
-const TownInfo = defineAsyncComponent(() => import("./components/TownInfo"));
-const Menu = defineAsyncComponent(() => import("./components/Menu"));
+const TownInfo = defineAsyncComponent(
+  () => import("./components/TownInfo.vue"),
+);
+const Menu = defineAsyncComponent(() => import("./components/Menu.vue"));
 const RolesModal = defineAsyncComponent(
-  () => import("./components/modals/RolesModal"),
+  () => import("./components/modals/RolesModal.vue"),
 );
 const EditionModal = defineAsyncComponent(
-  () => import("./components/modals/EditionModal"),
+  () => import("./components/modals/EditionModal.vue"),
 );
-const Intro = defineAsyncComponent(() => import("./components/Intro"));
+const Intro = defineAsyncComponent(() => import("./components/Intro.vue"));
 const ReferenceModal = defineAsyncComponent(
-  () => import("./components/modals/ReferenceModal"),
+  () => import("./components/modals/ReferenceModal.vue"),
 );
-const Vote = defineAsyncComponent(() => import("./components/Vote"));
+const Vote = defineAsyncComponent(() => import("./components/Vote.vue"));
 const NightOrderModal = defineAsyncComponent(
-  () => import("./components/modals/NightOrderModal"),
+  () => import("./components/modals/NightOrderModal.vue"),
 );
 const NpcModal = defineAsyncComponent(
-  () => import("@/components/modals/NpcModal"),
+  () => import("@/components/modals/NpcModal.vue"),
 );
 const VoteHistoryModal = defineAsyncComponent(
-  () => import("@/components/modals/VoteHistoryModal"),
+  () => import("@/components/modals/VoteHistoryModal.vue"),
 );
 const GameStateModal = defineAsyncComponent(
-  () => import("@/components/modals/GameStateModal"),
+  () => import("@/components/modals/GameStateModal.vue"),
 );
 const AccountModal = defineAsyncComponent(
-  () => import("@/components/modals/AccountModal"),
+  () => import("@/components/modals/AccountModal.vue"),
 );
 const StorytellerNotices = defineAsyncComponent(
   () => import("@/components/StorytellerNotices.vue"),
@@ -262,8 +264,10 @@ export default {
           break;
         case "arrowup":
         case "arrowdown":
-          if (this.view.public.nomination && this.$refs.vote) {
-            this.$refs.vote.vote(key.toLocaleLowerCase() === "arrowup");
+          if (this.view.public.nomination) {
+            /** @type {{ vote(yes: boolean): unknown } | undefined} */ (
+              this.$refs.vote
+            )?.vote(key.toLocaleLowerCase() === "arrowup");
           }
           break;
       }
@@ -288,7 +292,10 @@ export default {
     /** [A]: the menu's "+", one more empty seat for a player to claim. */
     addSeat() {
       // (the menu loads on demand: nothing to add to before it has)
-      return this.$refs.menu?.addEmptySeat();
+      const menu = /** @type {{ addEmptySeat(): unknown } | undefined} */ (
+        this.$refs.menu
+      );
+      return menu?.addEmptySeat();
     },
     async toggleNight() {
       const night = this.view.public.phase.time !== "night";
