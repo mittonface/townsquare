@@ -51,7 +51,7 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import {
   invitable,
   isStoryteller,
@@ -66,7 +66,6 @@ import { isTyping, shortcutBlocked } from "./utils/shortcuts";
 import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
-import { OFFLINE_TEXT } from "./account/api.ts";
 import { version } from "../package.json";
 import TownSquare from "./components/TownSquare";
 import TownInfo from "./components/TownInfo";
@@ -75,7 +74,7 @@ import RolesModal from "./components/modals/RolesModal";
 import EditionModal from "./components/modals/EditionModal";
 import Intro from "./components/Intro";
 import Landing from "./components/Landing.vue";
-import { showsLanding } from "./game/landing.ts";
+import { showsLanding, watchSessionNotices } from "./game/landing.ts";
 import ReferenceModal from "./components/modals/ReferenceModal";
 import Vote from "./components/Vote";
 import Gradients from "./components/Gradients";
@@ -91,20 +90,6 @@ import ConversationNotices from "@/components/ConversationNotices.vue";
 import LeftDock from "@/components/layout/LeftDock.vue";
 import RightDock from "@/components/layout/RightDock.vue";
 import StatusBlock from "@/components/layout/StatusBlock.vue";
-
-/** What to tell the person when a live game ends with an error. */
-export const SESSION_ERRORS = {
-  signed_out: "You were signed out, so you left the live game.",
-  account_deleted: "Your account was deleted, so you left the live game.",
-  not_storyteller:
-    "This session already has a storyteller. Join it as a player instead.",
-  invalid_session: "That isn't a session name: use 1 to 10 letters or digits.",
-  session_ended:
-    "This session has ended: nobody was connected to it for a while. Host a new one to play again.",
-  server_offline: OFFLINE_TEXT,
-  accounts_unavailable:
-    "Live games are unavailable: this server has no accounts.",
-};
 
 export default {
   components: {
@@ -134,23 +119,15 @@ export default {
   setup() {
     const game = useGame();
     const session = useSession();
-    // a live game that ends with an error says why
-    watch(
-      () => session.state.value.error,
-      (error) => {
-        if (error && SESSION_ERRORS[error]) {
-          dialog.toast(SESSION_ERRORS[error], { type: "error" });
-        }
-      },
-    );
-    // the game server going offline: say so once, when it happens
+    // an open game ending with an error, or the server going offline
+    // during one, says so once (the landing page explains its own); the
+    // watchers stop with the component
     const account = useAccountStore();
-    watch(
-      () => account.offline,
-      (offline, was) => {
-        if (offline && !was) dialog.toast(OFFLINE_TEXT, { type: "info" });
-      },
-    );
+    watchSessionNotices({
+      toast: dialog.toast,
+      offline: () => account.offline,
+      session,
+    });
     return {
       session,
       landingShown: computed(() => showsLanding(session)),

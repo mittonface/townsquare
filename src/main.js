@@ -8,7 +8,7 @@ import {
   resolveServerUrl,
   SwitchableGameClient,
 } from "./game";
-import { leaveIfUnjoinable } from "./game/landing.ts";
+import { resumeFromLink } from "./game/landing.ts";
 import { configureVoice } from "./game/voice";
 import { resumeFromShareLink, useAccountStore } from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
@@ -43,13 +43,13 @@ const session = configureSession({
 });
 // voice chat in live games whose server has it (#38)
 configureVoice(game, session);
-// a share link (#<session>) joins that game, once signed in; a game that
-// isn't there (anymore) is explained on the landing page
-const hasShareLink = !!session.pendingFromUrl();
+// a share link (#<session>) joins that game, once signed in; the landing
+// page stays up until it has, and explains a game that isn't there (anymore)
 account
   .load()
-  .then(() => resumeFromShareLink(account, session))
-  .then(() => hasShareLink && leaveIfUnjoinable(session));
+  .then(() =>
+    resumeFromLink(() => resumeFromShareLink(account, session), session),
+  );
 
 createApp(App)
   .component("font-awesome-icon", FontAwesomeIcon)

@@ -1,0 +1,1 @@
+- One problem now gives one message: a failed join or share link is explained on the landing page only (which stays up until the first attempt has failed, instead of flashing an empty grimoire), and a toast appears only when a game that was open ends or the server goes offline during one. The error wording lives in one table (#167)
