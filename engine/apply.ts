@@ -2,6 +2,7 @@ import { Rejected, type Handler } from "./core.ts";
 import { isAllowed } from "./permissions.ts";
 import { registry } from "./slices/index.ts";
 import { locations } from "./state.ts";
+import { syncListeners } from "./voice.ts";
 import type {
   Actor,
   ApplyResult,
@@ -71,6 +72,8 @@ export function apply(
     throw e;
   }
   draft.version += 1;
+  // spectators (new, or members who became one) get an opaque voice identity
+  syncListeners(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

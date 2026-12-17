@@ -12,6 +12,7 @@ import {
   MAX_TEXT,
 } from "./core.ts";
 import { isTraveller } from "./scripts.ts";
+import { LISTENER_PREFIX } from "./voice.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
 import type { GameState } from "./types.ts";
@@ -223,8 +224,42 @@ export function checkInvariants(state: GameState): string[] {
   check(Object.keys(pub.settings).length === 2, "unknown settings");
 
   checkConversations(state, check);
+  checkVoiceListeners(state, check);
 
   return problems;
+}
+
+/**
+ * Exactly the spectators have listener ids: distinct, below nextListener,
+ * and never a member id.
+ */
+function checkVoiceListeners(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const { members, voiceListeners, nextListener } = state;
+  check(Number.isInteger(nextListener) && nextListener >= 1, "nextListener");
+  const seen = new Set<string>();
+  for (const [m, id] of Object.entries(voiceListeners)) {
+    check(
+      has(members, m) && members[m].kind === "spectator",
+      `${m} has a listener id but isn't a spectator`,
+    );
+    const n = id.startsWith(LISTENER_PREFIX)
+      ? Number(id.slice(LISTENER_PREFIX.length))
+      : NaN;
+    check(
+      Number.isInteger(n) && n >= 1 && n < nextListener,
+      `listener id ${id} is malformed or not below nextListener`,
+    );
+    check(!seen.has(id), `listener id ${id} is used twice`);
+    seen.add(id);
+  }
+  for (const m of Object.values(members)) {
+    if (m.kind === "spectator") {
+      check(has(voiceListeners, m.id), `spectator ${m.id} has no listener id`);
+    }
+  }
 }
 
 /**
