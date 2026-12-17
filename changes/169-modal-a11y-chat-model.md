@@ -1,0 +1,1 @@
+- Dialogs are easier to use with a keyboard or screen reader: each is announced by its heading as a modal dialog, its close and maximise controls are labelled buttons, focus moves into it when it opens, stays inside on Tab and returns where it was when it closes; the text chat now has a single thread model (#169)
