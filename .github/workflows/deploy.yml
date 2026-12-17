@@ -13,6 +13,10 @@
 #   app-build  build the app (no AWS credentials at all).
 #   app        sync it to S3 and invalidate CloudFront, once infra is applied,
 #              in every power mode (the offline grimoire needs no server).
+#   livekit    with voice (livekit_enabled) and power on: wait until LiveKit
+#              is up. Terraform owns its task definition, so the apply above
+#              already rolled it if its config or images changed. Idle or
+#              off: LiveKit doesn't exist, and a deploy never creates it.
 #   smoke      the smoke suite against the live site, if SMOKE_ENABLED and
 #              power is on.
 #
@@ -92,6 +96,10 @@ jobs:
       ecs_task_family: ${{ steps.outputs.outputs.ecs_task_family }}
       ecs_container: ${{ steps.outputs.outputs.ecs_container }}
       deploy_role_arn: ${{ steps.outputs.outputs.deploy_role_arn }}
+      livekit_running: ${{ steps.outputs.outputs.livekit_running }}
+      livekit_health_url: ${{ steps.outputs.outputs.livekit_health_url }}
+      livekit_ecs_cluster: ${{ steps.outputs.outputs.livekit_ecs_cluster }}
+      livekit_ecs_service: ${{ steps.outputs.outputs.livekit_ecs_service }}
     steps:
       - uses: actions/checkout@v7
 
@@ -167,7 +175,8 @@ jobs:
           terraform output -json | jq 'map_values(.value)' > "$LOGS/outputs.json"
           jq -r '
             "site_enabled=\(.site_enabled)",
-            (.deploy // {} | to_entries[] | "\(.key)=\(.value)")
+            (.deploy // {} | to_entries[] | "\(.key)=\(.value)"),
+            (.livekit // {} | to_entries[] | "livekit_\(.key)=\(.value)")
           ' "$LOGS/outputs.json" >> "$GITHUB_OUTPUT"
 
       - name: Job summary (DNS records to add)
@@ -350,6 +359,34 @@ jobs:
           aws cloudfront wait invalidation-completed \
             --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
           printf "### App\n\nSynced to \`%s\`; CloudFront invalidated.\n" "$APP_BUCKET" >> "$GITHUB_STEP_SUMMARY"
+
+  # Voice: the apply above created or rolled LiveKit (Terraform owns its
+  # task definition); wait until it answers, so a broken roll fails here.
+  # Its own job, so a LiveKit problem never holds back the server or app.
+  livekit:
+    name: LiveKit (voice)
+    needs: infra
+    if: needs.infra.outputs.site_enabled == 'true' && needs.infra.outputs.livekit_running == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write # OIDC token for the deploy role
+    env:
+      ECS_CLUSTER: ${{ needs.infra.outputs.livekit_ecs_cluster }}
+      ECS_SERVICE: ${{ needs.infra.outputs.livekit_ecs_service }}
+      HEALTH_URL: ${{ needs.infra.outputs.livekit_health_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ needs.infra.outputs.deploy_role_arn }}
+          aws-region: ${{ needs.infra.outputs.region }}
+          mask-aws-account-id: false
+
+      - name: Wait until LiveKit is up
+        run: .github/scripts/livekit-wait.sh "$HEALTH_URL"
 
   smoke:
     name: Smoke test

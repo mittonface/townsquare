@@ -12,9 +12,20 @@ import {
   MAX_TEXT,
 } from "./core.ts";
 import { isTraveller } from "./scripts.ts";
+import { LISTENER_PATTERN } from "./voice.ts";
+import { locationOf } from "./state.ts";
+import {
+  chatLength,
+  cleanChatText,
+  MAX_CHAT_TEXT,
+  MAX_THREAD_MESSAGES,
+  neighbourThreadId,
+  storytellerThreadId,
+  THREAD_PATTERN,
+} from "./slices/chat.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
-import type { GameState } from "./types.ts";
+import type { ChatChannel, GameState, MemberKind } from "./types.ts";
 
 const has = (o: object, key: string) => Object.hasOwn(o, key);
 const isId = (v: unknown) =>
@@ -223,8 +234,124 @@ export function checkInvariants(state: GameState): string[] {
   check(Object.keys(pub.settings).length === 2, "unknown settings");
 
   checkConversations(state, check);
+  checkVoiceListeners(state, check);
+  checkChat(state, check);
 
   return problems;
+}
+
+/** Who may have sent a message in each channel. */
+const CHAT_SENDERS: Record<ChatChannel, readonly MemberKind[]> = {
+  public: ["player", "storyteller"],
+  neighbour: ["player"],
+  storyteller: ["player", "storyteller"],
+  spectators: ["spectator", "storyteller"],
+};
+
+/**
+ * Chat threads: ids derived from their channel and players, numbered
+ * messages within the limits, plain trimmed text (none once removed), and
+ * senders who are still members; outside the spectator room never a
+ * spectator.
+ */
+function checkChat(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const { members, chat } = state;
+  if (!chat || typeof chat !== "object") {
+    check(false, "chat is not an object");
+    return;
+  }
+  for (const [id, thread] of Object.entries(chat)) {
+    const what = `chat thread ${id}`;
+    check(thread.id === id, `${what} is stored under another id`);
+    check(THREAD_PATTERN.test(id), `${what} is malformed`);
+    const { channel, players } = thread;
+    check(CHAT_SENDERS[channel] !== undefined, `${what} channel ${channel}`);
+    const expected =
+      channel === "public" || channel === "spectators"
+        ? channel
+        : channel === "storyteller"
+          ? players.length === 1 && storytellerThreadId(players[0])
+          : players.length === 2 &&
+            players[0] < players[1] &&
+            neighbourThreadId(players[0], players[1]);
+    check(expected === id, `${what} doesn't match its channel and players`);
+    for (const p of players) check(isId(p), `${what} player ${p}`);
+    check(
+      thread.messages.length <= MAX_THREAD_MESSAGES,
+      `${what} has too many messages`,
+    );
+    check(Number.isInteger(thread.next) && thread.next >= 1, `${what} next`);
+    let last = 0;
+    for (const m of thread.messages) {
+      const at = `${what} message ${m.n}`;
+      check(Number.isInteger(m.n) && m.n > last, `${at} is out of order`);
+      check(m.n < thread.next, `${at} is not below next`);
+      last = m.n;
+      check(
+        (CHAT_SENDERS[channel] ?? []).includes(m.kind),
+        `${at} was sent by a ${m.kind}`,
+      );
+      check(m.name.length <= MAX_NAME, `${at} name is too long`);
+      check(typeof m.removed === "boolean", `${at} removed`);
+      if (m.removed) {
+        check(m.text === "", `${at} is removed but has text`);
+      } else {
+        check(
+          m.text !== "" &&
+            cleanChatText(m.text) === m.text &&
+            chatLength(m.text) <= MAX_CHAT_TEXT,
+          `${at} text is not clean`,
+        );
+      }
+      check(
+        ["day", "night"].includes(m.phase.time) &&
+          Number.isInteger(m.phase.number),
+        `${at} phase`,
+      );
+      if (m.from === null) continue;
+      check(has(members, m.from), `${at} is from ${m.from}, who left`);
+      check(
+        channel === "spectators" || members[m.from]?.kind !== "spectator",
+        `${at} names spectator ${m.from}`,
+      );
+    }
+  }
+}
+
+/**
+ * Listener ids (engine/voice.ts): well formed and distinct; an owned one
+ * belongs to a spectator, at most one each, at the place they are now.
+ */
+function checkVoiceListeners(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const { members, voiceListeners } = state;
+  if (!Array.isArray(voiceListeners)) {
+    check(false, "voiceListeners is not a list");
+    return;
+  }
+  const ids = new Set<string>();
+  const owners = new Set<string>();
+  for (const e of voiceListeners) {
+    check(LISTENER_PATTERN.test(e.id), `listener id ${e.id} is malformed`);
+    check(!ids.has(e.id), `listener id ${e.id} is used twice`);
+    ids.add(e.id);
+    if (e.member === null) continue;
+    check(
+      has(members, e.member) && members[e.member].kind === "spectator",
+      `${e.member} has a listener id but isn't a spectator`,
+    );
+    check(!owners.has(e.member), `${e.member} has two listener ids`);
+    owners.add(e.member);
+    check(
+      locationOf(state, e.member) === e.at,
+      `${e.member}'s listener id is for another place`,
+    );
+  }
 }
 
 /**

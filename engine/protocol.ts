@@ -32,7 +32,13 @@ export type ClientMessage =
   /** Apply a command as the joined member. Answered with a `result`. */
   | { t: "command"; id: CommandId; command: Command }
   /** Keep-alive and latency check. Answered with a `pong`. */
-  | { t: "ping" };
+  | { t: "ping" }
+  /**
+   * Ask for a token to join the session's voice room as the joined member
+   * (#38). Answered with a `voiceToken`. Ask again after reconnecting or
+   * when `view.voice.identity` or `canPublish` changes.
+   */
+  | { t: "voiceToken"; id: CommandId };
 
 // ------------------------------------------------------------ server -> client
 
@@ -45,8 +51,17 @@ export type NotifyEffect = Extract<Effect, { type: "notify" }>;
 export type AnalyticsEffect = Extract<Effect, { type: "analytics" }>;
 
 export type ServerMessage =
-  /** The join succeeded. A `view` follows. */
-  | { t: "welcome"; protocol: number; session: string; me: Member }
+  /**
+   * The join succeeded. A `view` follows. `voice`: the server can mint voice
+   * tokens (LiveKit is configured); clients hide voice when false.
+   */
+  | {
+      t: "welcome";
+      protocol: number;
+      session: string;
+      me: Member;
+      voice?: boolean;
+    }
   /** The receiver's own view, after joining and after every change. */
   | { t: "view"; view: GameView }
   /** The outcome of one of the receiver's commands. */
@@ -55,6 +70,19 @@ export type ServerMessage =
   /** Something the receiver should be told about (e.g. a character sent). */
   | { t: "effect"; effect: NotifyEffect | AnalyticsEffect }
   | { t: "pong" }
+  /**
+   * The answer to a `voiceToken` request, to the requester only: where to
+   * connect, the token, and the identity it names (view.voice.identity).
+   */
+  | {
+      t: "voiceToken";
+      id: CommandId;
+      ok: true;
+      url: string;
+      token: string;
+      identity: string;
+    }
+  | { t: "voiceToken"; id: CommandId; ok: false; error: VoiceTokenError }
   /** A protocol error. Fatal ones are followed by a close with CLOSE_CODES. */
   | { t: "error"; code: ErrorCode; message: string };
 
@@ -81,6 +109,12 @@ export const ERROR_CODES = {
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+
+/**
+ * Why a voice token was refused: the server has no LiveKit configured, the
+ * socket hasn't joined, or minting failed.
+ */
+export type VoiceTokenError = "voice_disabled" | "not_joined" | "unavailable";
 
 /**
  * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
@@ -140,6 +174,11 @@ export function parseClientMessage(text: string): ClientMessage | null {
     }
     case "ping":
       return { t: "ping" };
+    case "voiceToken": {
+      const { id } = msg;
+      if (!isCommandId(id)) return null;
+      return { t: "voiceToken", id };
+    }
     default:
       return null;
   }

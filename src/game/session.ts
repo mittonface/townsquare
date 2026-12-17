@@ -19,6 +19,7 @@ import type { StorageLike } from "./localClient.ts";
 import {
   RemoteGameClient,
   type RemoteGameClientOptions,
+  type VoiceTokenResult,
 } from "./remoteClient.ts";
 import type { SwitchableGameClient } from "./switchableClient.ts";
 
@@ -47,6 +48,8 @@ export interface SessionState {
   error: string | null;
   /** Connected players in the live game (0 when local). */
   playerCount: number;
+  /** The live game's server has voice chat (LiveKit configured). */
+  voice: boolean;
 }
 
 export interface Session {
@@ -65,6 +68,8 @@ export interface Session {
   leave(error?: string): Promise<void>;
   /** The link players open to join (e.g. "https://…/#abc123"), or null when local. */
   shareUrl(): string | null;
+  /** A token for the live game's voice room (src/game/voice/). */
+  voiceToken(): Promise<VoiceTokenResult>;
   /**
    * Join the session in the page's `#<session>` hash, if any (on load). As
    * storyteller if this browser was hosting it, else as a player.
@@ -129,6 +134,7 @@ const LOCAL_STATE: SessionState = Object.freeze({
   ping: null,
   error: null,
   playerCount: 0,
+  voice: false,
 });
 
 const defaultStorage = (): StorageLike | null => {
@@ -188,6 +194,7 @@ export function createSession(options: SessionOptions): Session {
       ping: c.ping,
       error: c.error ?? base.value.error,
       playerCount: connectedPlayers(game.view.value),
+      voice: c.voice,
     };
   });
 
@@ -316,6 +323,12 @@ export function createSession(options: SessionOptions): Session {
       const id = remote.value && base.value.sessionId;
       return id ? location().href.split("#")[0] + "#" + id : null;
     },
+    voiceToken() {
+      return (
+        remote.value?.voiceToken() ??
+        Promise.resolve({ ok: false, error: "not_connected" })
+      );
+    },
     async resumeFromUrl() {
       const hash = location().hash.replace(/^#/, "");
       if (!hash) return;
@@ -349,6 +362,9 @@ const appSession: Session = {
   join: (...args) => current.value?.join(...args) ?? notConfigured(),
   leave: (error) => current.value?.leave(error) ?? Promise.resolve(),
   shareUrl: () => current.value?.shareUrl() ?? null,
+  voiceToken: () =>
+    current.value?.voiceToken() ??
+    Promise.resolve({ ok: false, error: "not_connected" }),
   resumeFromUrl: () => current.value?.resumeFromUrl() ?? Promise.resolve(),
   pendingFromUrl: () => current.value?.pendingFromUrl() ?? null,
 };

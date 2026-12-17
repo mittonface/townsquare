@@ -9,7 +9,35 @@ exports[`GET /api/me/export > has the account, its sessions and its games (snaps
     "id": "<alice id>",
     "updatedAt": "<now>",
   },
-  "exportVersion": 1,
+  "chatMessages": [
+    {
+      "channel": "public",
+      "gameNumber": 1,
+      "kind": "player",
+      "name": "Alice",
+      "phase": {
+        "number": 1,
+        "time": "day",
+      },
+      "removedAt": null,
+      "sentAt": "2026-01-01T19:00:00.000Z",
+      "text": "good morning <b>town</b>",
+    },
+    {
+      "channel": "neighbour",
+      "gameNumber": 1,
+      "kind": "player",
+      "name": "Alice",
+      "phase": {
+        "number": 1,
+        "time": "day",
+      },
+      "removedAt": "2026-01-01T19:06:00.000Z",
+      "sentAt": "2026-01-01T19:05:00.000Z",
+      "text": "I am the chef",
+    },
+  ],
+  "exportVersion": 2,
   "games": [
     {
       "editionId": "tb",

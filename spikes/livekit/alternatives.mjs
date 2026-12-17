@@ -37,7 +37,7 @@ import {
 
 const require = createRequire(import.meta.url);
 const { RoomServiceClient } = require("livekit-server-sdk");
-const { allowLists } = require("../../server/voice/index.js");
+const { allowLists } = require("./controlPlane.js");
 const rooms = new RoomServiceClient(LIVEKIT_HTTP, API_KEY, API_SECRET);
 
 const MOVES = Number(process.env.MOVES ?? 20);

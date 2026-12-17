@@ -49,6 +49,7 @@ export const endgameSlice: Slice<EndgameCommand> = {
       draft.public.phase = fresh.public.phase;
       draft.public.result = null;
       draft.gameNumber += 1;
+      draft.chat = {}; // each game its own chat (history has the old one)
       for (const seat of Object.values(draft.public.seatsById)) {
         seat.travellerRole = null;
         seat.isDead = false;

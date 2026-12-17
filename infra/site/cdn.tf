@@ -3,6 +3,7 @@
 #   default        -> private S3 bucket (the built app, dist/), through OAC
 #   /api/*, /v2/*  -> the ALB, uncached, with cookies, Origin, query strings
 #                     and the WebSocket upgrade passed through
+#   /livekit/*     -> the ALB too (LiveKit's webhook), with voice only
 
 resource "aws_s3_bucket" "app" {
   bucket = "${local.name}-app-${data.aws_caller_identity.current.account_id}"
@@ -160,8 +161,13 @@ locals {
     "img-src 'self' data: blob: https:",
     "media-src 'self'",
     # the API and the WebSocket on this origin; custom scripts load from any
-    # HTTPS URL (EditionModal), which also covers Google Analytics
-    "connect-src 'self' wss://${var.domain_name} https:",
+    # HTTPS URL (EditionModal), which also covers Google Analytics and
+    # LiveKit's https:// checks; with voice, LiveKit's signalling WebSocket
+    join(" ", concat(
+      ["connect-src 'self' wss://${var.domain_name}"],
+      local.livekit_enabled ? ["wss://${var.livekit_domain_name}"] : [],
+      ["https:"],
+    )),
     "manifest-src 'self'",
     "worker-src 'self'",
     "object-src 'none'",
@@ -206,9 +212,9 @@ resource "aws_cloudfront_response_headers_policy" "security" {
 
   custom_headers_config {
     items {
-      # voice (ADR 0001) will need microphone=(self)
+      # the microphone for this origin only, and only with voice (ADR 0001)
       header   = "Permissions-Policy"
-      value    = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+      value    = "camera=(), microphone=${local.livekit_enabled ? "(self)" : "()"}, geolocation=(), payment=(), usb=()"
       override = true
     }
     items {
@@ -306,6 +312,23 @@ resource "aws_cloudfront_distribution" "main" {
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+  }
+
+  # LiveKit's webhook (livekit.tf), with voice only: POSTs signed with the
+  # API key, which the server verifies
+  dynamic "ordered_cache_behavior" {
+    for_each = local.livekit_enabled ? ["/livekit/*"] : []
+    content {
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = local.alb_origin_id
+      viewer_protocol_policy     = "https-only"
+      allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = false
+      cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    }
   }
 
   # Power off (infra/README.md): play-origin has no DNS record, so CloudFront

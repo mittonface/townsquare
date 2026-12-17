@@ -369,6 +369,149 @@ describeDb("game history", () => {
     ]);
   });
 
+  it("records every chat message as it is sent, and a removal, in game_messages", async () => {
+    const { st, a, b, spec, people } = await scriptedGame("hchat");
+    await must(a, { type: "sendMessage", channel: "public", text: " hi all " });
+    await must(a, {
+      type: "sendMessage",
+      channel: "neighbour",
+      to: b.me.id,
+      text: "psst",
+    });
+    await must(spec, {
+      type: "sendMessage",
+      channel: "spectators",
+      text: "watching",
+    });
+    await must(st, {
+      type: "sendMessage",
+      channel: "storyteller",
+      to: b.me.id,
+      text: "you are the imp",
+    });
+    await must(st, { type: "deleteMessage", thread: "public", n: 1 });
+    const dm = `dm:${[a.me.id, b.me.id].sort().join(":")}`;
+    let rows = [];
+    for (let i = 0; i < 100 && !rows.some((r) => r.removed_at); i++) {
+      await new Promise((r) => setTimeout(r, 30));
+      rows = await query(
+        `SELECT m.game_number, m.thread, m.ordinal, m.channel,
+                m.sender_account_id, m.sender_name, m.sender_kind, m.text,
+                m.phase_time, m.phase_number, m.removed_at,
+                m.removed_by_account_id
+         FROM game_messages m JOIN live_sessions s ON s.id = m.live_session_id
+         WHERE s.name = $1 ORDER BY m.sent_at, m.id`,
+        ["hchat"],
+      );
+    }
+    const base = { game_number: 1, phase_time: "day", phase_number: 0 };
+    expect(rows).toEqual([
+      {
+        ...base,
+        thread: "public",
+        ordinal: 1,
+        channel: "public",
+        sender_account_id: people.a.account.id,
+        sender_name: "Alice",
+        sender_kind: "player",
+        text: "hi all", // trimmed by the engine
+        removed_at: expect.any(Date),
+        removed_by_account_id: people.st.account.id,
+      },
+      {
+        ...base,
+        thread: dm,
+        ordinal: 1,
+        channel: "neighbour",
+        sender_account_id: people.a.account.id,
+        sender_name: "Alice",
+        sender_kind: "player",
+        text: "psst",
+        removed_at: null,
+        removed_by_account_id: null,
+      },
+      {
+        ...base,
+        thread: "spectators",
+        ordinal: 1,
+        channel: "spectators",
+        sender_account_id: people.spec.account.id,
+        sender_name: "Watcher",
+        sender_kind: "spectator",
+        text: "watching",
+        removed_at: null,
+        removed_by_account_id: null,
+      },
+      {
+        ...base,
+        thread: `st:${b.me.id}`,
+        ordinal: 1,
+        channel: "storyteller",
+        sender_account_id: people.st.account.id,
+        sender_name: "Story",
+        sender_kind: "storyteller",
+        text: "you are the imp",
+        removed_at: null,
+        removed_by_account_id: null,
+      },
+    ]);
+    // the live game dropped the removed text; history kept it
+    const { view } = await a.next(
+      (m) => m.t === "view" && m.view.chat.public?.messages[0]?.removed,
+    );
+    expect(view.chat.public.messages[0]).toMatchObject({ text: "" });
+  });
+
+  it("a reused message number replaces the lost message, and a removal marks one row", async () => {
+    await query(
+      `INSERT INTO live_sessions (name, state, version) VALUES ('hreuse', '{}', 1)`,
+    );
+    const writer = createHistoryWriter(db.pool, { now: () => ENDED_AT });
+    const message = (text) => ({
+      gameNumber: 1,
+      thread: "public",
+      channel: "public",
+      players: [],
+      n: 1,
+      from: "not-an-account",
+      name: "Zed",
+      kind: "player",
+      text,
+      phase: { time: "day", number: 1 },
+    });
+    expect(await writer.chatMessage("hreuse", message("lost"))).toEqual({
+      written: true,
+    });
+    await writer.chatMessageRemoved("hreuse", {
+      gameNumber: 1,
+      thread: "public",
+      n: 1,
+      by: "not-an-account",
+    });
+    // the server lost its write and the game reused n = 1
+    expect(await writer.chatMessage("hreuse", message("kept"))).toEqual({
+      written: true,
+    });
+    const select = () =>
+      query(
+        `SELECT m.text, m.removed_at FROM game_messages m
+           JOIN live_sessions s ON s.id = m.live_session_id
+         WHERE s.name = 'hreuse'`,
+      );
+    expect(await select()).toEqual([{ text: "kept", removed_at: null }]);
+    expect(
+      await writer.chatMessageRemoved("hreuse", {
+        gameNumber: 1,
+        thread: "public",
+        n: 1,
+        by: "not-an-account",
+      }),
+    ).toEqual({ written: true });
+    expect(await select()).toEqual([
+      { text: "kept", removed_at: new Date(ENDED_AT) },
+    ]);
+  });
+
   it("never sends the record, or anyone's character, to a client", async () => {
     const { st, a, b, spec, clients } = await scriptedGame("hleak");
     await must(st, { type: "endGame", winner: "good" });

@@ -58,6 +58,10 @@ variables {
   db_final_snapshot_identifier   = ""
   db_restore_snapshot_identifier = ""
   server_task_definition         = ""
+  livekit_enabled                = false
+  livekit_domain_name            = "livekit.ottawaplaysbotc.com"
+  turn_domain_name               = "turn.ottawaplaysbotc.com"
+  livekit_instance_type          = "t4g.small"
 }
 
 run "on_runs_everything" {

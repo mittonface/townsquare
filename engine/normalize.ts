@@ -25,6 +25,11 @@ export function normalizeState(saved: GameState): GameState {
     joinRequests: Array.isArray(talk.joinRequests) ? talk.joinRequests : [],
   };
   if (!isObject(state.spectatorLocations)) state.spectatorLocations = {};
+  // voice (#38): nobody has a listener id yet (or the old format: start over)
+  if (!Array.isArray(state.voiceListeners)) state.voiceListeners = [];
+  delete state.nextListener;
+  // text chat (#112): no messages yet
+  if (!isObject(state.chat)) state.chat = {};
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;

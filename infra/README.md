@@ -501,16 +501,200 @@ Postgres is only reachable from the task's security group. For a `psql`
 session, ECS Exec into the server (above) and use `node` with `pg`, or run a
 one-off task in the same security group.
 
-### Voice later (ADR 0001)
+### Voice (LiveKit)
 
-LiveKit fits beside the game server without changes here: another ECS service
-in the same cluster and the public subnets (output `network`), with a public
-IP and its own security group allowing UDP 7882 and TCP 7881 from anywhere,
-signalling (TCP 7880) behind the ALB or its own hostname, and a TURN hostname
-and certificate. The `Permissions-Policy` header will need
-`microphone=(self)`, and the CSP `connect-src` the LiveKit and TURN URLs.
-Its IAM roles must carry the `townsquare-workload-boundary` boundary, like
-every role here (`var.permissions_boundary_arn`).
+Voice chat (ADR 0001) runs on a self-hosted [LiveKit](https://livekit.io/)
+server, [`site/livekit.tf`](site/livekit.tf). It exists only with
+`livekit_enabled = true` in `terraform.tfvars` (on in production). With
+`false` nothing of it exists, and the game server gets no `LIVEKIT_*`, so
+the app hides voice.
+
+```
+browser --WSS 443------------> livekit.ottawaplaysbotc.com --+
+browser --TURN/TLS 443-------> turn.ottawaplaysbotc.com -----+--> Elastic IP
+browser --UDP 7882, TCP 7881 (media) -------------------------+    |
+                                                                   v
+          one t4g.small (ECS, EC2 launch type, host network, public subnet)
+            Caddy (layer4): 443 by SNI -> LiveKit 7880 / TURN 5349
+                            80 -> Let's Encrypt HTTP-01
+            LiveKit: 7881/tcp, 7882/udp
+LiveKit --POST /livekit/webhook--> CloudFront -> ALB -> game server
+game server --HTTPS (RoomService API)--> livekit.ottawaplaysbotc.com
+```
+
+- **Why EC2, not Fargate.** WebRTC puts the server's public address in its
+  ICE candidates, and DNS points at it, so it must be fixed: an Elastic IP
+  (`--node-ip`). A Fargate task gets a new public IP on every start and
+  can't hold an Elastic IP, and it can't raise the kernel's UDP buffers
+  (LiveKit warns below 5 MB; the instance sets 5 MB). An NLB in front of
+  Fargate costs about USD 20/month on its own.
+- **TLS.** Caddy (LiveKit's `livekit/caddyl4` build) terminates TLS for both
+  names and passes TURN a PROXY header, so TURN sees the client's address.
+  Its certificates (Let's Encrypt, HTTP-01 on port 80) live on a 1 GiB
+  encrypted EBS volume that outlives the instance, so power cycling never
+  re-issues them (Let's Encrypt allows 5 duplicate certificates a week).
+- **Images** are pinned by digest in `site/livekit.tf`. To upgrade, change
+  tag and digest together; the next deploy rolls LiveKit.
+- **Secrets.** Terraform generates the API key and secret
+  (`random_password`, so they are in the state, like the database password)
+  and keeps them in Secrets Manager (`townsquare-production/livekit`), which
+  feeds `LIVEKIT_KEYS` to LiveKit and `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET`
+  to the game server, with `LIVEKIT_URL=wss://livekit.ottawaplaysbotc.com`.
+- **Webhook.** LiveKit posts `participant_joined` to
+  `https://play.ottawaplaysbotc.com/livekit/webhook` (CloudFront's
+  `/livekit/*` behaviour, uncached, to the ALB); the server verifies its
+  signature.
+- **Headers.** With voice, the CSP's `connect-src` adds
+  `wss://livekit.ottawaplaysbotc.com` and `Permissions-Policy` allows
+  `microphone=(self)`; everything else is unchanged.
+- **Ports.** 443/tcp, 80/tcp (ACME), 7881/tcp, 7882/udp, from anywhere;
+  and the TURN relay ports, 30000–30255/udp, only from the Elastic IP (and
+  from LiveKit's own security group, in case AWS ever presents the private
+  address instead). A
+  browser behind TURN/TLS gets a relay port on the Elastic IP, and LiveKit
+  (on the same instance) sends its media there: AWS routes an instance's
+  packets to its own public address out through the internet gateway and
+  back in, with the Elastic IP as the source. 256 ports cover ~20 people
+  with two peer connections each and several reconnects (an old allocation
+  lasts 10 minutes); LiveKit's default range, 30000–40000, isn't open.
+- **No shell, a minimal role.** No SSH and no Session Manager. Containers
+  on the host network can reach the instance metadata service (IMDSv2 is
+  required, but that doesn't stop them), so the instance role has only what
+  the ECS agent needs on this cluster: no logs, ECR (both images come from
+  Docker Hub) or SSM. The execution role reads the LiveKit secret and writes
+  to LiveKit's log group (the ECS AMI has the awslogs driver use it), and
+  nothing else.
+- **Deploys.** Terraform owns LiveKit's task definition, so the deploy's
+  apply rolls it when its config or images change; the Deploy workflow's
+  `livekit` job then waits until `https://livekit.ottawaplaysbotc.com/`
+  answers 200. The AMI (the ECS-optimised AL2023 ARM64 one, from SSM) is
+  read when the instance is created, so each power cycle picks up the newest.
+- **Power.** Only `on` has the instance and the service; see
+  [Power modes](#power-modes).
+- **Logs:** CloudWatch `/ecs/townsquare-production/livekit` (streams
+  `livekit/...` and `caddy/...`).
+
+**Switching it on or off:** a pull request setting `livekit_enabled`, then
+a release to `main`. Check the release PR's plan when switching it on: it
+should **only create** (the Elastic IP, volume, secret, roles and their
+policies, instance profile, security group and rules, task definition, log
+group, instance, its attachments, service and the two DNS records) and
+**update in place** the response headers policy, the CloudFront
+distribution, the ALB rule, the server's execution role policy and the
+deploy role policy. The only replacement is `aws_ecs_task_definition.server`:
+Terraform's own revision of the game server, a placeholder the service
+ignores, replaced because its container definitions gain `LIVEKIT_*`. The
+Deploy workflow's roll (`ecs-roll.sh`) copies the family's newest revision,
+which is that one, swaps in the image and rolls the service onto it, so the
+server runs with `LIVEKIT_*`. Nothing else may be destroyed or replaced.
+Switching it off destroys all of LiveKit, its Elastic IP and certificates
+included. Without Cloudflare automation, add the two A records from the job
+summary (`dns_records`) as soon as the Elastic IP exists: Caddy retries the
+certificates until they resolve.
+
+### First enable: what to expect and how to check
+
+The first apply with `livekit_enabled = true` (and every power `on`) brings
+LiveKit up in this order. Times are rough.
+
+| Step | Takes | Done when |
+| --- | --- | --- |
+| 1. The apply creates the Elastic IP, volume, secret, DNS records, instance, EIP association, volume attachment and ECS service | 1–2 min | the deploy's `infra` job finishes (it doesn't wait for LiveKit) |
+| 2. The instance boots; user data sets the UDP buffers, waits for the volume, formats it (first time only) and mounts it | 1–2 min | `cloud-final` finishes |
+| 3. The ECS agent starts and registers the instance in the cluster | < 1 min | **ECS → townsquare-production → Infrastructure** lists one container instance |
+| 4. ECS places the task and pulls both images from Docker Hub | 1–2 min | the `livekit` service shows 1/1 running |
+| 5. Caddy gets both certificates over HTTP-01 (port 80), once `livekit.` and `turn.` resolve to the Elastic IP; later boots reuse them from the volume | under a minute when DNS is in place (seconds on later boots) | Caddy logs `certificate obtained successfully` for each name |
+| 6. LiveKit answers through Caddy | immediately after 5 | `curl https://livekit.ottawaplaysbotc.com/` prints `OK` |
+
+So about **5–8 minutes** in all. The deploy's `livekit` job (and Power
+`on`) waits up to 20 minutes for steps 3–6. Meanwhile the game server may
+already have voice: joining shows "Voice chat is unavailable right now"
+until LiveKit answers, then works when pressed again.
+
+**Where to look:**
+
+- **The deploy's `livekit` job log:** the service's state every 15 s, then
+  the HTTPS status every 10 s.
+- **ECS → townsquare-production → livekit → Events:** "unable to place a
+  task" means no instance is registered yet (step 3); a task stopping over
+  and over means a container exits (see its logs).
+- **CloudWatch Logs `/ecs/townsquare-production/livekit`:** `caddy/...`
+  streams (certificates, TLS) and `livekit/...` (server start, ports, the
+  node IP it advertises, webhook errors).
+- **The instance's boot:** EC2 → `townsquare-production-livekit` →
+  Actions → Monitor and troubleshoot → **Get system log** (or `aws ec2
+  get-console-output --latest --instance-id ...`). It shows the user data's
+  output: `livekit: ...; not starting ECS` means the volume wasn't attached
+  or couldn't be mounted. There is no shell on the instance (no SSH or
+  Session Manager, on purpose); if one is ever needed, attach
+  `AmazonSSMManagedInstanceCore` to its role in a pull request, and remove
+  it afterwards.
+
+**When certificates fail:** Caddy logs `could not get certificate from
+issuer` or `challenge failed` with the reason, and HTTPS to either name
+fails the TLS handshake (`curl` says `tlsv1 alert internal error`, or the
+browser shows a protocol error), while ECS shows the task running. Usual
+causes: the A records don't point at the Elastic IP yet (`dig +short
+livekit.ottawaplaysbotc.com` must print it; without Cloudflare automation,
+add them from the deploy summary), they're proxied (orange cloud: must be
+grey), or port 80 is blocked. Caddy retries by itself with backoff, so fix
+the cause and wait, rather than restarting it in a loop.
+
+**Let's Encrypt rate limits** to keep in mind: 5 certificates for the same
+set of names per week, 5 failed validations per name per hour, and 50
+certificates per registered domain per week. The certificate volume is what
+keeps power cycling and instance replacement inside them: if it were ever
+lost or recreated, every boot would issue again. A failing setup burns the
+failed-validation limit quickly, so don't keep restarting the task while
+DNS is wrong.
+
+**Testing voice in production:**
+
+1. Two accounts, two devices: a laptop browser and a phone **on mobile data**
+   (a different network, so the media really crosses the internet). Open the
+   same live game, press the microphone button on both, allow the
+   microphone, and check that each hears the other and the speaking ring
+   lights up.
+2. Privacy: with a third person, start a private conversation between two of
+   them and check the third stops hearing them within a second, and hears
+   them again when they return to the town square.
+3. The path: in Chrome, `chrome://webrtc-internals` → the peer connection →
+   the selected candidate pair. Normally it's `udp` to the Elastic IP on port
+   7882 (or `tcp` on 7881 where UDP is blocked).
+4. **TURN/TLS** (networks that only allow HTTPS): force relaying, and check
+   the selected pair becomes a `relay` candidate over `tls` to
+   `turn.ottawaplaysbotc.com:443`. Either:
+   - block the media ports: on a laptop, a firewall rule that drops outbound
+     UDP and TCP 7881 to the Elastic IP (macOS: `pf`; Windows: Defender
+     Firewall), or a guest or corporate network that blocks UDP; or
+   - force relay in the browser (the surest test: nothing but TURN/TLS is
+     allowed), with LiveKit's connect option
+     `rtcConfig: { iceTransportPolicy: "relay" }`. The app doesn't expose
+     it, so in Chrome:
+     1. open the live game, then DevTools → Sources;
+     2. find the deployed bundle (`assets/index-*.js`), right-click →
+        **Override content**, and search it for `autoSubscribe:!1` (the
+        minified `room.connect(url, token, { autoSubscribe: false })` in
+        `src/game/voice/voiceClient.ts`);
+     3. change it to
+        `autoSubscribe:!1,rtcConfig:{iceTransportPolicy:"relay"}`, save,
+        and reload the page with DevTools open;
+     4. join voice. Remove the override afterwards (Sources → Overrides).
+
+     (The server only admits its own origin, so a local build can't simply
+     be pointed at production.)
+
+   Then check the media really flows over the relay, in both directions: in
+   `chrome://webrtc-internals`, the selected pair's local candidate is
+   `relay` (`relayProtocol: tls`), with a relay port in 30000–30255; the
+   `inbound-rtp` audio stats' `bytesReceived` and `packetsReceived` keep
+   rising (you hear the other person) and so do `outbound-rtp`'s (they hear
+   you). If the pair connects but `inbound-rtp` stays at zero, LiveKit's
+   packets to the relay port are being dropped: check the security group's
+   two relay rules (from the Elastic IP, and from its own group).
+5. The webhook: the server's logs (CloudWatch, `/ecs/townsquare-production/server`)
+   show no `401` for `/livekit/webhook`, and someone who isn't allowed in a
+   room is removed at once, not after the 20 s sweep.
 
 ### Testing Terraform changes without AWS
 
@@ -518,8 +702,10 @@ every role here (`var.permissions_boundary_arn`).
 runs [`tests/`](tests) with mocked providers (no credentials): what each
 phase creates ([`phases.tftest.hcl`](tests/phases.tftest.hcl)) and what each
 power mode keeps ([`power.tftest.hcl`](tests/power.tftest.hcl),
-[`power-site.tftest.hcl`](tests/power-site.tftest.hcl)). The plan workflow
-runs it too.
+[`power-site.tftest.hcl`](tests/power-site.tftest.hcl)), and LiveKit in
+every mode, on and off ([`livekit.tftest.hcl`](tests/livekit.tftest.hcl),
+[`livekit-site.tftest.hcl`](tests/livekit-site.tftest.hcl)). The plan
+workflow runs it too.
 
 ## Cost (rough, USD/month, ca-central-1, light traffic)
 
@@ -532,6 +718,24 @@ runs it too.
 | Secrets Manager (2 secrets) | ~1 |
 | CloudFront, S3, ECR (20 images), CloudWatch Logs, state bucket | ~1–3 |
 | **Total** | **~USD 60** |
+
+With voice (`livekit_enabled = true`), LiveKit adds:
+
+| Item | `on` | `idle` / `off` |
+| --- | --- | --- |
+| EC2 t4g.small (USD 0.0184/hour) | ~13.45 | – (destroyed) |
+| Its 30 GiB gp3 root volume | ~2.65 | – (destroyed) |
+| Elastic IP (public IPv4, billed attached or not) | ~3.65 | ~3.65 |
+| Certificate volume, 1 GiB gp3 | ~0.09 | ~0.09 |
+| Secrets Manager (1 secret) | ~0.40 | ~0.40 |
+| CloudWatch Logs | cents | – |
+| **LiveKit total** | **~USD 20** | **~USD 4.15** |
+
+Plus data out, USD 0.09/GB after the first 100 GB a month (shared with the
+account): audio is about 40 kbit/s per stream a listener receives, so a
+3-hour game of 15 players hearing about 10 others each is roughly 10 GB
+(~USD 1). The instance is burstable with unlimited credits: a sustained
+high CPU would cost a little more instead of throttling audio.
 
 Phase 1 (certificates only) costs nothing. CloudFront's free tier (1 TB and
 10 million requests a month) covers this app. The largest items are fixed:
@@ -549,6 +753,20 @@ joining) need the backend.
 | `on` | everything | – | – |
 | `idle` | the ALB; the game server is at 0 tasks, the database is **stopped** (storage still billed) | ~USD 25 (Fargate, the task's IP, RDS compute): ~35 left | ~10 minutes (start the database, start a task) |
 | `off` | CloudFront, S3, ECR, secrets, certificates, the VPC, logs, the ECS cluster and task definitions, the database's snapshot | almost everything: **a few dollars** left (S3, CloudFront, ECR, secrets, the snapshot) | ~20–30 minutes (restore the database from its snapshot, create the ALB) |
+
+**With voice** (`livekit_enabled`), LiveKit is fully down in `idle` and
+`off`: its instance (and root volume), the Elastic IP's association, the
+certificate volume's attachment and its ECS service are destroyed, and
+nothing else runs in their place. What stays: the **Elastic IP** (so the
+`livekit` and `turn` DNS records, which also stay, never change), the
+**certificate volume**, the **secret**, the security group, roles, log
+group and task definition; about USD 4.15/month (see Cost). Power `on`
+creates them again in the same run, waits until
+`https://livekit.ottawaplaysbotc.com/` answers, then rolls the game server.
+Deploys while `idle` or `off` never create LiveKit, and the daily recheck
+reports a LiveKit instance that exists outside `on`. While LiveKit is down
+and the game server up (during a switch), the voice button tries, then
+says "Voice chat is unavailable right now".
 
 > [!WARNING]
 > Switching to `idle` or `off` **disconnects every live game**. Games are
@@ -608,7 +826,11 @@ Every Power plan goes through a guard
 applied: it may delete the database only in `off`, with the named final
 snapshot and never skipping it, may create it only from the restore
 snapshot, and may never replace it. The targeted `off` apply may only
-update in place.
+update in place. A second guard
+([`check-livekit-plan.sh`](../.github/scripts/check-livekit-plan.sh))
+refuses a plan that would delete or replace LiveKit's Elastic IP,
+certificate volume, secret or DNS records: a switch only starts or stops
+its compute.
 
 **AWS starts a stopped database again after 7 days.** A daily schedule in
 `power.yml` (on `develop`, the default branch) dispatches `power.yml` on
@@ -683,7 +905,8 @@ All through pull requests, like any change:
    go with the stack. Secrets are deleted after a 7-day recovery window. Only
    the two certificates (free) remain, and with Cloudflare, their validation
    records.
-3. **Remove DNS:** the `play` and `play-origin` CNAMEs (by hand; Terraform
+3. **Remove DNS:** the `play` and `play-origin` CNAMEs (and the `livekit`
+   and `turn` A records) (by hand; Terraform
    already removed them with Cloudflare), and the validation records if you
    won't come back.
 4. **Stop the workflows:** delete the `TF_*` repository variables (both

@@ -64,7 +64,8 @@ variable "power" {
     stays. off: idle, and the ECS service, the ALB, its DNS record and the database are
     destroyed, the database after a final snapshot (db_final_snapshot_identifier).
     CloudFront, S3, ECR, secrets, certificates, the VPC and logs stay in every
-    mode. Never set here: the Power workflow stores it, and every workflow
+    mode. With livekit_enabled, LiveKit's instance and ECS service exist only
+    while on; its Elastic IP, certificate volume, secret and DNS records stay. Never set here: the Power workflow stores it, and every workflow
     passes it as TF_VAR_power (infra/README.md, "Power modes").
   EOT
   type        = string
@@ -115,6 +116,38 @@ variable "server_task_definition" {
   type        = string
   default     = ""
   nullable    = false
+}
+
+variable "livekit_enabled" {
+  description = <<-EOT
+    Self-hosted LiveKit for voice chat (infra/README.md, "Voice (LiveKit)"):
+    one ARM64 EC2 instance in the ECS cluster with an Elastic IP, Caddy for
+    TLS, the livekit_domain_name and turn_domain_name records, and the
+    LIVEKIT_* settings for the game server. false: none of it, and the game
+    server has no LIVEKIT_* variables, so the app hides voice. Set in
+    terraform.tfvars, through a pull request.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "livekit_domain_name" {
+  description = "LiveKit's signalling hostname (WSS on 443): browsers and the game server connect to it. An A record to LiveKit's Elastic IP."
+  type        = string
+  default     = "livekit.ottawaplaysbotc.com"
+}
+
+variable "turn_domain_name" {
+  description = "LiveKit's TURN/TLS hostname (443), for networks that allow nothing but HTTPS. An A record to the same Elastic IP."
+  type        = string
+  default     = "turn.ottawaplaysbotc.com"
+}
+
+variable "livekit_instance_type" {
+  description = "EC2 instance type for LiveKit (ARM64: the AMI and images are arm64)."
+  type        = string
+  default     = "t4g.small"
 }
 
 variable "cloudflare_zone_id" {

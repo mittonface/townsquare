@@ -89,10 +89,13 @@ resource "aws_iam_role_policy_attachment" "execution" {
 data "aws_iam_policy_document" "execution_secrets" {
   statement {
     actions = ["secretsmanager:GetSecretValue"]
-    resources = [
-      aws_secretsmanager_secret.database_url.arn,
-      aws_secretsmanager_secret.metrics_token.arn,
-    ]
+    resources = concat(
+      [
+        aws_secretsmanager_secret.database_url.arn,
+        aws_secretsmanager_secret.metrics_token.arn,
+      ],
+      aws_secretsmanager_secret.livekit[*].arn,
+    )
   }
 }
 
@@ -132,6 +135,15 @@ resource "aws_iam_role_policy" "task_exec" {
 locals {
   server_container = "server"
   server_service   = "server"
+
+  # Voice (livekit.tf): all three LIVEKIT_* or none, which hides voice
+  server_livekit_environment = local.livekit_enabled ? [
+    { name = "LIVEKIT_URL", value = local.livekit_url },
+  ] : []
+  server_livekit_secrets = local.livekit_enabled ? [
+    { name = "LIVEKIT_API_KEY", valueFrom = "${aws_secretsmanager_secret.livekit[0].arn}:api_key::" },
+    { name = "LIVEKIT_API_SECRET", valueFrom = "${aws_secretsmanager_secret.livekit[0].arn}:api_secret::" },
+  ] : []
 }
 
 resource "aws_ecs_task_definition" "server" {
@@ -160,7 +172,7 @@ resource "aws_ecs_task_definition" "server" {
       protocol      = "tcp"
     }]
 
-    environment = [
+    environment = concat([
       { name = "NODE_ENV", value = "production" },
       { name = "PORT", value = tostring(local.server_port) },
       { name = "ALLOWED_ORIGINS", value = "https://${var.domain_name}" },
@@ -169,12 +181,16 @@ resource "aws_ecs_task_definition" "server" {
       # appends CloudFront's, so the client is the second entry from the end.
       { name = "TRUST_PROXY", value = "2" },
       { name = "LOG_LEVEL", value = var.server_log_level },
-    ]
+      ],
+      local.server_livekit_environment,
+    )
 
-    secrets = [
+    secrets = concat([
       { name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn },
       { name = "METRICS_TOKEN", valueFrom = aws_secretsmanager_secret.metrics_token.arn },
-    ]
+      ],
+      local.server_livekit_secrets,
+    )
 
     logConfiguration = {
       logDriver = "awslogs"
@@ -198,6 +214,7 @@ resource "aws_ecs_task_definition" "server" {
   depends_on = [
     aws_secretsmanager_secret_version.database_url,
     aws_secretsmanager_secret_version.metrics_token,
+    aws_secretsmanager_secret_version.livekit,
   ]
 }
 

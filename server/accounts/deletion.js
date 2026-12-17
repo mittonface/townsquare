@@ -5,7 +5,9 @@
 //   1. lock the account row (a concurrent deletion waits, then finds nothing);
 //   2. anonymise its history: game_participants.account_id becomes null and
 //      `name` becomes "Deleted player". Characters, results and votes stay,
-//      so the other players' histories still add up;
+//      so the other players' histories still add up. Chat messages they
+//      sent keep their text under "Deleted player", and their id leaves the
+//      thread names (#112);
 //   3. delete its auth sessions (returning their keys, so the server can close
 //      their sockets) and its email's and account's login-throttle rows (its
 //      known devices go with the account);
@@ -20,6 +22,7 @@
 /** The name history keeps for a deleted account's participant rows. */
 const DELETED_NAME = "Deleted player";
 
+const crypto = require("crypto");
 const { DELETED_CHANNEL, MAX_NOTIFIED_KEYS } = require("./notify");
 const { clearAccount } = require("./throttle");
 
@@ -50,6 +53,20 @@ async function deleteAccount(client, { id, emailNormalized }) {
       `UPDATE game_participants SET account_id = NULL, name = $2
        WHERE account_id = $1`,
       [account.id, DELETED_NAME],
+    );
+    // chat history the same way: sent messages keep their text, under
+    // "Deleted player"; the id leaves the thread names too (st:<id>,
+    // dm:<a>:<b>). The foreign keys null sender and removed_by on delete
+    await client.query(
+      `UPDATE game_messages SET sender_name = $2 WHERE sender_account_id = $1`,
+      [account.id, DELETED_NAME],
+    );
+    await client.query(
+      `UPDATE game_messages SET thread = replace(thread, $1, $2)
+       WHERE strpos(thread, $1) > 0`,
+      // one random stand-in per account: two deleted players' threads in a
+      // game stay apart (game_messages_message_key)
+      [account.id, `deleted-${crypto.randomBytes(6).toString("hex")}`],
     );
     const sessions = await client.query(
       "DELETE FROM auth_sessions WHERE account_id = $1 RETURNING token_hash",

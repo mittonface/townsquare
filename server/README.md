@@ -90,6 +90,9 @@ once a new instance is up.
 | `SESSION_TTL` | `86400000` (24 h) | ms a session is kept once nobody is connected |
 | `STORYTELLER_GRACE_MS` | `300000` (5 min) | ms with no storyteller connected before anyone in the session may claim the role |
 | `DATABASE_URL` | unset (no accounts, no live games) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps accounts and sessions there; see [Database](#database). Needed for [accounts](#accounts-api), and so for live games |
+| `LIVEKIT_URL` | unset (voice off) | The LiveKit server browsers connect to, `ws://` or `wss://`; the server calls its API on the same host over `http(s)`. Set all three `LIVEKIT_*` or none; see [Voice](#voice) |
+| `LIVEKIT_API_KEY` | unset | LiveKit API key |
+| `LIVEKIT_API_SECRET` | unset | LiveKit API secret (never sent to browsers or logged) |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
 
 ### Allowed origins
@@ -136,15 +139,17 @@ Client to server:
 | `{ t: "join", as }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
 | `{ t: "command", id, command }` | Apply an engine `Command` as the joined member. `id` is a client-chosen string (up to 64 characters) or number. |
 | `{ t: "ping" }` | Answered with `{ t: "pong" }`. |
+| `{ t: "voiceToken", id }` | Ask for a token to join the session's voice room as the joined member. Answered with a `voiceToken`. See [Voice](#voice). |
 
 Server to client:
 
 | Message | Meaning |
 | --- | --- |
-| `{ t: "welcome", protocol, session, me }` | The join worked; `me` is the engine `Member`. A `view` follows. |
+| `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
 | `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after every change to the session by anyone. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
 | `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
+| `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
 | `{ t: "error", code, message }` | A protocol error (below). |
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
@@ -165,6 +170,102 @@ can't name a different actor (#1). On success it sends each connected socket
   `phase_change` from its own clock, see `src/game/analytics.ts`).
 
 A rejected command gets `result` with the engine's error and changes nothing.
+
+#### Voice
+
+Voice chat (#38, [ADR 0001](../docs/adr/0001-server-responsibilities-and-voice.md)
+section 6) runs on a separate [LiveKit](https://livekit.io/) server, with one
+room per session, named after it. It is optional: without the `LIVEKIT_*`
+variables `welcome.voice` is false, `voiceToken` answers `voice_disabled` and
+the app hides voice.
+
+- **Who hears whom comes from the engine.** Every view has a `voice` field
+  (`engine/voice.ts`): the member's room `identity`, `canPublish`, `hearers`
+  (who may hear them) and `hearing` (whom they should hear), from where
+  everyone is: the town square or a private conversation.
+- **Privacy is enforced by each speaker's own client:** it calls
+  `setTrackSubscriptionPermissions(false, hearers)` before publishing and
+  after every view, and LiveKit refuses every other subscriber, whatever
+  their client does. Server-controlled subscriptions can't work (the spike:
+  `spikes/livekit/RESULTS.md`). The accepted gaps: a modified client can
+  expose its own voice, and a speaker's slow client keeps an old listener
+  for as long as it takes to apply the new list.
+- **Tokens** (`server/voice/`) last 5 minutes (LiveKit refreshes them for
+  connected clients), name no display name, and allow subscribing, never
+  data or metadata. Storytellers and players are their member id and may
+  publish their microphone only. Spectators are **hidden** (no player's
+  client hears of them from LiveKit), can't publish, and join as an opaque
+  listener id: players' allow lists hold that id, never who it is.
+- **Listener ids** are random (`assignListener`, issued when a spectator
+  without one asks for a token; everyone gets the views with it before the
+  token goes out) and change with every move: the server removes the old
+  one from the room, and the client asks for a new token.
+- **Removal from the room.** The server calls LiveKit's `RemoveParticipant`
+  (retried once after a second, then logged) when a member's identity or
+  right to speak changes (promoted, stepped down, removed from the game),
+  at once when they sign out (or their password changes) and it was their
+  last socket in the session, and 45 seconds after their last socket
+  closes unless they are back. After a role change the client doesn't
+  rejoin by itself: the person presses the voice button again, so their
+  new identity can't be matched to the old one by timing alone (ADR 0001
+  section 7).
+
+- **Reconciliation.** A removed client could come back with a token it
+  kept (the one we minted, or a refresh token LiveKit gave it). So the
+  server checks who is actually in each voice room: everyone must be the
+  *current* voice identity of a member with a socket in the session (or
+  whose last socket closed less than 45 seconds ago). Retired listener
+  ids, old role identities, signed-out members and strangers are removed.
+  - **Webhook** (immediate): `POST /livekit/webhook`, LiveKit's
+    `participant_joined` event, verified with the API key and secret (the
+    signed `Authorization` header); anything else gets 401. Only served
+    when voice is on.
+  - **Sweep** (backstop for missed webhooks): every 20 seconds the server
+    lists LiveKit's rooms and their participants (`ListRooms`,
+    `ListParticipants`) and removes whoever may not be there.
+
+  **Hosting:** LiveKit must be configured to send webhooks to the game
+  server, signed with the same key the server uses, and the load balancer
+  must route `/livekit/webhook` to the game server:
+
+  ```yaml
+  # livekit.yaml
+  webhook:
+    api_key: <LIVEKIT_API_KEY>
+    urls:
+      - https://<game server>/livekit/webhook
+  ```
+
+  Without webhooks, the sweep alone still removes such clients within 20
+  seconds.
+
+  **One server task per session.** The sweep and the webhook only act on
+  rooms whose session is loaded in *this* process, and on nothing in the
+  first 2 minutes after it starts. During a deploy the new task runs
+  beside the old one without the sessions, and a webhook can reach either
+  task; after a restart, members are still reconnecting. Acting then would
+  end everyone's voice, so neither does. This assumes each session lives
+  in one task at a time, as it does today (sessions are held in memory by
+  the task their sockets reach). Running several tasks for the same
+  sessions would need sessions to be sticky to a task (and LiveKit
+  webhooks routed to that task, or forwarded), or the voice check to read
+  presence from shared state such as Postgres or Redis.
+
+**Local LiveKit.** Run a dev server (key `devkey`, secret `secret`) with
+Docker:
+
+```shell
+docker run --rm -p 7880:7880 -p 7881:7881 -p 7882:7882/udp \
+  livekit/livekit-server:v1.14.1 --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+```
+
+or with Homebrew: `brew install livekit && livekit-server --dev`. Then start
+the game server with it (see `server/.env.example`):
+
+```shell
+LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret \
+  DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/townsquare npm run dev:server
+```
 
 #### Identity: the account
 
@@ -303,6 +404,7 @@ phases only add code:
 | `known_devices` | Browsers that have logged in to an account (the device cookie's SHA-256); deleted with the account (migration 0002) |
 | `live_sessions` | The session store: engine state as JSONB, `version`, `expires_at` |
 | `games`, `game_participants`, `game_votes`, `game_ballots` | Finished games. Deleting an account sets `game_participants.account_id` to null and keeps the rows |
+| `game_messages` | Every chat message, as sent ([Chat history](#chat-history)). Deleting an account anonymises its rows and keeps them |
 
 #### Game history
 
@@ -321,11 +423,33 @@ write is logged (`writing game history failed`), counted in the
 `history_write_failures` metric, and never affects the live game. Without
 `DATABASE_URL` nothing is written (a debug log line).
 
+#### Chat history
+
+Text chat (#112) is recorded as it happens, not at `endGame`: every applied
+`sendMessage` emits a `chatMessage` effect, which the hub hands to the
+writer's `chatMessage` (a row in `game_messages`, migration 0003), and a
+storyteller's `deleteMessage` emits `chatMessageRemoved`, which sets
+`removed_at` and `removed_by_account_id` (the text stays in history; the live
+game drops it). Both effects name private threads and spectators, so they are
+**never forwarded to a client**. So history has every message, even after the
+live game keeps only each thread's newest 200, and also for games that never
+end. Writes are chained per session after its pending save; a failure is
+logged (`recording a chat message failed`) and the message stays in the game.
+The account export lists the messages the account sent (no thread ids or
+recipients); deleting an account keeps its messages' text under "Deleted
+player" and replaces its id in thread names with `deleted-<random>`. A
+message is unique per (live session, game, thread, number): if the server
+lost a session write and the game reuses a number, the new message replaces
+the lost one, so a removal marks exactly one row.
+
 ### Rate limit and close codes
 
 Each socket has a token bucket: it may send `RATE_LIMIT_BURST` messages at
-once, refilled at `RATE_LIMIT_PER_SECOND`. The server closes sockets with
-these codes:
+once, refilled at `RATE_LIMIT_PER_SECOND`. On top of it, each member has a
+chat bucket per session, shared by all their sockets: 8 `sendMessage`
+commands at once, then one every 2 seconds. A chat message past it is
+refused with the result error `slow down: too many chat messages`; the socket
+stays open. The server closes sockets with these codes:
 
 | Code | Meaning                         | Client                       |
 | ---- | ------------------------------- | ---------------------------- |

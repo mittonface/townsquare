@@ -294,6 +294,22 @@ const cases: Cases = {
       { type: "removeMember", member: "x".repeat(65) },
     ],
   },
+  assignListener: {
+    valid: [
+      { type: "assignListener", member: "spec", listener: "listener:abcd-123" },
+    ],
+    invalid: [
+      { type: "assignListener", member: "spec" },
+      { type: "assignListener", member: "spec", listener: "abcdefgh" },
+      { type: "assignListener", member: "spec", listener: "listener:short" },
+      {
+        type: "assignListener",
+        member: "spec",
+        listener: "listener:a b c d e",
+      },
+      { type: "assignListener", member: "", listener: "listener:abcdefgh" },
+    ],
+  },
   setMemberName: {
     valid: [{ type: "setMemberName", member: "p1", name: "Al" }],
     invalid: [
@@ -821,6 +837,30 @@ const cases: Cases = {
       { type: "startConversation" },
     ],
   },
+  inviteToConversation: {
+    valid: [
+      { type: "inviteToConversation", conversation: "c6", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "c6", with: [] }, // the handler refuses it
+      {
+        type: "inviteToConversation",
+        conversation: "c6",
+        with: Array(20).fill(MEMBER),
+      },
+    ],
+    invalid: [
+      {
+        type: "inviteToConversation",
+        conversation: "c6",
+        with: Array(21).fill("p1"),
+      },
+      { type: "inviteToConversation", conversation: "c6", with: "p1" },
+      { type: "inviteToConversation", conversation: "", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "__proto__", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "c6", with: [x(65)] },
+      { type: "inviteToConversation", with: ["p1"] },
+      { type: "inviteToConversation", conversation: "c6" },
+    ],
+  },
   respondToInvite: {
     valid: [{ type: "respondToInvite", invite: "i7", accept: false }],
     invalid: [
@@ -866,6 +906,54 @@ const cases: Cases = {
   claimStoryteller: {
     valid: [{ type: "claimStoryteller" }],
     invalid: [{ type: "claimStoryteller", member: MEMBER }],
+  },
+  // chat
+  sendMessage: {
+    valid: [
+      { type: "sendMessage", channel: "public", text: "hi" },
+      { type: "sendMessage", channel: "public", text: x(500) },
+      // trimmed before it's measured; code points, not UTF-16 units
+      { type: "sendMessage", channel: "public", text: `  ${x(500)}\n ` },
+      { type: "sendMessage", channel: "public", text: "😀".repeat(500) },
+      { type: "sendMessage", channel: "neighbour", to: MEMBER, text: "<b>x" },
+      { type: "sendMessage", channel: "storyteller", text: "a\nb" },
+      { type: "sendMessage", channel: "spectators", text: "x" },
+    ],
+    invalid: [
+      { type: "sendMessage", channel: "public", text: "" },
+      { type: "sendMessage", channel: "public", text: " \n\t " },
+      { type: "sendMessage", channel: "public", text: "\u0000\u0007" },
+      { type: "sendMessage", channel: "public", text: x(501) },
+      { type: "sendMessage", channel: "public", text: "😀".repeat(501) },
+      { type: "sendMessage", channel: "public", text: x(2001) },
+      { type: "sendMessage", channel: "public", text: 5 },
+      { type: "sendMessage", channel: "public" },
+      { type: "sendMessage", channel: "everyone", text: "x" },
+      { type: "sendMessage", channel: "neighbour", to: "a b", text: "x" },
+      { type: "sendMessage", channel: "neighbour", to: x(65), text: "x" },
+      { type: "sendMessage", channel: "neighbour", to: null, text: "x" },
+      { type: "sendMessage", channel: "public", text: "x", html: true },
+    ],
+  },
+  deleteMessage: {
+    valid: [
+      { type: "deleteMessage", thread: "public", n: 1 },
+      { type: "deleteMessage", thread: "spectators", n: 1_000_000_000 },
+      { type: "deleteMessage", thread: `st:${MEMBER}`, n: 3 },
+      { type: "deleteMessage", thread: `dm:${MEMBER}:${x(64)}`, n: 3 },
+    ],
+    invalid: [
+      { type: "deleteMessage", thread: "public", n: 0 },
+      { type: "deleteMessage", thread: "public", n: 1.5 },
+      { type: "deleteMessage", thread: "public", n: 1_000_000_001 },
+      { type: "deleteMessage", thread: "__proto__", n: 1 },
+      { type: "deleteMessage", thread: "constructor", n: 1 },
+      { type: "deleteMessage", thread: "st:", n: 1 },
+      { type: "deleteMessage", thread: `st:${x(65)}`, n: 1 },
+      { type: "deleteMessage", thread: "dm:a", n: 1 },
+      { type: "deleteMessage", thread: "dm:a:b:c", n: 1 },
+      { type: "deleteMessage", thread: "public", n: 1, text: "x" },
+    ],
   },
   // game
   importGame: {

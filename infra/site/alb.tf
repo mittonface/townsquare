@@ -103,10 +103,11 @@ resource "aws_lb_listener_rule" "from_cloudfront" {
     }
   }
 
-  # CloudFront only sends these paths here; anything else is refused
+  # CloudFront only sends these paths here; anything else is refused.
+  # /livekit/*: LiveKit's webhook (POST /livekit/webhook), with voice only.
   condition {
     path_pattern {
-      values = ["/api/*", "/v2/*"]
+      values = concat(["/api/*", "/v2/*"], local.livekit_enabled ? ["/livekit/*"] : [])
     }
   }
 

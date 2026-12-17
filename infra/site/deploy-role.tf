@@ -98,6 +98,16 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["arn:${data.aws_partition.current.partition}:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:service/${aws_ecs_cluster.main.name}/${local.server_service}"]
   }
 
+  # the Deploy workflow waits for LiveKit's service after an apply rolls it
+  dynamic "statement" {
+    for_each = local.livekit_enabled ? [1] : []
+    content {
+      sid       = "LiveKitStatus"
+      actions   = ["ecs:DescribeServices"]
+      resources = ["arn:${data.aws_partition.current.partition}:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:service/${aws_ecs_cluster.main.name}/${local.livekit_service}"]
+    }
+  }
+
   statement {
     sid       = "PassTaskRoles"
     actions   = ["iam:PassRole"]

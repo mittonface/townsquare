@@ -9,6 +9,11 @@ export const rows: MatrixRows<ConversationCommand> = {
     { type: "startConversation", with: ["p3"] },
     ["storyteller", "ownSeatPlayer", "otherPlayer"],
   ],
+  // a member of the conversation (p2 is; p1 is only invited)
+  inviteToConversation: [
+    { type: "inviteToConversation", conversation: "c6", with: ["p3"] },
+    ["storyteller", "otherPlayer"],
+  ],
   respondToInvite: [
     { type: "respondToInvite", invite: "i7", accept: true },
     ["ownSeatPlayer"],

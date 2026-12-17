@@ -20,4 +20,18 @@ export const arbitraries: Weighted<MembershipCommand>[] = [
     }),
     weight: 1,
   },
+  // a spectator joining voice (the host picks the id)
+  {
+    arbitrary: fc.record({
+      type: fc.constant("assignListener" as const),
+      member: memberArb,
+      listener: fc.constantFrom(
+        "listener:LISTEN-1",
+        "listener:LISTEN-2",
+        "listener:LISTEN-3",
+        "listener:LISTEN-4",
+      ),
+    }),
+    weight: 2,
+  },
 ];

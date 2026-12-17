@@ -483,3 +483,69 @@ describe("RemoteGameClient: dispose", () => {
     expect(net.sockets).toHaveLength(1);
   });
 });
+
+describe("RemoteGameClient: voice tokens", () => {
+  it("reports whether the server has voice, from the welcome", () => {
+    const c = client();
+    net.latest.open();
+    net.latest.receive({
+      t: "welcome",
+      protocol: 2,
+      session: "abc",
+      me: member,
+      voice: true,
+    });
+    expect(c.connection.value.voice).toBe(true);
+    const d = client();
+    welcome();
+    expect(d.connection.value.voice).toBe(false);
+  });
+
+  it("asks for a token and resolves with the answer to that request", async () => {
+    const c = client();
+    welcome();
+    const pending = c.voiceToken();
+    const [request] = net.latest.sentOf("voiceToken");
+    expect(Object.keys(request).sort()).toEqual(["id", "t"]);
+    net.latest.receive({
+      t: "voiceToken",
+      id: request.id as number,
+      ok: true,
+      url: "wss://lk",
+      token: "jwt",
+      identity: ME,
+    });
+    expect(await pending).toEqual({
+      ok: true,
+      url: "wss://lk",
+      token: "jwt",
+      identity: ME,
+    });
+  });
+
+  it("passes on a refusal", async () => {
+    const c = client();
+    welcome();
+    const pending = c.voiceToken();
+    const [request] = net.latest.sentOf("voiceToken");
+    net.latest.receive({
+      t: "voiceToken",
+      id: request.id as number,
+      ok: false,
+      error: "voice_disabled",
+    });
+    expect(await pending).toEqual({ ok: false, error: "voice_disabled" });
+  });
+
+  it("fails without a joined socket, and when the connection drops", async () => {
+    const c = client();
+    expect(await c.voiceToken()).toEqual({
+      ok: false,
+      error: "not_connected",
+    });
+    welcome();
+    const pending = c.voiceToken();
+    net.latest.drop();
+    expect(await pending).toEqual({ ok: false, error: "not_connected" });
+  });
+});

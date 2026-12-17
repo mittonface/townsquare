@@ -4,7 +4,7 @@
 // is in it. History is seeded directly (tests/server/accounts/history.js).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, describeDb } from "../db/helpers.js";
-import { seedGame } from "./history.js";
+import { seedGame, seedMessage } from "./history.js";
 import {
   PASSWORD,
   randomIp,
@@ -145,6 +145,42 @@ describeDb("GET /api/me/export", () => {
       ],
     });
 
+    // chat (#112): Alice's public message, her DM to Bob (removed by Carol),
+    // and Bob's reply, which isn't hers to export
+    const live = "00000000-0000-4000-8000-000000000001";
+    const dm = [alice.account.id, bob.account.id].sort();
+    await seedMessage(db.pool, {
+      liveSessionId: live,
+      thread: "public",
+      ordinal: 1,
+      channel: "public",
+      senderId: alice.account.id,
+      senderName: "Alice",
+      text: "good morning <b>town</b>",
+    });
+    await seedMessage(db.pool, {
+      liveSessionId: live,
+      thread: `dm:${dm[0]}:${dm[1]}`,
+      ordinal: 1,
+      channel: "neighbour",
+      senderId: alice.account.id,
+      senderName: "Alice",
+      text: "I am the chef",
+      sentAt: new Date("2026-01-01T19:05:00Z"),
+      removedAt: new Date("2026-01-01T19:06:00Z"),
+      removedBy: carol.account.id,
+    });
+    await seedMessage(db.pool, {
+      liveSessionId: live,
+      thread: `dm:${dm[0]}:${dm[1]}`,
+      ordinal: 2,
+      channel: "neighbour",
+      senderId: bob.account.id,
+      senderName: "Bob",
+      text: "BobsPrivateReply",
+      sentAt: new Date("2026-01-01T19:07:00Z"),
+    });
+
     exported = await server.api("GET", "/api/me/export", {
       cookie: alice.token,
     });
@@ -171,6 +207,33 @@ describeDb("GET /api/me/export", () => {
       [alice.email, "<alice email>"],
     ]);
     expect(normalise(exported.json, known)).toMatchSnapshot();
+  });
+
+  it("has the chat messages Alice sent, removed ones included, and nobody else's", () => {
+    expect(exported.json.chatMessages).toEqual([
+      {
+        gameNumber: 1,
+        channel: "public",
+        name: "Alice",
+        kind: "player",
+        text: "good morning <b>town</b>",
+        phase: { time: "day", number: 1 },
+        sentAt: "2026-01-01T19:00:00.000Z",
+        removedAt: null,
+      },
+      {
+        gameNumber: 1,
+        channel: "neighbour",
+        name: "Alice",
+        kind: "player",
+        text: "I am the chef",
+        phase: { time: "day", number: 1 },
+        sentAt: "2026-01-01T19:05:00.000Z",
+        removedAt: "2026-01-01T19:06:00.000Z",
+      },
+    ]);
+    expect(exported.text).not.toContain("BobsPrivateReply");
+    expect(exported.text).not.toContain("dm:");
   });
 
   it("marks the session that asked, and lists only Alice's sessions", () => {
