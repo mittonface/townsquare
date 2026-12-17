@@ -7,14 +7,21 @@
 # Waiting on the service as a whole (aws ecs wait services-stable) gave up
 # while an older, failing deployment was still being replaced (#104).
 #
-# Usage: ecs-roll.sh IMAGE
+# Usage: ecs-roll.sh [--register-only] IMAGE
+#   --register-only: register the revision (task_definition= output) but
+#   leave the service alone (the Power workflow creates the service on it)
 # Env: ECS_CLUSTER, ECS_SERVICE, ECS_TASK_FAMILY, ECS_CONTAINER;
 #      ROLL_TIMEOUT (seconds, default 1500). Writes task_definition= to
 #      $GITHUB_OUTPUT and a line to $GITHUB_STEP_SUMMARY.
 set -euo pipefail
 
+register_only=false
+if [ "${1:-}" = --register-only ]; then
+  register_only=true
+  shift
+fi
 image=${1:?image}
-: "${ECS_CLUSTER:?}" "${ECS_SERVICE:?}" "${ECS_TASK_FAMILY:?}" "${ECS_CONTAINER:?}"
+: "${ECS_TASK_FAMILY:?}" "${ECS_CONTAINER:?}"
 timeout=${ROLL_TIMEOUT:-1500}
 work=$(mktemp -d)
 
@@ -29,6 +36,8 @@ arn=$(aws ecs register-task-definition --cli-input-json "file://$work/next.json"
   --query taskDefinition.taskDefinitionArn --output text)
 echo "Registered $arn"
 echo "task_definition=$arn" >>"${GITHUB_OUTPUT:-/dev/null}"
+[ "$register_only" = true ] && exit 0
+: "${ECS_CLUSTER:?}" "${ECS_SERVICE:?}"
 
 deployment=$(aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
   --task-definition "$arn" \

@@ -3,7 +3,7 @@
 #   on    everything runs
 #   idle  the game server scales to 0 and the database is stopped; the ALB
 #         stays. Saves about USD 25/month; back on in about 10 minutes.
-#   off   idle, and the ALB, its DNS record and the database are destroyed,
+#   off   idle, and the ECS service, ALB, DNS record and database are destroyed,
 #         the database after a final snapshot. Leaves a few dollars a month;
 #         back on in about 20-30 minutes (the database is restored from the
 #         snapshot).
@@ -32,11 +32,13 @@ on:
   schedule:
     - cron: "17 10 * * *" # daily, 05:17 Ottawa (EST)
 
-# A switch shares the Deploy workflow's group: one apply at a time, never
-# cancelled halfway. The daily check has its own, so it can't push a queued
-# deploy or switch out of the queue.
+# Switches and the daily check share the Deploy workflow's group: one at a
+# time, never cancelled halfway, so the check can't stop the database in the
+# middle of a switch. (GitHub keeps only one *pending* run per group: a run
+# queued behind another can be replaced by a newer one; infra/README.md.)
+# The schedule's own job only dispatches, so it has a group of its own.
 concurrency:
-  group: ${{ github.event_name == 'schedule' && 'power-schedule' || (inputs.mode == 'recheck' && 'power-recheck' || 'deploy-production') }}
+  group: ${{ github.event_name == 'schedule' && 'power-schedule' || 'deploy-production' }}
   cancel-in-progress: false
 
 permissions:
@@ -95,14 +97,12 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: power-recheck-${{ github.run_id }}
 
-      - name: Power mode
-        id: power
-        run: .github/scripts/power-state.sh read --no-env
-
+      # the mode and the database's status read right before acting
       - name: Stop the database if it was started
-        env:
-          MODE: ${{ steps.power.outputs.mode }}
         run: |
+          : > "$RUNNER_TEMP/power.txt"
+          GITHUB_OUTPUT="$RUNNER_TEMP/power.txt" .github/scripts/power-state.sh read --no-env
+          MODE=$(sed -n 's/^mode=//p' "$RUNNER_TEMP/power.txt")
           status=$(.github/scripts/power-state.sh db-status)
           echo "Power is $MODE; the database is $status."
           if [ "$MODE" = idle ] && [ "$status" = available ]; then
@@ -169,7 +169,8 @@ jobs:
             -backend-config="use_lockfile=true"
 
       # What this switch needs: the snapshot to take (off) or restore from
-      # (on or idle with no database), and the names of the ECS service.
+      # (on or idle with no database), what is in the state, the ECS names
+      # and the image to run.
       - name: Work out the switch
         id: decide
         working-directory: infra
@@ -185,7 +186,8 @@ jobs:
                 # already off: keep the snapshot it was saved to
                 snapshot=${BEFORE_SNAPSHOT:-$(../.github/scripts/power-state.sh latest-snapshot)}
               else
-                snapshot="$DB_INSTANCE-power-off-$(date -u +%Y%m%d-%H%M%S)"
+                # unique per run (and attempt)
+                snapshot="$DB_INSTANCE-power-off-$(date -u +%Y%m%d-%H%M%S)-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
               fi
               final=$snapshot
               ;;
@@ -204,12 +206,13 @@ jobs:
               ;;
           esac
 
-          # whether the database and the ALB are in the state (power off
-          # first lifts their deletion protection)
+          # what is in the state: power off first lifts the deletion
+          # protection of what's there; a missing service is created again
           state=$(terraform state list)
-          db_in_state=false alb_in_state=false
+          db_in_state=false alb_in_state=false svc_in_state=false
           grep -q '^module\.site\[0\]\.aws_db_instance\.main' <<<"$state" && db_in_state=true
           grep -q '^module\.site\[0\]\.aws_lb\.main' <<<"$state" && alb_in_state=true
+          grep -q '^module\.site\[0\]\.aws_ecs_service\.server' <<<"$state" && svc_in_state=true
 
           {
             echo "db_status=$status"
@@ -218,31 +221,65 @@ jobs:
             echo "restore=$restore"
             echo "db_in_state=$db_in_state"
             echo "alb_in_state=$alb_in_state"
+            echo "svc_in_state=$svc_in_state"
           } | tee -a "$GITHUB_OUTPUT"
           terraform output -json deploy | jq -r '
             if . == null then error("The site does not exist (site_enabled = false): nothing to switch.") else . end
             | "ecs_cluster=\(.ecs_cluster)", "ecs_service=\(.ecs_service)",
               "ecs_task_family=\(.ecs_task_family)", "ecs_container=\(.ecs_container)",
               "ecr_repository=\(.ecr_repository)"
-          ' >> "$GITHUB_OUTPUT"
+          ' > "$RUNNER_TEMP/deploy.env"
+          cat "$RUNNER_TEMP/deploy.env" >> "$GITHUB_OUTPUT"
+
+          # The image to run: this commit's (Deploy pushes it in every
+          # mode), else the newest pushed.
+          repo=$(sed -n 's/^ecr_repository=//p' "$RUNNER_TEMP/deploy.env")
+          uri=$(aws ecr describe-repositories --repository-names "$repo" \
+            --query 'repositories[0].repositoryUri' --output text)
+          if aws ecr describe-images --repository-name "$repo" \
+              --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            tag=$GITHUB_SHA
+          else
+            tag=$(aws ecr describe-images --repository-name "$repo" \
+              --query 'sort_by(imageDetails[?imageTags], &imagePushedAt)[-1].imageTags[0]' --output text)
+            if [ "$MODE" != off ]; then
+              if [ -z "$tag" ] || [ "$tag" = None ]; then
+                echo "::error::No server image in ECR: run the Deploy workflow first."
+                exit 1
+              fi
+              echo "::warning::No image for $GITHUB_SHA in ECR (run Deploy to build one): using the newest, $tag."
+            fi
+          fi
+          echo "image=$uri:$tag" | tee -a "$GITHUB_OUTPUT"
 
       # Deletion uses the values in the state, so the snapshot's name and
       # the lifted deletion protection go in with an apply of their own,
-      # limited to the database and the ALB, in the current mode.
+      # targeted at the database and the ALB that are in the state (never
+      # untargeted: with nothing to target, the step is skipped). It uses
+      # the idle configuration, where both exist; the guard refuses a plan
+      # that creates or deletes anything.
       - name: "Off: name the final snapshot, lift deletion protection"
         if: env.MODE == 'off' && (steps.decide.outputs.db_in_state == 'true' || steps.decide.outputs.alb_in_state == 'true')
         working-directory: infra
         env:
-          BEFORE: ${{ steps.before.outputs.mode }}
           DB_STATUS: ${{ steps.decide.outputs.db_status }}
           DB_IN_STATE: ${{ steps.decide.outputs.db_in_state }}
           ALB_IN_STATE: ${{ steps.decide.outputs.alb_in_state }}
+          TF_VAR_power: idle
           TF_VAR_db_final_snapshot_identifier: ${{ steps.decide.outputs.final }}
           TF_VAR_db_restore_snapshot_identifier: ""
+          TF_VAR_server_task_definition: ""
         run: |
           set -o pipefail
+          targets=()
+          [ "$DB_IN_STATE" = true ] && targets+=("-target=module.site[0].aws_db_instance.main")
+          [ "$ALB_IN_STATE" = true ] && targets+=("-target=module.site[0].aws_lb.main")
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "Nothing to release."
+            exit 0
+          fi
           # RDS can't modify a stopped instance
-          if [ "$DB_IN_STATE" = true ] && [ "$DB_STATUS" != available ]; then
+          if [ "$DB_IN_STATE" = true ] && [ "$DB_STATUS" != available ] && [ "$DB_STATUS" != missing ]; then
             if [ "$DB_STATUS" = stopping ]; then
               until [ "$(../.github/scripts/power-state.sh db-status)" = stopped ]; do sleep 20; done
             fi
@@ -252,15 +289,27 @@ jobs:
             fi
             aws rds wait db-instance-available --db-instance-identifier "$DB_INSTANCE"
           fi
-          # a half-done off leaves no ALB to target in the idle config
-          export TF_VAR_power=$BEFORE
-          [ "$BEFORE" = off ] && export TF_VAR_power=idle
-          targets=()
-          [ "$DB_IN_STATE" = true ] && targets+=("-target=module.site[0].aws_db_instance.main")
-          [ "$ALB_IN_STATE" = true ] && [ "$BEFORE" != off ] && targets+=("-target=module.site[0].aws_lb.main")
           terraform plan -input=false -no-color -lock-timeout=10m "${targets[@]}" -out=release.tfplan \
             | tee "$RUNNER_TEMP/release-plan.log"
+          # in-place updates only
+          if terraform show -json release.tfplan | jq -e '
+              [.resource_changes[]? | select(any(.change.actions[]; . == "create" or . == "delete"))]
+              | length > 0' >/dev/null; then
+            echo "::error::Refusing the release plan: it would create or delete resources."
+            exit 1
+          fi
           terraform apply -input=false -no-color -lock-timeout=10m release.tfplan
+
+      # Power back on (or idle) with no service: create it on a revision
+      # with the current image, never on Terraform's own (:initial).
+      - name: Register the task definition for a new service
+        id: taskdef
+        if: env.MODE != 'off' && steps.decide.outputs.svc_in_state != 'true'
+        env:
+          ECS_TASK_FAMILY: ${{ steps.decide.outputs.ecs_task_family }}
+          ECS_CONTAINER: ${{ steps.decide.outputs.ecs_container }}
+          IMAGE: ${{ steps.decide.outputs.image }}
+        run: .github/scripts/ecs-roll.sh --register-only "$IMAGE"
 
       - name: terraform plan (power ${{ inputs.mode }})
         working-directory: infra
@@ -268,6 +317,10 @@ jobs:
           TF_VAR_power: ${{ inputs.mode }}
           TF_VAR_db_final_snapshot_identifier: ${{ steps.decide.outputs.final }}
           TF_VAR_db_restore_snapshot_identifier: ${{ steps.decide.outputs.restore }}
+          TF_VAR_server_task_definition: ${{ steps.taskdef.outputs.task_definition }}
+          DB_IN_STATE: ${{ steps.decide.outputs.db_in_state }}
+          FINAL: ${{ steps.decide.outputs.final }}
+          RESTORE: ${{ steps.decide.outputs.restore }}
         run: |
           set -o pipefail
           terraform plan -input=false -no-color -lock-timeout=10m -out=tfplan \
@@ -286,6 +339,17 @@ jobs:
             echo '</details>'
             echo
           } >> "$GITHUB_STEP_SUMMARY"
+          # What the plan may do to the database: delete it only with the
+          # final snapshot (off), create it only from the restore snapshot
+          # (no database yet), nothing else.
+          if [ "$MODE" = off ] && [ "$DB_IN_STATE" = true ]; then
+            allow="delete:$FINAL"
+          elif [ -n "$RESTORE" ]; then
+            allow="restore:$RESTORE"
+          else
+            allow=none
+          fi
+          ../.github/scripts/check-db-plan.sh tfplan "$allow"
 
       # Before applying: from here on, Deploy and the plan comments use the
       # new mode (and the snapshot), so a later deploy finishes a switch that
@@ -313,7 +377,7 @@ jobs:
 
       # So nothing writes to the database while it is stopped or snapshotted
       - name: "Idle/off: stop the game server"
-        if: env.MODE != 'on'
+        if: env.MODE != 'on' && steps.decide.outputs.svc_in_state == 'true'
         env:
           ECS_CLUSTER: ${{ steps.decide.outputs.ecs_cluster }}
           ECS_SERVICE: ${{ steps.decide.outputs.ecs_service }}
@@ -361,8 +425,6 @@ jobs:
           aws rds describe-db-snapshots --db-snapshot-identifier "$SNAPSHOT" \
             --query 'DBSnapshots[0].[DBSnapshotIdentifier, Status, SnapshotCreateTime, AllocatedStorage]' --output text
 
-      # The newest image of this commit when there is one (Deploy pushes it
-      # in every mode), else the one the service last ran.
       - name: "On: roll the game server onto the current image"
         if: env.MODE == 'on'
         env:
@@ -370,21 +432,8 @@ jobs:
           ECS_SERVICE: ${{ steps.decide.outputs.ecs_service }}
           ECS_TASK_FAMILY: ${{ steps.decide.outputs.ecs_task_family }}
           ECS_CONTAINER: ${{ steps.decide.outputs.ecs_container }}
-          ECR_REPOSITORY: ${{ steps.decide.outputs.ecr_repository }}
-        run: |
-          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
-              --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
-            registry=$(aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" \
-              --query 'repositories[0].repositoryUri' --output text)
-            image="$registry:$GITHUB_SHA"
-          else
-            current=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-              --query 'services[0].taskDefinition' --output text)
-            image=$(aws ecs describe-task-definition --task-definition "$current" \
-              --query "taskDefinition.containerDefinitions[?name=='$ECS_CONTAINER'] | [0].image" --output text)
-            echo "::warning::No image for $GITHUB_SHA in ECR (run Deploy to build one): starting the last one the service ran, $image."
-          fi
-          .github/scripts/ecs-roll.sh "$image"
+          IMAGE: ${{ steps.decide.outputs.image }}
+        run: .github/scripts/ecs-roll.sh "$IMAGE"
 
       - name: Summary
         if: always()
@@ -408,7 +457,7 @@ jobs:
             case "$MODE" in
               on) echo "The game server and database are running. Run the Smoke test workflow to check accounts and saved games." ;;
               idle) echo "The game server is at 0 tasks and the database is stopped (re-stopped daily if AWS restarts it). The ALB answers 503 \"offline\"; the app and the offline grimoire work." ;;
-              off) echo "The ALB, its DNS record and the database are gone; the database is in the snapshot above. CloudFront shows closed.html for the API; the app and the offline grimoire work." ;;
+              off) echo "The ECS service, the ALB, its DNS record and the database are gone; the database is in the snapshot above. CloudFront shows closed.html for the API; the app and the offline grimoire work." ;;
             esac
             if [ "$JOB_STATUS" != success ]; then
               echo
