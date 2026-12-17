@@ -78,7 +78,8 @@ function memberName(displayName) {
  * @param {number} [options.storytellerGrace] ms with no storyteller
  *   connected before the role opens to claims (ADR 0001 section 3)
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
- *   the grace timer's clock (tests replace it)
+ *   the clock of the vote clock, storyteller grace and voice timers (tests
+ *   replace it)
  * @param {ReturnType<typeof import("./voice").createVoice> | null} [options.voice]
  *   mints LiveKit tokens (#38); null: voice is off
  * @param {number} [options.voiceGrace] ms a member's last socket may be
@@ -427,8 +428,7 @@ function createHub({
    */
   function closeSession(session) {
     live.delete(session.id);
-    clearTimeout(session.voteTimer);
-    session.voteTimer = null;
+    cancelTick(session);
     cancelGrace(session);
     for (const member of [...session.voiceExits.keys()]) {
       cancelVoiceExit(session, member);
@@ -872,8 +872,7 @@ function createHub({
           if (effect.action === "schedule") {
             scheduleTick(session, effect.afterMs);
           } else {
-            clearTimeout(session.voteTimer);
-            session.voteTimer = null;
+            cancelTick(session);
           }
           break;
         case "gameEnded":
@@ -982,10 +981,9 @@ function createHub({
 
   /** The server-side vote clock: one pending tick per session. */
   function scheduleTick(session, afterMs) {
-    clearTimeout(session.voteTimer);
-    session.voteTimer = null;
+    cancelTick(session);
     if (closed) return;
-    session.voteTimer = setTimeout(
+    session.voteTimer = timers.setTimeout(
       timerBody(
         "vote",
         session,
@@ -999,13 +997,16 @@ function createHub({
         },
         // no further ticks: the storyteller can still pause, resume or end
         // the vote
-        () => {
-          clearTimeout(session.voteTimer);
-          session.voteTimer = null;
-        },
+        () => cancelTick(session),
       ),
       afterMs,
     );
+  }
+
+  function cancelTick(session) {
+    if (session.voteTimer === null) return;
+    timers.clearTimeout(session.voteTimer);
+    session.voteTimer = null;
   }
 
   // ------------------------------------------------------------- messages
@@ -1564,7 +1565,7 @@ function createHub({
       if (closed) return;
       closed = true;
       for (const session of live.values()) {
-        clearTimeout(session.voteTimer);
+        cancelTick(session);
         cancelGrace(session);
         for (const member of [...session.voiceExits.keys()]) {
           cancelVoiceExit(session, member);
