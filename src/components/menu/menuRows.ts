@@ -220,7 +220,7 @@ export function useMenuRows(): {
             shown: true,
             available: right.includes("characters"),
             pressed: layout.state.right === "characters",
-            run: () => layout.toggleRight("characters"),
+            run: () => layout.cycleRight("characters"),
           },
           {
             id: "night-order",
@@ -418,13 +418,14 @@ function menuActions(rightTabs: ComputedRef<RightPanel[]>) {
     },
     /**
      * The night order panel at the right edge (the first night's before and
-     * during it, the other nights' after), or closed if one is open. A
+     * during it, the other nights' after), opened compact, then detailed,
+     * then closed (#280) like its tab. A
      * player without the night order tabs gets the night order sheet.
      */
     toggleNightOrder() {
       const open = layout.state.right;
       if (open === "firstNight" || open === "otherNights") {
-        layout.closeRight();
+        layout.cycleRight(open);
         return;
       }
       const v = view.value;
@@ -432,7 +433,7 @@ function menuActions(rightTabs: ComputedRef<RightPanel[]>) {
       const first = number === 0 || (number === 1 && time === "night");
       const panel = first ? "firstNight" : "otherNights";
       if (rightTabs.value.includes(panel)) {
-        layout.toggleRight(panel);
+        layout.cycleRight(panel);
       } else {
         ui.toggleModal("nightOrder");
       }

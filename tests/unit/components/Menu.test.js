@@ -350,6 +350,10 @@ describe("Menu: tabs and rows (#240)", () => {
     expect(layout.state.right).toBe("characters");
     await click(wrapper, "during-game", "night-order");
     expect(layout.state.right).toBe("firstNight");
+    expect(layout.state.expanded.firstNight).toBe(false);
+    await click(wrapper, "during-game", "night-order");
+    expect(layout.state.right).toBe("firstNight");
+    expect(layout.state.expanded.firstNight).toBe(true);
     await click(wrapper, "during-game", "night-order");
     expect(layout.state.right).toBeNull();
   });

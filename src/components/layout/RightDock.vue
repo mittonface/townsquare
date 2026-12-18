@@ -17,7 +17,8 @@
         :class="{ open: open === panel }"
         :aria-expanded="open === panel"
         :aria-controls="open === panel ? 'panel-' + panel : undefined"
-        :title="(open === panel ? 'Hide ' : '') + RIGHT_TITLES[panel]"
+        :title="tabLabel(panel)"
+        :aria-label="tabLabel(panel)"
         @click="toggle(panel)"
       >
         <font-awesome-icon :icon="ICONS[panel]" />
@@ -116,9 +117,17 @@ export default {
     },
   },
   methods: {
+    /** What the next click on this tab does (#280). */
+    tabLabel(panel) {
+      const title = RIGHT_TITLES[panel];
+      if (this.open !== panel) return title;
+      return this.layout.state.expanded[panel]
+        ? "Hide " + title
+        : "Show the full text of " + title;
+    },
     toggle(panel) {
       const opening = this.open !== panel;
-      this.layout.toggleRight(panel);
+      this.layout.cycleRight(panel);
       if (opening) {
         this.$nextTick(() =>
           /** @type {HTMLElement | undefined} */ (this.$refs.frame)?.focus({

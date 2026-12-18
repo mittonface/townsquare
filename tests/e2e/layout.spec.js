@@ -167,6 +167,61 @@ test("players see the night order tabs only with the setting; storytellers alway
   await expect(panel).toHaveAttribute("data-panel", "firstNight");
 });
 
+test("a right tab cycles closed, compact, detailed, closed, like its key (#280)", async ({
+  browser,
+}) => {
+  const { st } = await game(browser);
+  const panel = st.locator('[data-test="right-panel"]');
+  const abilities = panel.locator('[data-test="character-ability"]');
+  const tab = rightTab(st, "characters");
+
+  await tab.click();
+  await expect(panel).toBeVisible();
+  await expect(abilities).toHaveCount(0);
+  await expect(tab).toHaveAttribute("aria-label", /Show the full text/);
+  await tab.click();
+  await expect(abilities.first()).toBeVisible();
+  await expect(tab).toHaveAttribute("aria-label", "Hide Characters");
+  await tab.click();
+  await expect(panel).toHaveCount(0);
+  // the detailed view isn't remembered by the tab: it opens compact again
+  await tab.click();
+  await expect(panel).toBeVisible();
+  await expect(abilities).toHaveCount(0);
+
+  // another tab opens compact
+  await tab.click();
+  await rightTab(st, "firstNight").click();
+  await expect(panel).toHaveAttribute("data-panel", "firstNight");
+  await expect(panel.locator('[data-test="night-reminder"]')).toHaveCount(0);
+  await rightTab(st, "firstNight").click();
+  await expect(
+    panel.locator('[data-test="night-reminder"]').first(),
+  ).toBeVisible();
+  await rightTab(st, "firstNight").click();
+  await expect(panel).toHaveCount(0);
+
+  // the C key follows the same cycle
+  await st.keyboard.press("c");
+  await expect(panel).toHaveAttribute("data-panel", "characters");
+  await expect(abilities).toHaveCount(0);
+  await st.keyboard.press("c");
+  await expect(abilities.first()).toBeVisible();
+  await st.keyboard.press("c");
+  await expect(panel).toHaveCount(0);
+
+  // and so does O (the first night's order before the game starts)
+  await st.keyboard.press("o");
+  await expect(panel).toHaveAttribute("data-panel", "firstNight");
+  await expect(panel.locator('[data-test="night-reminder"]')).toHaveCount(0);
+  await st.keyboard.press("o");
+  await expect(
+    panel.locator('[data-test="night-reminder"]').first(),
+  ).toBeVisible();
+  await st.keyboard.press("o");
+  await expect(panel).toHaveCount(0);
+});
+
 test("the status block shows the phase, who is alive and the connection", async ({
   browser,
 }) => {
