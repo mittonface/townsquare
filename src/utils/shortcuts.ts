@@ -1,7 +1,8 @@
 /**
- * Guards for the keyboard shortcuts that act on the game from anywhere
- * (Enter: invite mode, Backspace: leave the private chat). They must never
- * steal a key from a field being typed in, a button being pressed, or a modal.
+ * The guard for every keyboard shortcut that acts on the game from anywhere
+ * (the keymap's, src/utils/keymap.ts, and the arrows' votes). Shortcuts must
+ * never steal a key from a field being typed in, a button being pressed, or
+ * a modal.
  */
 
 const FIELDS = "input, textarea, select, [contenteditable]";
@@ -52,8 +53,10 @@ export function isModalOpen(modals: Record<string, boolean>): boolean {
 }
 
 /**
- * Whether Enter or Backspace should be left alone: with a modifier, while
- * typing, while a modal is open, and (Enter) on a button, which Enter presses.
+ * Whether a shortcut key should be left alone: with any modifier held, while
+ * typing, while a modal is open, Enter on something Enter activates (a
+ * button, a link), and Space on something Space presses. Escape is not a
+ * shortcut: it closes things, and is handled before this.
  */
 export function shortcutBlocked(
   event: ShortcutEvent,
@@ -63,9 +66,13 @@ export function shortcutBlocked(
     return true;
   }
   if (isTyping(event.target) || isModalOpen(modals)) return true;
-  return (
-    event.key === "Enter" &&
-    isElement(event.target) &&
-    !!event.target.closest(ACTIVATED_BY_ENTER)
-  );
+  if (event.key === "Enter") {
+    return (
+      isElement(event.target) && !!event.target.closest(ACTIVATED_BY_ENTER)
+    );
+  }
+  if (event.key === " " || event.key === "Spacebar") {
+    return pressesItself(event.target);
+  }
+  return false;
 }

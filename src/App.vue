@@ -2,7 +2,6 @@
   <div
     id="app"
     @keyup="keyup"
-    @keyup.space="space"
     tabindex="-1"
     :class="{
       night: view.public.phase.time === 'night',
@@ -57,23 +56,12 @@
 <script>
 import cssUrl from "./utils/cssUrl";
 import { computed, defineAsyncComponent } from "vue";
-import {
-  invitable,
-  isStoryteller,
-  myLocation,
-  sendOrToast,
-  toggleHandCommand,
-  useGame,
-  useSession,
-} from "./game";
+import { invitable, isStoryteller, useGame, useSession } from "./game";
 import { dialog } from "./utils/dialog";
-import {
-  isModalOpen,
-  isTyping,
-  pressesItself,
-  shortcutBlocked,
-} from "./utils/shortcuts";
-import { shortcutRow, useMenuRows } from "./components/menu/menuRows.ts";
+import { isModalOpen, isTyping, shortcutBlocked } from "./utils/shortcuts";
+import { useMenuRows } from "./components/menu/menuRows.ts";
+import { useShortcuts } from "./components/menu/shortcuts.ts";
+import { normalizeKey } from "./utils/keymap.ts";
 import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
@@ -195,13 +183,11 @@ export default {
       session,
     });
     return {
-      session,
-      menuTabs: useMenuRows().tabs,
+      shortcuts: useShortcuts(useMenuRows().tabs),
       landingShown: computed(() => showsLanding(session)),
       ui: useUiStore(),
       layout: useLayoutStore(),
       view: game.view,
-      send: (command) => sendOrToast(game, command),
     };
   },
   data() {
@@ -249,78 +235,46 @@ export default {
   methods: {
     keyup(event) {
       if (this.showLanding) return;
-      // never while typing: a chat composer, docked or floating, or any field
-      if (isTyping(event.target)) return;
-      const { key, ctrlKey, metaKey } = event;
-      if (ctrlKey || metaKey) return;
-      // the menu's rows (#240): a key runs its row when the viewer has it
-      // and it is available (storyteller-only rows for storytellers)
-      const row = shortcutRow(this.menuTabs, key);
-      if (row) {
-        row.run();
+      const key = normalizeKey(event.key);
+      if (key === "escape") {
+        // Escape closes things, so it isn't a guarded shortcut; but never
+        // while typing (the field's own Escape), or with ctrl or meta held
+        if (isTyping(event.target) || event.ctrlKey || event.metaKey) return;
+        // with nothing else to close and focus on nothing in particular,
+        // Escape leaves the town square view (#243; the card's own button
+        // handles it when focused)
+        if (
+          this.ui.isPublic &&
+          !isModalOpen(this.ui.modals) &&
+          (event.target === this.$el || event.target === document.body)
+        ) {
+          this.ui.toggleTownSquare(false);
+        }
+        this.ui.isInviting = false;
+        this.ui.toggleModal();
         return;
       }
-      switch (key.toLocaleLowerCase()) {
-        case "enter":
-          if (!shortcutBlocked(event, this.ui.modals)) this.toggleInviting();
-          break;
-        case "backspace":
-          if (!shortcutBlocked(event, this.ui.modals)) this.leavePlace();
-          break;
-        case "escape":
-          // with nothing else to close and focus on nothing in particular,
-          // Escape leaves the town square view (#243; the card's own button
-          // handles it when focused)
-          if (
-            this.ui.isPublic &&
-            !isModalOpen(this.ui.modals) &&
-            (event.target === this.$el || event.target === document.body)
-          ) {
-            this.ui.toggleTownSquare(false);
-          }
-          this.ui.isInviting = false;
-          this.ui.toggleModal();
-          break;
-        case "arrowup":
-        case "arrowdown":
-          if (this.view.public.nomination) {
-            /** @type {{ vote(yes: boolean): unknown } | undefined} */ (
-              this.$refs.vote
-            )?.vote(key.toLocaleLowerCase() === "arrowup");
-          }
-          break;
+      // one guard for every other key: typing, modifiers, an open modal,
+      // and Enter / Space on something they press themselves
+      if (shortcutBlocked(event, this.ui.modals)) return;
+      if (key === "arrowup" || key === "arrowdown") {
+        // fixed keys: vote while a nomination is open
+        if (this.view.public.nomination) {
+          /** @type {{ vote(yes: boolean): unknown } | undefined} */ (
+            this.$refs.vote
+          )?.vote(key === "arrowup");
+        }
+        return;
       }
-    },
-    /** [Enter]: start or stop inviting people to a private voice chat. */
-    toggleInviting() {
-      if (this.ui.isInviting) this.ui.isInviting = false;
-      else if (this.canInvite) this.ui.isInviting = true;
-    },
-    /** [Backspace]: leave the private chat or public room for the town square. */
-    leavePlace() {
-      if (myLocation(this.view) !== null) {
-        this.send({ type: "leaveConversation" });
-      }
+      // the keymap (#309): a key runs its action when the viewer has it and
+      // it is available (storyteller-only rows for storytellers)
+      this.shortcuts.runKey(key);
     },
     /** A click anywhere but on the invite buttons ends invite mode. */
     clickAway(event) {
       if (!this.ui.isInviting) return;
       if (event.target?.closest?.("[data-invite-keep]")) return;
       this.ui.isInviting = false;
-    },
-    /**
-     * Raise or lower the viewer's hand: their seat's, or a storyteller's own
-     * (#277).
-     */
-    space(event) {
-      if (this.showLanding || isTyping(event?.target)) return;
-      // Space on a focused button presses it, and nothing else
-      if (pressesItself(event?.target)) return;
-      const command = toggleHandCommand(
-        this.view,
-        this.session.state.value.mode === "remote",
-      );
-      if (command) this.send(command);
     },
   },
 };

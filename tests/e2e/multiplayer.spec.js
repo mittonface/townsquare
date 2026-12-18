@@ -210,7 +210,8 @@ test("a nomination and vote are seen consistently by all clients", async ({
 
   // the storyteller ends the game: everyone sees who won (and the history
   // is recorded on the server, which no client ever hears about)
-  await shortcut(st, "v");
+  // (with a modal open no shortcut runs, so Escape closes the history)
+  await shortcut(st, "Escape");
   await expect(st.getByRole("dialog")).toHaveCount(0);
   const menu = await openSettings(st);
   await menu.getByText("End Game: Good Wins").click();

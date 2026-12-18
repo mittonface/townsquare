@@ -6,6 +6,7 @@ import { dialog, state as dialogs } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
 import { useAccountStore } from "@/stores/account";
+import { useKeymapStore } from "@/stores/keymap";
 
 // the app opens on the landing page unless a live game is open; these tests
 // drive the game itself
@@ -139,6 +140,33 @@ describe("Menu: tabs and rows (#240)", () => {
       "Reload App [icon]",
       "Logout [icon]",
     ]);
+  });
+
+  it("takes its key badges from the keymap (#309)", async () => {
+    const { wrapper } = mountMenu();
+    const keymap = useKeymapStore();
+    await openTab(wrapper, "during-game");
+    expect(row(wrapper, "private-chat").attributes("aria-keyshortcuts")).toBe(
+      "Enter",
+    );
+    expect(row(wrapper, "raise-hand").attributes("aria-keyshortcuts")).toBe(
+      "Space",
+    );
+    try {
+      keymap.rebind("settings", "k");
+      keymap.clear("town-square");
+      expect(await rows(wrapper, "app")).toContain("Settings [K]");
+      expect(row(wrapper, "settings").attributes("aria-keyshortcuts")).toBe(
+        "K",
+      );
+      // unbound: the row has no badge (and no key)
+      await openTab(wrapper, "during-game");
+      const square = row(wrapper, "town-square");
+      expect(square.find("kbd").exists()).toBe(false);
+      expect(square.attributes("aria-keyshortcuts")).toBeUndefined();
+    } finally {
+      keymap.resetAll();
+    }
   });
 
   it("shows a player the same tabs without the storyteller's rows", async () => {

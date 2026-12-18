@@ -65,7 +65,7 @@
               :aria-pressed="
                 row.pressed === undefined ? undefined : pressed(row.pressed)
               "
-              :aria-keyshortcuts="row.key ? keyName(row.key) : undefined"
+              :aria-keyshortcuts="row.ariaKey"
               @click="row.run()"
             >
               <span class="label">{{ row.label }}</span>
@@ -105,9 +105,6 @@ import { isStoryteller, useGame, useSession } from "../game";
 import { useUiStore } from "../stores/ui";
 import VoiceToggles from "./VoiceToggles.vue";
 import { useMenuRows } from "./menu/menuRows.ts";
-
-/** A badge's key as aria-keyshortcuts names it. */
-const KEY_NAMES = { ENTER: "Enter", SPACE: "Space" };
 
 export default {
   components: { VoiceToggles },
@@ -162,9 +159,6 @@ export default {
     /** aria-pressed for a toggle. */
     pressed(on) {
       return on ? "true" : "false";
-    },
-    keyName(key) {
-      return KEY_NAMES[key] ?? key;
     },
     leaveSession() {
       return this.actions.leaveGame();
