@@ -15,6 +15,7 @@ export const MODALS = [
   "nightOrder",
   "reference",
   "reminder",
+  "reveal",
   "role",
   "roles",
   "voteHistory",
@@ -133,6 +134,11 @@ export const useUiStore = defineStore("ui", () => {
     }
   }
 
+  /** Open `name` (closing every other modal); it stays open if it is. */
+  function openModal(name: ModalName) {
+    for (const modal of MODALS) modals[modal] = modal === name;
+  }
+
   return {
     zoom,
     background,
@@ -151,6 +157,13 @@ export const useUiStore = defineStore("ui", () => {
     isMockAssignmentsAllowed,
     modals,
     toggleModal,
+    /**
+     * The storyteller's Reveal Grimoire screen (#242; the menu's "Reveal
+     * Grimoire", G): who won, then each seat's character. Shows nothing to
+     * anyone else.
+     */
+    openReveal: () => openModal("reveal"),
+    closeReveal: () => (modals.reveal = false),
     setZoom: (value: number) => (zoom.value = value),
     setBackground: (value: string) => (background.value = value),
     toggleGrimoire: toggler(isPublic),

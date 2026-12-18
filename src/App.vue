@@ -36,6 +36,8 @@
       <NightOrderModal />
       <VoteHistoryModal />
       <GameStateModal />
+      <RevealModal />
+      <GameResultBanner />
       <StorytellerNotices />
       <ConversationNotices />
       <LeftDock />
@@ -125,6 +127,12 @@ const RightDock = defineAsyncComponent(
 const StatusBlock = defineAsyncComponent(
   () => import("@/components/layout/StatusBlock.vue"),
 );
+const RevealModal = defineAsyncComponent(
+  () => import("@/components/modals/RevealModal.vue"),
+);
+const GameResultBanner = defineAsyncComponent(
+  () => import("@/components/GameResultBanner.vue"),
+);
 
 export default {
   components: {
@@ -134,6 +142,8 @@ export default {
     LeftDock,
     RightDock,
     StatusBlock,
+    RevealModal,
+    GameResultBanner,
     AppDialog,
     GameStateModal,
     VoteHistoryModal,

@@ -88,6 +88,17 @@
               <em>[S]</em>
             </button>
           </li>
+          <li v-if="isStoryteller && seats.length">
+            <button
+              type="button"
+              class="item"
+              data-test="menu-reveal-grimoire"
+              @click="ui.openReveal()"
+            >
+              Reveal Grimoire
+              <em><font-awesome-icon icon="flag-checkered" /></em>
+            </button>
+          </li>
           <li v-if="seats.length && isStoryteller">
             <button
               type="button"

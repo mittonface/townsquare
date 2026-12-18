@@ -194,6 +194,13 @@ export interface PublicState {
   cameras: CameraSettings;
   result: GameResult | null; // set by endGame; everyone learns who won
   /**
+   * The characters revealed to everyone at the end of the game (#242): the
+   * grimoire's entry for each seat a storyteller revealed (revealSeat), or
+   * for every seat once the whole grimoire is (revealGrimoire). Kept equal
+   * to the grimoire by settleReveals (engine/slices/endgame.ts).
+   */
+  revealedRoles: Record<SeatId, RevealedRole>;
+  /**
    * The host opened the storyteller role to claims (no storyteller connected
    * for the grace period). See engine/slices/storytellers.ts. Missing in
    * games saved before claims existed.
@@ -201,6 +208,12 @@ export interface PublicState {
   claimsOpen?: boolean;
   /** Who last became a storyteller, for everyone to see. */
   storytellerNotice?: StorytellerNotice | null;
+}
+
+/** A seat's character as revealed to everyone (#242). */
+export interface RevealedRole {
+  roleId: RoleId;
+  alignment: Alignment;
 }
 
 /** Someone became a storyteller: promoted, or claiming the role. */

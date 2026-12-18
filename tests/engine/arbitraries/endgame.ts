@@ -1,9 +1,16 @@
 import fc from "fast-check";
 import type { EndgameCommand } from "../../../engine/slices/endgame.ts";
-import type { Weighted } from "./shared.ts";
+import { seatArb, type Weighted } from "./shared.ts";
 
 export const arbitraries: Weighted<EndgameCommand>[] = [
-  { arbitrary: fc.constant({ type: "revealGrimoire" as const }), weight: 2 },
+  { arbitrary: fc.constant({ type: "revealGrimoire" as const }), weight: 1 },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("revealSeat" as const),
+      seat: seatArb,
+    }),
+    weight: 3,
+  },
   {
     arbitrary: fc.record({
       type: fc.constant("endGame" as const),
