@@ -9,8 +9,8 @@ import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
 import { useAccountStore } from "@/stores/account";
 
-// Settings [Q] (#240): everything the cog menu held before that its three
-// lists don't.
+// App Settings [Q] (#240, #309): tabs of settings along the bottom, and
+// (for now) the live game's controls that the cog menu's lists don't hold.
 
 vi.mock("@/game/landing.ts", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -45,14 +45,18 @@ beforeEach(() => {
   live.shareUrl = vi.fn(() => null);
 });
 
-const mountSettings = async ({ signedIn = true, ...options } = {}) => {
+const mountSettings = async ({
+  signedIn = true,
+  tab = "general",
+  ...options
+} = {}) => {
   fakeAccountApi({ signedIn: signedIn ? ALICE : null });
   const mounted = mountWithGame(SettingsModal, {
     state: seatedGame(),
     ...options,
   });
   if (signedIn) signIn();
-  mounted.ui.toggleModal("settings");
+  mounted.ui.openSettings(tab);
   await nextTick();
   return { ...mounted, account: useAccountStore() };
 };
@@ -71,19 +75,33 @@ const clickItem = async (wrapper, text) => {
 
 const pub = (client) => client.view.value.public;
 
+/** Click a tab in the strip; resolves once its panel shows. */
+const showTab = async (wrapper, name) => {
+  await wrapper.find(`[data-test="settings-tab-${name}"]`).trigger("click");
+  await nextTick();
+  expect(wrapper.find(`[data-test="settings-panel-${name}"]`).exists()).toBe(
+    true,
+  );
+};
+
 describe("Settings: the grimoire", () => {
   it("toggles UI preferences through the UI store", async () => {
     const { wrapper, ui } = await mountSettings();
+    await clickItem(wrapper, "Use Unofficial Art");
+    expect(ui.isArtUnofficial).toBe(true);
+    // "Show Animations" and "Sound Effects" are the old flags, inverted
+    await clickItem(wrapper, "Show Animations");
+    expect(ui.isStatic).toBe(true);
+    await clickItem(wrapper, "Sound Effects");
+    expect(ui.isMuted).toBe(true);
+    await showTab(wrapper, "game");
     await clickItem(wrapper, "Hide Grimoire");
     expect(ui.isPublic).toBe(true);
     await clickItem(wrapper, "Night Order on the Seats");
     expect(ui.isNightOrder).toBe(false);
-    await clickItem(wrapper, "Use Unofficial Art");
-    expect(ui.isArtUnofficial).toBe(true);
-    await clickItem(wrapper, "Disable Animations");
-    expect(ui.isStatic).toBe(true);
-    await clickItem(wrapper, "Mute Sounds");
-    expect(ui.isMuted).toBe(true);
+    await clickItem(wrapper, "Show App Tutorial Steps");
+    expect(ui.isTutorialHidden).toBe(true);
+    await showTab(wrapper, "advanced");
     await clickItem(wrapper, "Mock Assignments");
     expect(ui.isMockAssignmentsAllowed).toBe(true);
   });
@@ -159,25 +177,26 @@ describe("Settings: the grimoire", () => {
   });
 
   it("lets players show the night order tabs, and anyone reset the layout", async () => {
-    const player = await mountSettings({ me: "p1" });
+    const player = await mountSettings({ me: "p1", tab: "game" });
     const toggle = player.wrapper.find('[data-test="show-night-orders"]');
     expect(player.layout.state.showNightOrders).toBe(false);
     await toggle.trigger("click");
     expect(player.layout.state.showNightOrders).toBe(true);
     player.layout.state.left = "voice";
+    await showTab(player.wrapper, "general");
     await player.wrapper.find('[data-test="reset-layout"]').trigger("click");
     expect(player.layout.state.left).toBe("text");
     // the setting stays
     expect(player.layout.state.showNightOrders).toBe(true);
     // storytellers always have them: no setting
-    const storyteller = await mountSettings();
+    const storyteller = await mountSettings({ tab: "game" });
     expect(
       storyteller.wrapper.find('[data-test="show-night-orders"]').exists(),
     ).toBe(false);
   });
 
   it("opens the reference sheet and the game state", async () => {
-    const { wrapper, ui } = await mountSettings();
+    const { wrapper, ui } = await mountSettings({ tab: "advanced" });
     await clickItem(wrapper, "Reference Sheet");
     expect(ui.modals.reference).toBe(true);
     ui.toggleModal("settings");
@@ -193,14 +212,14 @@ describe("Settings: the seats", () => {
     for (const seat of ["s1", "s3"]) {
       state = must(state, as("st"), { type: "raiseHand", seat, raised: true });
     }
-    const { wrapper, client } = await mountSettings({ state });
+    const { wrapper, client } = await mountSettings({ state, tab: "game" });
     await clickItem(wrapper, "Lower All Hands");
     const { seatsById } = pub(client);
     expect(Object.values(seatsById).some((s) => s.handRaised)).toBe(false);
   });
 
   it("is the storyteller's only", async () => {
-    const { wrapper } = await mountSettings({ me: "p1" });
+    const { wrapper } = await mountSettings({ me: "p1", tab: "game" });
     expect(item(wrapper, "Lower All Hands")).toBeUndefined();
     expect(item(wrapper, "Secret Vote")).toBeUndefined();
   });
@@ -209,8 +228,9 @@ describe("Settings: the seats", () => {
 describe("Settings: the session", () => {
   it("shows the account, session id and delay", async () => {
     live.state = ref(hosting({ ping: 42 }));
-    const { wrapper } = await mountSettings();
+    const { wrapper } = await mountSettings({ tab: "user" });
     expect(item(wrapper, "Signed in as").text()).toContain("Alice");
+    await showTab(wrapper, "game");
     expect(wrapper.text()).toContain("Hosting");
     expect(wrapper.text()).toContain("Delay to Players");
     expect(wrapper.text()).toContain("42ms");
@@ -219,13 +239,13 @@ describe("Settings: the session", () => {
 
   it("shows a player the delay to the host", async () => {
     live.state = ref(hosting({ role: "player", ping: 80 }));
-    const { wrapper } = await mountSettings({ me: "p1" });
+    const { wrapper } = await mountSettings({ me: "p1", tab: "game" });
     expect(wrapper.text()).toContain("Playing");
     expect(wrapper.text()).toContain("Delay to Host");
   });
 
   it("toggles the secret vote and voting twice", async () => {
-    const { wrapper, client } = await mountSettings();
+    const { wrapper, client } = await mountSettings({ tab: "game" });
     await clickItem(wrapper, "Secret Vote");
     expect(pub(client).settings.secretVote).toBe(true);
     await clickItem(wrapper, "Voting Twice");
@@ -243,7 +263,7 @@ describe("Settings: the session", () => {
       seat: "s2",
       hasTwoVotes: true,
     });
-    const { wrapper, client } = await mountSettings({ state });
+    const { wrapper, client } = await mountSettings({ state, tab: "game" });
     await clickItem(wrapper, "Voting Twice");
     expect(pub(client).settings.twoVotesEnabled).toBe(false);
     expect(pub(client).seatsById.s2.hasTwoVotes).toBe(false);
@@ -260,7 +280,10 @@ describe("Settings: the session", () => {
       roleId: "imp",
     });
     vi.spyOn(dialog, "confirm").mockResolvedValue(true);
-    const { wrapper, client, ui } = await mountSettings({ state });
+    const { wrapper, client, ui } = await mountSettings({
+      state,
+      tab: "game",
+    });
     vi.useFakeTimers();
     item(wrapper, "Send Characters").find(".item").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
@@ -274,7 +297,7 @@ describe("Settings: the session", () => {
 
 describe("Settings: ending a game", () => {
   it("ends the game for the side picked, after a confirmation", async () => {
-    const { wrapper, client } = await mountSettings();
+    const { wrapper, client } = await mountSettings({ tab: "game" });
     const confirm = vi.spyOn(dialog, "confirm").mockResolvedValue(true);
     await clickItem(wrapper, "End Game: Evil Wins");
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Evil"));
@@ -284,14 +307,14 @@ describe("Settings: ending a game", () => {
   });
 
   it("does nothing when the confirmation is declined", async () => {
-    const { wrapper, client } = await mountSettings();
+    const { wrapper, client } = await mountSettings({ tab: "game" });
     vi.spyOn(dialog, "confirm").mockResolvedValue(false);
     await clickItem(wrapper, "End Game: Good Wins");
     expect(pub(client).result).toBeNull();
   });
 
   it("starts a new game after the result, clearing it", async () => {
-    const { wrapper, client } = await mountSettings();
+    const { wrapper, client } = await mountSettings({ tab: "game" });
     vi.spyOn(dialog, "confirm").mockResolvedValue(true);
     await clickItem(wrapper, "End Game: Good Wins");
     await clickItem(wrapper, "New Game");
@@ -320,6 +343,7 @@ describe("Settings: ending a game", () => {
     expect(ui.modals.settings).toBe(true);
     await nextTick();
     const settings = wrapper.findComponent(SettingsModal);
+    await showTab(settings, "game");
     expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
     await clickItem(settings, "End Game: Evil Wins");
     expect(wrapper.find('[data-test="game-result"]').text()).toContain(

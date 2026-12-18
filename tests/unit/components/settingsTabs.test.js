@@ -1,0 +1,221 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick, ref } from "vue";
+import SettingsModal from "@/components/modals/SettingsModal.vue";
+import { mountWithGame, seatedGame } from "../../helpers/game.ts";
+import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
+
+// App Settings' tab strip and the tabs (#309).
+
+const live = vi.hoisted(() => ({ state: null }));
+vi.mock("@/game/session.ts", () => ({
+  useSession: () => ({
+    state: live.state,
+    host: vi.fn(),
+    join: vi.fn(),
+    leave: vi.fn(),
+    shareUrl: () => null,
+  }),
+}));
+
+const voice = vi.hoisted(() => ({ on: null, state: null, calls: null }));
+vi.mock("@/game/voice/index.ts", async (original) => {
+  const real = await original();
+  const { computed } = await import("vue");
+  return {
+    ...real,
+    useVoice: () => ({
+      ...real.useVoice(),
+      available: computed(() => voice.on.value),
+      state: voice.state,
+      setMuted: (muted) => voice.calls.push(["muted", muted]),
+      setDeafened: (deafened) => voice.calls.push(["deafened", deafened]),
+      setCamera: (on) => voice.calls.push(["camera", on]),
+    }),
+  };
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  live.state = ref({
+    mode: "remote",
+    sessionId: "mygame",
+    role: "storyteller",
+    connected: true,
+    reconnecting: false,
+    ping: null,
+    error: null,
+  });
+  voice.on = ref(false);
+  voice.state = ref({
+    status: "on",
+    muted: false,
+    deafened: false,
+    cameraWanted: false,
+    canPublish: true,
+    canPublishVideo: true,
+  });
+  voice.calls = [];
+});
+
+const mountSettings = async ({ tab, ...options } = {}) => {
+  fakeAccountApi({ signedIn: ALICE });
+  const mounted = mountWithGame(SettingsModal, {
+    state: seatedGame(),
+    mount: { attachTo: document.body },
+    ...options,
+  });
+  signIn();
+  mounted.ui.openSettings(tab);
+  await nextTick();
+  return mounted;
+};
+
+const tabs = (wrapper) => wrapper.findAll('[role="tab"]');
+const selected = (wrapper) =>
+  tabs(wrapper)
+    .filter((t) => t.attributes("aria-selected") === "true")
+    .map((t) => t.text());
+
+describe("App Settings: the tab strip", () => {
+  it("is titled App Settings, with six tabs and General first", async () => {
+    const { wrapper } = await mountSettings();
+    expect(wrapper.find("h3").text()).toBe("App Settings");
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(true);
+    expect(tabs(wrapper).map((t) => t.text())).toEqual([
+      "General",
+      "User",
+      "Chat",
+      "Game",
+      "Shortcuts",
+      "Advanced",
+    ]);
+    expect(selected(wrapper)).toEqual(["General"]);
+    const panel = wrapper.find('[role="tabpanel"]');
+    expect(panel.attributes("aria-labelledby")).toBe(
+      tabs(wrapper)[0].attributes("id"),
+    );
+    // one tab in the tab order: the selected one
+    expect(tabs(wrapper).map((t) => t.attributes("tabindex"))).toEqual([
+      "0",
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+    ]);
+  });
+
+  it("opens on the tab asked for, and switches on a click", async () => {
+    const { wrapper, ui } = await mountSettings({ tab: "advanced" });
+    expect(selected(wrapper)).toEqual(["Advanced"]);
+    await wrapper.find('[data-test="settings-tab-user"]').trigger("click");
+    expect(ui.settingsTab).toBe("user");
+    expect(selected(wrapper)).toEqual(["User"]);
+    expect(wrapper.find('[data-test="settings-panel-user"]').exists()).toBe(
+      true,
+    );
+  });
+
+  it("moves along the tabs with the arrow keys, Home and End", async () => {
+    const { wrapper, ui } = await mountSettings({ tab: "general" });
+    const list = wrapper.find('[role="tablist"]');
+    await list.trigger("keydown", { key: "ArrowRight" });
+    expect(ui.settingsTab).toBe("user");
+    expect(document.activeElement?.textContent?.trim()).toBe("User");
+    await list.trigger("keydown", { key: "ArrowLeft" });
+    await list.trigger("keydown", { key: "ArrowLeft" });
+    // wraps round
+    expect(ui.settingsTab).toBe("advanced");
+    await list.trigger("keydown", { key: "Home" });
+    expect(ui.settingsTab).toBe("general");
+    await list.trigger("keydown", { key: "End" });
+    expect(ui.settingsTab).toBe("advanced");
+    await list.trigger("keydown", { key: "x" });
+    expect(ui.settingsTab).toBe("advanced");
+  });
+});
+
+describe("App Settings: the tabs", () => {
+  it("General: a size slider sets the size, clamped to a step", async () => {
+    const { wrapper, ui } = await mountSettings({ tab: "general" });
+    const slider = wrapper.find('[data-test="camera-size-slider"]');
+    await slider.setValue("130");
+    expect(ui.cameraSize).toBe(130);
+    expect(wrapper.find('[data-test="camera-size-value"]').text()).toBe("130%");
+  });
+
+  it("General: the toggles show the stored flags (inverted where relabelled)", async () => {
+    const { wrapper, ui } = await mountSettings({ tab: "general" });
+    const sound = wrapper.find('[data-test="sound-effects"]');
+    expect(sound.attributes("aria-pressed")).toBe("true");
+    await sound.trigger("click");
+    expect(ui.isMuted).toBe(true);
+    expect(localStorage.getItem("muted")).toBe("1");
+    expect(sound.attributes("aria-pressed")).toBe("false");
+  });
+
+  it("User: shows the account and opens its form", async () => {
+    const { wrapper, ui } = await mountSettings({ tab: "user" });
+    expect(wrapper.find('[data-test="settings-profile"]').text()).toContain(
+      "Alice",
+    );
+    await wrapper.find('[data-test="account-menu"]').trigger("click");
+    expect(ui.modals.settings).toBe(false);
+  });
+
+  it("Chat: says so without voice", async () => {
+    const { wrapper } = await mountSettings({ tab: "chat" });
+    expect(
+      wrapper.find('[data-test="settings-chat-unavailable"]').exists(),
+    ).toBe(true);
+  });
+
+  it("Chat: the microphone, listening and camera switches drive voice", async () => {
+    voice.on.value = true;
+    const { wrapper } = await mountSettings({ tab: "chat" });
+    const mic = wrapper.find('[data-test="settings-microphone"]');
+    expect(mic.attributes("aria-pressed")).toBe("true");
+    await mic.trigger("click");
+    await wrapper.find('[data-test="settings-listen"]').trigger("click");
+    await wrapper.find('[data-test="settings-camera"]').trigger("click");
+    expect(voice.calls).toEqual([
+      ["muted", true],
+      ["deafened", true],
+      ["camera", true],
+    ]);
+  });
+
+  it("Chat: a spectator's microphone and camera are greyed", async () => {
+    voice.on.value = true;
+    voice.state.value = { ...voice.state.value, canPublish: false };
+    const { wrapper } = await mountSettings({ tab: "chat" });
+    for (const id of ["settings-microphone", "settings-camera"]) {
+      expect(
+        wrapper.find(`[data-test="${id}"]`).attributes("disabled"),
+      ).toBeDefined();
+    }
+  });
+
+  it("Shortcuts: lists the keys the viewer has, read only", async () => {
+    const storyteller = await mountSettings({ tab: "shortcuts" });
+    const list = storyteller.wrapper.find('[data-test="settings-shortcuts"]');
+    expect(list.text()).toContain("Gather Your Players");
+    expect(list.find('[data-test="shortcut-settings"]').text()).toContain("Q");
+    expect(list.text()).toContain("ESC");
+    expect(list.find("button").exists()).toBe(false);
+
+    const player = await mountSettings({ tab: "shortcuts", me: "p1" });
+    const theirs = player.wrapper.find('[data-test="settings-shortcuts"]');
+    expect(theirs.text()).not.toContain("Gather Your Players");
+    expect(theirs.text()).toContain("Show Town Square");
+  });
+
+  it("Advanced: the help links open in a new tab", async () => {
+    const { wrapper } = await mountSettings({ tab: "advanced" });
+    const links = wrapper.findAll("a.item");
+    expect(links.map((a) => a.attributes("target"))).toEqual([
+      "_blank",
+      "_blank",
+    ]);
+  });
+});

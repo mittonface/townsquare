@@ -211,13 +211,19 @@ async function closeMenu(page) {
 }
 
 /**
- * Open Settings ([Q], or App > Settings): everything the menu's lists don't
- * hold. Resolves to its content.
+ * Open App Settings ([Q], or App > Settings, #309), on `tab` ("general",
+ * "user", "chat", "game", "shortcuts", "advanced") if given. Resolves to its
+ * content: the tab's panel and the tab strip.
  */
-async function openSettings(page) {
+async function openSettings(page, tab) {
   const settings = page.locator('[data-test="settings"]');
   if (!(await settings.isVisible())) await shortcut(page, "q");
   await expect(settings).toBeVisible();
+  if (tab) {
+    const button = settings.locator(`[data-test="settings-tab-${tab}"]`);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-selected", "true");
+  }
   return settings;
 }
 
@@ -312,7 +318,7 @@ async function registerInForm(page, displayName) {
 
 /** Open the account settings from Settings. */
 async function openAccountSettings(page) {
-  const settings = await openSettings(page);
+  const settings = await openSettings(page, "user");
   await settings.locator('[data-test="account-menu"]').click();
   await expect(accountForm(page)).toBeVisible();
   return accountForm(page);
