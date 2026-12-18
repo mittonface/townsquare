@@ -1,1 +1,0 @@
-- Show Town Square (T, or the menu's During Game row) works for everyone: it hides the storyteller's grimoire, or a player's own guesses and notes, and shows a card with the players, the living and the setup's Townsfolk, Outsiders, Minions and Demons; T again, the card's button or Escape returns. Only your own view changes (#243)
