@@ -1,7 +1,6 @@
 import {
   actorId,
   command,
-  MAX_NAME,
   MAX_SEATS,
   reject,
   requireSeat,
@@ -57,10 +56,6 @@ const noReorderDuringVote = (nomination: unknown) => {
 
 type Draft = GameState;
 
-function requireCount(count: number, min = 1) {
-  if (!Number.isInteger(count) || count < min) reject("invalid seat count");
-}
-
 function addEmptySeats(draft: Draft, count: number): SeatId[] {
   if (draft.public.seats.length + count > MAX_SEATS) reject("too many seats");
   const added: SeatId[] = [];
@@ -77,8 +72,6 @@ function addEmptySeats(draft: Draft, count: number): SeatId[] {
 export function dropSecondVote(draft: Draft, seat: SeatId) {
   if (draft.ballots.votes[seat] === 2) draft.ballots.votes[seat] = 1;
 }
-
-const cleanLabel = (label: string) => label.trim().slice(0, MAX_NAME);
 
 /** No occupant and nothing the storyteller has recorded against it. */
 function isEmptySeat(state: GameState, id: SeatId): boolean {
@@ -124,7 +117,7 @@ export const seatSlice: Slice<SeatCommand> = {
     apply({ draft, command: { label } }) {
       const [id] = addEmptySeats(draft, 1);
       if (label !== undefined) {
-        draft.public.seatsById[id].label = cleanLabel(label);
+        draft.public.seatsById[id].label = label.trim();
       }
     },
   },
@@ -135,7 +128,6 @@ export const seatSlice: Slice<SeatCommand> = {
     }),
     allowed: storyteller,
     apply({ draft, command: { count } }) {
-      requireCount(count);
       addEmptySeats(draft, count);
     },
   },
@@ -146,8 +138,6 @@ export const seatSlice: Slice<SeatCommand> = {
     }),
     allowed: storyteller,
     apply({ draft, command: { count } }) {
-      requireCount(count, 0);
-      if (count > MAX_SEATS) reject("too many seats");
       const { seats } = draft.public;
       if (count >= seats.length) {
         addEmptySeats(draft, count - seats.length);
@@ -196,7 +186,7 @@ export const seatSlice: Slice<SeatCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat, label } }) {
       requireSeat(draft, seat);
-      draft.public.seatsById[seat].label = cleanLabel(label);
+      draft.public.seatsById[seat].label = label.trim();
     },
   },
 
@@ -241,13 +231,7 @@ export const seatSlice: Slice<SeatCommand> = {
       requireSeat(draft, seat);
       noReorderDuringVote(draft.public.nomination);
       const { seats } = draft.public;
-      if (
-        !Number.isInteger(toIndex) ||
-        toIndex < 0 ||
-        toIndex >= seats.length
-      ) {
-        reject("no such position");
-      }
+      if (toIndex >= seats.length) reject("no such position");
       seats.splice(seats.indexOf(seat), 1);
       seats.splice(toIndex, 0, seat);
     },
@@ -277,7 +261,6 @@ export const seatSlice: Slice<SeatCommand> = {
       noReorderDuringVote(draft.public.nomination);
       const { seats } = draft.public;
       const isPermutation =
-        Array.isArray(order) &&
         order.length === seats.length &&
         new Set(order).size === seats.length &&
         order.every((id) => seats.includes(id));
@@ -320,9 +303,7 @@ export const seatSlice: Slice<SeatCommand> = {
       isStoryteller(state, actor) || occupies(state, actor, seat),
     apply({ draft, command: { seat, pronouns } }) {
       requireSeat(draft, seat);
-      draft.public.seatsById[seat].pronouns = pronouns
-        .trim()
-        .slice(0, MAX_NAME);
+      draft.public.seatsById[seat].pronouns = pronouns.trim();
     },
   },
 

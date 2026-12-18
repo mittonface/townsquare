@@ -99,8 +99,7 @@ export const scriptSlice: Slice<ScriptCommand> = {
     allowed: storyteller,
     apply({ draft, command: { editionId } }) {
       const script =
-        typeof editionId === "string" ? editionScript(editionId) : undefined;
-      if (!script) return reject(`unknown edition ${editionId}`);
+        editionScript(editionId) ?? reject(`unknown edition ${editionId}`);
       draft.public.script = script;
       draft.public.npcs = [];
       afterScriptChange(draft);
@@ -111,12 +110,9 @@ export const scriptSlice: Slice<ScriptCommand> = {
     validate: loadScript,
     allowed: storyteller,
     apply({ draft, command: { roles, meta } }) {
-      if (!Array.isArray(roles)) reject("roles must be a list");
-      if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
-        reject("meta must be an object");
-      }
-      const parsed = parseScript(roles, meta);
-      if (!parsed) return reject("the script has no valid characters");
+      const parsed =
+        parseScript(roles, meta) ??
+        reject("the script has no valid characters");
       draft.public.script = parsed.script;
       draft.public.npcs = parsed.npcs;
       afterScriptChange(draft);
@@ -127,7 +123,7 @@ export const scriptSlice: Slice<ScriptCommand> = {
     validate: command("addNpc", { roleId: validId }),
     allowed: storyteller,
     apply({ draft, command: { roleId } }) {
-      if (typeof roleId !== "string" || !isNpc(draft.public.script, roleId)) {
+      if (!isNpc(draft.public.script, roleId)) {
         reject(`${roleId} is not a Fabled or Loric`);
       }
       if (draft.public.npcs.includes(roleId)) reject("already in play");
