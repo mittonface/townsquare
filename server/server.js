@@ -11,6 +11,7 @@ const { createPool } = require("./db");
 const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
+const { sandboxAllowList } = require("./hub/sandbox");
 const { createScheduler } = require("./scheduler");
 const { createVoice, isCamera } = require("./voice");
 const { HttpError, allowMethods, readBody } = require("./http");
@@ -129,6 +130,9 @@ function isAuthorized(header, token) {
  *   sessionKey: string} | null>} [options.authenticate] **tests only**:
  *   replaces the session-cookie lookup of /v2 upgrades, so protocol tests
  *   can run without a database. Production never sets it
+ * @param {string | string[]} [options.sandboxAccounts] the accounts that
+ *   may host sandbox games with bots (#248): ids, or "*" for anyone
+ *   (development). Nobody without it
  * @param {{url: string, apiKey: string, apiSecret: string}} [options.voice]
  *   LiveKit, for voice (#38, server/voice); voice is off without it
  * @param {object} [options.voiceClient] **tests only**: replaces
@@ -217,11 +221,14 @@ async function createServer(options = {}) {
   const avatarStorage =
     options.avatarStorage ?? createAvatarStorage(options.avatars);
   logger.info("avatars", { storage: avatarStorage?.kind ?? "none" });
+  // the accounts that may host sandbox games (#248): SANDBOX_ACCOUNTS
+  const sandboxAllowed = sandboxAllowList(options.sandboxAccounts);
   // this server in account notifications: it skips the ones it sent (#157)
   const origin = crypto.randomUUID();
   const accounts = pool
     ? createAccountsApi({
         ...options.accounts,
+        sandboxAllowed,
         origin,
         pool,
         isAllowedOrigin,
@@ -411,6 +418,8 @@ async function createServer(options = {}) {
     voiceStartupGrace: options.voiceStartupGrace,
     // per member, on top of the per-socket limit (#112); tests make it small
     chatRateLimit: options.chatRateLimit,
+    // who may host sandbox games and drive their bots (#248)
+    sandboxAllowed,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),

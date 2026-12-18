@@ -135,6 +135,11 @@ run "no_secrets_in_state" {
     error_message = "The LiveKit API secret is written write-only, never in the state."
   }
 
+  assert {
+    condition     = aws_secretsmanager_secret_version.sandbox_accounts.secret_string == null && aws_secretsmanager_secret_version.sandbox_accounts.secret_string_wo == null
+    error_message = "SANDBOX_ACCOUNTS is written write-only, never in the state."
+  }
+
   # a new API secret (a new secret version) must roll LiveKit, which reads
   # LIVEKIT_KEYS only when its task starts
   assert {
@@ -151,8 +156,9 @@ run "no_secrets_in_state" {
     condition = alltrue([
       contains([for s in jsondecode(aws_ecs_task_definition.server.container_definitions)[0].secrets : s.valueFrom], aws_secretsmanager_secret.database_url.arn),
       contains([for s in jsondecode(aws_ecs_task_definition.server.container_definitions)[0].secrets : s.valueFrom], aws_secretsmanager_secret.metrics_token.arn),
+      contains([for s in jsondecode(aws_ecs_task_definition.server.container_definitions)[0].secrets : s.valueFrom], aws_secretsmanager_secret.sandbox_accounts.arn),
     ])
-    error_message = "The task reads DATABASE_URL and METRICS_TOKEN from the secrets themselves (no version in the ARN)."
+    error_message = "The task reads DATABASE_URL, METRICS_TOKEN and SANDBOX_ACCOUNTS from the secrets themselves (no version in the ARN)."
   }
 }
 
