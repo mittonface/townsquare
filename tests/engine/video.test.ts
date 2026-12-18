@@ -15,7 +15,7 @@ import type {
   VoiceView,
 } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { as, must, seatedGame, SYSTEM } from "./fixtures.ts";
+import { as, must, play, run, seatedGame, SYSTEM } from "./fixtures.ts";
 import { stepArb, type Step } from "./arbitraries/index.ts";
 import { guidedStepArb } from "./arbitraries/conversations.ts";
 
@@ -45,9 +45,6 @@ const video = (s: GameState, id: MemberId) => {
 };
 
 const NONE = { canPublishVideo: false, viewers: [], seeing: [] };
-
-const run = (s: GameState, ...steps: [Actor, Command][]) =>
-  steps.reduce((state, [actor, command]) => must(state, actor, command), s);
 
 const listen = (s: GameState, member: string, listener: string) =>
   must(s, SYSTEM, { type: "assignListener", member, listener });
@@ -309,19 +306,6 @@ const steps: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: guidedStepArb, weight: 2 },
   { arbitrary: joinVoice, weight: 1 },
 );
-
-function play(start: GameState, list: Step[]): GameState {
-  let state = start;
-  for (const step of list) {
-    const resolved = typeof step === "function" ? step(state) : step;
-    if (!resolved) continue;
-    const result = apply(state, resolved[0], resolved[1]);
-    if (!result.ok) continue;
-    state = result.state;
-  }
-  expect(checkInvariants(state)).toEqual([]);
-  return state;
-}
 
 /** A night with a storyteller conversation going, for the random search to start from. */
 function nightStart(): GameState {

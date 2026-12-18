@@ -8,7 +8,7 @@ import {
 } from "../../engine/index.ts";
 import type { Command, GameState, GameView } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { as, seatedGame, SYSTEM } from "./fixtures.ts";
+import { as, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
@@ -61,17 +61,7 @@ function run(steps: Step[], each?: (state: GameState) => void): GameState {
     const r = apply(state, as(id), notebookCommand(id));
     if (r.ok) state = r.state;
   }
-  for (const step of steps) {
-    const resolved = typeof step === "function" ? step(state) : step;
-    if (!resolved) continue;
-    const [actor, command] = resolved;
-    const result = apply(state, actor, command);
-    if (!result.ok) continue;
-    state = result.state;
-    expect(checkInvariants(state), command.type).toEqual([]);
-    each?.(state);
-  }
-  return state;
+  return play(state, steps, each);
 }
 
 /** Every object key and string value in a JSON value. */
@@ -704,19 +694,14 @@ describe("views never leak", () => {
         ),
         (steps) => {
           // characters on three seats to reveal
-          let state = run([
+          const start = run([
             [as("st"), { type: "assignRole", seat: "s1", roleId: "GRIM-a" }],
             [as("st"), { type: "assignRole", seat: "s2", roleId: "GRIM-b" }],
             [as("st"), { type: "assignRole", seat: "s3", roleId: "GRIM-c" }],
           ]);
-          for (const step of steps) {
-            const resolved = typeof step === "function" ? step(state) : step;
-            if (!resolved) continue;
-            const [actor, command] = resolved;
-            const result = apply(state, actor, command);
-            if (!result.ok) continue;
+          play(start, steps, (next, state, [actor, command]) => {
             const before = Object.keys(state.public.revealedRoles);
-            const added = Object.keys(result.state.public.revealedRoles).filter(
+            const added = Object.keys(next.public.revealedRoles).filter(
               (seat) => !before.includes(seat),
             );
             // (once the whole grimoire is public, a character the
@@ -732,8 +717,7 @@ describe("views never leak", () => {
                 expect(command.type).toBe("revealGrimoire");
               }
             }
-            state = result.state;
-          }
+          });
         },
       ),
       { numRuns: 300 },

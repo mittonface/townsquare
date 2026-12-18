@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { isAllowed, permissions, voiceFor } from "../../engine/index.ts";
-import type { Actor, Command } from "../../engine/index.ts";
+import type { Command } from "../../engine/index.ts";
 import { slices } from "../../engine/slices/index.ts";
-import { as, must, seatedGame } from "./fixtures.ts";
+import { as, run, seatedGame } from "./fixtures.ts";
 import { ACTORS, type ActorName } from "./matrix/shared.ts";
 import * as cameras from "./matrix/cameras.ts";
 import * as chat from "./matrix/chat.ts";
@@ -45,14 +45,13 @@ const ROWS_BY_SLICE: Record<
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));
 
-const state = (
-  [
-    [as("st"), { type: "requestPromotion", member: "p2" }],
-    [as("st"), { type: "startConversation", with: ["p1", "p2"] }],
-    [as("p2"), { type: "respondToInvite", invite: "i8", accept: true }],
-    [as("p3"), { type: "requestToJoin", conversation: "c6" }],
-  ] satisfies [Actor, Command][]
-).reduce((s, [actor, command]) => must(s, actor, command), seatedGame());
+const state = run(
+  seatedGame(),
+  [as("st"), { type: "requestPromotion", member: "p2" }],
+  [as("st"), { type: "startConversation", with: ["p1", "p2"] }],
+  [as("p2"), { type: "respondToInvite", invite: "i8", accept: true }],
+  [as("p3"), { type: "requestToJoin", conversation: "c6" }],
+);
 
 describe("permission matrix", () => {
   it("covers every command exactly once, in its own slice", () => {
