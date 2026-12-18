@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { MODALS, useUiStore } from "@/stores/ui";
+import { CAMERA_SIZE, MODALS, TOKEN_SIZE, useUiStore } from "@/stores/ui";
 
 const fresh = () => {
   setActivePinia(createPinia());
@@ -62,6 +62,55 @@ describe("useUiStore", () => {
     for (const key of ["muted", "zoom", "background", "imageOptIn"]) {
       expect(localStorage.getItem(key)).toBeNull();
     }
+  });
+
+  it("starts the camera and token sizes at 100%", () => {
+    const ui = fresh();
+    expect(ui.cameraSize).toBe(100);
+    expect(ui.tokenSize).toBe(100);
+  });
+
+  it("saves the camera and token sizes per browser, each on its own (#279)", () => {
+    const ui = fresh();
+    ui.setCameraSize(120);
+    expect(localStorage.getItem("cameraSize")).toBe("120");
+    expect(localStorage.getItem("tokenSize")).toBeNull();
+    ui.setTokenSize(80);
+    expect(localStorage.getItem("tokenSize")).toBe("80");
+
+    const again = fresh();
+    expect(again.cameraSize).toBe(120);
+    expect(again.tokenSize).toBe(80);
+
+    // back at 100%, the keys go
+    again.setCameraSize(100);
+    again.setTokenSize(100);
+    expect(localStorage.getItem("cameraSize")).toBeNull();
+    expect(localStorage.getItem("tokenSize")).toBeNull();
+  });
+
+  it("clamps the sizes to their ranges and steps", () => {
+    const ui = fresh();
+    ui.setCameraSize(CAMERA_SIZE.max + 50);
+    expect(ui.cameraSize).toBe(CAMERA_SIZE.max);
+    ui.setCameraSize(0);
+    expect(ui.cameraSize).toBe(CAMERA_SIZE.min);
+    ui.setTokenSize(999);
+    expect(ui.tokenSize).toBe(TOKEN_SIZE.max);
+    ui.setTokenSize(-5);
+    expect(ui.tokenSize).toBe(TOKEN_SIZE.min);
+    ui.setTokenSize(93);
+    expect(ui.tokenSize).toBe(90);
+    ui.setCameraSize(Number.NaN);
+    expect(ui.cameraSize).toBe(100);
+  });
+
+  it("clamps hand-edited saved sizes", () => {
+    localStorage.setItem("cameraSize", "1000");
+    localStorage.setItem("tokenSize", "nonsense");
+    const ui = fresh();
+    expect(ui.cameraSize).toBe(CAMERA_SIZE.max);
+    expect(ui.tokenSize).toBe(100);
   });
 
   it("doesn't save session-only state", () => {

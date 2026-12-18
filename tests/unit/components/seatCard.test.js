@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import TownSquare from "@/components/TownSquare.vue";
 import Player from "@/components/Player.vue";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
@@ -70,9 +70,23 @@ describe("seat cards", () => {
   it("sizes the cards relative to the circle, so a rotation or resize rescales them (#168)", () => {
     const { wrapper } = mountWithGame(TownSquare, { state: seatedGame() });
     const style = wrapper.find(".circle > li").attributes("style");
+    // times this browser's Camera Size (#279)
     expect(style).toMatch(
-      /--card-want: calc\([\d.]+ \* var\(--side\) \/ 100\)/,
+      /--card-want: calc\([\d.]+ \* var\(--camera-scale, 1\) \* var\(--side\) \/ 100\)/,
     );
+  });
+
+  it("puts this browser's camera and token sizes on the circle (#279)", async () => {
+    const { wrapper, ui } = mountWithGame(TownSquare, { state: seatedGame() });
+    const circle = () => wrapper.find(".circle").attributes("style");
+    expect(circle()).toContain("--camera-scale: 1");
+    expect(circle()).toContain("--token-scale: 1");
+    ui.setCameraSize(130);
+    ui.setTokenSize(70);
+    await nextTick();
+    expect(circle()).toContain("--camera-scale: 1.3");
+    expect(circle()).toContain("--token-scale: 0.7");
+    localStorage.clear();
   });
 
   it("places each seat on the circle, with its label above in the top half", () => {

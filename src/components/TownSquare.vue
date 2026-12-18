@@ -14,7 +14,11 @@
       class="circle"
       data-test="circle"
       :class="['size-' + seats.length]"
-      :style="{ '--side': side + 'px' }"
+      :style="{
+        '--side': side + 'px',
+        '--camera-scale': ui.cameraSize / 100,
+        '--token-scale': ui.tokenSize / 100,
+      }"
     >
       <Player
         v-for="seat in seats"
@@ -251,6 +255,9 @@ export default {
       calc(var(--fit) * (var(--side) / 2 - var(--inset)) / (1 + var(--fit) / 2))
     );
     --reach: calc(50% - var(--card) / 2 - var(--inset));
+    // the character token's diameter: a share of the card, times this
+    // browser's Token Size (#279, --token-scale)
+    --token: calc(var(--card) * 0.58 * var(--token-scale, 1));
     position: absolute;
     width: var(--card);
     left: calc(50% + var(--x) * var(--reach));
@@ -454,15 +461,29 @@ export default {
     }
   }
 
+  // the order numbers (#279): small badges a third of the token across
+  // (--token, from the seats, so they follow Token Size), centred on the
+  // token's rim at ten and two o'clock, clear of the art and name. A floor
+  // keeps the number legible on small tokens, but never past 60% of a tiny
+  // one.
+  --badge: max(
+    min(14px, calc(var(--token, 60px) * 0.6)),
+    calc(var(--token, 60px) * 0.32)
+  );
   em {
+    box-sizing: border-box;
     font-style: normal;
     position: absolute;
-    width: 40px;
-    height: 40px;
+    top: 13%;
+    width: var(--badge);
+    height: var(--badge);
+    transform: translate(-50%, -50%);
     border-radius: 50%;
-    border: 3px solid black;
-    filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.5));
+    border: 2px solid black;
+    filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.5));
+    font-size: calc(var(--badge) * 0.58);
     font-weight: bold;
+    line-height: 1;
     opacity: 1;
     pointer-events: all;
     transition: opacity 200ms;
@@ -473,12 +494,12 @@ export default {
   }
 
   &.first em {
-    left: -10%;
+    left: 13%;
     background: linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, $townsfolk 100%);
   }
 
   &.other em {
-    right: -10%;
+    left: 87%;
     background: linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, $demon 100%);
   }
 
