@@ -37,7 +37,10 @@ async function spam(client, count) {
 /** Wait for `count` pongs on `client`. */
 async function pongs(client, count) {
   for (let i = 0; i < count; i++) {
-    expect(await client.next((m) => m.t === "pong")).toEqual({ t: "pong" });
+    expect(await client.next((m) => m.t === "pong")).toMatchObject({
+      t: "pong",
+      now: expect.any(Number),
+    });
   }
 }
 

@@ -1,0 +1,1 @@
+- Storytellers can set a countdown timer (Set Timer in the menu: presets or minutes and seconds, and cancel); everyone sees it above the status block, counted on the server's clock so every player, spectator and late joiner agrees, and at zero everyone sees "Time's up!" and hears a bell (unless sounds are muted; the pulse respects reduced motion) (#245)

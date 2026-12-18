@@ -7,4 +7,9 @@ export const rows: MatrixRows<PhaseCommand> = {
     { type: "setSetting", key: "secretVote", value: true },
     ["storyteller"],
   ],
+  setTimer: [
+    { type: "setTimer", durationMs: 60_000, at: 1_000_000 },
+    ["storyteller"],
+  ],
+  clearTimer: [{ type: "clearTimer" }, ["storyteller"]],
 };
