@@ -1,6 +1,10 @@
 # Release Notes
 
 ### Unreleased
+- A storyteller who leaves the game is no longer announced as one: the "is now a storyteller" notice clears when they go, so it can't name them if they come back as a spectator or player (#294)
+- Raising your hand during a nomination now votes: Space, the menu's Raise Hand, the seat menu and the sandbox bots' hand buttons set your vote (hand up votes, hand down doesn't) under the usual rules (locked and used ghost votes can't change), the hand on your seat always matches your vote, a secret vote shows your hand only to you and the storytellers, and every hand starts down when a nomination opens (#291)
+- Clicking a seat's token now opens a small token menu beside it: Change Character, Change Alignment and, for the storyteller, Nominate Self. With a token's menu open, the storyteller clicks another seat's token to have the first seat nominate the second; players just switch menus. Same token, Escape or a click elsewhere closes it, and it works by keyboard (#290)
+- Buttons draw as one clean rounded shape: the fill and gloss are no longer clipped to a square-ended band that left darker caps at the rounded ends of padded buttons such as the landing page's Host a new game (#287)
 - A session id can be used again once its game has ended: hosting it starts a fresh game under the same id (nothing carried over; the old game's history stays its own), while a stale link or a reconnect to the ended game still says it has ended, and a live id can never be taken over. (#281)
 - The right-edge tabs (Characters, First Night, Other Nights) and the C and O keys cycle through closed, names only, full text and closed again; a tab always opens names only, and its tooltip says what the next click does (#280)
 - Settings has Camera Size and Token Size steppers next to Zoom, so each player can scale the seat cards and the character tokens on their own (remembered per browser), and the night-order numbers on the tokens are now small badges on the token's upper edge that scale with it (#279)

@@ -1,1 +1,0 @@
-- A storyteller who leaves the game is no longer announced as one: the "is now a storyteller" notice clears when they go, so it can't name them if they come back as a spectator or player (#294)
