@@ -502,7 +502,11 @@ export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
 
 /** Side effects for the host (browser or server) to perform. */
 export type Effect =
-  | { type: "notify"; to: MemberId; reason: "characterSent" | "promotion" }
+  | {
+      type: "notify";
+      to: MemberId;
+      reason: "characterSent" | "promotion" | "recall";
+    }
   | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
   | { type: "voteClock"; action: "cancel" }
   | { type: "analytics"; event: string; params: Record<string, unknown> }

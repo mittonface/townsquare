@@ -8,6 +8,8 @@ const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
   answerChatInvite,
+  answerDialog,
+  appDialog,
   chatWith,
   claimSeat,
   hostSession,
@@ -257,4 +259,40 @@ test("on a phone held upright the panel covers no seat, and Escape closes it", a
   await bob.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(bob.locator('[data-test="panel-toggle"]')).toBeFocused();
+});
+
+test("Recall to Town Square (#244): those away are asked back, nobody else hears of it", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  const bob = await joinByLink(browser, link, "Bob");
+  await claimSeat(alice, "Alice");
+  await claimSeat(bob, "Bob");
+
+  // night: the storyteller talks with Alice; Bob is in the town square
+  await shortcut(st, "n");
+  await startChat(st, ["Alice"]);
+  await answerChatInvite(alice);
+  const away = seat(st, "Alice").locator('[data-test="seat-in-chat"]');
+  await expect(away).toHaveCount(1);
+
+  await shortcut(st, "r");
+  await expect(
+    toast(st, "Everyone away from the town square was asked to come back"),
+  ).toBeVisible();
+  // Alice is asked, and nobody has moved her
+  await expect(appDialog(alice)).toContainText(
+    "The storyteller asks everyone to come back to the town square",
+  );
+  await expect(away).toHaveCount(1);
+  // Bob hears nothing of it
+  await expect(appDialog(bob)).toHaveCount(0);
+  expect(bob.wsFrames.some((f) => f.includes("recall"))).toBe(false);
+
+  // Alice goes back herself
+  await answerDialog(alice, true);
+  await expect(away).toHaveCount(0);
 });

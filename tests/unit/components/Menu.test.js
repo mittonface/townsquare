@@ -188,6 +188,25 @@ describe("Menu: tabs and rows (#240)", () => {
     expect(ui.modals.voteHistory).toBe(true);
   });
 
+  it("recalls everyone away to the town square (#244), moving nobody", async () => {
+    let state = must(seatedGame(), as("st"), {
+      type: "startConversation",
+      with: ["p1"],
+    });
+    state = must(state, as("p1"), {
+      type: "respondToInvite",
+      invite: "i6",
+      accept: true,
+    });
+    const { wrapper, client } = mountMenu({ state });
+    const before = client.view.value.conversations;
+    await click(wrapper, "during-game", "recall");
+    expect(dialogs.toasts.map((t) => t.message)).toContain(
+      "Everyone away from the town square was asked to come back.",
+    );
+    expect(client.view.value.conversations).toEqual(before);
+  });
+
   it("opens the edition, NPC and character modals", async () => {
     const state = must(seatedGame(), as("st"), { type: "addSeats", count: 1 });
     const { wrapper, ui } = mountMenu({ state });

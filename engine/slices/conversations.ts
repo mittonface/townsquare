@@ -3,6 +3,7 @@ import {
   command,
   reject,
   validId,
+  storyteller,
   type Rule,
   type Slice,
 } from "../core.ts";
@@ -50,7 +51,8 @@ export type ConversationCommand =
   | { type: "respondToJoinRequest"; request: RequestId; accept: boolean }
   | { type: "enterConversation"; conversation: ConversationId }
   | { type: "enterRoom"; room: RoomId }
-  | { type: "leaveConversation" };
+  | { type: "leaveConversation" }
+  | { type: "recallToTownSquare" };
 
 /** The public rooms, always these five, in the order the UI lists them. */
 export const PUBLIC_ROOMS: readonly { id: RoomId; name: string }[] = [
@@ -394,6 +396,26 @@ export const conversationSlice: Slice<ConversationCommand> = {
       if (locationOf(draft, me) === null) reject("already in the town square");
       moveTo(draft, me, null);
       settleConversations(draft);
+    },
+  },
+
+  // Recall to Town Square (#244): everyone away from the square (in a
+  // private chat or a public room, spectators listening there included) is
+  // asked to come back, with a sound and a message. Nobody is moved. Each
+  // gets a `notify` of their own, which hosts deliver to that member only:
+  // nobody learns who else was asked, so nothing tells a player who is in a
+  // chat with the storyteller at night.
+  recallToTownSquare: {
+    validate: command("recallToTownSquare", {}),
+    allowed: storyteller,
+    apply({ draft, actor, effects }) {
+      const me = actorId(actor);
+      const away = Object.keys(draft.members).filter(
+        (id) => id !== me && locationOf(draft, id) !== null,
+      );
+      if (!away.length) reject("everyone is already in the town square");
+      for (const to of away)
+        effects.push({ type: "notify", to, reason: "recall" });
     },
   },
 };

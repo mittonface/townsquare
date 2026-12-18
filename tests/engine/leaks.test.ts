@@ -455,6 +455,43 @@ describe("views never leak", () => {
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
+  it("a recall (#244) tells nobody in the square that someone is with the storyteller at night", () => {
+    // night: the storyteller talks with p1, the spectator listens in
+    const away = run([
+      [as("st"), { type: "setPhase", time: "night" }],
+      [as("st"), { type: "startConversation", with: ["p1"] }],
+      [as("p1"), { type: "respondToInvite", invite: "i6", accept: true }],
+      [as("spec"), { type: "enterConversation", conversation: "c5" }],
+    ]);
+    expect(locationOf(away, "p1")).toBe("c5");
+    // the same night with nobody away
+    const home = run([[as("st"), { type: "setPhase", time: "night" }]]);
+
+    const recalled = apply(away, as("st"), { type: "recallToTownSquare" });
+    expect(recalled.ok).toBe(true);
+    if (!recalled.ok) return;
+    // only those away hear it, each their own; nobody in the square is named
+    expect(recalled.effects).toEqual([
+      { type: "notify", to: "p1", reason: "recall" },
+      { type: "notify", to: "spec", reason: "recall" },
+    ]);
+    // and nothing changes for anyone but the version (hosts send a view
+    // only when it changed apart from that, server/hub/views.js): a player
+    // in the square gets nothing, as when there was nobody to recall
+    // (refused, unseen)
+    const unversioned = (s: GameState) => ({ ...s, version: 0 });
+    expect(unversioned(recalled.state)).toEqual(unversioned(away));
+    for (const viewer of ["p2", "p3"]) {
+      expect({ ...view(recalled.state, viewer), version: 0 }).toEqual({
+        ...view(away, viewer),
+        version: 0,
+      });
+      checkView(recalled.state, viewer);
+    }
+    const none = apply(home, as("st"), { type: "recallToTownSquare" });
+    expect(none.ok).toBe(false);
+  });
+
   it("keeps the spectator room and other players' DMs out of players' views", () => {
     const send = (
       from: string,

@@ -23,6 +23,7 @@ import { useAccountStore } from "../../stores/account.ts";
 import { useLayoutStore } from "../../stores/layout.ts";
 import { UPCOMING, useUiStore } from "../../stores/ui.ts";
 import { usePanelTabs } from "../layout/tabs.ts";
+import { someoneAway } from "../../game/recall.ts";
 import type { RightPanel } from "../../utils/layout.ts";
 
 export type MenuTabName = "new-game" | "during-game" | "app";
@@ -239,9 +240,9 @@ export function useMenuRows(): {
             key: "R",
             shortcut: "r",
             shown: st,
-            // the recall itself is #244
-            available: false,
-            run: () => {},
+            // greyed with nobody away (the storyteller sees every place)
+            available: st && someoneAway(v),
+            run: actions.recall,
           },
           {
             id: "timer",
@@ -428,6 +429,18 @@ function menuActions(rightTabs: ComputedRef<RightPanel[]>) {
         layout.toggleRight(panel);
       } else {
         ui.toggleModal("nightOrder");
+      }
+    },
+    /**
+     * Recall to Town Square (#244): a sound and a message for everyone away
+     * from the square, asking them back. Nobody is moved.
+     */
+    async recall() {
+      if (!isStoryteller(view.value)) return;
+      if (await send({ type: "recallToTownSquare" })) {
+        dialog.toast(
+          "Everyone away from the town square was asked to come back.",
+        );
       }
     },
     async toggleFullscreen() {
