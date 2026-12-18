@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { apply } from "../../engine/index.ts";
+import { apply, normalizeState, view } from "../../engine/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
 
 const st = as("st");
@@ -86,5 +86,50 @@ describe("phase", () => {
       value: true,
     });
     expect(s.public.seatsById.s1.hasTwoVotes).toBe(false);
+  });
+});
+
+describe("timer (#245)", () => {
+  const set = { type: "setTimer", durationMs: 90_000, at: 1_000_000 } as const;
+
+  it("stores when it ends, on the host's clock, for everyone to see", () => {
+    const s = must(seatedGame(), st, set);
+    const timer = {
+      startedAt: 1_000_000,
+      durationMs: 90_000,
+      endsAt: 1_090_000,
+    };
+    expect(s.public.timer).toEqual(timer);
+    for (const viewer of ["st", "p1", "spec", null]) {
+      expect(view(s, viewer).public.timer).toEqual(timer);
+    }
+  });
+
+  it("replaces a running timer, and is cancelled", () => {
+    let s = must(seatedGame(), st, set);
+    s = must(s, st, { type: "setTimer", durationMs: 5_000, at: 2_000_000 });
+    expect(s.public.timer?.endsAt).toBe(2_005_000);
+    s = must(s, st, { type: "clearTimer" });
+    expect(s.public.timer).toBeNull();
+  });
+
+  it("is the storytellers' only", () => {
+    const s = seatedGame();
+    expect(apply(s, as("p1"), set).ok).toBe(false);
+    expect(apply(s, as("spec"), set).ok).toBe(false);
+    const running = must(s, st, set);
+    expect(apply(running, as("p1"), { type: "clearTimer" }).ok).toBe(false);
+  });
+
+  it("is gone in a new game", () => {
+    let s = must(seatedGame(), st, set);
+    s = must(s, st, { type: "resetGame" });
+    expect(s.public.timer).toBeNull();
+  });
+
+  it("is null in games saved before timers", () => {
+    const saved = structuredClone(seatedGame());
+    delete (saved.public as Partial<typeof saved.public>).timer;
+    expect(normalizeState(saved).public.timer).toBeNull();
   });
 });

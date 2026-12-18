@@ -241,6 +241,14 @@ function createProtocol({
     return session.chatBuckets.get(member).take();
   }
 
+  /**
+   * A timer (#245) starts on the server's clock, never the sender's: every
+   * client counts down to the same end from its own offset to this clock.
+   */
+  function stampTime(command) {
+    return command.type === "setTimer" ? { ...command, at: now() } : command;
+  }
+
   function command(ws, { id, command }) {
     if (!ws.memberId) {
       return fail(ws, ERROR_CODES.NOT_JOINED, "Join before sending commands");
@@ -261,7 +269,7 @@ function createProtocol({
     const result = changeAndPublish(
       session,
       { kind: "member", id: ws.memberId },
-      command,
+      stampTime(command),
       ws,
     );
     const kind = session.state.members[ws.memberId]?.kind;
@@ -348,7 +356,8 @@ function createProtocol({
       case "command":
         return command(ws, message);
       case "ping":
-        return send(ws, { t: "pong" });
+        // the server's clock, for clients to count down timers (#245)
+        return send(ws, { t: "pong", now: now() });
       case "voiceToken":
         return voiceToken(ws, message);
       case "sandbox":

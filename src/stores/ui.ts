@@ -17,6 +17,7 @@ export const MODALS = [
   "reminder",
   "role",
   "roles",
+  "timer",
   "voteHistory",
 ] as const;
 export type ModalName = (typeof MODALS)[number];
@@ -133,6 +134,11 @@ export const useUiStore = defineStore("ui", () => {
     }
   }
 
+  /** Open `name` (closing every other modal); it stays open if it is. */
+  function openModal(name: ModalName) {
+    for (const modal of MODALS) modals[modal] = modal === name;
+  }
+
   return {
     zoom,
     background,
@@ -151,6 +157,12 @@ export const useUiStore = defineStore("ui", () => {
     isMockAssignmentsAllowed,
     modals,
     toggleModal,
+    /**
+     * The storyteller's Set Timer dialog (#245; the menu's "Set Timer", Z).
+     * Only storytellers can set a timer: the dialog shows nothing to others.
+     */
+    openTimer: () => openModal("timer"),
+    closeTimer: () => (modals.timer = false),
     setZoom: (value: number) => (zoom.value = value),
     setBackground: (value: string) => (background.value = value),
     toggleGrimoire: toggler(isPublic),

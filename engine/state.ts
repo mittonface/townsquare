@@ -49,6 +49,7 @@ export function createGame(
       nomination: null,
       markedSeat: null,
       result: null,
+      timer: null,
       claimsOpen: false,
       storytellerNotice: null,
       settings: {
