@@ -305,6 +305,12 @@ async function createServer(options = {}) {
       help: "Outgoing messages",
       registers: [register],
     }),
+    bytes_outgoing: new client.Counter({
+      name: "bytes_outgoing",
+      help: "Bytes sent over game websockets, by message type (#257)",
+      labelNames: ["type"],
+      registers: [register],
+    }),
     connection_terminated_spam: new client.Counter({
       name: "connection_terminated_spam",
       help: "Terminated connection due to message spam",
@@ -429,6 +435,9 @@ async function createServer(options = {}) {
       sessionWritten: () => metrics.session_writes.inc(),
       sessionWriteFailed: () => metrics.session_write_failures.inc(),
       outgoing: () => metrics.messages_outgoing.inc(),
+      // the payload as sent: its text is measured, never serialised again
+      sentBytes: (type, text) =>
+        metrics.bytes_outgoing.inc({ type }, Buffer.byteLength(text)),
       applied: () => metrics.commands_applied.inc(),
       // called by the hub but never defined until #160
       chatFailed: () => metrics.chat_history_failures.inc(),

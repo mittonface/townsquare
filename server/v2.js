@@ -95,6 +95,8 @@ const MAX_SPECTATORS = 50;
  *   session closes, so clients have time to reconnect after a restart
  * @param {number} [options.listenerPruneMs] the grid on which retired
  *   listener ids are dropped (hub/clocks.js schedulePrune)
+ * @param {number} [options.failureLogMs] ms between logged session write
+ *   failures; the ones between are summarised (#258)
  * @param {number} [options.persistDelay] ms a change waits for others to be
  *   written with it (hub/sessions.js write); flush() and closing don't wait
  * @param {(accountId: string) => boolean} [options.sandboxAllowed] may this
@@ -119,6 +121,7 @@ function createHub({
   chatRateLimit,
   listenerPruneMs = 60 * 1000,
   persistDelay,
+  failureLogMs,
   sandboxAllowed = () => false,
 }) {
   const startedAt = now();
@@ -142,6 +145,7 @@ function createHub({
     sessionTtl,
     startupGrace,
     persistDelay,
+    failureLogMs,
     isClosed,
     connected: sockets.connected,
     onLoad: loaded,

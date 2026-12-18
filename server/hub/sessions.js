@@ -12,6 +12,14 @@ const { apply, normalizeState } = require("../../engine/index.ts");
  */
 const PERSIST_DELAY = 250;
 
+/**
+ * A failed session write is logged at most once per this long (#258): during
+ * a database outage every change fails, and a line each floods the logs. The
+ * failures in between are counted (session_write_failures counts them all)
+ * and summarised in the next line.
+ */
+const FAILURE_LOG_INTERVAL = 60 * 1000;
+
 const SYSTEM = { kind: "system" };
 
 /**
@@ -24,6 +32,8 @@ const SYSTEM = { kind: "system" };
  * @param {number} options.sessionTtl see sweep
  * @param {number} options.startupGrace see due
  * @param {number} [options.persistDelay] see write
+ * @param {number} [options.failureLogMs] ms between logged write failures
+ *   (the others are summarised, #258)
  * @param {() => boolean} options.isClosed has the hub closed (close())?
  * @param {(id: string) => boolean} options.connected has session `id` any
  *   open socket?
@@ -43,6 +53,7 @@ function createSessions({
   sessionTtl,
   startupGrace,
   persistDelay = PERSIST_DELAY,
+  failureLogMs = FAILURE_LOG_INTERVAL,
   isClosed,
   connected,
   onLoad,
@@ -176,6 +187,7 @@ function createSessions({
           () => {
             session.persisted = true;
             count.sessionWritten?.();
+            logRecovery();
           },
           (error) => writeFailed(session, record, error),
         );
@@ -203,6 +215,37 @@ function createSessions({
     session.wake?.();
   }
 
+  /** When a write failure was last logged, and how many were not since. */
+  let failureLoggedAt = -Infinity;
+  let failuresSuppressed = 0;
+
+  /** Log a failed write: the first, then one line per `failureLogMs` (#258). */
+  function logWriteFailure(session, error) {
+    const at = now();
+    if (at - failureLoggedAt < failureLogMs) {
+      failuresSuppressed += 1;
+      return;
+    }
+    failureLoggedAt = at;
+    const suppressed = failuresSuppressed;
+    failuresSuppressed = 0;
+    logger.error("saving session failed", {
+      session: session.id,
+      error,
+      ...(suppressed ? { suppressed } : {}),
+    });
+  }
+
+  /** A write succeeded: say how many failures were left unlogged, if any. */
+  function logRecovery() {
+    if (!failuresSuppressed) return;
+    logger.info("saving sessions works again", {
+      suppressed: failuresSuppressed,
+    });
+    failuresSuppressed = 0;
+    failureLoggedAt = -Infinity;
+  }
+
   function writeFailed(session, record, error) {
     if (error.code === "version_conflict") {
       // another server task wrote a newer state: during a deploy, the old
@@ -218,10 +261,7 @@ function createSessions({
       });
     } else {
       count.sessionWriteFailed?.();
-      logger.error("saving session failed", {
-        session: session.id,
-        error,
-      });
+      logWriteFailure(session, error);
     }
     return undefined;
   }
