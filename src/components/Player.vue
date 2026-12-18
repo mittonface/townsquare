@@ -143,7 +143,9 @@
         </div>
 
         <!-- a click opens the token menu (#290); with another token's menu
-             open, the storyteller's click nominates instead (TownSquare) -->
+             open, the storyteller's click nominates instead (TownSquare).
+             While any menu is open no token shows its ability tooltip (#298):
+             it would sit beside the menu, or overlap a neighbour's menu -->
         <Token
           ref="token"
           data-test="seat-token"
@@ -154,6 +156,7 @@
             canOpenTokenMenu ? (isTokenMenuOpen ? 'true' : 'false') : undefined
           "
           :aria-controls="isTokenMenuOpen ? tokenMenuId : undefined"
+          :hide-ability="tokenMenuSeat !== null"
           :role="role"
           :alignmentIndex="
             role.team === 'traveller' && ui.isPublic ? 0 : token.alignment
