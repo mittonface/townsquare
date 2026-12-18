@@ -167,6 +167,11 @@ export function checkInvariants(state: GameState): string[] {
         nomination.speedMs <= MAX_SPEED_MS,
       "speedMs out of range",
     );
+    // during a nomination a hand is the ballot, never the public flag (#291)
+    check(
+      Object.values(seatsById).every((seat) => !seat?.handRaised),
+      "a public hand raised during a nomination",
+    );
   } else {
     check(
       Object.keys(ballots.votes).length === 0,
@@ -246,10 +251,10 @@ export function checkInvariants(state: GameState): string[] {
   if (notice) {
     check(isId(notice.member), "storytellerNotice member");
     check(notice.name.length <= MAX_NAME, "storytellerNotice name");
-    // only someone who still is a storyteller (or has left the game) is
-    // announced: a former spectator who stepped down is hidden again
+    // only someone who still is a storyteller is announced: one who stepped
+    // down, was removed or left (even if they rejoin under the same id) isn't
     check(
-      !has(members, notice.member) ||
+      has(members, notice.member) &&
         members[notice.member].kind === "storyteller",
       "storytellerNotice names someone who isn't a storyteller",
     );

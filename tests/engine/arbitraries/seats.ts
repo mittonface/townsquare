@@ -50,6 +50,15 @@ export const arbitraries: Weighted<SeatCommand>[] = [
     }),
     weight: 1,
   },
+  // during a nomination this is a vote (#291), so it weighs like `vote`
+  {
+    arbitrary: fc.record({
+      type: fc.constant("raiseHand" as const),
+      seat: seatArb,
+      raised: fc.boolean(),
+    }),
+    weight: 4,
+  },
   {
     arbitrary: fc.record(
       {

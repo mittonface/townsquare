@@ -9,7 +9,13 @@ import {
 } from "../core.ts";
 import { boolean, integer, literal, optional } from "../validate.ts";
 import { isStoryteller, occupies, seatDisplayName } from "../state.ts";
-import type { GameState, MemberId, Nomination, SeatId } from "../types.ts";
+import type {
+  Actor,
+  GameState,
+  MemberId,
+  Nomination,
+  SeatId,
+} from "../types.ts";
 import {
   canStillVote,
   countedSeats,
@@ -65,6 +71,42 @@ const cannotVote = (
   return isDead && ghostVoteUsed && !isExile(state, nomination.nominee);
 };
 
+/**
+ * Sets `seat`'s ballot in the open nomination by the rules of `vote`: a seat
+ * with one vote can't vote 2; players (not storytellers) can't vote with a
+ * used ghost vote or once their seat is locked. Shared with `raiseHand`,
+ * which during a nomination is the seat's vote (#291). Who may send it
+ * (a storyteller, or the seat's occupant) is each command's `allowed`.
+ */
+export function castVote(
+  draft: GameState,
+  actor: Actor,
+  seat: SeatId,
+  value: 0 | 1 | 2,
+): void {
+  requireSeat(draft, seat);
+  const nomination = open(draft);
+  const { seats } = draft.public;
+  if (value === 2 && !draft.public.seatsById[seat].hasTwoVotes) {
+    reject("this seat has one vote");
+  }
+  if (!isStoryteller(draft, actor) && cannotVote(draft, seat, nomination)) {
+    reject("this seat has used its ghost vote");
+  }
+  if (
+    !isStoryteller(draft, actor) &&
+    !canStillVote(
+      seats.indexOf(seat),
+      seats.indexOf(nomination.nominee),
+      nomination.lockedUpTo,
+      seats.length,
+    )
+  ) {
+    reject("this vote is locked");
+  }
+  draft.ballots.votes[seat] = value;
+}
+
 export const votingSlice: Slice<VotingCommand> = {
   nominate: {
     validate: command("nominate", { nominator: validId, nominee: validId }),
@@ -83,6 +125,12 @@ export const votingSlice: Slice<VotingCommand> = {
         speedMs: 1000,
       };
       draft.ballots = { votes: {} };
+      // every hand starts down: during a nomination a seat's hand is its
+      // ballot (raiseHand votes), so a hand raised before can't vote (#291).
+      // Storytellers' own hands (#277) never vote and stay as they are.
+      for (const s of Object.values(draft.public.seatsById)) {
+        s.handRaised = false;
+      }
       effects.push({
         type: "analytics",
         event: "nomination",
@@ -97,27 +145,7 @@ export const votingSlice: Slice<VotingCommand> = {
     allowed: (state, actor, { seat }) =>
       isStoryteller(state, actor) || occupies(state, actor, seat),
     apply({ draft, actor, command: { seat, value } }) {
-      requireSeat(draft, seat);
-      const nomination = open(draft);
-      const { seats } = draft.public;
-      if (value === 2 && !draft.public.seatsById[seat].hasTwoVotes) {
-        reject("this seat has one vote");
-      }
-      if (!isStoryteller(draft, actor) && cannotVote(draft, seat, nomination)) {
-        reject("this seat has used its ghost vote");
-      }
-      if (
-        !isStoryteller(draft, actor) &&
-        !canStillVote(
-          seats.indexOf(seat),
-          seats.indexOf(nomination.nominee),
-          nomination.lockedUpTo,
-          seats.length,
-        )
-      ) {
-        reject("this vote is locked");
-      }
-      draft.ballots.votes[seat] = value;
+      castVote(draft, actor, seat, value);
     },
   },
 

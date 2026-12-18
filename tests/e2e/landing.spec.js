@@ -203,3 +203,26 @@ test("a storyteller hosts an ended game's id again, and a player joins the new g
   await expectConnected(late, { storyteller: false });
   await expect(sessionIndicator(again)).toHaveText("2");
 });
+
+// #287: a button's fill is clipped to its padding box, one rounded shape. A
+// content-box fill stops short of the rounded ends wherever the button has
+// horizontal padding (the landing page's buttons do).
+test("a padded button's fill reaches its rounded ends (#287)", async ({
+  browser,
+}) => {
+  const page = await openPerson(browser);
+  const host = hostButton(page);
+  await expect(host).toBeVisible();
+  const fill = await host.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      clip: style.backgroundClip.split(", "),
+      origin: style.backgroundOrigin.split(", "),
+      padding: style.paddingLeft,
+    };
+  });
+  expect(fill.padding).not.toBe("0px");
+  // the gloss, the fill, then the border-box edge ring
+  expect(fill.clip).toEqual(["padding-box", "padding-box", "border-box"]);
+  expect(fill.origin.slice(0, 2)).toEqual(["padding-box", "padding-box"]);
+});

@@ -241,6 +241,14 @@ whatever their own clock says, after a reload too. Nothing clears the timer at z
 
 - **Ghost votes:** a player can't vote for a dead seat that has used its ghost vote, unless the
   nominee has a public `travellerRole` (an exile). Storytellers can set any seat's vote.
+- **Hands are votes (#291):** while a nomination is open, `raiseHand { seat, raised }` is that
+  seat's vote, under the same rules and permissions as `vote`: up is 1 (a two-vote seat that
+  already voted 2 keeps 2), down is 0, and a locked or ghost vote can't change. The ballot is the
+  only record: the public `handRaised` stays down for the whole nomination (`nominate` lowers
+  every seat's hand, so a hand raised before can't vote), and clients show a seat's hand from
+  the ballots their view holds (`seatHandRaised` in `src/game/helpers.ts`), so a secret vote
+  stays secret. Outside a nomination a hand is a plain public signal. `lowerHands` never changes
+  ballots; storytellers' own hands (`raiseStorytellerHand`, #277) never vote.
 - **History:** `endNomination { at?, record? }` closes the nomination. By default it is recorded
   only if the vote ran to the end (every seat locked), as in the old app; `record: true` or
   `false` overrides that. `at` is the host's timestamp (the engine never reads the clock) and is

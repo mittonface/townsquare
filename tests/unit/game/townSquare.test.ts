@@ -4,8 +4,13 @@ import type { GameState } from "../../../engine/index.ts";
 import {
   alignmentFor,
   availableReminders,
+  canChangeSeatAlignment,
   canChooseSeatRole,
+  canStartNomination,
   EMPTY_SEAT_NAME,
+  hasTokenMenu,
+  tokenClick,
+  tokenMenuItems,
   emptyNotebook,
   grimoireBluffs,
   lastEmptySeat,
@@ -159,5 +164,97 @@ describe("lastEmptySeat", () => {
       reminder: { roleId: "custom", text: "x" },
     });
     expect(lastEmptySeat(view(s, "st"))).toBeNull();
+  });
+});
+
+describe("the token menu (#290)", () => {
+  it("offers the storyteller every item, Nominate Self on occupied seats", () => {
+    const st = view(game(), "st");
+    expect(tokenMenuItems(st, "s1")).toEqual({
+      character: true,
+      alignment: true,
+      nominateSelf: true,
+    });
+    // no character in the grimoire: nothing to change the alignment of
+    expect(tokenMenuItems(st, "s3")).toEqual({
+      character: true,
+      alignment: false,
+      nominateSelf: true,
+    });
+    // an empty seat can't nominate
+    expect(tokenMenuItems(st, "s4").nominateSelf).toBe(false);
+    expect(hasTokenMenu(st, "s4")).toBe(true);
+  });
+
+  it("offers no nominations with one open, or at night", () => {
+    const open = must(game(), as("st"), {
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s2",
+    });
+    expect(canStartNomination(view(open, "st"))).toBe(false);
+    expect(tokenMenuItems(view(open, "st"), "s1").nominateSelf).toBe(false);
+    const night = must(game(), as("st"), { type: "setPhase", time: "night" });
+    expect(canStartNomination(view(night, "st"))).toBe(false);
+    expect(tokenMenuItems(view(night, "st"), "s1").nominateSelf).toBe(false);
+  });
+
+  it("offers a player only their own guesses, and never a nomination", () => {
+    const p1 = view(game(), "p1");
+    expect(canStartNomination(p1)).toBe(false);
+    // told: nothing to do with it
+    expect(tokenMenuItems(p1, "s1")).toEqual({
+      character: false,
+      alignment: false,
+      nominateSelf: false,
+    });
+    expect(hasTokenMenu(p1, "s1")).toBe(false);
+    // their own guess: the character and its alignment
+    expect(tokenMenuItems(p1, "s3")).toEqual({
+      character: true,
+      alignment: true,
+      nominateSelf: false,
+    });
+    // no guess yet: a character only
+    expect(tokenMenuItems(p1, "s4")).toEqual({
+      character: true,
+      alignment: false,
+      nominateSelf: false,
+    });
+    expect(canChangeSeatAlignment(p1, "s4")).toBe(false);
+  });
+
+  it("opens, closes, switches, and nominates token to token", () => {
+    const st = view(game(), "st");
+    expect(tokenClick(st, null, "s1")).toEqual({ type: "open", seat: "s1" });
+    expect(tokenClick(st, "s1", "s1")).toEqual({ type: "close" });
+    expect(tokenClick(st, "s1", "s2")).toEqual({
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s2",
+    });
+    // with a nomination open, or at night: switch menus instead
+    const open = must(game(), as("st"), {
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s2",
+    });
+    expect(tokenClick(view(open, "st"), "s1", "s3")).toEqual({
+      type: "open",
+      seat: "s3",
+    });
+    const night = must(game(), as("st"), { type: "setPhase", time: "night" });
+    expect(tokenClick(view(night, "st"), "s1", "s3")).toEqual({
+      type: "open",
+      seat: "s3",
+    });
+  });
+
+  it("only switches a player's menus", () => {
+    const p1 = view(game(), "p1");
+    expect(tokenClick(p1, "s3", "s4")).toEqual({ type: "open", seat: "s4" });
+    // a token with no menu just closes the open one
+    expect(tokenClick(p1, "s3", "s1")).toEqual({ type: "close" });
+    expect(tokenClick(p1, null, "s1")).toEqual({ type: "close" });
   });
 });

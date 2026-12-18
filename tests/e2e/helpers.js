@@ -353,6 +353,16 @@ async function seatMenu(page, name, entry) {
     .click();
 }
 
+/** Click the seat's token and pick an entry of its token menu (#290). */
+async function tokenMenu(page, name, entry) {
+  const s = seat(page, name);
+  await s.locator('[data-test="seat-token"]').click();
+  await s
+    .locator('[data-test="token-menu"]')
+    .getByRole("button", { name: entry })
+    .click();
+}
+
 /** Player: claim the seat with `name` and wait for it to be marked as theirs. */
 async function claimSeat(page, name) {
   // the seats arrive with the first view from the server
@@ -509,6 +519,7 @@ module.exports = {
   reload,
   addPlayers,
   seatMenu,
+  tokenMenu,
   claimSeat,
   roleName,
   passOutCharacters,

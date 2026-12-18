@@ -80,6 +80,10 @@ export interface Seat {
   isDead: boolean;
   ghostVoteUsed: boolean; // today: isVoteless
   hasTwoVotes: boolean;
+  /**
+   * A raised hand outside a nomination. Always false while one is open:
+   * then a hand is the seat's ballot (#291), which secret votes hide.
+   */
   handRaised: boolean;
   travellerRole: RoleId | null; // Travellers are public
 }
