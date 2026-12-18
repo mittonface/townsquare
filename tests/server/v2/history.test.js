@@ -525,23 +525,14 @@ describeDb("game history", () => {
                 m.phase_time, m.phase_number, m.removed_at,
                 m.removed_by_account_id
          FROM game_messages m JOIN live_sessions s ON s.id = m.live_session_id
-         WHERE s.name = $1 ORDER BY m.sent_at, m.id`,
+         WHERE s.name = $1 ORDER BY m.thread, m.ordinal`,
       ["hchat"],
     );
+    // Ordered by thread, not by time: messages sent in the same millisecond
+    // have equal sent_at and no real order across threads (each thread's own
+    // order is its ordinal, which is unique and monotonic).
     const base = { game_number: 1, phase_time: "day", phase_number: 0 };
     expect(rows).toEqual([
-      {
-        ...base,
-        thread: "public",
-        ordinal: 1,
-        channel: "public",
-        sender_account_id: people.a.account.id,
-        sender_name: "Alice",
-        sender_kind: "player",
-        text: "hi all", // trimmed by the engine
-        removed_at: expect.any(Date),
-        removed_by_account_id: people.st.account.id,
-      },
       {
         ...base,
         thread: dm,
@@ -553,6 +544,18 @@ describeDb("game history", () => {
         text: "psst",
         removed_at: null,
         removed_by_account_id: null,
+      },
+      {
+        ...base,
+        thread: "public",
+        ordinal: 1,
+        channel: "public",
+        sender_account_id: people.a.account.id,
+        sender_name: "Alice",
+        sender_kind: "player",
+        text: "hi all", // trimmed by the engine
+        removed_at: expect.any(Date),
+        removed_by_account_id: people.st.account.id,
       },
       {
         ...base,

@@ -54,13 +54,32 @@ export async function createTestDatabase({ migrated = true } = {}) {
     name,
     url,
     get pool() {
-      pool ??= new pg.Pool({ connectionString: url, max: 4 });
+      if (!pool) {
+        pool = new pg.Pool({ connectionString: url, max: 4 });
+        // a lost idle connection must not become an unhandled error
+        pool.on("error", () => {});
+      }
       return pool;
     },
     async drop() {
       await pool?.end();
       const admin = await adminClient();
       try {
+        // A server's pool.end() resolves before every one of its sockets has
+        // finished closing (a listener's client is destroyed without being
+        // awaited). Dropping with FORCE meanwhile makes Postgres terminate
+        // those connections, and the client sees the termination as an
+        // unhandled error (#264). So wait for them to go first; FORCE
+        // remains the fallback for a connection that never does.
+        for (let i = 0; i < 100; i++) {
+          const { rows } = await admin.query(
+            `SELECT 1 FROM pg_stat_activity
+              WHERE datname = $1 AND pid <> pg_backend_pid()`,
+            [name],
+          );
+          if (rows.length === 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
         await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
       } finally {
         await admin.end();
