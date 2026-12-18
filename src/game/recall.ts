@@ -6,7 +6,7 @@
  */
 import type { GameView } from "../../engine/index.ts";
 import type { NotifyEffect } from "../../engine/protocol.ts";
-import { dialog as appDialog } from "../utils/dialog.js";
+import { dialog as appDialog } from "../utils/dialog.ts";
 import { myLocation } from "./conversations.ts";
 import type { GameClient } from "./client.ts";
 
