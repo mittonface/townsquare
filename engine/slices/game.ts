@@ -270,6 +270,7 @@ export const gameSlice: Slice<GameCommand> = {
       draft.grimoire.nightProgress = g.nightProgress;
       // an imported grimoire is never public until revealed again
       draft.grimoire.revealed = false;
+      draft.public.revealedRoles = {};
 
       // new seats must not reuse an imported seat's id
       for (const id of order) {
