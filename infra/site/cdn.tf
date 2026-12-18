@@ -215,9 +215,9 @@ resource "aws_cloudfront_response_headers_policy" "security" {
 
   custom_headers_config {
     items {
-      # the microphone for this origin only, and only with voice (ADR 0001)
+      # the microphone and camera for this origin only, and only with voice (ADR 0001)
       header   = "Permissions-Policy"
-      value    = "camera=(), microphone=${local.livekit_enabled ? "(self)" : "()"}, geolocation=(), payment=(), usb=()"
+      value    = "camera=${local.livekit_enabled ? "(self)" : "()"}, microphone=${local.livekit_enabled ? "(self)" : "()"}, geolocation=(), payment=(), usb=()"
       override = true
     }
     items {
