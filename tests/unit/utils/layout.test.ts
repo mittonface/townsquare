@@ -165,6 +165,16 @@ describe("which tabs and panels show", () => {
     expect(
       leftTabs({ voice: true, text: true, npcs: false, bluffs: true }),
     ).toEqual(["voice", "text", "bluffs"]);
+    // the bots (#248): last, and only when offered
+    expect(
+      leftTabs({
+        voice: false,
+        text: true,
+        npcs: false,
+        bluffs: false,
+        bots: true,
+      }),
+    ).toEqual(["text", "bots"]);
   });
 
   it("storytellers get both night orders; players and spectators only with the setting", () => {

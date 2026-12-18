@@ -6,7 +6,7 @@
  */
 
 /** Panels at the left edge: each can dock beside its tab or float. */
-export const LEFT_PANELS = ["voice", "text", "npcs", "bluffs"] as const;
+export const LEFT_PANELS = ["voice", "text", "npcs", "bluffs", "bots"] as const;
 export type LeftPanel = (typeof LEFT_PANELS)[number];
 
 /** Panels at the right edge: they only dock. */
@@ -198,10 +198,12 @@ export interface LeftAvailability {
   npcs: boolean;
   /** There are seats, and the grimoire (not the public town square) shows. */
   bluffs: boolean;
+  /** A sandbox game's storyteller (#248): the bots. */
+  bots?: boolean;
 }
 
 export function leftTabs(available: LeftAvailability): LeftPanel[] {
-  return LEFT_PANELS.filter((panel) => available[panel]);
+  return LEFT_PANELS.filter((panel) => available[panel] === true);
 }
 
 /**
