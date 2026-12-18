@@ -27,8 +27,7 @@
         <input
           type="checkbox"
           data-test="gather-tutorial-toggle"
-          :checked="!ui.isTutorialHidden"
-          @change="ui.toggleTutorialHidden(!$event.target.checked)"
+          v-model="showTutorial"
         />
         Show App Tutorial Steps
       </label>
@@ -105,6 +104,15 @@ export default {
     };
   },
   computed: {
+    /** "Show App Tutorial Steps", remembered per browser (ui store). */
+    showTutorial: {
+      get() {
+        return !this.ui.isTutorialHidden;
+      },
+      set(on) {
+        this.ui.toggleTutorialHidden(!on);
+      },
+    },
     isStoryteller() {
       return isStoryteller(this.view);
     },
