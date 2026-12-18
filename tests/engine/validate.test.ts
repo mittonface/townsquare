@@ -1041,6 +1041,10 @@ const cases: Cases = {
     valid: [{ type: "leaveConversation" }],
     invalid: [{ type: "leaveConversation", conversation: "c6" }],
   },
+  recallToTownSquare: {
+    valid: [{ type: "recallToTownSquare" }],
+    invalid: [{ type: "recallToTownSquare", to: ["p1"] }],
+  },
   openStorytellerClaims: {
     valid: [{ type: "openStorytellerClaims" }],
     invalid: [{ type: "openStorytellerClaims", open: true }],

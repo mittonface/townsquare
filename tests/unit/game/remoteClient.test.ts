@@ -256,6 +256,19 @@ describe("RemoteGameClient: effects", () => {
     expect(playSound).toHaveBeenCalledOnce();
   });
 
+  it("tells onNotify of each notify to me, muted or not (#244)", () => {
+    const onNotify = vi.fn();
+    client({ playSound: vi.fn(), isMuted: () => true, onNotify });
+    welcome();
+    const effect = { type: "notify", to: ME, reason: "recall" } as const;
+    net.latest.receive({ t: "effect", effect });
+    net.latest.receive({
+      t: "effect",
+      effect: { ...effect, to: "someone else" },
+    });
+    expect(onNotify).toHaveBeenCalledExactlyOnceWith(effect);
+  });
+
   it("reports analytics, timing day and night on its own clock", () => {
     const track = vi.fn();
     let now = 0;

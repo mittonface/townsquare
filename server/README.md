@@ -162,7 +162,7 @@ Server to client:
 | `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
 | `{ t: "view", view, viewingAs? }` | The receiver's own `GameView` (in a sandbox game, a bot's while `viewingAs` names it): after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
-| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
+| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered, a storyteller's recall to the town square), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
 | `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
 | `{ t: "error", code, message }` | A protocol error (below). |
 

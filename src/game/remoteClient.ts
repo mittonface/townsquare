@@ -31,6 +31,7 @@ import {
   ERROR_CODES,
   PROTOCOL_VERSION,
   type JoinAs,
+  type NotifyEffect,
   type SandboxAction,
   type ServerMessage,
   type VoiceTokenError,
@@ -150,6 +151,11 @@ export interface RemoteGameClientOptions {
   now?: () => number;
   isMuted?: () => boolean;
   playSound?: () => void;
+  /**
+   * Told of every `notify` for this member (muted or not), after the sound:
+   * e.g. a storyteller's recall to the town square (#244).
+   */
+  onNotify?: (effect: NotifyEffect) => void;
   /** Reports an analytics event. Defaults to Google Analytics. */
   track?: (event: string, params: Record<string, unknown>) => void;
 }
@@ -539,10 +545,12 @@ export class RemoteGameClient implements GameClient {
           this.#analytics(message.effect);
         } else if (
           message.effect.type === "notify" &&
-          message.effect.to === this.#me.value &&
-          !(this.#options.isMuted?.() ?? false)
+          message.effect.to === this.#me.value
         ) {
-          (this.#options.playSound ?? playNotifySound)();
+          if (!(this.#options.isMuted?.() ?? false)) {
+            (this.#options.playSound ?? playNotifySound)();
+          }
+          this.#options.onNotify?.(message.effect);
         }
         break;
       case "voiceToken":

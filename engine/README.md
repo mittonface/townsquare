@@ -45,7 +45,7 @@ grimoire" below) are the hosts:
 
 | Effect | Who performs it |
 | --- | --- |
-| `notify` | Plays the role sound for `to`. The server forwards it to that member's sockets only |
+| `notify` | Plays the role sound for `to` (`reason`: `characterSent`, `promotion`, or `recall`, a storyteller's Recall to Town Square, which also asks them back). The server forwards it to that member's sockets only |
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
 | `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
@@ -108,7 +108,7 @@ sandbox games out of history (`server/README.md`).
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
-| `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation` (and `settleConversations`, which other slices call) |
+| `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation`, `recallToTownSquare` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 
 ### Conversations
@@ -149,6 +149,11 @@ open day and night) or one private conversation.
   leaves the viewer out (the app shows someone speaking only when it receives their microphone).
   The leak test checks a player's whole night view equals the view of the same state with those
   players moved to the square. By day, and for storytellers and spectators, nothing changes.
+- **Recall (#244):** `recallToTownSquare` (storytellers) asks everyone away from the square
+  (chats, rooms, listening spectators; not the sender) to come back, as one `notify`
+  (`reason: "recall"`) each. Nobody moves and the state is unchanged (but the version), so no
+  view changes: a player in the square learns nothing, not even that a recall happened. With
+  nobody away it is refused.
 - **Settling:** `settleConversations(draft)` restores all of this after anything that could
   break it; `removeMember`, `setPhase`, promotion, `claimStoryteller`,
   `removeStoryteller` and `stepDown` call it. A storyteller who becomes a spectator returns to

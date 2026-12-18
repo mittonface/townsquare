@@ -901,3 +901,52 @@ describe("claiming the storyteller role", () => {
     }
   });
 });
+
+describe("recall to town square (#244)", () => {
+  const recall = (who = "st"): [Actor, Command] => [
+    as(who),
+    { type: "recallToTownSquare" },
+  ];
+
+  it("asks everyone away to come back: chats, rooms and listening spectators", () => {
+    const state = run(p1AndP2(), enter("spec", "c5"), [
+      as("p3"),
+      { type: "enterRoom", room: "tower" },
+    ]);
+    const result = apply(state, ...recall());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.effects).toEqual([
+      { type: "notify", to: "p1", reason: "recall" },
+      { type: "notify", to: "p2", reason: "recall" },
+      { type: "notify", to: "p3", reason: "recall" },
+      { type: "notify", to: "spec", reason: "recall" },
+    ]);
+    // nobody is moved: nothing changes but the version
+    expect({ ...result.state, version: 0 }).toEqual({ ...state, version: 0 });
+    expect(where(result.state, "p1")).toBe("c5");
+  });
+
+  it("leaves out the storyteller who recalls, and everyone in the square", () => {
+    const state = run(seatedGame(), start("st", "p1"), respond("p1", "i6"));
+    const result = apply(state, ...recall());
+    expect(result.ok && result.effects).toEqual([
+      { type: "notify", to: "p1", reason: "recall" },
+    ]);
+  });
+
+  it("is refused when everyone is already in the town square", () => {
+    const result = apply(seatedGame(), ...recall());
+    expect(result).toMatchObject({
+      ok: false,
+      error: "everyone is already in the town square",
+    });
+  });
+
+  it("is the storyteller's only", () => {
+    const state = p1AndP2();
+    for (const who of ["p1", "p2", "p3", "spec"]) {
+      refused(state, ...recall(who));
+    }
+  });
+});
