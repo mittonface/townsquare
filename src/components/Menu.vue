@@ -31,15 +31,22 @@
             : 'connecting'
       "
       :data-role="isStoryteller ? 'storyteller' : 'player'"
-      @click="leaveSession"
+      @click="toggleSessionInfo"
       :title="sessionTitle"
-      :aria-label="`Leave session: ${sessionTitle}`"
+      :aria-label="`Session info: ${sessionTitle}`"
+      aria-controls="session-info"
+      :aria-expanded="pressed(sessionInfo)"
     >
       <font-awesome-icon icon="wifi" />
       <span class="count" data-test="connected-count">{{
         connectedCount
       }}</span>
     </button>
+    <SessionInfo
+      v-if="sessionInfo"
+      @close="closeSessionInfo"
+      @leave="leaveSession"
+    />
     <div class="menu" data-test="menu" :class="{ open: ui.isMenuOpen }">
       <button
         type="button"
@@ -104,13 +111,15 @@
 import { isStoryteller, useGame, useSession } from "../game";
 import { useUiStore } from "../stores/ui";
 import VoiceToggles from "./VoiceToggles.vue";
+import SessionInfo from "./SessionInfo.vue";
 import { useMenuRows } from "./menu/menuRows.ts";
+import { connectedCount } from "../utils/sessionInfo.ts";
 
 /** A badge's key as aria-keyshortcuts names it. */
 const KEY_NAMES = { ENTER: "Enter", SPACE: "Space" };
 
 export default {
-  components: { VoiceToggles },
+  components: { VoiceToggles, SessionInfo },
   setup() {
     const game = useGame();
     const session = useSession();
@@ -126,6 +135,7 @@ export default {
   data() {
     return {
       tab: "new-game",
+      sessionInfo: false, // the wifi icon's session-info panel (#312)
     };
   },
   computed: {
@@ -146,16 +156,14 @@ export default {
     sessionTitle() {
       const n = this.connectedCount;
       const ping = this.live.ping ? ` (${this.live.ping}ms latency)` : "";
-      return `${n} ${n === 1 ? "person" : "people"} connected to this session${ping}. Click to leave.`;
+      return `${n} ${n === 1 ? "person" : "people"} connected to this session${ping}`;
     },
     history() {
       return this.view.grimoire?.voteHistory ?? [];
     },
     /** Everyone connected to the live game, the viewer included. */
     connectedCount() {
-      return this.view.members.filter(
-        (m) => m.connected || m.id === this.view.me?.id,
-      ).length;
+      return connectedCount(this.view);
     },
   },
   methods: {
@@ -168,6 +176,19 @@ export default {
     },
     leaveSession() {
       return this.actions.leaveGame();
+    },
+    toggleSessionInfo() {
+      this.sessionInfo = !this.sessionInfo;
+    },
+    /** Escape gives focus back to the icon; a click elsewhere keeps it there. */
+    /** @param {{ refocus?: boolean }} [options] */
+    closeSessionInfo({ refocus = false } = {}) {
+      this.sessionInfo = false;
+      if (refocus) {
+        /** @type {HTMLElement | null} */ (
+          this.$el.querySelector('[data-test="session-indicator"]')
+        )?.focus();
+      }
     },
   },
 };
