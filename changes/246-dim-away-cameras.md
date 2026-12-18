@@ -1,1 +1,0 @@
-- A player's seat card (camera, avatar or initial) dims slightly while they're in a private chat or a public room, and returns to normal when they come back to the town square. At night a player talking with the storyteller doesn't dim for other players, so it never shows who is with the storyteller (#246)
