@@ -278,7 +278,7 @@ describeDb("game history", () => {
 
     // a retry of the very same record, straight to the writer
     const [stored] = await query(
-      `SELECT g.id, g.game_number, g.winner FROM games g
+      `SELECT g.id, g.live_session_id, g.game_number, g.winner FROM games g
          JOIN live_sessions s ON s.id = g.live_session_id WHERE s.name = $1`,
       ["htwice"],
     );
@@ -307,21 +307,22 @@ describeDb("game history", () => {
       ],
       votes: [],
     };
-    expect(await writer.write("htwice", record)).toEqual({
+    expect(await writer.write(stored.live_session_id, record)).toEqual({
       written: false,
     });
     expect(
       await Promise.all([
-        writer.write("htwice", record),
-        writer.write("htwice", record),
+        writer.write(stored.live_session_id, record),
+        writer.write(stored.live_session_id, record),
       ]),
     ).toEqual([{ written: false }, { written: false }]);
     expect(await counts()).toEqual(before);
   });
 
   it("tolerates members whose account is gone", async () => {
-    await query(
-      `INSERT INTO live_sessions (name, state, version) VALUES ('hgone', '{}', 1)`,
+    const [{ id: hgoneId }] = await query(
+      `INSERT INTO live_sessions (name, state, version)
+         VALUES ('hgone', '{}', 1) RETURNING id`,
     );
     const gone = "3f1c2d4e-0000-4000-8000-000000000001";
     const record = {
@@ -360,7 +361,7 @@ describeDb("game history", () => {
       ],
     };
     const writer = createHistoryWriter(db.pool);
-    expect((await writer.write("hgone", record)).written).toBe(true);
+    expect((await writer.write(hgoneId, record)).written).toBe(true);
     const [p] = await query(
       "SELECT account_id, name FROM game_participants WHERE name = 'Ghost'",
     );
@@ -378,8 +379,9 @@ describeDb("game history", () => {
   // #157: one INSERT per row was ~200 round trips for a full game, all on
   // one pooled connection
   it("writes a 20-player game in a fixed number of statements", async () => {
-    await query(
-      `INSERT INTO live_sessions (name, state, version) VALUES ('hbig', '{}', 1)`,
+    const [{ id: hbigId }] = await query(
+      `INSERT INTO live_sessions (name, state, version)
+         VALUES ('hbig', '{}', 1) RETURNING id`,
     );
     const accounts = [];
     for (let i = 0; i < 3; i++) {
@@ -441,9 +443,9 @@ describeDb("game history", () => {
       },
     };
     const writer = createHistoryWriter(counting);
-    expect((await writer.write("hbig", record)).written).toBe(true);
-    // BEGIN, the session, the game, participants, votes, ballots, COMMIT
-    expect(statements).toBe(7);
+    expect((await writer.write(hbigId, record)).written).toBe(true);
+    // BEGIN, the game, participants, votes, ballots, COMMIT
+    expect(statements).toBe(6);
 
     const game = `(SELECT g.id FROM games g JOIN live_sessions s
                      ON s.id = g.live_session_id WHERE s.name = 'hbig')`;
@@ -590,8 +592,9 @@ describeDb("game history", () => {
   });
 
   it("a reused message number replaces the lost message, and a removal marks one row", async () => {
-    await query(
-      `INSERT INTO live_sessions (name, state, version) VALUES ('hreuse', '{}', 1)`,
+    const [{ id: hreuseId }] = await query(
+      `INSERT INTO live_sessions (name, state, version)
+         VALUES ('hreuse', '{}', 1) RETURNING id`,
     );
     const writer = createHistoryWriter(db.pool, { now: () => ENDED_AT });
     const message = (text) => ({
@@ -606,17 +609,17 @@ describeDb("game history", () => {
       text,
       phase: { time: "day", number: 1 },
     });
-    expect(await writer.chatMessage("hreuse", message("lost"))).toEqual({
+    expect(await writer.chatMessage(hreuseId, message("lost"))).toEqual({
       written: true,
     });
-    await writer.chatMessageRemoved("hreuse", {
+    await writer.chatMessageRemoved(hreuseId, {
       gameNumber: 1,
       thread: "public",
       n: 1,
       by: "not-an-account",
     });
     // the server lost its write and the game reused n = 1
-    expect(await writer.chatMessage("hreuse", message("kept"))).toEqual({
+    expect(await writer.chatMessage(hreuseId, message("kept"))).toEqual({
       written: true,
     });
     const select = () =>
@@ -627,7 +630,7 @@ describeDb("game history", () => {
       );
     expect(await select()).toEqual([{ text: "kept", removed_at: null }]);
     expect(
-      await writer.chatMessageRemoved("hreuse", {
+      await writer.chatMessageRemoved(hreuseId, {
         gameNumber: 1,
         thread: "public",
         n: 1,

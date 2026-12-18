@@ -173,8 +173,8 @@ describe("Menu: tabs and rows (#240)", () => {
     }
     // Show Town Square has landed (#243)
     expect(disabled("town-square")).toBe(false);
-    // the storyteller has no seat: no hand to raise
-    expect(disabled("raise-hand")).toBe(true);
+    // the storyteller has no seat, but a hand of their own (#277)
+    expect(disabled("raise-hand")).toBe(false);
     expect(disabled("phase")).toBe(false);
     // Set Timer has landed (#245)
     expect(disabled("timer")).toBe(false);
@@ -331,6 +331,38 @@ describe("Menu: tabs and rows (#240)", () => {
     await click(wrapper, "during-game", "raise-hand");
     expect(pub(client).seatsById.s2.handRaised).toBe(true);
     expect(row(wrapper, "raise-hand").text()).toContain("Lower Hand");
+    expect(row(wrapper, "raise-hand").attributes("aria-pressed")).toBe("true");
+  });
+
+  it("raises and lowers a storyteller's own hand (#277)", async () => {
+    const { wrapper, client } = mountMenu();
+    await openTab(wrapper, "during-game");
+    const hand = () => row(wrapper, "raise-hand");
+    expect(hand().attributes("disabled")).toBeUndefined();
+    expect(hand().attributes("aria-pressed")).toBe("false");
+    await click(wrapper, "during-game", "raise-hand");
+    expect(pub(client).storytellerHands).toEqual(["st"]);
+    // never a seat's hand
+    expect(Object.values(pub(client).seatsById).some((s) => s.handRaised)).toBe(
+      false,
+    );
+    expect(hand().text()).toContain("Lower Hand");
+    expect(hand().attributes("aria-pressed")).toBe("true");
+    await click(wrapper, "during-game", "raise-hand");
+    expect(pub(client).storytellerHands).toEqual([]);
+    expect(hand().attributes("aria-pressed")).toBe("false");
+  });
+
+  it("has no hand to raise for a spectator, or a storyteller offline", async () => {
+    const { wrapper } = mountMenu({ me: "spec" });
+    await openTab(wrapper, "during-game");
+    expect(row(wrapper, "raise-hand").attributes("disabled")).toBeDefined();
+    live.state.value = { ...live.state.value, mode: "local" };
+    const offline = mountMenu();
+    await openTab(offline.wrapper, "during-game");
+    expect(
+      row(offline.wrapper, "raise-hand").attributes("disabled"),
+    ).toBeDefined();
   });
 
   it("turns invite mode on and off", async () => {
@@ -350,6 +382,10 @@ describe("Menu: tabs and rows (#240)", () => {
     expect(layout.state.right).toBe("characters");
     await click(wrapper, "during-game", "night-order");
     expect(layout.state.right).toBe("firstNight");
+    expect(layout.state.expanded.firstNight).toBe(false);
+    await click(wrapper, "during-game", "night-order");
+    expect(layout.state.right).toBe("firstNight");
+    expect(layout.state.expanded.firstNight).toBe(true);
     await click(wrapper, "during-game", "night-order");
     expect(layout.state.right).toBeNull();
   });
@@ -446,6 +482,24 @@ describe("App: shortcuts in a live game (#166)", () => {
     expect(dialogs.queue).toEqual([]);
     expect(live.leave).not.toHaveBeenCalled();
     expect(live.host).not.toHaveBeenCalled();
+  });
+
+  it("[Space] raises and lowers a storyteller's own hand (#277)", async () => {
+    fakeAccountApi({ signedIn: ALICE });
+    const { wrapper, client } = mountWithGame(App, {
+      state: seatedGame(),
+      mount: {
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    signIn();
+    const app = wrapper.find("#app");
+    await app.trigger("keyup.space");
+    await flush();
+    expect(pub(client).storytellerHands).toEqual(["st"]);
+    await app.trigger("keyup.space");
+    await flush();
+    expect(pub(client).storytellerHands).toEqual([]);
   });
 
   it("[T] toggles the town square view (#243); Escape returns too", async () => {

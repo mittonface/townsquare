@@ -102,6 +102,47 @@ describe("Settings: the grimoire", () => {
     expect(ui.background).toBe("https://x.test/bg.png");
   });
 
+  it("steps the camera and token sizes on their own, within their ranges (#279)", async () => {
+    localStorage.clear();
+    const { wrapper, ui } = await mountSettings();
+    const button = (id) => wrapper.find(`[data-test="${id}"]`);
+    const value = (id) => wrapper.find(`[data-test="${id}-value"]`).text();
+    expect(value("camera-size")).toBe("100%");
+    expect(value("token-size")).toBe("100%");
+    for (const id of [
+      "camera-size-up",
+      "camera-size-down",
+      "token-size-up",
+      "token-size-down",
+    ]) {
+      expect(button(id).element.tagName).toBe("BUTTON");
+      expect(button(id).attributes("aria-label")).toBeTruthy();
+    }
+
+    await button("camera-size-up").trigger("click");
+    expect(ui.cameraSize).toBe(110);
+    expect(ui.tokenSize).toBe(100);
+    expect(value("camera-size")).toBe("110%");
+    await button("token-size-down").trigger("click");
+    await button("token-size-down").trigger("click");
+    expect(ui.tokenSize).toBe(80);
+    expect(ui.cameraSize).toBe(110);
+    expect(value("token-size")).toBe("80%");
+
+    // the ends of the range disable their button
+    for (let i = 0; i < 10; i++)
+      await button("camera-size-up").trigger("click");
+    expect(ui.cameraSize).toBe(150);
+    expect(button("camera-size-up").attributes("disabled")).toBeDefined();
+    expect(button("camera-size-down").attributes("disabled")).toBeUndefined();
+    for (let i = 0; i < 10; i++) {
+      await button("token-size-down").trigger("click");
+    }
+    expect(ui.tokenSize).toBe(60);
+    expect(button("token-size-down").attributes("disabled")).toBeDefined();
+    localStorage.clear();
+  });
+
   it("asks before allowing custom images, on a custom script only", async () => {
     const { wrapper, client, ui } = await mountSettings();
     expect(item(wrapper, "Show Custom Images")).toBeUndefined();

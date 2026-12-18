@@ -389,9 +389,12 @@ describe("history", () => {
     }
     await srv.server.flush?.();
     await new Promise((r) => setTimeout(r, 50));
+    // under the normal game's row id (#281), the same for both
+    const [[, key]] = written;
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
     expect(written).toEqual([
-      ["chat", "hnorm"],
-      ["game", "hnorm"],
+      ["chat", key],
+      ["game", key],
     ]);
   });
 });

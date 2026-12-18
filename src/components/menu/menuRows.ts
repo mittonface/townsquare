@@ -8,10 +8,11 @@ import { computed, type ComputedRef } from "vue";
 import {
   invitable,
   isStoryteller,
-  mySeat,
+  myHandRaised,
   myNotebook,
   scriptRoles,
   sendOrToast,
+  toggleHandCommand,
   townStats,
   useGame,
   useSession,
@@ -68,13 +69,16 @@ export function useMenuRows(): {
   const ui = useUiStore();
   const layout = useLayoutStore();
   const account = useAccountStore();
+  const session = useSession();
 
   const tabs = computed<MenuTab[]>(() => {
     const v = view.value;
     const st = isStoryteller(v);
     const seats = v.public.seats.length;
     const night = v.public.phase.time === "night";
-    const seat = mySeat(v);
+    // a seated player's hand, or a storyteller's own in a live game (#277)
+    const live = session.state.value.mode === "remote";
+    const hand = myHandRaised(v);
     const history = v.grimoire?.voteHistory ?? [];
     const right = panels.right.value;
     const fullscreen =
@@ -183,13 +187,11 @@ export function useMenuRows(): {
           {
             id: "raise-hand",
             // [Space] is App.vue's own (it leaves focused buttons alone)
-            label:
-              seat && v.public.seatsById[seat].handRaised
-                ? "Lower Hand"
-                : "Raise Hand",
+            label: hand ? "Lower Hand" : "Raise Hand",
             key: "SPACE",
             shown: true,
-            available: seat !== null,
+            available: toggleHandCommand(v, live) !== null,
+            pressed: hand,
             run: actions.toggleHand,
           },
           {
@@ -220,7 +222,7 @@ export function useMenuRows(): {
             shown: true,
             available: right.includes("characters"),
             pressed: layout.state.right === "characters",
-            run: () => layout.toggleRight("characters"),
+            run: () => layout.cycleRight("characters"),
           },
           {
             id: "night-order",
@@ -407,24 +409,22 @@ function menuActions(rightTabs: ComputedRef<RightPanel[]>) {
       return send({ type: "setPhase", time: night ? "night" : "day" });
     },
     toggleHand() {
-      const v = view.value;
-      const seat = mySeat(v);
-      if (!seat) return;
-      return send({
-        type: "raiseHand",
-        seat,
-        raised: !v.public.seatsById[seat].handRaised,
-      });
+      const command = toggleHandCommand(
+        view.value,
+        session.state.value.mode === "remote",
+      );
+      if (command) return send(command);
     },
     /**
      * The night order panel at the right edge (the first night's before and
-     * during it, the other nights' after), or closed if one is open. A
+     * during it, the other nights' after), opened compact, then detailed,
+     * then closed (#280) like its tab. A
      * player without the night order tabs gets the night order sheet.
      */
     toggleNightOrder() {
       const open = layout.state.right;
       if (open === "firstNight" || open === "otherNights") {
-        layout.closeRight();
+        layout.cycleRight(open);
         return;
       }
       const v = view.value;
@@ -432,7 +432,7 @@ function menuActions(rightTabs: ComputedRef<RightPanel[]>) {
       const first = number === 0 || (number === 1 && time === "night");
       const panel = first ? "firstNight" : "otherNights";
       if (rightTabs.value.includes(panel)) {
-        layout.toggleRight(panel);
+        layout.cycleRight(panel);
       } else {
         ui.toggleModal("nightOrder");
       }

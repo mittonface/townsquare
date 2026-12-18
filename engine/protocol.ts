@@ -61,6 +61,13 @@ export type ClientMessage =
        * session exists already. Refused with `sandbox_not_allowed`.
        */
       sandbox?: true;
+      /**
+       * The storyteller's Host (#281): a name whose session has ended
+       * starts a fresh game under it, instead of `session_ended`. Only as
+       * storyteller, and only from Host itself: a reconnect or a reload
+       * leaves it out, so a game that ended isn't silently replaced.
+       */
+      host?: true;
     }
   /** Apply a command as the joined member. Answered with a `result`. */
   | { t: "command"; id: CommandId; command: Command }
@@ -175,8 +182,9 @@ export const ERROR_CODES = {
   ACCOUNT_DELETED: "account_deleted",
   /**
    * The session closed for good: nobody was connected to it for the
-   * server's SESSION_TTL (#145). Fatal: joining it again (as anyone) gets
-   * the same answer; its name doesn't start a new game.
+   * server's SESSION_TTL (#145). Fatal: joining it again gets the same
+   * answer, until a storyteller hosts the name again (`join` with `host`,
+   * #281), which starts a fresh game under it.
    */
   SESSION_ENDED: "session_ended",
   /**
@@ -229,8 +237,9 @@ const isCommandId = (v: unknown): v is CommandId =>
  * Parse and shape-check a message from a client. Returns null for anything
  * malformed. A command is only checked to be an object with a string `type`;
  * the engine decides whether it exists and is allowed. A `join` with any
- * field besides `t` and `as` (e.g. the old `member` credential) is refused:
- * nobody can name the member they join as.
+ * field besides `t`, `as`, `sandbox` and `host` (e.g. the old `member`
+ * credential) is refused: nobody can name the member they join as. So is
+ * `host` with any `as` but storyteller.
  */
 export function parseClientMessage(text: string): ReceivedMessage | null {
   let msg: unknown;
@@ -242,19 +251,20 @@ export function parseClientMessage(text: string): ReceivedMessage | null {
   if (!isObject(msg)) return null;
   switch (msg.t) {
     case "join": {
-      const { as, sandbox } = msg;
-      if (
-        Object.keys(msg).some(
-          (key) => key !== "t" && key !== "as" && key !== "sandbox",
-        )
-      ) {
-        return null;
-      }
+      const { as, sandbox, host } = msg;
+      const fields = ["t", "as", "sandbox", "host"];
+      if (Object.keys(msg).some((key) => !fields.includes(key))) return null;
       if (typeof as !== "string" || !JOIN_AS.includes(as)) return null;
       if (sandbox !== undefined && sandbox !== true) return null;
-      return sandbox
-        ? { t: "join", as: as as JoinAs, sandbox }
-        : { t: "join", as: as as JoinAs };
+      if (host !== undefined && (host !== true || as !== "storyteller")) {
+        return null;
+      }
+      return {
+        t: "join",
+        as: as as JoinAs,
+        ...(sandbox ? { sandbox } : {}),
+        ...(host ? { host } : {}),
+      };
     }
     case "command": {
       const { id, command } = msg;

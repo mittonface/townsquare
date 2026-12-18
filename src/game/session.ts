@@ -72,7 +72,8 @@ export interface SessionState {
 export interface Session {
   readonly state: Readonly<Ref<SessionState>>;
   /**
-   * Host a new live game as storyteller (or resume hosting it). `sandbox`
+   * Host a new live game as storyteller (or resume hosting it). A game
+   * that ended under this id is replaced by a fresh one (#281). `sandbox`
    * (#248): create it as a sandbox game, for an allow-listed account.
    */
   host(sessionId: string, options?: { sandbox?: boolean }): Promise<void>;
@@ -278,7 +279,10 @@ export function createSession(options: SessionOptions): Session {
   async function start(
     raw: string,
     as: SessionRole,
-    { sandbox = false }: { sandbox?: boolean } = {},
+    {
+      sandbox = false,
+      host = false,
+    }: { sandbox?: boolean; host?: boolean } = {},
   ) {
     const id = parseSessionId(raw);
     if (id === null) {
@@ -293,6 +297,7 @@ export function createSession(options: SessionOptions): Session {
       session: id,
       as,
       ...(sandbox ? { sandbox } : {}),
+      ...(host ? { host } : {}),
     });
     remote.value = client;
     base.value = { sessionId: id, role: as, error: null };
@@ -332,7 +337,9 @@ export function createSession(options: SessionOptions): Session {
 
   return {
     state,
-    host: (sessionId, options) => start(sessionId, "storyteller", options),
+    // Host itself: a game that ended under this id starts afresh (#281)
+    host: (sessionId, options) =>
+      start(sessionId, "storyteller", { ...options, host: true }),
     join: (sessionId, as = "player") => start(sessionId, as),
     async leave(error) {
       if (!remote.value) {

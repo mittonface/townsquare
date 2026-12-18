@@ -757,7 +757,8 @@ export default {
       const size = cardSize(this.view.public.seats.length) + this.ui.zoom;
       const p = this.placement;
       return {
-        "--card-want": `calc(${Math.max(size, 4)} * var(--side) / 100)`,
+        // times this browser's Camera Size (#279, on the circle)
+        "--card-want": `calc(${Math.max(size, 4)} * var(--camera-scale, 1) * var(--side) / 100)`,
         "--fit": cardFit(this.view.public.seats.length),
         "--x": p.x,
         "--y": p.y,
@@ -989,8 +990,10 @@ export default {
 /***** Seat card (#148) *****/
 // The seat is an upright square card (.player), with the character token
 // (.token-spot) overlapping it on the side facing the centre: the li's
-// --token-x / --token-y (-1..1, from the card's centre) say where.
-$token: 58%;
+// --token-x / --token-y (-1..1, from the card's centre) say where. Its
+// diameter is the li's --token (TownSquare.vue): 58% of the card, times
+// Token Size (#279).
+$token: var(--token);
 
 .circle .player {
   &:before {
@@ -1771,14 +1774,14 @@ li.from .player .night-order em {
   left: calc(var(--cx) + #{$token} / 2);
   top: calc(var(--cy) - #{$token} / 2);
   flex-direction: column;
-  height: $token * 1.6;
+  height: calc(#{$token} * 1.6);
   align-content: flex-start;
 }
 .circle > li.inward-left > .reminders {
   right: calc(100% - var(--cx) + #{$token} / 2);
   top: calc(var(--cy) - #{$token} / 2);
   flex-direction: column;
-  height: $token * 1.6;
+  height: calc(#{$token} * 1.6);
   align-content: flex-end;
   flex-wrap: wrap-reverse;
 }

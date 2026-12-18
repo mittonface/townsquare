@@ -15,6 +15,25 @@ describe("parseClientMessage", () => {
     }
   });
 
+  it("accepts Host only from a storyteller (#281)", () => {
+    expect(parse({ t: "join", as: "storyteller", host: true })).toEqual({
+      t: "join",
+      as: "storyteller",
+      host: true,
+    });
+    expect(
+      parse({ t: "join", as: "storyteller", host: true, sandbox: true }),
+    ).toEqual({ t: "join", as: "storyteller", host: true, sandbox: true });
+    for (const bad of [
+      { t: "join", as: "player", host: true },
+      { t: "join", as: "spectator", host: true },
+      { t: "join", as: "storyteller", host: false },
+      { t: "join", as: "storyteller", host: "yes" },
+    ]) {
+      expect(parse(bad)).toBeNull();
+    }
+  });
+
   it("rejects bad joins, and any that name a member (ADR 0002)", () => {
     for (const bad of [
       { t: "join", as: "host" },

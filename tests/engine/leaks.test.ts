@@ -634,6 +634,27 @@ describe("views never leak", () => {
     }
   });
 
+  it("a storyteller's raised hand (#277) never names them once they stop being one", () => {
+    const raised: Step[] = [
+      [as("st"), { type: "requestPromotion", member: "spec" }],
+      [as("spec"), { type: "respondToPromotion", request: "r5", accept: true }],
+      [as("spec"), { type: "raiseStorytellerHand", raised: true }],
+      [as("st"), { type: "setPhase", time: "night" }],
+    ];
+    const up = run(raised);
+    expect(view(up, "p1").public.storytellerHands).toEqual(["spec"]);
+    const endings: Step[] = [
+      [as("spec"), { type: "stepDown" }],
+      [as("st"), { type: "removeStoryteller", member: "spec" }],
+      [SYSTEM, { type: "removeMember", member: "spec" }],
+    ];
+    for (const ending of endings) {
+      const state = run([...raised, ending]);
+      expect(state.public.storytellerHands).toEqual([]);
+      for (const viewer of MEMBERS) checkView(state, viewer);
+    }
+  });
+
   it("a removed member's id, kept in thread keys, reaches no player or spectator", () => {
     const state = run([
       [as("p1"), { type: "sendMessage", channel: "public", text: "a" }],

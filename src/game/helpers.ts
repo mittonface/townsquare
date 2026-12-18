@@ -6,6 +6,7 @@
 import { roleOf } from "../../engine/scripts.ts";
 import type {
   Alignment,
+  Command,
   GameView,
   Reminder,
   RoleDefinition,
@@ -44,6 +45,36 @@ export const mySeat = (view: GameView): SeatId | null =>
       (id) => view.public.seatsById[id].occupant === view.me!.id,
     )) ||
   null;
+
+/**
+ * Whether the viewer's hand is up: their seat's, or a storyteller's own
+ * (#277, shown on their camera tile).
+ */
+export function myHandRaised(view: GameView): boolean {
+  if (isStoryteller(view)) {
+    return view.public.storytellerHands.includes(view.me!.id);
+  }
+  const seat = mySeat(view);
+  return seat !== null && view.public.seatsById[seat].handRaised;
+}
+
+/**
+ * The command that raises or lowers the viewer's hand ([Space], the menu's
+ * Raise Hand), or null if they have none: a seated player's is their seat's;
+ * a storyteller's is their own (#277), only in a live game, where their tile
+ * shows it. Spectators and unseated players have no hand.
+ */
+export function toggleHandCommand(
+  view: GameView,
+  live: boolean,
+): Command | null {
+  const raised = !myHandRaised(view);
+  if (isStoryteller(view)) {
+    return live ? { type: "raiseStorytellerHand", raised } : null;
+  }
+  const seat = mySeat(view);
+  return seat ? { type: "raiseHand", seat, raised } : null;
+}
 
 /**
  * What to show as a seat's name: the occupant's member name, else the

@@ -4,7 +4,7 @@
  * localStorage keys the Vuex store used.
  */
 import { defineStore } from "pinia";
-import { reactive, ref, watch } from "vue";
+import { reactive, ref, watch, type Ref } from "vue";
 import { useLayoutStore } from "./layout";
 
 export const MODALS = [
@@ -66,12 +66,39 @@ const toggler = (flag: { value: boolean }) => (value?: unknown) => {
   flag.value = typeof value === "boolean" ? value : !flag.value;
 };
 
+/**
+ * The seat cards' (camera feeds') and the character tokens' sizes (#279), in
+ * percent of their usual size: this browser only, stepped in Settings. The
+ * ranges keep the circle fitting at both ends (the stylesheet also stops a
+ * card growing into its neighbours on a crowded circle).
+ */
+export const CAMERA_SIZE = { min: 60, max: 150, step: 10 } as const;
+export const TOKEN_SIZE = { min: 60, max: 140, step: 10 } as const;
+type SizeRange = { min: number; max: number; step: number };
+
+/** `value` rounded to a step and kept in `range`; 100 for nonsense. */
+const clampSize = (range: SizeRange, value: number) => {
+  if (!Number.isFinite(value)) return 100;
+  const stepped = Math.round(value / range.step) * range.step;
+  return Math.min(range.max, Math.max(range.min, stepped));
+};
+
+/** A saved size, clamped (a hand-edited key can't break the circle). */
+const readSize = (key: string, range: SizeRange) => {
+  const saved = read(key);
+  return saved === null ? 100 : clampSize(range, parseFloat(saved));
+};
+
 const pageTitle = (isPublic: boolean) =>
   `Blood on the Clocktower ${isPublic ? "Town Square" : "Grimoire"}`;
 
 export const useUiStore = defineStore("ui", () => {
   const zoom = ref(parseFloat(read("zoom") ?? "") || 0);
   const background = ref(read("background") ?? "");
+  /** The seat cards' (camera feeds') size, percent (#279). */
+  const cameraSize = ref(readSize("cameraSize", CAMERA_SIZE));
+  /** The character tokens' size on the seats, percent (#279). */
+  const tokenSize = ref(readSize("tokenSize", TOKEN_SIZE));
   /**
    * False shows the grimoire, true the public town square. Every load starts
    * on the grimoire: the old "isGrimoire" key could only ever restore that
@@ -122,6 +149,12 @@ export const useUiStore = defineStore("ui", () => {
   persistFlag(isMockAssignmentsAllowed, FLAGS.isMockAssignmentsAllowed);
   persistFlag(isTutorialHidden, FLAGS.isTutorialHidden);
   watch(zoom, (z) => write("zoom", z ? String(z) : null), { flush: "sync" });
+  const persistSize = (size: Ref<number>, key: string) =>
+    watch(size, (n) => write(key, n === 100 ? null : String(n)), {
+      flush: "sync",
+    });
+  persistSize(cameraSize, "cameraSize");
+  persistSize(tokenSize, "tokenSize");
   watch(background, (b) => write("background", b || null), { flush: "sync" });
   watch(
     isPublic,
@@ -148,6 +181,8 @@ export const useUiStore = defineStore("ui", () => {
 
   return {
     zoom,
+    cameraSize,
+    tokenSize,
     background,
     isPublic,
     isMenuOpen,
@@ -179,6 +214,12 @@ export const useUiStore = defineStore("ui", () => {
     openTimer: () => openModal("timer"),
     closeTimer: () => (modals.timer = false),
     setZoom: (value: number) => (zoom.value = value),
+    /** Set the camera size (percent), rounded to a step and clamped. */
+    setCameraSize: (value: number) =>
+      (cameraSize.value = clampSize(CAMERA_SIZE, value)),
+    /** Set the token size (percent), rounded to a step and clamped. */
+    setTokenSize: (value: number) =>
+      (tokenSize.value = clampSize(TOKEN_SIZE, value)),
     setBackground: (value: string) => (background.value = value),
     toggleGrimoire: toggler(isPublic),
     toggleMenu: toggler(isMenuOpen),

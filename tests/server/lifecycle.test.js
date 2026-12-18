@@ -93,6 +93,18 @@ describe("loadConfig", () => {
     expect(loadConfig({}, { readFile }).sessionTtl).toBeUndefined();
   });
 
+  it("reads SESSION_SWEEP_MS and STARTUP_GRACE_MS, leaving the defaults when unset", () => {
+    const config = loadConfig(
+      { SESSION_SWEEP_MS: "1000", STARTUP_GRACE_MS: "0" },
+      { readFile },
+    );
+    expect(config.sessionSweepInterval).toBe(1000);
+    expect(config.startupGrace).toBe(0);
+    const defaults = loadConfig({}, { readFile });
+    expect(defaults.sessionSweepInterval).toBeUndefined();
+    expect(defaults.startupGrace).toBeUndefined();
+  });
+
   it("reads STORYTELLER_GRACE_MS, leaving the default when unset", () => {
     const config = loadConfig({ STORYTELLER_GRACE_MS: "2000" }, { readFile });
     expect(config.storytellerGrace).toBe(2000);

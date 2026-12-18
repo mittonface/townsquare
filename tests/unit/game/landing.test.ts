@@ -163,7 +163,9 @@ describe("one message per problem (#167)", () => {
   it("words each error in one place, for joining and for leaving", () => {
     expect(sessionErrorText("server_offline")).toBe(OFFLINE_TEXT);
     expect(sessionErrorText("server_offline", "left")).toBe(OFFLINE_TEXT);
-    expect(sessionErrorText("session_ended")).toBe("That game has ended.");
+    expect(sessionErrorText("session_ended")).toBe(
+      "That game has ended. Its id can be used to host a new game.",
+    );
     expect(sessionErrorText("session_ended", "left")).toContain(
       "nobody was connected",
     );
@@ -236,7 +238,9 @@ describe("one message per problem (#167)", () => {
     await flush();
     expect(shown).toEqual([true, true]);
     expect(landing.busy).toBe(false);
-    expect(landing.error).toBe("That game has ended.");
+    expect(landing.error).toBe(
+      "That game has ended. Its id can be used to host a new game.",
+    );
     expect(toast).not.toHaveBeenCalled();
     stop();
   });

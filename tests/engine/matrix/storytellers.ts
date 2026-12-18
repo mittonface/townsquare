@@ -25,4 +25,9 @@ export const rows: MatrixRows<StorytellerCommand> = {
     { type: "claimStoryteller" },
     ["ownSeatPlayer", "otherPlayer", "spectator"],
   ],
+  // the storyteller's own hand (#277); a seat's hand is raiseHand
+  raiseStorytellerHand: [
+    { type: "raiseStorytellerHand", raised: true },
+    ["storyteller"],
+  ],
 };

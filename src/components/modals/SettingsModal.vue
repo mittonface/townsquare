@@ -86,6 +86,64 @@
               </button>
             </em>
           </li>
+          <!-- the seat cards (camera feeds) and the tokens, each scaled on
+               its own (#279): this browser only -->
+          <li v-if="seats.length" class="stepper" data-test="camera-size">
+            Camera Size
+            <em>
+              <button
+                type="button"
+                class="icon"
+                data-test="camera-size-down"
+                aria-label="Smaller cameras"
+                title="Smaller cameras"
+                :disabled="ui.cameraSize <= CAMERA_SIZE.min"
+                @click="ui.setCameraSize(ui.cameraSize - CAMERA_SIZE.step)"
+              >
+                <font-awesome-icon icon="minus" />
+              </button>
+              <span data-test="camera-size-value">{{ ui.cameraSize }}%</span>
+              <button
+                type="button"
+                class="icon"
+                data-test="camera-size-up"
+                aria-label="Larger cameras"
+                title="Larger cameras"
+                :disabled="ui.cameraSize >= CAMERA_SIZE.max"
+                @click="ui.setCameraSize(ui.cameraSize + CAMERA_SIZE.step)"
+              >
+                <font-awesome-icon icon="plus" />
+              </button>
+            </em>
+          </li>
+          <li v-if="seats.length" class="stepper" data-test="token-size">
+            Token Size
+            <em>
+              <button
+                type="button"
+                class="icon"
+                data-test="token-size-down"
+                aria-label="Smaller tokens"
+                title="Smaller tokens"
+                :disabled="ui.tokenSize <= TOKEN_SIZE.min"
+                @click="ui.setTokenSize(ui.tokenSize - TOKEN_SIZE.step)"
+              >
+                <font-awesome-icon icon="minus" />
+              </button>
+              <span data-test="token-size-value">{{ ui.tokenSize }}%</span>
+              <button
+                type="button"
+                class="icon"
+                data-test="token-size-up"
+                aria-label="Larger tokens"
+                title="Larger tokens"
+                :disabled="ui.tokenSize >= TOKEN_SIZE.max"
+                @click="ui.setTokenSize(ui.tokenSize + TOKEN_SIZE.step)"
+              >
+                <font-awesome-icon icon="plus" />
+              </button>
+            </em>
+          </li>
           <li>
             <button type="button" class="item" @click="setBackground">
               Background Image
@@ -273,11 +331,17 @@
         </ul>
       </section>
 
-      <section v-if="isStoryteller && seats.length">
+      <section v-if="isStoryteller && (seats.length || anyStorytellerHand)">
         <h4>Players</h4>
         <ul>
-          <li v-if="seats.length">
-            <button type="button" class="item" @click="lowerHands">
+          <li>
+            <!-- every seat's hand, and the storytellers' own (#277) -->
+            <button
+              type="button"
+              class="item"
+              data-test="lower-all-hands"
+              @click="lowerHands"
+            >
               Lower All Hands
               <em><font-awesome-icon icon="hands" /></em>
             </button>
@@ -359,7 +423,7 @@ import {
   useSession,
 } from "../../game";
 import { useAccountStore } from "../../stores/account.ts";
-import { useUiStore } from "../../stores/ui";
+import { CAMERA_SIZE, TOKEN_SIZE, useUiStore } from "../../stores/ui";
 import { useLayoutStore } from "../../stores/layout";
 import { useVoice } from "../../game/voice";
 import Modal from "./Modal.vue";
@@ -373,6 +437,8 @@ export default {
     return {
       view: game.view,
       ui: useUiStore(),
+      CAMERA_SIZE,
+      TOKEN_SIZE,
       layout: useLayoutStore(),
       account: useAccountStore(),
       voiceAvailable: useVoice().available,
@@ -387,6 +453,9 @@ export default {
     },
     seats() {
       return this.view.public.seats;
+    },
+    anyStorytellerHand() {
+      return this.view.public.storytellerHands.length > 0;
     },
     isCustomScript() {
       return this.view.public.script.edition.id === "custom";
@@ -585,9 +654,11 @@ li {
   &:focus-visible {
     color: red;
   }
-  &.disabled {
+  &.disabled,
+  &:disabled {
     opacity: 0.3;
     cursor: default;
+    color: inherit;
   }
   .count {
     min-width: 2em;

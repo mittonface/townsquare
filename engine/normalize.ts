@@ -43,6 +43,8 @@ export function normalizeState(saved: GameState): GameState {
     pub.sandbox ??= false; // bot sandbox (#248): saved games are normal ones
     // camera switches (#129): cameras on, nobody's turned off
     if (!isObject(pub.cameras)) pub.cameras = { off: false, blocked: [] };
+    // storytellers' hands (#277): all down
+    if (!Array.isArray(pub.storytellerHands)) pub.storytellerHands = [];
     if (isObject(pub.seatsById)) {
       for (const seat of Object.values(pub.seatsById)) {
         if (isObject(seat)) seat.label ??= "";

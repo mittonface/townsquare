@@ -3,12 +3,16 @@
 // one. There is no way into the offline grimoire from there.
 const { test, expect } = require("@playwright/test");
 const {
+  SESSION_TTL_MS,
   accountForm,
+  addSeat,
   createAccount,
   expectConnected,
   hostSession,
+  joinByLink,
   openPerson,
   registerInForm,
+  seats,
   sessionIndicator,
   uniqueSessionId,
 } = require("./helpers");
@@ -160,4 +164,42 @@ test("a session link while signed out: sign in, then land in that session", asyn
   await expectConnected(fresh, { storyteller: false });
   await expect(sessionIndicator(st)).toHaveText("3");
   await owner.close();
+});
+
+test("a storyteller hosts an ended game's id again, and a player joins the new game (#281)", async ({
+  browser,
+}) => {
+  test.slow(); // waits out SESSION_TTL (playwright.config.js)
+  const st = await openPerson(browser, "/", { name: "Again" });
+  const id = uniqueSessionId();
+  const link = await hostSession(st, id);
+  await expectConnected(st, { storyteller: true });
+  const early = await joinByLink(browser, link, "Early");
+  await addSeat(st);
+  await expect(seats(st)).toHaveCount(1);
+
+  // the game ends: everyone leaves, and nobody comes back for SESSION_TTL
+  const context = st.context();
+  await st.close();
+  await early.context().close();
+  await new Promise((resolve) => setTimeout(resolve, SESSION_TTL_MS + 3000));
+
+  // a stale link to it says so, and stays on the landing page
+  const late = await openPerson(browser, `/#${id}`, { name: "Late" });
+  await expect(landingError(late)).toContainText("has ended");
+  await expect(sessionIndicator(late)).toHaveCount(0);
+
+  // its storyteller hosts the id again: a fresh game, nothing carried over
+  const again = await context.newPage();
+  await again.goto("/");
+  await hostSession(again, id);
+  await expectConnected(again, { storyteller: true });
+  await expect(landing(again)).toHaveCount(0);
+  await expect(seats(again)).toHaveCount(0);
+
+  // and the player who found it ended joins the new game
+  await joinInput(late).fill(id);
+  await joinButton(late).click();
+  await expectConnected(late, { storyteller: false });
+  await expect(sessionIndicator(again)).toHaveText("2");
 });

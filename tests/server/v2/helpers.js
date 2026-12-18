@@ -48,10 +48,16 @@ export async function startV2Server({ accounts, ...options } = {}) {
     /**
      * Connect and join. Resolves with the client once its welcome and first
      * view have arrived. `account` defaults to a new account named `name`.
+     * `host`: as the storyteller's Host (#281); `sandbox`: a sandbox game.
      */
-    async join(session, as, { account, name = as } = {}) {
+    async join(session, as, { account, name = as, host, sandbox } = {}) {
       const client = await connect(session, account ?? accounts.create(name));
-      client.send({ t: "join", as });
+      client.send({
+        t: "join",
+        as,
+        ...(host ? { host: true } : {}),
+        ...(sandbox ? { sandbox: true } : {}),
+      });
       const first = await client.next((m) => m.t !== "pong");
       if (first.t !== "welcome") {
         throw Object.assign(new Error(`join failed: ${first.code}`), {

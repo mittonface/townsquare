@@ -45,4 +45,16 @@ export const arbitraries: Weighted<StorytellerCommand | MembershipCommand>[] = [
     weight: 1,
   },
   { arbitrary: fc.constant({ type: "claimStoryteller" as const }), weight: 2 },
+  // a storyteller's own hand (#277), then stepping down or leaving: a
+  // spectator's id must never be left on show
+  {
+    arbitrary: fc.record({
+      type: fc.constant("raiseStorytellerHand" as const),
+      raised: fc.oneof(
+        { arbitrary: fc.constant(true), weight: 3 },
+        { arbitrary: fc.constant(false), weight: 1 },
+      ),
+    }),
+    weight: 2,
+  },
 ];
