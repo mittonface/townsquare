@@ -103,3 +103,26 @@ describe("applying commands", () => {
     }
   });
 });
+
+describe("the timer (#245)", () => {
+  it("starts on the server's clock, whatever the storyteller's says", async () => {
+    await srv.stop();
+    let clock = 5_000_000;
+    srv = await startV2Server({ now: () => clock });
+    const { st, a } = await seatedGame(srv, "game");
+    await st.must({ type: "setTimer", durationMs: 60_000, at: 1 });
+    const v = await a.viewAt(st.view.version);
+    expect(v.public.timer).toEqual({
+      startedAt: 5_000_000,
+      durationMs: 60_000,
+      endsAt: 5_060_000,
+    });
+    // pongs carry the same clock, for the clients' offsets
+    clock = 5_000_123;
+    a.send({ t: "ping" });
+    expect(await a.next((m) => m.t === "pong")).toEqual({
+      t: "pong",
+      now: 5_000_123,
+    });
+  });
+});

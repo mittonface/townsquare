@@ -144,7 +144,7 @@ describe("session: hosting", () => {
     expect(net.latest.url).toBe("ws://server/v2/abc");
     welcome("storyteller", 2);
     await hosting;
-    net.latest.receive({ t: "pong" });
+    net.latest.receive({ t: "pong", now: 0 });
     expect(session.state.value).toMatchObject({
       mode: "remote",
       connected: true,

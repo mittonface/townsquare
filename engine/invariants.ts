@@ -61,6 +61,14 @@ export function checkInvariants(state: GameState): string[] {
     pub.result === null || ["good", "evil"].includes(pub.result.winner),
     "result",
   );
+  check(
+    pub.timer === null ||
+      (Number.isInteger(pub.timer.startedAt) &&
+        Number.isInteger(pub.timer.durationMs) &&
+        pub.timer.durationMs > 0 &&
+        pub.timer.endsAt === pub.timer.startedAt + pub.timer.durationMs),
+    "timer",
+  );
 
   // members
   for (const [id, member] of Object.entries(members)) {

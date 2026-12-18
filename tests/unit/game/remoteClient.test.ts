@@ -287,10 +287,34 @@ describe("RemoteGameClient: ping", () => {
     welcome();
     expect(net.latest.sentOf("ping")).toHaveLength(1);
     now += 42;
-    net.latest.receive({ t: "pong" });
+    net.latest.receive({ t: "pong", now: 5000 });
     expect(c.connection.value.ping).toBe(42);
     vi.advanceTimersByTime(10_000);
     expect(net.latest.sentOf("ping")).toHaveLength(2);
+  });
+
+  it("works out the offset to the server's clock from the fastest recent pong (#245)", () => {
+    vi.useFakeTimers();
+    let now = 1000;
+    const c = client({ pingIntervalMs: 10_000, now: () => now });
+    welcome();
+    expect(c.connection.value.clockOffset).toBe(0);
+    // a 40ms round trip: the server answered ~20ms ago, at 60_000
+    now += 40;
+    net.latest.receive({ t: "pong", now: 60_000 });
+    expect(c.connection.value.clockOffset).toBe(60_000 + 20 - 1040);
+    // a slow round trip doesn't replace the better sample
+    now = 11_000;
+    vi.advanceTimersByTime(10_000); // pings at 11_000
+    now = 11_400;
+    net.latest.receive({ t: "pong", now: 70_000 });
+    expect(c.connection.value.clockOffset).toBe(60_000 + 20 - 1040);
+    // a faster one does
+    now = 21_000;
+    vi.advanceTimersByTime(10_000); // pings at 21_000
+    now = 21_010;
+    net.latest.receive({ t: "pong", now: 90_000 });
+    expect(c.connection.value.clockOffset).toBe(90_000 + 5 - 21_010);
   });
 
   it("treats a ping unanswered for a whole interval as a dropped connection", () => {

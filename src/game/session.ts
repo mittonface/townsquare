@@ -48,6 +48,8 @@ export interface SessionState {
   reconnecting: boolean;
   /** Round-trip time to the server in ms, when known. */
   ping: number | null;
+  /** The server's clock minus ours, in ms (0 until known): for the timer (#245). */
+  clockOffset: number;
   /**
    * The last error, cleared on the next host or join. Fatal ones end the
    * session (back to local): "signed_out" (the account signed out, here or
@@ -160,6 +162,7 @@ const LOCAL_STATE: SessionState = Object.freeze({
   connected: false,
   reconnecting: false,
   ping: null,
+  clockOffset: 0,
   error: null,
   voice: false,
   viewingAs: null,
@@ -228,6 +231,7 @@ export function createSession(options: SessionOptions): Session {
       connected: c.status === "connected",
       reconnecting: c.status === "reconnecting",
       ping: c.ping,
+      clockOffset: c.clockOffset,
       error: c.error ?? base.value.error,
       voice: c.voice,
       viewingAs: client.viewingAs.value,

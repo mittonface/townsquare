@@ -86,6 +86,7 @@ interface PublicState {
   nomination: Nomination | null;
   markedSeat: SeatId | null;              // on the block
   result: { winner: "good" | "evil" } | null; // set by endGame; public
+  timer: { startedAt; durationMs; endsAt } | null; // storytellers' countdown (#245), server clock
   settings: {
     secretVote: boolean;                  // today: !isVoteWatchingAllowed (Organ Grinder)
     twoVotesEnabled: boolean;
@@ -232,7 +233,9 @@ grimoire is still revealed separately). `resetGame` clears the result and increm
 
 **Time** is never read inside the engine. The vote clock and grace period are driven by a
 `system` actor issuing `tickVote` and similar commands from a timer, so tests can step time
-deterministically.
+deterministically. The storytellers' countdown (`setTimer { durationMs, at }`, #245) carries
+its start time `at`, which the server overwrites with its own clock; clients count down to
+`public.timer.endsAt` from their offset to the server's clock (the `now` in every `pong`).
 
 ## Local mode (step 1)
 
