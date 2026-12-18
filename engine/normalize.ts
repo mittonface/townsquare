@@ -40,6 +40,7 @@ export function normalizeState(saved: GameState): GameState {
     pub.timer ??= null; // #245
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
+    pub.sandbox ??= false; // bot sandbox (#248): saved games are normal ones
     // camera switches (#129): cameras on, nobody's turned off
     if (!isObject(pub.cameras)) pub.cameras = { off: false, blocked: [] };
     if (isObject(pub.seatsById)) {

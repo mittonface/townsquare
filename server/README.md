@@ -100,6 +100,7 @@ writes, sessions being closed, sweeps and account checks have finished.
 | `AVATAR_BUCKET_REGION` | `AWS_REGION` | The bucket's region |
 | `AVATAR_DIR` | a `townsquare-avatars` folder in the OS temp directory with `NODE_ENV=development`; else unset | Keep uploaded avatars in this directory instead, and serve them at `/avatars/` (development, tests). With neither this nor `AVATAR_BUCKET`, uploads answer `503 avatars_unavailable` and built-ins still work |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
+| `SANDBOX_ACCOUNTS` | `*` (everyone) with `NODE_ENV=development`; else unset (nobody) | Account ids, separated by commas or spaces, that may host [sandbox games with bots](#sandbox-games-and-bots). `*` is refused in production |
 
 ### Allowed origins
 
@@ -148,17 +149,18 @@ Client to server:
 
 | Message | Meaning |
 | --- | --- |
-| `{ t: "join", as }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
+| `{ t: "join", as, sandbox? }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. `sandbox: true` creates a [sandbox game](#sandbox-games-and-bots). Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
 | `{ t: "command", id, command }` | Apply an engine `Command` as the joined member. `id` is a client-chosen string (up to 64 characters) or number. |
 | `{ t: "ping" }` | Answered with `{ t: "pong", now }`: `now` is the server's clock (ms since the epoch), from which clients work out their offset to it for the storytellers' timer (#245). |
 | `{ t: "voiceToken", id }` | Ask for a token to join the session's voice room as the joined member. Answered with a `voiceToken`. See [Voice](#voice). |
+| `{ t: "sandbox", id, action }` | A sandbox game's storyteller drives its bots, or views as one. Answered with a `result`. See [Sandbox games and bots](#sandbox-games-and-bots). |
 
 Server to client:
 
 | Message | Meaning |
 | --- | --- |
 | `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
-| `{ t: "view", view }` | The receiver's own `GameView`: after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
+| `{ t: "view", view, viewingAs? }` | The receiver's own `GameView` (in a sandbox game, a bot's while `viewingAs` names it): after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
 | `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
 | `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
@@ -371,6 +373,42 @@ changes reach live games at once:
   opened just after it is closed too (revoked sessions are remembered for a
   minute).
 
+#### Sandbox games and bots
+
+A **sandbox game** (#248) is for testing gameplay without a table of
+people: its storyteller adds **bots**, puppet players the server drives,
+and can see the game as any bot sees it. Only accounts in
+`SANDBOX_ACCOUNTS` may host one (everyone in development); `GET
+/api/sandbox` tells the app whether to offer "Host a sandbox game".
+
+- **Created as one, for good.** `{ t: "join", as: "storyteller", sandbox:
+  true }` creates the session as a sandbox (`view.public.sandbox`), or is
+  refused with `sandbox_not_allowed` (close 4009) for an account not on
+  the list. The flag is ignored for a session that exists: a normal game
+  never becomes a sandbox, and nothing turns a sandbox back.
+- **Bots are real members** (`member.bot`, which the engine refuses outside
+  a sandbox): players with names ("Bot 1"…) and built-in avatars, with no
+  socket, voice or camera. Their commands go through `apply` as the bot,
+  exactly like a player's, so every rule and permission holds; their chat
+  has its own rate limit. A restart leaves them connected or not as they
+  were.
+- **`{ t: "sandbox", id, action }`**, answered with a `result`, is how the
+  storyteller drives them. `action` is `addBots { count }` (at most 20 in
+  the game), `command { bot, command }`, `connect { bot, connected }`,
+  `remove { bot }` or `viewAs { bot }` (`bot: null` to see your own view
+  again). Each is refused unless the session is a sandbox, the sender is
+  a storyteller there, their account is allow-listed, and `bot` is a bot
+  (never a real member).
+- **View as** sends that socket `view(state, bot)` instead of its own,
+  labelled `{ t: "view", viewingAs: bot, view }`; the bot's `notify`
+  effects reach it too. It bypasses privacy by design, so it is checked
+  again for every view sent (`hub/sandbox.js` `viewerOf`): it ends by
+  itself when the bot leaves or the storyteller steps down, and in a game
+  that isn't a sandbox no socket gets any view but its own member's.
+- **Kept out of history and stats:** a sandbox game's `gameEnded` and chat
+  messages aren't written, and its analytics effects aren't forwarded.
+  Closing empty sessions applies as usual (bots aren't connections).
+
 #### Presence and expiry
 
 A member is connected while at least one of their sockets is open (several
@@ -566,6 +604,7 @@ stays open. The server closes sockets with these codes:
 | 4006 | The account was deleted         | Leaves, shows "account deleted" |
 | 4007 | The session has ended (closed after nobody was connected for `SESSION_TTL`) | Leaves, shows "this session has ended" |
 | 4008 | A new spectator, and the session already has 50 (#158); spectators already in it rejoin as usual | Leaves, shows "as many spectators as it can take" |
+| 4009 | A sandbox game asked for by an account not in `SANDBOX_ACCOUNTS` (#248) | Leaves, shows the reason |
 
 4001 (the relay's "channel already has a host") is no longer used. A socket
 with over 8 MB waiting to be sent (a client that stopped reading) is
@@ -594,6 +633,7 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
 | `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
 | `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
+| `GET /api/sandbox` | | `200 { allowed }`: whether the account may host [sandbox games](#sandbox-games-and-bots) |
 | `PATCH /api/me` | `{ displayName }` | `200` the account; the member is renamed in every live game. `429` past the profile edit limit |
 | `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `408 timeout` if the image takes over 30 s to arrive; `413 too_large`; `429` past the upload or profile edit limit; `503 avatars_unavailable` without storage, `503 busy` when both processing slots are taken |
 | `PUT /api/me/avatar` | `{ builtin }` | `200` the account; `400 invalid_avatar` for an unknown id; `429` past the profile edit limit |

@@ -25,8 +25,14 @@ export const emptyGrimoire = (): Grimoire => ({
 
 export const emptyBallots = (): Ballots => ({ votes: {} });
 
-/** A new, empty game. `editionId` defaults to Trouble Brewing. */
-export function createGame(editionId = "tb"): GameState {
+/**
+ * A new, empty game. `editionId` defaults to Trouble Brewing. `sandbox`
+ * (#248): a game for testing with bots; only the host decides, at creation.
+ */
+export function createGame(
+  editionId = "tb",
+  { sandbox = false }: { sandbox?: boolean } = {},
+): GameState {
   const script = editionScript(editionId);
   if (!script) throw new Error(`unknown edition ${editionId}`);
   return {
@@ -52,6 +58,7 @@ export function createGame(editionId = "tb"): GameState {
         twoVotesEnabled: false,
       },
       cameras: { off: false, blocked: [] },
+      sandbox,
     },
     ballots: emptyBallots(),
     grimoire: emptyGrimoire(),

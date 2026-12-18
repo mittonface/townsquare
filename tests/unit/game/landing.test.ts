@@ -29,6 +29,7 @@ const state = (over: Partial<SessionState> = {}): SessionState => ({
   clockOffset: 0,
   error: null,
   voice: false,
+  viewingAs: null,
   ...over,
 });
 

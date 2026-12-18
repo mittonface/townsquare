@@ -52,6 +52,8 @@ module "site" {
   turn_domain_name      = var.turn_domain_name
   livekit_instance_type = var.livekit_instance_type
 
+  sandbox_accounts = var.sandbox_accounts
+
   app_certificate_arn      = aws_acm_certificate_validation.app[0].certificate_arn
   origin_certificate_arn   = aws_acm_certificate_validation.origin[0].certificate_arn
   github_oidc_provider_arn = local.github_oidc_provider_arn

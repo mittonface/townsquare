@@ -266,8 +266,20 @@ const cases: Cases = {
         type: "addMember",
         member: { id: "st", kind: "storyteller", name: x(40) },
       },
+      {
+        type: "addMember",
+        member: { id: "bot-1", kind: "player", name: "Bot 1", bot: true },
+      },
     ],
     invalid: [
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", bot: false },
+      },
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", bot: "yes" },
+      },
       { type: "addMember", member: { id: "st", kind: "admin", name: "x" } },
       { type: "addMember", member: { id: "a b", kind: "player", name: "x" } },
       { type: "addMember", member: { id: x(65), kind: "player", name: "x" } },
