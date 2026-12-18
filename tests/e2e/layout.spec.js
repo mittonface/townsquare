@@ -100,14 +100,13 @@ test("a panel pops out, is dragged, and is still there after a reload", async ({
   await win.locator('[data-test="floating-titlebar"]').click();
   expect(await z("text")).toBeGreaterThan(await z("voice"));
 
-  // typing in the floating chat doesn't trigger shortcuts ([G] hides the
-  // grimoire)
+  // typing in the floating chat doesn't trigger shortcuts ([N] turns night,
+  // [Q] opens Settings)
   const input = win.locator('[data-test="chat-input"]');
-  await input.fill("ggg sss");
-  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
-    "data-grimoire",
-    "shown",
-  );
+  await input.fill("nnn qqq");
+  await expect(input).toHaveValue("nnn qqq");
+  await expect(st.locator("#app")).not.toHaveClass(/night/);
+  await expect(st.locator('[data-test="settings"]')).toHaveCount(0);
 
   await reload(st, { storyteller: true });
   await expect(floating(st, "text")).toBeVisible();
