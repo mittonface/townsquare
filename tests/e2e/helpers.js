@@ -14,6 +14,11 @@ const crypto = require("crypto");
 const { expect } = require("@playwright/test");
 
 const APP_ORIGIN = `http://localhost:${Number(process.env.E2E_APP_PORT) || 18080}`;
+/**
+ * The e2e server's SESSION_TTL (playwright.config.js): a live game with
+ * nobody connected for this long ends (#145).
+ */
+const SESSION_TTL_MS = 10 * 1000;
 /** Every e2e account's password. */
 const PASSWORD = "e2e correct horse battery";
 
@@ -477,6 +482,7 @@ function receivedViews(page) {
 
 module.exports = {
   PASSWORD,
+  SESSION_TTL_MS,
   createAccount,
   accountForm,
   registerInForm,

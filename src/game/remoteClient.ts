@@ -134,6 +134,13 @@ export interface RemoteGameClientOptions {
    */
   sandbox?: boolean;
   /**
+   * The storyteller's Host (#281): a session that has ended starts afresh
+   * under its id instead of failing with "session_ended". Sent only until
+   * the first welcome: a reconnect after that, to a session that has ended
+   * since, still ends with "session_ended".
+   */
+  host?: boolean;
+  /**
    * Asked when a socket fails before it opens (the server refuses an upgrade
    * without a valid session cookie). Resolving false ends the client with
    * "signed_out"; true (or no function) retries as usual.
@@ -243,6 +250,13 @@ export class RemoteGameClient implements GameClient {
   /** Whether the current socket ever opened (else the upgrade failed). */
   #opened = false;
   #welcomed = false;
+  /**
+   * Welcomed at least once (or the server doesn't know `host`): a later
+   * join no longer hosts.
+   */
+  #hosted = false;
+  /** The current socket's join asked to host (see `host`). */
+  #hostSent = false;
   #nextCommandId = 1;
   #pingTimer: ReturnType<typeof setInterval> | null = null;
   #pingSentAt: number | null = null;
@@ -418,12 +432,15 @@ export class RemoteGameClient implements GameClient {
   }
 
   #join(socket: SocketLike) {
+    const host = !!this.#options.host && !this.#hosted;
+    this.#hostSent = host;
     socket.send(
-      JSON.stringify(
-        this.#options.sandbox
-          ? { t: "join", as: this.#options.as, sandbox: true }
-          : { t: "join", as: this.#options.as },
-      ),
+      JSON.stringify({
+        t: "join",
+        as: this.#options.as,
+        ...(this.#options.sandbox ? { sandbox: true } : {}),
+        ...(host ? { host: true } : {}),
+      }),
     );
   }
 
@@ -510,6 +527,7 @@ export class RemoteGameClient implements GameClient {
           );
         }
         this.#self = message.me.id;
+        this.#hosted = true;
         this.#me.value = message.me.id;
         this.#viewingAs.value = null;
         this.#update({ member: message.me, voice: !!message.voice });
@@ -580,6 +598,18 @@ export class RemoteGameClient implements GameClient {
         }
         break;
       case "error":
+        if (
+          message.code === ERROR_CODES.BAD_MESSAGE &&
+          this.#hostSent &&
+          !this.#welcomed &&
+          this.#socket
+        ) {
+          // a server older than `host` (#281; during a deploy the app ships
+          // first) refuses the join: join as before, without it
+          this.#hosted = true;
+          this.#join(this.#socket);
+          break;
+        }
         this.#lastError = message.code;
         if (message.code !== ERROR_CODES.BAD_MESSAGE) {
           // Server text goes in as arguments, never in the format string.

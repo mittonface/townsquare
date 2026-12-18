@@ -156,8 +156,9 @@ describe("session: hosting", () => {
     expect(connectedPlayers(game.view.value)).toBe(2);
     expect(session.state.value.ping).not.toBeNull();
     // who we are comes from the session cookie, not the message
+    // Host: a game that ended under this id starts afresh (#281)
     expect(net.latest.sentOf("join")).toEqual([
-      { t: "join", as: "storyteller" },
+      { t: "join", as: "storyteller", host: true },
     ]);
     expect(game.me.value).toBe(ME);
     expect(hash).toBe("abc");

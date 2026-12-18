@@ -4,6 +4,7 @@
 const crypto = require("crypto");
 const WebSocket = require("ws");
 const {
+  apply,
   createGame,
   mayPublishCamera,
   voiceIdentity,
@@ -81,7 +82,48 @@ function createProtocol({
     allowed: sandboxAllowed,
   });
 
-  async function join(ws, { as, sandbox: asSandbox }) {
+  /**
+   * Start the socket's session with its account as the storyteller, not
+   * yet connected (the join connects them): a new game, or a fresh one
+   * under a name whose game ended (#281). Resolves to the session: the one
+   * created, or the one another storyteller created first (here, or on
+   * another server task: the store lets only one create a name), or
+   * undefined if that one has gone again already.
+   */
+  async function create(ws, asSandbox) {
+    const id = ws.account.id;
+    let state = createGame("tb", { sandbox: !!asSandbox });
+    // the storyteller is in it from the start: their own second join (a
+    // second tab, on another server task) finds them there, anyone else's
+    // is refused as a second storyteller
+    for (const command of [
+      {
+        type: "addMember",
+        member: {
+          id,
+          kind: "storyteller",
+          name: memberName(ws.account.displayName),
+          avatar: ws.account.avatar,
+        },
+      },
+      { type: "setConnected", member: id, connected: false },
+    ]) {
+      const result = apply(state, SYSTEM, command);
+      if (!result.ok) throw new Error(`creating a session: ${result.error}`);
+      state = result.state;
+    }
+    const created = await sessions.create(ws.session, state);
+    if (created) {
+      logger.info("session created", {
+        session: ws.session,
+        ...(asSandbox ? { sandbox: true } : {}),
+      });
+      return created;
+    }
+    return sessions.get(ws.session) ?? sessions.open(ws.session);
+  }
+
+  async function join(ws, { as, sandbox: asSandbox, host }) {
     if (ws.memberId || ws.joining) {
       return fail(ws, ERROR_CODES.ALREADY_JOINED, "Already joined");
     }
@@ -92,8 +134,9 @@ function createProtocol({
     let endedAt;
     try {
       session = await sessions.open(ws.session);
-      // closed for good (#145): not a name to start a new game under
-      if (!session) endedAt = await store.endedAt(ws.session);
+      // closed for good (#145): not a name to start a new game under,
+      // unless its storyteller's Host asks for that (#281)
+      if (!session && !host) endedAt = await store.endedAt(ws.session);
     } catch (error) {
       logger.error("loading session failed", { session: ws.session, error });
       ws.close(1011, "Session store unavailable");
@@ -109,7 +152,6 @@ function createProtocol({
       endedAt = undefined;
     }
 
-    let created = false;
     if (!session && endedAt !== undefined) {
       logger.info("rejected join: session ended", { session: ws.session });
       return fail(
@@ -139,21 +181,36 @@ function createProtocol({
           CLOSE_CODES.SANDBOX_NOT_ALLOWED,
         );
       }
-      session = sessions.newSession(
-        ws.session,
-        createGame("tb", { sandbox: !!asSandbox }),
-      );
-      created = true;
-      logger.info("session created", {
-        session: ws.session,
-        ...(asSandbox ? { sandbox: true } : {}),
-      });
+      ws.joining = true;
+      try {
+        session = await create(ws, asSandbox);
+      } catch (error) {
+        logger.error("creating session failed", {
+          session: ws.session,
+          error,
+        });
+        ws.close(1011, "Session store unavailable");
+        return;
+      }
+      ws.joining = false;
+      // gone meanwhile: the session waits for its storyteller like any
+      // nobody is connected to, and closes after the TTL if they don't come
+      if (ws.readyState !== WebSocket.OPEN || isClosed()) return;
+      if (!session) {
+        // created first elsewhere, and ended again already: try again
+        return fail(
+          ws,
+          ERROR_CODES.NO_SESSION,
+          "No storyteller has started this session yet.",
+          CLOSE_CODES.NO_SESSION,
+        );
+      }
     }
 
     const existing = session.state.members[id];
     // only a member who is a storyteller in this game may join as one: the
-    // creator, or someone promoted later (#3)
-    if (as === "storyteller" && !created && existing?.kind !== "storyteller") {
+    // creator (a member from the start), or someone promoted later (#3)
+    if (as === "storyteller" && existing?.kind !== "storyteller") {
       logger.info("rejected storyteller join", { session: session.id });
       return fail(
         ws,

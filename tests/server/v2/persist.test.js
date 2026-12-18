@@ -163,10 +163,9 @@ describe("session writes (#157)", () => {
   it("waits persistDelay for more changes, but flush() doesn't wait", async () => {
     start({ persistDelay: 60_000 });
     const st = await join("delay", "storyteller", "st");
-    // a new session's first write (its row) goes at once
-    await settle();
-    expect(store.writes).toHaveLength(1);
-    store.writes.length = 0;
+    // a new session's row is created before the join (store.create, #281):
+    // the join's own change waits like any other
+    expect(await store.get("delay")).toBeDefined();
     say(st, "one");
     say(st, "two");
     await settle();

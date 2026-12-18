@@ -654,6 +654,60 @@ describe("RemoteGameClient: sandbox games (#248)", () => {
     ]);
   });
 
+  it("hosts (#281) until the first welcome, then rejoins without it", () => {
+    vi.useFakeTimers();
+    client({
+      as: "storyteller",
+      host: true,
+      backoff: { initialMs: 1000, factor: 2, maxMs: 5000, jitter: 0 },
+    });
+    // the first attempt fails before a welcome: the retry still hosts
+    net.latest.open();
+    net.latest.drop(1006);
+    vi.advanceTimersByTime(1000);
+    welcome();
+    expect(net.sockets.map((s) => s.sent[0])).toEqual([
+      { t: "join", as: "storyteller", host: true },
+      { t: "join", as: "storyteller", host: true },
+    ]);
+    // a reconnect to a game that may have ended since doesn't replace it
+    net.latest.drop(1006);
+    vi.advanceTimersByTime(1000);
+    net.latest.open();
+    expect(net.latest.sent[0]).toEqual({ t: "join", as: "storyteller" });
+  });
+
+  it("joins without host when a server that predates it refuses it", async () => {
+    const c = client({ as: "storyteller", host: true });
+    net.latest.open();
+    expect(net.latest.sent).toEqual([
+      { t: "join", as: "storyteller", host: true },
+    ]);
+    net.latest.receive({
+      t: "error",
+      code: "bad_message",
+      message: "Malformed message",
+    });
+    // the same socket, joined again as before #281
+    expect(net.sockets).toHaveLength(1);
+    expect(net.latest.sent).toEqual([
+      { t: "join", as: "storyteller", host: true },
+      { t: "join", as: "storyteller" },
+    ]);
+    net.latest.receive({
+      t: "welcome",
+      protocol: 1,
+      session: "abc",
+      me: member,
+    });
+    net.latest.receive({ t: "view", view: viewWith() });
+    await c.ready;
+    expect(c.connection.value).toMatchObject({
+      status: "connected",
+      error: null,
+    });
+  });
+
   it("is a bot while the server sends its view, acting as it, and back", async () => {
     const c = client({ as: "storyteller" });
     welcome();

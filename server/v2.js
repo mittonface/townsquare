@@ -30,6 +30,7 @@
 // and owns the one way a session's state changes: change(), and
 // changeAndPublish() to send the views and perform the effects too.
 const { apply } = require("../engine/index.ts");
+const { CLOSE_CODES, ERROR_CODES } = require("../engine/protocol.ts");
 const { createGuards } = require("./hub/guards");
 const { createSockets } = require("./hub/sockets");
 const { createViews } = require("./hub/views");
@@ -151,6 +152,7 @@ function createHub({
     onLoad: loaded,
     onClose: stopTimers,
     onEnded: (id) => voiceEnforcer.deleteRoom(id),
+    onReplaced: leaveReplaced,
   });
   const current = sessions.current;
   const views = createViews({
@@ -297,6 +299,21 @@ function createHub({
     const { nomination } = session.state.public;
     if (nomination?.inProgress && !nomination.paused) {
       clocks.scheduleTick(session, nomination.speedMs);
+    }
+  }
+
+  /**
+   * `session` ended elsewhere and its name was hosted again (#281): its
+   * clients here are told it has ended, as if it had closed.
+   */
+  function leaveReplaced(session) {
+    for (const ws of [...session.sockets]) {
+      sockets.fail(
+        ws,
+        ERROR_CODES.SESSION_ENDED,
+        "This session has ended.",
+        CLOSE_CODES.SESSION_ENDED,
+      );
     }
   }
 

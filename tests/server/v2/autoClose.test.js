@@ -49,7 +49,7 @@ const T0 = Date.UTC(2026, 11, 17, 19, 0);
 
 function setup() {
   const clock = { t: T0 };
-  const store = createMemoryStore();
+  const store = createMemoryStore({ now: () => clock.t });
   const accounts = testAccounts();
   const servers = [];
   async function start(options = {}) {
