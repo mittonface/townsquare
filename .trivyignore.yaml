@@ -1,0 +1,12 @@
+# trivy findings accepted on purpose (.github/workflows/infra-lint.yml). The
+# Terraform and CloudFormation ones are inline `trivy:ignore` comments next to
+# the resource, each with its reason; this file is for what has no inline form.
+misconfigurations:
+  # server/Dockerfile: no HEALTHCHECK. The image only ever runs on ECS
+  # Fargate, where the load balancer's target group health check decides
+  # health; ECS ignores a Dockerfile HEALTHCHECK.
+  - id: DS-0026
+    paths:
+      - "Dockerfile"
+      - "server/Dockerfile"
+    statement: ECS ignores Docker HEALTHCHECK; the load balancer checks /healthz

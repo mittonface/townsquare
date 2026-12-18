@@ -8,7 +8,10 @@
 # server/Dockerfile.dockerignore keeps the context to server/ and engine/.
 # The base image is multi-arch; production runs it on ARM64 (Graviton).
 
-ARG NODE_IMAGE=node:22-bookworm-slim
+# Pinned by digest (the multi-arch index, so ARM64 production and x64 dev both
+# resolve); Dependabot's docker entry (.github/dependabot.yml) proposes new
+# digests. The tag is kept for people to read.
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app/server

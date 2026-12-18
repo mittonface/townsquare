@@ -69,6 +69,15 @@ Resources:
   # The state holds the origin-verify header (the other secrets are
   # write-only, never in it: infra/site/database.tf): private, encrypted, TLS
   # only, versioned. Kept if the stack is deleted.
+  #
+  # trivy (CI, .github/workflows/infra-lint.yml) flags two things here, accepted:
+  # no server access logging (AWS-0089: only CI and an administrator touch
+  # the bucket, and CloudTrail data events are the audit trail we'd turn on
+  # if needed), and SSE-S3 rather than a customer managed key (AWS-0132: a
+  # KMS key adds cost and a second thing every role needs, for a bucket that
+  # is already private, versioned and TLS-only).
+  # trivy:ignore:AWS-0089
+  # trivy:ignore:AWS-0132
   StateBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain

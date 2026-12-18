@@ -1,0 +1,71 @@
+# Static checks of the infrastructure and the server image, no AWS
+# credentials: trivy (misconfigurations in infra/ and server/Dockerfile) and
+# tflint (infra/.tflint.hcl). The Terraform fmt/validate job is in
+# infra-plan.yml (pull requests into main only); these run on every pull
+# request and push. Accepted trivy findings: inline `trivy:ignore` comments,
+# each with its reason, and .trivyignore.yaml.
+name: Infrastructure lint
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: infra-lint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# bash -eo pipefail: with no shell given, `cmd | tee log` ends with tee's
+# exit code and a failing cmd passes
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  trivy:
+    name: trivy config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Scan infra/ (Terraform, CloudFormation)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: config
+          scan-ref: infra
+          trivyignores: .trivyignore.yaml
+          exit-code: "1"
+      - name: Scan server/Dockerfile
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: config
+          scan-ref: server
+          trivyignores: .trivyignore.yaml
+          exit-code: "1"
+          # trivy is already installed by the step above
+          skip-setup-trivy: true
+
+  tflint:
+    name: tflint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - name: Install the plugins
+        working-directory: infra
+        env:
+          # lets tflint --init fetch the AWS ruleset without the anonymous rate limit
+          GITHUB_TOKEN: ${{ github.token }}
+        run: tflint --init
+      - name: tflint
+        working-directory: infra
+        run: tflint --recursive --format compact

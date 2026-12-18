@@ -1,0 +1,46 @@
+# The smoke suite against a deployment (tests/smoke/README.md): called by the
+# Deploy workflow after a deploy, and by the manual Smoke test workflow.
+name: Smoke run
+
+on:
+  workflow_call:
+    inputs:
+      base_url:
+        description: The deployment to check
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# bash -eo pipefail: with no shell given, `cmd | tee log` ends with tee's
+# exit code and a failing cmd passes
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  smoke:
+    name: Smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: ./.github/actions/setup-playwright
+      - name: Run the smoke tests
+        run: npm run test:smoke
+        env:
+          SMOKE_BASE_URL: ${{ inputs.base_url }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: smoke-report
+          path: |
+            playwright-report/
+            test-results-smoke/
+          if-no-files-found: ignore

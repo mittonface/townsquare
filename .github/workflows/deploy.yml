@@ -48,7 +48,6 @@ permissions:
   contents: read
 
 env:
-  TF_VERSION: 1.17.3
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
 
@@ -87,7 +86,6 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-      DB_INSTANCE: townsquare-production
       # Cloudflare DNS automation (optional): the edit token is a secret of
       # the production environment, so only this job can read it
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
@@ -114,12 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/setup-terraform-cache
-
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
+      - uses: ./.github/actions/setup-terraform
 
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -146,19 +139,7 @@ jobs:
           mkdir -p "$logs"
           echo "logs=$logs" >> "$GITHUB_OUTPUT"
 
-          stage() {
-            local name=$1
-            shift
-            echo "::group::terraform $name"
-            "$@" 2>&1 | tee "$logs/$name.log"
-            local rc=${PIPESTATUS[0]}
-            echo "::endgroup::"
-            if [ "$rc" -ne 0 ]; then
-              echo "::error::terraform $name failed"
-              echo "failed=$name" >> "$GITHUB_OUTPUT"
-              exit 1
-            fi
-          }
+          . ../.github/scripts/tf-stage.sh
 
           if [ -n "$TF_VAR_cloudflare_zone_id" ] && [ -z "$TF_VAR_cloudflare_api_token" ]; then
             msg="CLOUDFLARE_ZONE_ID is set, but the production environment has no CLOUDFLARE_API_TOKEN secret (infra/README.md, Cloudflare DNS)."
@@ -168,12 +149,7 @@ jobs:
             exit 1
           fi
 
-          stage init terraform init -input=false -no-color \
-            -backend-config="bucket=$TF_STATE_BUCKET" \
-            -backend-config="key=townsquare/production.tfstate" \
-            -backend-config="region=$AWS_REGION" \
-            -backend-config="encrypt=true" \
-            -backend-config="use_lockfile=true"
+          stage init tf_init
           stage plan terraform plan -input=false -no-color -lock-timeout=10m -out=tfplan
           # exactly the plan above, nothing re-planned in between
           stage apply terraform apply -input=false -no-color -lock-timeout=10m tfplan
@@ -460,28 +436,9 @@ jobs:
     if: >-
       vars.SMOKE_ENABLED == 'true' && needs.infra.outputs.site_enabled == 'true' &&
       needs.infra.outputs.power == 'on'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - uses: ./.github/actions/setup-playwright
-      - name: Run the smoke tests
-        run: npm run test:smoke
-        env:
-          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: smoke-report
-          path: |
-            playwright-report/
-            test-results-smoke/
-          if-no-files-found: ignore
+    uses: ./.github/workflows/smoke-run.yml
+    with:
+      base_url: ${{ vars.SMOKE_BASE_URL || vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
 
   # Voice end to end: the game server mints a token and LiveKit accepts it.
   # Its own job (needs the voice job, so it is skipped when LiveKit isn't
