@@ -1,1 +1,0 @@
-- Gather Your Players (New Game, key 1) sets up the seats in one place: Add Seat, Shuffle Seats, Clear Empty (removes every seat nobody has claimed) and Clear All (after a confirmation), with a "2 Select an Edition" button for the next step and a "Show App Tutorial Steps" checkbox this browser remembers. The seat stepper, Randomize and Remove All are no longer in Settings (#241)
