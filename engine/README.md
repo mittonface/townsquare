@@ -106,7 +106,7 @@ sandbox games out of history (`server/README.md`).
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
 | `endgame` | `revealGrimoire`, `revealSeat`, `endGame`, `resetGame` (and `settleReveals`, which `apply` runs after every command) |
 | `notebook` | `saveNotebook` |
-| `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
+| `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller`, `raiseStorytellerHand` (and `settleStorytellerHands`, which `apply` runs after every command) |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
 | `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation`, `recallToTownSquare` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |

@@ -273,11 +273,17 @@
         </ul>
       </section>
 
-      <section v-if="isStoryteller && seats.length">
+      <section v-if="isStoryteller && (seats.length || anyStorytellerHand)">
         <h4>Players</h4>
         <ul>
-          <li v-if="seats.length">
-            <button type="button" class="item" @click="lowerHands">
+          <li>
+            <!-- every seat's hand, and the storytellers' own (#277) -->
+            <button
+              type="button"
+              class="item"
+              data-test="lower-all-hands"
+              @click="lowerHands"
+            >
               Lower All Hands
               <em><font-awesome-icon icon="hands" /></em>
             </button>
@@ -387,6 +393,9 @@ export default {
     },
     seats() {
       return this.view.public.seats;
+    },
+    anyStorytellerHand() {
+      return this.view.public.storytellerHands.length > 0;
     },
     isCustomScript() {
       return this.view.public.script.edition.id === "custom";

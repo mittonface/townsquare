@@ -278,6 +278,19 @@ export function checkInvariants(state: GameState): string[] {
     );
   }
 
+  // storytellers' hands (#277): each current storyteller at most once
+  check(Array.isArray(pub.storytellerHands), "storytellerHands");
+  check(
+    new Set(pub.storytellerHands).size === pub.storytellerHands.length,
+    "a storyteller's hand raised twice",
+  );
+  for (const id of pub.storytellerHands) {
+    check(
+      has(members, id) && members[id].kind === "storyteller",
+      `hand of ${id}, not a storyteller, raised`,
+    );
+  }
+
   checkConversations(state, check);
   checkVoiceListeners(state, check);
   checkChat(state, check);

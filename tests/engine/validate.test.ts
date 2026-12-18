@@ -1057,6 +1057,18 @@ const cases: Cases = {
     valid: [{ type: "claimStoryteller" }],
     invalid: [{ type: "claimStoryteller", member: MEMBER }],
   },
+  raiseStorytellerHand: {
+    valid: [
+      { type: "raiseStorytellerHand", raised: true },
+      { type: "raiseStorytellerHand", raised: false },
+    ],
+    invalid: [
+      { type: "raiseStorytellerHand" },
+      { type: "raiseStorytellerHand", raised: "yes" },
+      // only your own: there is no one else's to name
+      { type: "raiseStorytellerHand", raised: true, member: MEMBER },
+    ],
+  },
   // chat
   sendMessage: {
     valid: [

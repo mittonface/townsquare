@@ -240,3 +240,95 @@ describe("a demoted storyteller (#162)", () => {
     expect(s.roomOccupants).toEqual({});
   });
 });
+
+describe("a storyteller's hand (#277)", () => {
+  /** seatedGame() with "spec" promoted to a second storyteller. */
+  const coStorytellers = () => {
+    const s = must(seatedGame(), as("st"), {
+      type: "requestPromotion",
+      member: "spec",
+    });
+    return must(s, as("spec"), {
+      type: "respondToPromotion",
+      request: s.requests[0].id,
+      accept: true,
+    });
+  };
+  const raise = { type: "raiseStorytellerHand", raised: true } as const;
+  const lower = { type: "raiseStorytellerHand", raised: false } as const;
+
+  it("is raised and lowered by that storyteller, each their own", () => {
+    let s = must(coStorytellers(), as("st"), raise);
+    expect(s.public.storytellerHands).toEqual(["st"]);
+    s = must(s, as("spec"), raise);
+    expect(s.public.storytellerHands).toEqual(["st", "spec"]);
+    // raising it again changes nothing
+    expect(must(s, as("st"), raise).public.storytellerHands).toEqual([
+      "st",
+      "spec",
+    ]);
+    s = must(s, as("st"), lower);
+    expect(s.public.storytellerHands).toEqual(["spec"]);
+    // lowering a lowered hand changes nothing
+    expect(must(s, as("st"), lower).public.storytellerHands).toEqual(["spec"]);
+  });
+
+  it("is refused to players, spectators, strangers and the host", () => {
+    for (const actor of [as("p1"), as("spec"), as("nobody"), SYSTEM]) {
+      expect(apply(seatedGame(), actor, raise)).toEqual({
+        ok: false,
+        error: "not allowed: raiseStorytellerHand",
+      });
+    }
+  });
+
+  it("is seen by everyone, players and spectators included, day and night", () => {
+    let s = must(seatedGame(), as("st"), raise);
+    for (const viewer of ["st", "p1", "spec", "nobody"]) {
+      expect(view(s, viewer).public.storytellerHands).toEqual(["st"]);
+    }
+    s = must(s, as("st"), { type: "setPhase", time: "night" });
+    expect(view(s, "p1").public.storytellerHands).toEqual(["st"]);
+  });
+
+  it("is never a vote and leaves the seats' hands alone", () => {
+    let s = must(seatedGame(), as("st"), raise);
+    expect(
+      Object.values(s.public.seatsById).some((seat) => seat.handRaised),
+    ).toBe(false);
+    expect(s.ballots.votes).toEqual({});
+    s = must(s, as("st"), {
+      type: "nominate",
+      nominator: s.public.seats[0],
+      nominee: s.public.seats[1],
+    });
+    expect(s.public.storytellerHands).toEqual(["st"]);
+    expect(s.ballots.votes).toEqual({});
+  });
+
+  it("is lowered with everyone's by lowerHands", () => {
+    let s = must(coStorytellers(), as("st"), raise);
+    s = must(s, as("spec"), raise);
+    s = must(s, as("p1"), {
+      type: "raiseHand",
+      seat: s.public.seats[0],
+      raised: true,
+    });
+    s = must(s, as("spec"), { type: "lowerHands" });
+    expect(s.public.storytellerHands).toEqual([]);
+    expect(s.public.seatsById[s.public.seats[0]].handRaised).toBe(false);
+  });
+
+  it("is lowered when that storyteller steps down, is removed or leaves", () => {
+    const up = must(must(coStorytellers(), as("st"), raise), as("spec"), raise);
+    const endings = [
+      must(up, as("spec"), { type: "stepDown" }),
+      must(up, as("st"), { type: "removeStoryteller", member: "spec" }),
+      must(up, SYSTEM, { type: "removeMember", member: "spec" }),
+    ];
+    for (const s of endings) {
+      expect(s.public.storytellerHands).toEqual(["st"]);
+      expect(view(s, "p1").public.storytellerHands).toEqual(["st"]);
+    }
+  });
+});

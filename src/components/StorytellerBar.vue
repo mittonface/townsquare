@@ -15,10 +15,22 @@
       :speaking="speaking.has(st.id)"
       :mic-muted="isMicMuted(st.id)"
       :mirror="st.id === view.me?.id"
+      :data-hand="hands.has(st.id) ? 'up' : 'down'"
     >
       <template #placeholder>
         <AvatarImage :avatar="st.avatar" :name="st.name || 'Storyteller'" />
       </template>
+      <!-- Their raised hand (#277), as on a seat card: everyone sees it -->
+      <font-awesome-icon
+        v-if="hands.has(st.id)"
+        icon="hand"
+        class="hand"
+        data-test="storyteller-hand"
+        role="img"
+        :aria-hidden="false"
+        :aria-label="`${st.name || 'The storyteller'} raised their hand`"
+        :title="`${st.name || 'The storyteller'} raised their hand`"
+      />
       <!-- Invite mode (#132): ask this storyteller for a private chat, day
            or night, like the bubbles over the players' tokens -->
       <div
@@ -54,7 +66,8 @@
 // The storytellers' cameras (#129), in the top-left corner (#148): they have
 // no token to put a card by. Always there in a live game, with a placeholder while a
 // camera is off, because in invite mode it also carries the bubble to invite
-// that storyteller (#132), which players may do day and night.
+// that storyteller (#132), which players may do day and night. A storyteller's
+// raised hand (#277) shows on their tile.
 import VideoTile from "./VideoTile.vue";
 import AvatarImage from "./AvatarImage.vue";
 import {
@@ -91,6 +104,10 @@ export default {
         this.session.state.value.mode === "remote" &&
         this.storytellers.length > 0
       );
+    },
+    /** The storytellers with their hand up (#277). */
+    hands() {
+      return new Set(this.view.public.storytellerHands);
     },
     invitableIds() {
       return new Set(invitable(this.view).map((m) => m.id));
@@ -135,6 +152,41 @@ export default {
   max-width: 100%;
   font-size: clamp(9px, 1.2vmin, 13px);
   pointer-events: auto;
+}
+
+// a raised hand (#277), drawn like a seat card's (Player.vue): the gradient
+// hand with a white outline (thicker: a tile is smaller than a card), tipped
+// over the corner of the picture
+.hand {
+  position: absolute;
+  top: 4%;
+  right: 4%;
+  width: 40%;
+  height: 40%;
+  z-index: 2;
+  pointer-events: none;
+  filter: drop-shadow(0 0 3px black);
+  transform: rotateZ(45deg);
+  animation: raise-hand 500ms;
+
+  :deep(*) {
+    stroke-width: 24px;
+    stroke: white;
+    fill: url(#default);
+  }
+}
+
+@keyframes raise-hand {
+  from {
+    opacity: 0;
+    transform: rotateZ(0deg) translateY(35%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hand {
+    animation: none;
+  }
 }
 
 .invite-overlay {
