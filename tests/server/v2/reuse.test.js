@@ -211,14 +211,18 @@ describe("hosting a name whose session has ended", () => {
     expect((await store.get("grace")).key).toBe(key);
     expect(await store.endedAt("grace")).toBeUndefined();
 
-    // once the grace is over it closes, and then the name can be hosted
-    // (once the server has seen the refused socket close: an open one,
-    // joined or not, keeps a session open)
+    // the refused socket counted as someone connected: its close starts
+    // the 10 minutes again (as any socket's does)
+    await until(
+      async () => (await store.get("grace")).emptySince === clock.t,
+      "the refused socket's close",
+    );
+
+    // once the grace and the 10 minutes are over it closes, and then the
+    // name can be hosted
     clock.t += GRACE + TTL;
-    await until(async () => {
-      await second.server.sweepSessions();
-      return store.endedAt("grace");
-    }, "the session to close");
+    await second.server.sweepSessions();
+    expect(await store.endedAt("grace")).toBeDefined();
     const fresh = await second.join("grace", "storyteller", {
       name: "Other",
       host: true,
