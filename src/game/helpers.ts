@@ -47,22 +47,34 @@ export const mySeat = (view: GameView): SeatId | null =>
   null;
 
 /**
- * Whether the viewer's hand is up: their seat's, or a storyteller's own
- * (#277, shown on their camera tile).
+ * Whether a seat's hand shows as up to this viewer. While a nomination is
+ * open the hand is the seat's vote (#291): up if the ballot the viewer can
+ * see is 1 or 2, so a secret vote shows only to the storytellers and the
+ * seat itself. Otherwise it's the public `handRaised` signal.
+ */
+export function seatHandRaised(view: GameView, seat: SeatId): boolean {
+  if (view.public.nomination) return (view.ballots.votes[seat] ?? 0) > 0;
+  return view.public.seatsById[seat]?.handRaised ?? false;
+}
+
+/**
+ * Whether the viewer's hand is up: their seat's (its vote during a
+ * nomination), or a storyteller's own (#277, shown on their camera tile).
  */
 export function myHandRaised(view: GameView): boolean {
   if (isStoryteller(view)) {
     return view.public.storytellerHands.includes(view.me!.id);
   }
   const seat = mySeat(view);
-  return seat !== null && view.public.seatsById[seat].handRaised;
+  return seat !== null && seatHandRaised(view, seat);
 }
 
 /**
  * The command that raises or lowers the viewer's hand ([Space], the menu's
  * Raise Hand), or null if they have none: a seated player's is their seat's;
  * a storyteller's is their own (#277), only in a live game, where their tile
- * shows it. Spectators and unseated players have no hand.
+ * shows it. Spectators and unseated players have no hand. During a
+ * nomination the engine takes a seat's `raiseHand` as its vote (#291).
  */
 export function toggleHandCommand(
   view: GameView,

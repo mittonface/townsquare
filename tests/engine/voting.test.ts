@@ -424,6 +424,93 @@ describe("ending a nomination", () => {
     expect(s.grimoire.voteHistory[1]).not.toHaveProperty("at");
   });
 
+  describe("raising a hand during a nomination is a vote (#291)", () => {
+    const hand = (seat: string, raised: boolean) =>
+      ({ type: "raiseHand", seat, raised }) as const;
+
+    it("starts every seat's hand down, leaving storytellers' hands alone", () => {
+      let s = must(seatedGame(), as("p1"), hand("s1", true));
+      s = must(s, st, { type: "raiseStorytellerHand", raised: true });
+      s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+      expect(s.public.seatsById.s1.handRaised).toBe(false);
+      expect(s.ballots.votes).toEqual({});
+      expect(s.public.storytellerHands).toEqual(["st"]);
+    });
+
+    it("votes 1 for a hand up and 0 for a hand down, not the public flag", () => {
+      let s = must(nominated(), as("p1"), hand("s1", true));
+      expect(s.ballots.votes).toEqual({ s1: 1 });
+      expect(s.public.seatsById.s1.handRaised).toBe(false);
+      s = must(s, as("p1"), hand("s1", false));
+      expect(s.ballots.votes).toEqual({ s1: 0 });
+    });
+
+    it("counts the hand in the recorded vote", () => {
+      let s = must(nominated(), as("p3"), hand("s3", true));
+      s = must(s, st, { type: "endNomination", record: true });
+      expect(s.grimoire.voteHistory[0].votes).toEqual({ s3: 1 });
+      expect(s.grimoire.voteHistory[0].count).toBe(1);
+    });
+
+    it("keeps a two-vote seat's 2 when its hand goes up again", () => {
+      let s = must(seatedGame(), st, {
+        type: "setTwoVotes",
+        seat: "s1",
+        hasTwoVotes: true,
+      });
+      s = must(s, st, { type: "nominate", nominator: "s3", nominee: "s2" });
+      s = must(s, as("p1"), hand("s1", true));
+      expect(s.ballots.votes.s1).toBe(1);
+      s = must(s, as("p1"), { type: "vote", seat: "s1", value: 2 });
+      s = must(s, as("p1"), hand("s1", true));
+      expect(s.ballots.votes.s1).toBe(2);
+      s = must(s, as("p1"), hand("s1", false));
+      expect(s.ballots.votes.s1).toBe(0);
+    });
+
+    it("follows the vote rules: own seat, locks, ghost votes", () => {
+      const s = structuredClone(nominated());
+      expect(apply(s, as("p1"), hand("s3", true)).ok).toBe(false);
+      // voting order after nominee s2: s3, s4, s1, s2. Lock up to s4.
+      s.public.nomination!.lockedUpTo = 3;
+      expect(apply(s, as("p3"), hand("s3", true))).toEqual({
+        ok: false,
+        error: "this vote is locked",
+      });
+      expect(apply(s, st, hand("s3", true)).ok).toBe(true);
+      expect(apply(s, as("p1"), hand("s1", true)).ok).toBe(true);
+
+      let dead = must(seatedGame(), st, {
+        type: "setDead",
+        seat: "s1",
+        isDead: true,
+      });
+      dead = must(dead, st, {
+        type: "setGhostVoteUsed",
+        seat: "s1",
+        used: true,
+      });
+      dead = must(dead, st, {
+        type: "nominate",
+        nominator: "s3",
+        nominee: "s2",
+      });
+      expect(apply(dead, as("p1"), hand("s1", true))).toEqual({
+        ok: false,
+        error: "this seat has used its ghost vote",
+      });
+    });
+
+    it("is a plain signal again once the nomination ends", () => {
+      let s = must(nominated(), as("p1"), hand("s1", true));
+      s = must(s, st, { type: "endNomination", record: false });
+      expect(s.ballots.votes).toEqual({});
+      s = must(s, as("p1"), hand("s1", true));
+      expect(s.public.seatsById.s1.handRaised).toBe(true);
+      expect(s.ballots.votes).toEqual({});
+    });
+  });
+
   it("can end a nomination left open at nightfall", () => {
     let s = must(nominated(), st, { type: "startVote", countdown: false });
     s = must(s, st, { type: "setPhase", time: "night" });

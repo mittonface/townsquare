@@ -338,7 +338,7 @@
 import { reactive } from "vue";
 import { chatNeighbours, PUBLIC_ROOMS } from "../../../engine/index.ts";
 import { MAX_BOTS } from "../../../engine/protocol.ts";
-import { seatName, useGame, useSession } from "../../game";
+import { seatHandRaised, seatName, useGame, useSession } from "../../game";
 import { dialog } from "../../utils/dialog";
 import AvatarImage from "../AvatarImage.vue";
 
@@ -415,7 +415,7 @@ export default {
     },
     handRaised(bot) {
       const seat = this.seatOf(bot);
-      return !!seat && this.view.public.seatsById[seat].handRaised;
+      return !!seat && seatHandRaised(this.view, seat);
     },
     neighboursOf(bot) {
       return chatNeighbours(this.view.public, bot.id).flatMap((id) => {

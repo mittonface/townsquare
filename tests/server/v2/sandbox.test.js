@@ -238,7 +238,9 @@ describe("in a sandbox game", () => {
     expect(hand.ok).toBe(true);
     await st.settled();
     expect(st.view.ballots.votes[seats[0]]).toBe(1);
-    expect(st.view.public.seatsById[seats[1]].handRaised).toBe(true);
+    // during a nomination a raised hand is the seat's vote (#291)
+    expect(st.view.ballots.votes[seats[1]]).toBe(1);
+    expect(st.view.public.seatsById[seats[1]].handRaised).toBe(false);
   });
 
   it("runs a nomination with mixed bot votes to its outcome", async () => {

@@ -5,14 +5,17 @@ import { voteCount, majority } from "../../../engine/votes.ts";
 import type { GameState } from "../../../engine/index.ts";
 import {
   isStoryteller,
+  myHandRaised,
   mySeat,
   npcsInPlay,
   reminderToken,
   roleById,
   scriptRoles,
+  seatHandRaised,
   seatName,
   seatRole,
   townSquareCounts,
+  toggleHandCommand,
   townStats,
 } from "@/game/helpers";
 import {
@@ -279,5 +282,60 @@ describe("vote tally from a view", () => {
     expect(viewCanStillVote(v, "s3")).toBe(false);
     expect(viewCanStillVote(v, "s1")).toBe(true);
     expect(viewVoteTally(v)?.counted).toEqual(["s3", "s4"]);
+  });
+});
+
+describe("hands (#291)", () => {
+  const st = as("st");
+  const nominated = (secret: boolean) => {
+    let s = seatedGame();
+    s = must(s, st, { type: "setSetting", key: "secretVote", value: secret });
+    s = must(s, as("p3"), { type: "raiseHand", seat: "s3", raised: true });
+    s = must(s, st, { type: "nominate", nominator: "s1", nominee: "s2" });
+    return must(s, as("p1"), { type: "raiseHand", seat: "s1", raised: true });
+  };
+
+  it("are the public signal outside a nomination", () => {
+    const s = must(seatedGame(), as("p1"), {
+      type: "raiseHand",
+      seat: "s1",
+      raised: true,
+    });
+    expect(seatHandRaised(view(s, "p2"), "s1")).toBe(true);
+    expect(myHandRaised(view(s, "p1"))).toBe(true);
+    expect(toggleHandCommand(view(s, "p1"), true)).toEqual({
+      type: "raiseHand",
+      seat: "s1",
+      raised: false,
+    });
+  });
+
+  it("are the ballots during a nomination, as each viewer sees them", () => {
+    const s = nominated(false);
+    for (const viewer of ["st", "p1", "p2", "spec"]) {
+      expect(seatHandRaised(view(s, viewer), "s1")).toBe(true);
+      // raised before the nomination: lowered, not a vote
+      expect(seatHandRaised(view(s, viewer), "s3")).toBe(false);
+    }
+    expect(myHandRaised(view(s, "p1"))).toBe(true);
+    expect(toggleHandCommand(view(s, "p1"), true)).toEqual({
+      type: "raiseHand",
+      seat: "s1",
+      raised: false,
+    });
+    const down = must(s, as("p1"), {
+      type: "raiseHand",
+      seat: "s1",
+      raised: false,
+    });
+    expect(seatHandRaised(view(down, "p2"), "s1")).toBe(false);
+  });
+
+  it("show a secret vote only to the storytellers and the voter", () => {
+    const s = nominated(true);
+    expect(seatHandRaised(view(s, "st"), "s1")).toBe(true);
+    expect(myHandRaised(view(s, "p1"))).toBe(true);
+    expect(seatHandRaised(view(s, "p2"), "s1")).toBe(false);
+    expect(seatHandRaised(view(s, "spec"), "s1")).toBe(false);
   });
 });

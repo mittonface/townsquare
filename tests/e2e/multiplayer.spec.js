@@ -10,6 +10,8 @@ const {
   openAccountSettings,
   openMenu,
   openSettings,
+  closeSettings,
+  toast,
   answerDialog,
   registerInForm,
   uniqueSessionId,
@@ -230,6 +232,77 @@ test("a nomination and vote are seen consistently by all clients", async ({
   await answerDialog(st, true);
   for (const page of everyone) {
     await expect(page.locator('[data-test="game-result"]')).toHaveCount(0);
+  }
+});
+
+test("raising a hand with Space votes, locks with the clock, and keeps a secret vote secret (#291)", async ({
+  browser,
+}) => {
+  const { st, alice, bob } = await setupGame(browser);
+  const everyone = [st, alice, bob];
+  const panel = (page) => page.locator('[data-test="vote"]');
+  const space = (page) => page.locator("#app").press(" ");
+
+  // Carol nominates Eve: Alice votes first
+  await seatMenu(st, "Carol", "Nomination");
+  await seat(st, "Eve").locator('[data-test="seat-nominate"]').click();
+  for (const page of everyone) {
+    await expect(panel(page)).toContainText(/Carol\s+nominated\s+Eve/);
+  }
+
+  // Alice presses Space: her hand is her vote, and everyone sees it
+  await space(alice);
+  for (const page of everyone) {
+    await expect(seat(page, "Alice")).toHaveAttribute("data-hand", "up");
+    await expect(panel(page)).toContainText(/1 vote\s+in favor/);
+  }
+
+  // the clock passes every seat; then Alice's vote is locked
+  await panel(st).getByText("Start", { exact: true }).click();
+  await expect(panel(st).getByText("Restart", { exact: true })).toBeVisible({
+    timeout: 20 * 1000,
+  });
+  await space(alice);
+  await expect(toast(alice, "this vote is locked")).toBeVisible();
+  for (const page of everyone) {
+    await expect(seat(page, "Alice")).toHaveAttribute("data-hand", "up");
+  }
+  await panel(st).getByText("Close", { exact: true }).click();
+  await expect(panel(st)).toHaveCount(0);
+  const [record] = receivedViews(st).at(-1).grimoire.voteHistory;
+  expect(record.count).toBe(1);
+  expect(record.voters).toEqual(["Alice"]);
+  // and the hand came down with the nomination: no vote, no hand
+  for (const page of everyone) {
+    await expect(seat(page, "Alice")).toHaveAttribute("data-hand", "down");
+  }
+
+  // a secret vote: Bob's hand shows to him and the storyteller only
+  const settings = await openSettings(st);
+  await settings.locator('[data-test="secret-vote"]').click();
+  await expect(settings.locator('[data-test="secret-vote"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await closeSettings(st);
+  await seatMenu(st, "Dave", "Nomination");
+  await seat(st, "Carol").locator('[data-test="seat-nominate"]').click();
+  await expect(panel(bob)).toContainText(/Dave\s+nominated\s+Carol/);
+  await space(bob);
+  await expect(seat(bob, "Bob")).toHaveAttribute("data-hand", "up");
+  await expect(seat(st, "Bob")).toHaveAttribute("data-hand", "up");
+  await expect(panel(st)).toContainText(/1 vote\s+in favor/);
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-hand", "down");
+  // nothing Alice received says Bob's hand is up
+  const secretViews = receivedViews(alice).filter(
+    (view) => view.public.nomination && view.public.settings.secretVote,
+  );
+  expect(secretViews.length).toBeGreaterThan(0);
+  for (const view of secretViews) {
+    expect(view.ballots.votes).toEqual({});
+    for (const s of Object.values(view.public.seatsById)) {
+      expect(s.handRaised).toBe(false);
+    }
   }
 });
 
