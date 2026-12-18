@@ -63,11 +63,10 @@ function createViews({ count, sockets, current, guarded, viewBacklog }) {
     const version = session.state.version;
     // a bot's view (#248) says so; viewerOf has just checked it is allowed
     const as = ws.viewAs ? `"viewingAs":${JSON.stringify(ws.viewAs)},` : "";
-    ws.send(
-      `{"t":"view",${as}"view":{"version":${version},${body.slice(1)}}`,
-      () => caughtUp(ws, session),
-    );
+    const text = `{"t":"view",${as}"view":{"version":${version},${body.slice(1)}}`;
+    ws.send(text, () => caughtUp(ws, session));
     count.outgoing();
+    count.sentBytes?.("view", text);
   }
 
   /** A view was written out: send the latest if one was held back. */

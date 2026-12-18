@@ -1,0 +1,1 @@
+- Game websocket traffic is measured and a database outage no longer floods the logs: a new `bytes_outgoing` metric counts the bytes the server sends over game sockets by message type, and a failed session save is logged once a minute with the number of failures since, instead of once per change; `session_write_failures` still counts every failure. (#257, #258)

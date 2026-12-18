@@ -30,6 +30,9 @@ describe("with a metrics token", () => {
     expect(body).toMatch(/^players_concurrent\{app="clocktower-online"\} 1$/m);
     expect(body).toMatch(/^sessions_concurrent\{app="clocktower-online"\} 1$/m);
     expect(body).toMatch(/^commands_applied\{app="clocktower-online"\} 1$/m);
+    expect(body).toMatch(
+      /^bytes_outgoing\{type="view",app="clocktower-online"\} [1-9]\d*$/m,
+    );
   });
 
   it("does not expose session names", async () => {
