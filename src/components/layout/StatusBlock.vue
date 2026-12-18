@@ -37,6 +37,7 @@ import { townStats, useGame, useSession } from "../../game";
 import VoiceControls from "../VoiceControls.vue";
 import TimerDisplay from "../TimerDisplay.vue";
 import { gamePhase } from "../../utils/layout";
+import { connectionStatus } from "../../utils/sessionInfo.ts";
 
 export default {
   components: { VoiceControls, TimerDisplay },
@@ -57,17 +58,7 @@ export default {
         : { text: `Day ${phase.number}`, icon: "sun" };
     },
     connection() {
-      const live = this.live;
-      if (!live.sessionId) return { status: "offline", text: "Not connected" };
-      if (live.connected) {
-        return {
-          status: "connected",
-          text: live.ping ? `Connected (${live.ping}ms)` : "Connected",
-        };
-      }
-      return live.reconnecting
-        ? { status: "reconnecting", text: "Reconnecting…" }
-        : { status: "connecting", text: "Connecting…" };
+      return connectionStatus(this.live);
     },
   },
 };

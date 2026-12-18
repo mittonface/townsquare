@@ -1,0 +1,1 @@
+- The wifi icon beside the cog now opens a session panel instead of leaving the game: the session id (with copy buttons for it and the player link), the connection and ping, and who is in the game (storytellers, players with their seats, connected or offline; storytellers also see spectators), with Leave session at the bottom (#312)
