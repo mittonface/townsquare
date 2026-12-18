@@ -1,0 +1,1 @@
+- Settings has Camera Size and Token Size steppers next to Zoom, so each player can scale the seat cards and the character tokens on their own (remembered per browser), and the night-order numbers on the tokens are now small badges on the token's upper edge that scale with it (#279)
