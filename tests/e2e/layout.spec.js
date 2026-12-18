@@ -4,10 +4,10 @@ const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
   claimSeat,
-  closeMenu,
   hostSession,
   joinByLink,
-  openMenu,
+  openSettings,
+  closeSettings,
   openPerson,
   reload,
   uniqueSessionId,
@@ -100,14 +100,13 @@ test("a panel pops out, is dragged, and is still there after a reload", async ({
   await win.locator('[data-test="floating-titlebar"]').click();
   expect(await z("text")).toBeGreaterThan(await z("voice"));
 
-  // typing in the floating chat doesn't trigger shortcuts ([G] hides the
-  // grimoire)
+  // typing in the floating chat doesn't trigger shortcuts ([N] turns night,
+  // [Q] opens Settings)
   const input = win.locator('[data-test="chat-input"]');
-  await input.fill("ggg sss");
-  await expect(st.locator('[data-test="townsquare"]')).toHaveAttribute(
-    "data-grimoire",
-    "shown",
-  );
+  await input.fill("nnn qqq");
+  await expect(input).toHaveValue("nnn qqq");
+  await expect(st.locator("#app")).not.toHaveClass(/night/);
+  await expect(st.locator('[data-test="settings"]')).toHaveCount(0);
 
   await reload(st, { storyteller: true });
   await expect(floating(st, "text")).toBeVisible();
@@ -153,11 +152,11 @@ test("players see the night order tabs only with the setting; storytellers alway
     panel.locator('[data-test="character-ability"]').first(),
   ).toBeVisible();
 
-  const menu = await openMenu(alice, "grimoire");
-  await menu.locator('[data-test="show-night-orders"]').click();
+  const settings = await openSettings(alice);
+  await settings.locator('[data-test="show-night-orders"]').click();
   await expect(rightTab(alice, "firstNight")).toBeVisible();
   await expect(rightTab(alice, "otherNights")).toBeVisible();
-  await closeMenu(alice);
+  await closeSettings(alice);
   await rightTab(alice, "firstNight").click();
   await expect(panel.locator('[data-test="night-row"]').first()).toBeVisible();
 
@@ -180,7 +179,7 @@ test("the status block shows the phase, who is alive and the connection", async 
   await expect(
     status.locator('[data-test="status-connection"]'),
   ).toHaveAttribute("data-status", "connected");
-  await st.locator("#app").press("s");
+  await st.locator("#app").press("n");
   await expect(status.locator('[data-test="status-phase"]')).toHaveText(
     "Night 1",
   );

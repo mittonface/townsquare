@@ -10,6 +10,8 @@ const {
   hostSession,
   joinByLink,
   openMenu,
+  openSettings,
+  closeSettings,
   openPerson,
   passOutCharacters,
   roleName,
@@ -94,10 +96,12 @@ test("the storyteller invites a player to co-storytell, then steps down", async 
   await expectGrimoire(alice, roles);
   await expectGrimoire(st, roles);
 
-  // the original storyteller steps down from the Storytellers tab
-  const menu = await openMenu(st, "storytellers");
-  await expect(menu.locator('[data-test="storyteller"]')).toHaveCount(2);
-  await menu.locator('[data-test="step-down"]').click();
+  // the original storyteller steps down from the menu
+  const settings = await openSettings(st);
+  await expect(settings.locator('[data-test="storyteller"]')).toHaveCount(2);
+  await closeSettings(st);
+  const menu = await openMenu(st, "new-game");
+  await menu.locator('[data-test="menu-item-step-down"]').click();
   await answerDialog(st, true);
   await expectConnected(st, { storyteller: false });
   await expectNoGrimoire(st, null);

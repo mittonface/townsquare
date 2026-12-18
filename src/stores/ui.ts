@@ -18,6 +18,7 @@ export const MODALS = [
   "reveal",
   "role",
   "roles",
+  "settings",
   "timer",
   "voteHistory",
 ] as const;
@@ -65,6 +66,15 @@ const toggler = (flag: { value: boolean }) => (value?: unknown) => {
 
 const pageTitle = (isPublic: boolean) =>
   `Blood on the Clocktower ${isPublic ? "Town Square" : "Grimoire"}`;
+
+/**
+ * Menu rows whose windows other work builds (#240): Show Town Square (#243).
+ * While its flag is true its row is greyed and its shortcut does nothing;
+ * that work sets it false and fills in `openTownSquareCounts` below.
+ */
+export const UPCOMING: Readonly<Record<"townSquareCounts", boolean>> = {
+  townSquareCounts: true,
+};
 
 export const useUiStore = defineStore("ui", () => {
   const zoom = ref(parseFloat(read("zoom") ?? "") || 0);
@@ -185,6 +195,8 @@ export const useUiStore = defineStore("ui", () => {
       chatThread.value = thread;
       useLayoutStore().openLeft("text");
     },
+    /** Show Town Square [T], anyone (#243): not built yet (UPCOMING). */
+    openTownSquareCounts() {},
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),
     toggleUnofficial: toggler(isArtUnofficial),

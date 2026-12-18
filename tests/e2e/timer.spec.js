@@ -12,6 +12,7 @@ const {
   openMenu,
   openPerson,
   reload,
+  shortcut,
   uniqueSessionId,
 } = require("./helpers");
 
@@ -60,15 +61,15 @@ test("a storyteller's timer counts down for everyone and rings at zero", async (
   await bob.emulateMedia({ reducedMotion: "reduce" });
 
   // players have no way to set one
-  const playerMenu = await openMenu(alice, "grimoire");
-  await expect(playerMenu.locator('[data-test="menu-set-timer"]')).toHaveCount(
+  const playerMenu = await openMenu(alice, "during-game");
+  await expect(playerMenu.locator('[data-test="menu-item-timer"]')).toHaveCount(
     0,
   );
   await closeMenu(alice);
 
   // the storyteller sets 0:12 in the dialog
-  const menu = await openMenu(st, "grimoire");
-  await menu.locator('[data-test="menu-set-timer"]').click();
+  const menu = await openMenu(st, "during-game");
+  await menu.locator('[data-test="menu-item-timer"]').click();
   const dialog = st.getByRole("dialog", { name: "Set Timer" });
   await expect(dialog).toBeVisible();
   await dialog.locator('[data-test="timer-minutes"]').fill("0");
@@ -120,8 +121,8 @@ test("a storyteller's timer counts down for everyone and rings at zero", async (
   });
 
   // a new timer, cancelled: gone for everyone
-  await openMenu(st, "grimoire");
-  await st.locator('[data-test="menu-set-timer"]').click();
+  // (Z, the menu's key for Set Timer, #240)
+  await shortcut(st, "z");
   await st.locator('[data-test="timer-preset-300"]').click();
   await expect(alice.locator('[data-test="game-timer-time"]')).toHaveText(
     /^[45]:\d\d$/,

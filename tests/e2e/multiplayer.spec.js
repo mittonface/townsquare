@@ -9,6 +9,7 @@ const {
   expectConnected,
   openAccountSettings,
   openMenu,
+  openSettings,
   answerDialog,
   registerInForm,
   uniqueSessionId,
@@ -209,7 +210,7 @@ test("a nomination and vote are seen consistently by all clients", async ({
   // is recorded on the server, which no client ever hears about)
   await shortcut(st, "v");
   await expect(st.getByRole("dialog")).toHaveCount(0);
-  const menu = await openMenu(st, "session");
+  const menu = await openSettings(st);
   await menu.getByText("End Game: Good Wins").click();
   await answerDialog(st, true);
   for (const page of everyone) {
@@ -406,8 +407,8 @@ test("signing out disconnects from the live game", async ({ browser }) => {
   await expect(sessionIndicator(st)).toHaveText("3");
 
   // Bob signs out from the menu
-  const menu = await openMenu(bob, "session");
-  await menu.locator('[data-test="sign-out-menu"]').click();
+  const menu = await openMenu(bob, "app");
+  await menu.locator('[data-test="menu-item-logout"]').click();
 
   // he is back on the landing page's sign in form, told why
   await expect(sessionIndicator(bob)).toHaveCount(0);

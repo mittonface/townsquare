@@ -13,7 +13,7 @@
       >
         <font-awesome-icon icon="gear" /> Menu
       </button>
-      on the top right or by pressing <b>[A]</b>.<br />
+      on the top right.<br />
       <div class="footer">
         This project is free and open source and can be found on
         <a href="https://github.com/nicholas-eden/townsquare" target="_blank"

@@ -17,7 +17,7 @@ const {
   claimSeat,
   hostSession,
   joinByLink,
-  openMenu,
+  openSettings,
   openPerson,
   openPlaces,
   seat,
@@ -166,7 +166,7 @@ test("cameras: cards by day wherever people are, only a storyteller's chat at ni
 
   // night falls; Alice and Bob's chat (players only) ends. Nobody receives
   // any camera
-  await shortcut(st, "s");
+  await shortcut(st, "n");
   for (const page of everyone) {
     await expect.poll(() => camerasReceived(page), { timeout: 20_000 }).toBe(0);
     await expect(
@@ -201,7 +201,7 @@ test("cameras: cards by day wherever people are, only a storyteller's chat at ni
   ).toHaveCount(2);
 
   // daybreak: everyone again; Alice reloads and her camera comes back
-  await shortcut(st, "s");
+  await shortcut(st, "n");
   await alice.reload();
   // a reloaded page has had no click yet: voice (and so the camera) starts
   // at the first one (#125)
@@ -257,8 +257,8 @@ test("the storyteller turns one player's camera off, then everyone's", async ({
   expect(await camerasReceived(bob)).toBe(1); // the storyteller only
 
   // everyone: from the menu
-  const menu = await openMenu(st, "session");
-  await menu.locator('[data-test="cameras-allowed"]').click();
+  const settings = await openSettings(st);
+  await settings.locator('[data-test="cameras-allowed"]').click();
   for (const page of [st, alice, bob]) {
     await expect.poll(() => camerasReceived(page), { timeout: 20_000 }).toBe(0);
   }

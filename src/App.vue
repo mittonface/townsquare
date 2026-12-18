@@ -36,6 +36,7 @@
       <NightOrderModal />
       <VoteHistoryModal />
       <GameStateModal />
+      <SettingsModal />
       <RevealModal />
       <GameResultBanner />
       <TimerModal />
@@ -66,6 +67,7 @@ import {
 } from "./game";
 import { dialog } from "./utils/dialog";
 import { isTyping, pressesItself, shortcutBlocked } from "./utils/shortcuts";
+import { shortcutRow, useMenuRows } from "./components/menu/menuRows.ts";
 import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
 import { useAccountStore } from "./stores/account.ts";
@@ -106,6 +108,9 @@ const VoteHistoryModal = defineAsyncComponent(
 );
 const GameStateModal = defineAsyncComponent(
   () => import("@/components/modals/GameStateModal.vue"),
+);
+const SettingsModal = defineAsyncComponent(
+  () => import("@/components/modals/SettingsModal.vue"),
 );
 const AccountModal = defineAsyncComponent(
   () => import("@/components/modals/AccountModal.vue"),
@@ -151,6 +156,7 @@ export default {
     TimerModal,
     AppDialog,
     GameStateModal,
+    SettingsModal,
     VoteHistoryModal,
     NpcModal,
     NightOrderModal,
@@ -180,6 +186,7 @@ export default {
     });
     return {
       session,
+      menuTabs: useMenuRows().tabs,
       landingShown: computed(() => showsLanding(session)),
       ui: useUiStore(),
       layout: useLayoutStore(),
@@ -236,32 +243,14 @@ export default {
       if (isTyping(event.target)) return;
       const { key, ctrlKey, metaKey } = event;
       if (ctrlKey || metaKey) return;
-      const storytellerOnly = (action) => this.isStoryteller && action();
+      // the menu's rows (#240): a key runs its row when the viewer has it
+      // and it is available (storyteller-only rows for storytellers)
+      const row = shortcutRow(this.menuTabs, key);
+      if (row) {
+        row.run();
+        return;
+      }
       switch (key.toLocaleLowerCase()) {
-        case "g":
-          this.ui.toggleGrimoire();
-          break;
-        case "a":
-          storytellerOnly(() => this.addSeat());
-          break;
-        case "r":
-          this.ui.toggleModal("reference");
-          break;
-        case "n":
-          this.ui.toggleModal("nightOrder");
-          break;
-        case "e":
-          storytellerOnly(() => this.ui.toggleModal("edition"));
-          break;
-        case "c":
-          storytellerOnly(() => this.ui.toggleModal("roles"));
-          break;
-        case "v":
-          storytellerOnly(() => this.ui.toggleModal("voteHistory"));
-          break;
-        case "s":
-          storytellerOnly(() => this.toggleNight());
-          break;
         case "enter":
           if (!shortcutBlocked(event, this.ui.modals)) this.toggleInviting();
           break;
@@ -298,22 +287,6 @@ export default {
       if (!this.ui.isInviting) return;
       if (event.target?.closest?.("[data-invite-keep]")) return;
       this.ui.isInviting = false;
-    },
-    /** [A]: the menu's "+", one more empty seat for a player to claim. */
-    addSeat() {
-      // (the menu loads on demand: nothing to add to before it has)
-      const menu = /** @type {{ addEmptySeat(): unknown } | undefined} */ (
-        this.$refs.menu
-      );
-      return menu?.addEmptySeat();
-    },
-    async toggleNight() {
-      const night = this.view.public.phase.time !== "night";
-      await this.send({ type: "setPhase", time: night ? "night" : "day" });
-      // nightfall takes the nominee off the block (as Menu.vue's toggleNight did)
-      if (night && this.view.public.markedSeat) {
-        await this.send({ type: "markSeat", seat: null });
-      }
     },
     /** Raise or lower the viewer's hand, if they have a seat. */
     space(event) {

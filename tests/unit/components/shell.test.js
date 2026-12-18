@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 import App from "@/App.vue";
-import Menu from "@/components/Menu.vue";
 import Intro from "@/components/Intro.vue";
 import TownInfo from "@/components/TownInfo.vue";
 import Token from "@/components/Token.vue";
@@ -56,7 +55,7 @@ describe("App", () => {
     expect(app.classes()).toContain("static");
     expect(app.classes()).not.toContain("night");
 
-    await key(wrapper, "s");
+    await key(wrapper, "n");
     await flush();
     expect(app.classes()).toContain("night");
 
@@ -68,48 +67,64 @@ describe("App", () => {
     expect(wrapper.find("video#background").exists()).toBe(true);
   });
 
-  it("toggles modals, the grimoire and the menu-free shortcuts", async () => {
-    const { wrapper, ui } = mountApp();
-    await key(wrapper, "r");
-    expect(ui.modals.reference).toBe(true);
-    await key(wrapper, "n");
-    expect(ui.modals.reference).toBe(false);
-    expect(ui.modals.nightOrder).toBe(true);
-    await key(wrapper, "Escape");
-    expect(ui.modals.nightOrder).toBe(false);
-    await key(wrapper, "e");
+  it("runs the menu's shortcuts (#240)", async () => {
+    const { wrapper, ui, layout } = mountApp({ state: seatedGame() });
+    await key(wrapper, "2");
     expect(ui.modals.edition).toBe(true);
-    await key(wrapper, "g");
-    expect(ui.isPublic).toBe(true);
+    await key(wrapper, "4");
+    expect(ui.modals.edition).toBe(false);
+    expect(ui.modals.npc).toBe(true);
+    await key(wrapper, "Escape");
+    expect(ui.modals.npc).toBe(false);
+    await key(wrapper, "q");
+    expect(ui.modals.settings).toBe(true);
+    await key(wrapper, "q");
+    expect(ui.modals.settings).toBe(false);
+    // the right-edge panels: the characters, and the first night's order
+    await key(wrapper, "c");
+    expect(layout.state.right).toBe("characters");
+    await key(wrapper, "o");
+    expect(layout.state.right).toBe("firstNight");
+    await key(wrapper, "o");
+    expect(layout.state.right).toBeNull();
+    // four seats: too few to choose characters for, so [5] is greyed
+    await key(wrapper, "5");
+    expect(ui.modals.roles).toBe(false);
   });
 
-  it("ignores shortcuts with ctrl or meta held", async () => {
-    const { wrapper, ui } = mountApp();
-    await wrapper.find("#app").trigger("keyup", { key: "r", ctrlKey: true });
-    expect(ui.modals.reference).toBe(false);
-  });
-
-  it("keeps storyteller shortcuts from players", async () => {
-    const { wrapper, ui, client } = mountApp({ state: seatedGame(), me: "p1" });
-    for (const k of ["e", "c", "v", "s", "a"]) await key(wrapper, k);
+  it("gives the old keys up to #240's (A, E, G, R, S)", async () => {
+    const { wrapper, ui, client } = mountApp({ state: seatedGame() });
+    for (const k of ["a", "e", "g", "r", "s"]) await key(wrapper, k);
     await flush();
     expect(Object.values(ui.modals).some(Boolean)).toBe(false);
+    expect(ui.isPublic).toBe(false);
+    expect(client.view.value.public.seats).toHaveLength(4);
     expect(client.view.value.public.phase.time).toBe("day");
     expect(dialogs.queue).toHaveLength(0);
   });
 
-  it("adds an empty seat with [A], asking nothing", async () => {
-    const { wrapper, client } = mountApp();
-    // the menu loads on demand
-    await vi.waitFor(() =>
-      expect(wrapper.findComponent(Menu).exists()).toBe(true),
-    );
-    await key(wrapper, "a");
+  it("asks before leaving the game on [L]", async () => {
+    const { wrapper } = mountApp({ state: seatedGame(), me: "p1" });
+    await key(wrapper, "l");
+    expect(dialogs.queue).toHaveLength(1);
+    expect(dialogs.queue[0].message).toContain("leave the game");
+  });
+
+  it("ignores shortcuts with ctrl or meta held", async () => {
+    const { wrapper, ui } = mountApp();
+    await wrapper.find("#app").trigger("keyup", { key: "q", ctrlKey: true });
+    expect(ui.modals.settings).toBe(false);
+  });
+
+  it("keeps storyteller shortcuts from players", async () => {
+    const { wrapper, ui, client } = mountApp({ state: seatedGame(), me: "p1" });
+    for (const k of ["1", "2", "4", "5", "n", "v", "r", "z", "g"]) {
+      await key(wrapper, k);
+    }
     await flush();
+    expect(Object.values(ui.modals).some(Boolean)).toBe(false);
+    expect(client.view.value.public.phase.time).toBe("day");
     expect(dialogs.queue).toHaveLength(0);
-    const { seats, seatsById } = client.view.value.public;
-    expect(seats).toHaveLength(1);
-    expect(seatsById[seats[0]].label).toBe("");
   });
 
   it("clears the block at nightfall", async () => {
@@ -118,10 +133,10 @@ describe("App", () => {
       seat: "s1",
     });
     const { wrapper, client } = mountApp({ state });
-    await key(wrapper, "s");
+    await key(wrapper, "n");
     await flush();
     expect(client.view.value.public.markedSeat).toBeNull();
-    await key(wrapper, "s");
+    await key(wrapper, "n");
     await flush();
     expect(client.view.value.public.phase.time).toBe("day");
   });

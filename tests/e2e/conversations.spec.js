@@ -109,7 +109,7 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   );
 
   // 4. nightfall: the chat is players only, so it ends and they're told
-  await shortcut(st, "s");
+  await shortcut(st, "n");
   for (const page of [alice, bob, cara]) {
     await expect(
       toast(page, "Night falls: your private chat ended"),
@@ -194,7 +194,7 @@ test("public rooms: walk in with a click, see who is there, storytellers include
   await expect(occupants(alicePanel, "campfire")).toHaveText("Bob");
 
   // nightfall closes the rooms: everyone back in the town square
-  await shortcut(st, "s");
+  await shortcut(st, "n");
   for (const [page, panel] of [
     [alice, alicePanel],
     [bob, bobPanel],

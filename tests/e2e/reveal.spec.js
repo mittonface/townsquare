@@ -11,6 +11,7 @@ const {
   hostSession,
   joinByLink,
   openMenu,
+  openSettings,
   openPerson,
   passOutCharacters,
   receivedViews,
@@ -73,8 +74,8 @@ test("the storyteller declares the winner and reveals the characters one by one,
   expect(await roleName(seat(alice, "Bob"))).toBe("");
 
   // the storyteller opens Reveal Grimoire and picks the winner
-  const menu = await openMenu(st, "grimoire");
-  await menu.locator('[data-test="menu-reveal-grimoire"]').click();
+  const menu = await openMenu(st, "new-game");
+  await menu.locator('[data-test="menu-item-reveal"]').click();
   const reveal = st.getByRole("dialog", { name: "Reveal Grimoire" });
   await expect(reveal).toBeVisible();
   await st.waitForTimeout(600); // the fade-in, for the screenshot
@@ -136,8 +137,8 @@ test("the storyteller declares the winner and reveals the characters one by one,
 
   // a new game hides everything again
   await reveal.getByRole("button", { name: "Close" }).click();
-  const session = await openMenu(st, "session");
-  await session.locator('[data-test="new-game"]').click();
+  const settings = await openSettings(st);
+  await settings.locator('[data-test="new-game"]').click();
   await answerDialog(st, true);
   for (const player of [alice, bob]) {
     await expect
