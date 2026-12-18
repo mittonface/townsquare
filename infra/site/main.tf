@@ -6,13 +6,19 @@
 # ALB listener and a CloudFront distribution can't use a certificate that
 # isn't. The variables mirror the root's; infra/variables.tf describes them.
 
+# The constraints repeat the root's (infra/versions.tf) for tflint; the root's
+# lock file decides what is installed.
 terraform {
+  required_version = ">= 1.11"
+
   required_providers {
     aws = {
-      source = "hashicorp/aws"
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
     }
     random = {
-      source = "hashicorp/random"
+      source  = "hashicorp/random"
+      version = "~> 3.7"
     }
   }
 }
