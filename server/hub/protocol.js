@@ -104,6 +104,7 @@ function createProtocol({
           kind: "storyteller",
           name: memberName(ws.account.displayName),
           avatar: ws.account.avatar,
+          pronouns: ws.account.pronouns,
         },
       },
       { type: "setConnected", member: id, connected: false },
@@ -238,9 +239,11 @@ function createProtocol({
       );
     }
 
-    // the name and avatar as they are now (the upgrade's, or a change since)
+    // the name, avatar and pronouns as they are now (the upgrade's, or a
+    // change since)
     const name = memberName(ws.account.displayName);
     const avatar = ws.account.avatar;
+    const pronouns = ws.account.pronouns;
     // published together once the welcome is out
     let changed = false;
     const effects = [];
@@ -251,7 +254,10 @@ function createProtocol({
       effects.push(...result.effects);
     };
     if (!existing) {
-      joinChange({ type: "addMember", member: { id, kind: as, name, avatar } });
+      joinChange({
+        type: "addMember",
+        member: { id, kind: as, name, avatar, pronouns },
+      });
     } else {
       if (!existing.connected) {
         joinChange({ type: "setConnected", member: id, connected: true });
@@ -262,6 +268,9 @@ function createProtocol({
       }
       if (!sameAvatar(existing.avatar, avatar)) {
         joinChange({ type: "setMemberAvatar", member: id, avatar });
+      }
+      if ((existing.pronouns ?? "") !== pronouns) {
+        joinChange({ type: "setMemberPronouns", member: id, pronouns });
       }
     }
     ws.memberId = id;

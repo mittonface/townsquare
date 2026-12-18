@@ -70,6 +70,7 @@ export type ExportedGrimoire = Pick<
  * with exported data (`exportGame`). Members, what players were told,
  * notebooks, requests, the phase, settings and the vote history are kept.
  * An occupant who isn't one of this game's players leaves their seat empty.
+ * An occupied seat's pronouns are dropped (#307: they come from accounts).
  * Anything else odd is refused, not repaired.
  */
 export type GameCommand = {
@@ -245,6 +246,9 @@ export const gameSlice: Slice<GameCommand> = {
           ...s,
           occupant:
             s.occupant !== null && isPlayer(s.occupant) ? s.occupant : null,
+          // pronouns come from accounts (#307): an occupied seat's typed
+          // pronouns aren't kept, only an empty seat's
+          pronouns: s.occupant === null ? s.pronouns : "",
           travellerRole: isTraveller(script, roleId) ? roleId : null,
         };
       }

@@ -23,6 +23,7 @@ import {
   MEMBERS,
   PLAYERS,
   avatarOf,
+  pronounsOf,
   seatArb,
 } from "./arbitraries/shared.ts";
 
@@ -58,6 +59,13 @@ function run(steps: Step[], each?: (state: GameState) => void): GameState {
       avatar: avatarOf(id),
     });
     if (r.ok) state = r.state;
+    // ...and pronouns (#307), their marker too
+    const p = apply(state, SYSTEM, {
+      type: "setMemberPronouns",
+      member: id,
+      pronouns: pronounsOf(id),
+    });
+    if (p.ok) state = p.state;
   }
   for (const id of PLAYERS) {
     const r = apply(state, as(id), notebookCommand(id));
@@ -177,9 +185,17 @@ function checkView(state: GameState, viewer: string) {
       AVATAR_KEYS[id],
     );
   }
-  // and the members it lists carry their own avatar, nobody else's
+  // ...nor their pronouns (#307), anywhere
+  for (const id of spectators) {
+    expect(everything, `pronouns of spectator ${id}`).not.toContain(
+      pronounsOf(id),
+    );
+  }
+  // and the members it lists carry their own avatar and pronouns, nobody
+  // else's
   for (const m of v.members) {
     expect(m.avatar ?? null).toEqual(state.members[m.id].avatar ?? null);
+    expect(m.pronouns ?? null).toEqual(state.members[m.id].pronouns ?? null);
   }
 
   checkChat(state, viewer, v);
@@ -441,6 +457,50 @@ describe("views never leak", () => {
     expect(
       view(state, "st").members.find((m) => m.id === "spec")?.avatar,
     ).toEqual(avatarOf("spec"));
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("shows players the pronouns of storytellers and players, never a spectator's (#307)", () => {
+    const state = run([]);
+    expect(state.members.spec.pronouns).toBe(pronounsOf("spec"));
+    for (const viewer of ["p1", "p2", "nobody"]) {
+      const v = view(state, viewer);
+      expect(
+        Object.fromEntries(v.members.map((m) => [m.id, m.pronouns])),
+      ).toEqual({
+        st: pronounsOf("st"),
+        p1: pronounsOf("p1"),
+        p2: pronounsOf("p2"),
+        p3: pronounsOf("p3"),
+      });
+      expect(JSON.stringify(v)).not.toContain(pronounsOf("spec"));
+    }
+    // the spectator sees their own; storytellers see everyone's
+    expect(view(state, "spec").me?.pronouns).toBe(pronounsOf("spec"));
+    expect(
+      view(state, "st").members.find((m) => m.id === "spec")?.pronouns,
+    ).toBe(pronounsOf("spec"));
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("hides a player's pronouns once they step down to spectate, seat included (#307)", () => {
+    const state = run([
+      // pronouns typed on the seat leave with them too
+      [
+        as("p1"),
+        { type: "setPronouns", seat: "s1", pronouns: pronounsOf("p1") },
+      ],
+      [as("st"), { type: "requestPromotion", member: "p1" }],
+      [as("p1"), { type: "respondToPromotion", request: "r5", accept: true }],
+      [as("p1"), { type: "stepDown" }],
+    ]);
+    expect(state.members.p1.kind).toBe("spectator");
+    expect(state.public.seatsById.s1.occupant).toBeNull();
+    for (const viewer of ["p2", "p3", "nobody"]) {
+      expect(JSON.stringify(view(state, viewer))).not.toContain(
+        pronounsOf("p1"),
+      );
+    }
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 

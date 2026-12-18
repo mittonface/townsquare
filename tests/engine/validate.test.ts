@@ -270,6 +270,14 @@ const cases: Cases = {
         type: "addMember",
         member: { id: "bot-1", kind: "player", name: "Bot 1", bot: true },
       },
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", pronouns: "they/them" },
+      },
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", pronouns: null },
+      },
     ],
     invalid: [
       {
@@ -291,6 +299,14 @@ const cases: Cases = {
       { type: "addMember", member: "p" },
       {
         type: "addMember",
+        member: { id: "p", kind: "player", name: "x", pronouns: x(41) },
+      },
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", pronouns: 1 },
+      },
+      {
+        type: "addMember",
         member: {
           id: "p",
           kind: "player",
@@ -298,6 +314,21 @@ const cases: Cases = {
           avatar: { src: "https://evil.example/a.png", still: "/x" },
         },
       },
+    ],
+  },
+  setMemberPronouns: {
+    valid: [
+      { type: "setMemberPronouns", member: "p1", pronouns: "she/her" },
+      { type: "setMemberPronouns", member: "p1", pronouns: "" },
+      { type: "setMemberPronouns", member: "p1", pronouns: x(40) },
+    ],
+    invalid: [
+      { type: "setMemberPronouns", member: "p1" },
+      { type: "setMemberPronouns", member: "p1", pronouns: null },
+      { type: "setMemberPronouns", member: "p1", pronouns: 7 },
+      { type: "setMemberPronouns", member: "p1", pronouns: x(41) },
+      { type: "setMemberPronouns", member: "a b", pronouns: "x" },
+      { type: "setMemberPronouns", member: "p1", pronouns: "x", extra: 1 },
     ],
   },
   setMemberAvatar: {

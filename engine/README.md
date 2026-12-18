@@ -83,6 +83,17 @@ night). It lives on the member, so it reaches exactly the views the member does:
 spectator's to players (covered by the leak tests). Show `still` to viewers who prefer reduced
 motion (`src/components/AvatarImage.vue`).
 
+### Pronouns
+
+A member's `pronouns` (#307) are the account's: trimmed free text of 1 to `MAX_NAME` characters,
+or absent for none. The host passes them with `addMember` and applies changes with
+`setMemberPronouns` (`system` only, day or night; `""` removes them). Like avatars they live on the
+member, so a spectator's never reach players (covered by the leak tests).
+
+A seat's own `pronouns` (`setPronouns`) are typed for whoever sits there, or as the storyteller's
+note on an empty seat. They leave with the occupant: `vacate` and `unseat` clear them, `importGame`
+keeps only an empty seat's, and `normalizeState` drops an occupied seat's from a saved state.
+
 ### Sandbox games and bots
 
 A **sandbox game** (#248) has `public.sandbox` set: only the host decides,
@@ -96,7 +107,7 @@ sandbox games out of history (`server/README.md`).
 
 | Slice | Commands |
 | --- | --- |
-| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `assignListener`, `pruneListeners` |
+| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `setMemberPronouns`, `assignListener`, `pruneListeners` |
 | `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters`, `tellPlayer`, `clearTold` |

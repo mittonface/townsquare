@@ -532,11 +532,15 @@ describeDb("profile edit limits and upload slots (#159)", () => {
     throw new Error("the upload was never counted");
   }
 
-  it("limits display name and avatar changes per account, together", async () => {
+  it("limits display name, pronoun and avatar changes per account, together", async () => {
     const { token } = await register(server);
     const edits = [
+      // a name and pronouns in one request are one edit (#307)
       () =>
-        api("PATCH", "/api/me", { body: { displayName: "A" }, cookie: token }),
+        api("PATCH", "/api/me", {
+          body: { displayName: "A", pronouns: "she/her" },
+          cookie: token,
+        }),
       () =>
         api("PUT", "/api/me/avatar", {
           body: { builtin: "cat" },
@@ -545,7 +549,13 @@ describeDb("profile edit limits and upload slots (#159)", () => {
       () => api("DELETE", "/api/me/avatar", { body: {}, cookie: token }),
     ];
     for (const edit of edits) expect((await edit()).status).toBe(200);
-    for (const edit of [...edits, () => upload(token, Buffer.alloc(8))]) {
+    const pronouns = () =>
+      api("PATCH", "/api/me", { body: { pronouns: "" }, cookie: token });
+    for (const edit of [
+      ...edits,
+      pronouns,
+      () => upload(token, Buffer.alloc(8)),
+    ]) {
       const res = await edit();
       expect(res.status).toBe(429);
       expect(res.json.error).toBe("too_many_attempts");

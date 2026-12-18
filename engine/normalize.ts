@@ -47,7 +47,12 @@ export function normalizeState(saved: GameState): GameState {
     if (!Array.isArray(pub.storytellerHands)) pub.storytellerHands = [];
     if (isObject(pub.seatsById)) {
       for (const seat of Object.values(pub.seatsById)) {
-        if (isObject(seat)) seat.label ??= "";
+        if (!isObject(seat)) continue;
+        seat.label ??= "";
+        // pronouns come from accounts now (#307): what was typed for an
+        // occupied seat is dropped, so it can't come back for whoever sits
+        // there next
+        if (seat.occupant != null) seat.pronouns = "";
       }
     }
   }

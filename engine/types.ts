@@ -54,6 +54,13 @@ export interface Member {
    */
   avatar?: Avatar;
   /**
+   * The account's pronouns (#307), set by the host: trimmed free text of 1
+   * to MAX_NAME characters; absent when the account has none. Like the
+   * avatar, seen by whoever may see the member, so a spectator's never
+   * reaches players.
+   */
+  pronouns?: string;
+  /**
    * A puppet player the host drives for testing (#248): only in sandbox
    * games (`public.sandbox`), added by the host, never by a command anyone
    * sends. Absent for everyone else.

@@ -6,6 +6,7 @@ import {
   requireSeat,
   seatIndex,
   storyteller,
+  emptySeat,
   vacate,
   validId,
   validName,
@@ -201,6 +202,7 @@ export const seatSlice: Slice<SeatCommand> = {
       requireSeat(draft, seat);
       const occupant = draft.public.seatsById[seat].occupant;
       if (occupant && occupant !== me) reject("seat is taken");
+      if (occupant === me) return;
       vacate(draft, me);
       draft.public.seatsById[seat].occupant = me;
     },
@@ -351,7 +353,7 @@ export const seatSlice: Slice<SeatCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat } }) {
       requireSeat(draft, seat);
-      draft.public.seatsById[seat].occupant = null;
+      emptySeat(draft, seat);
     },
   },
 

@@ -2,7 +2,7 @@ import fc from "fast-check";
 import type { Actor } from "../../../engine/index.ts";
 import type { MembershipCommand } from "../../../engine/slices/membership.ts";
 import { SYSTEM } from "../fixtures.ts";
-import { avatarOf, memberArb, type Weighted } from "./shared.ts";
+import { avatarOf, memberArb, pronounsOf, type Weighted } from "./shared.ts";
 
 // Adding and connecting members is the host's job (the fixture sets most of
 // it up, joinStepArb the rest); renames and removals change what everyone
@@ -29,6 +29,15 @@ export const arbitraries: Weighted<MembershipCommand>[] = [
       type: "setMemberAvatar" as const,
       member,
       avatar: set ? avatarOf(member) : null,
+    })),
+    weight: 1,
+  },
+  // an account's pronouns changed (#307): the member's own marker, or none
+  {
+    arbitrary: fc.tuple(memberArb, fc.boolean()).map(([member, set]) => ({
+      type: "setMemberPronouns" as const,
+      member,
+      pronouns: set ? pronounsOf(member) : "",
     })),
     weight: 1,
   },
@@ -67,8 +76,9 @@ export const joinStepArb = fc
       "spectator" as const,
     ),
     fc.boolean(),
+    fc.boolean(),
   )
-  .map(([id, kind, withAvatar]): [Actor, MembershipCommand] => [
+  .map(([id, kind, withAvatar, withPronouns]): [Actor, MembershipCommand] => [
     SYSTEM,
     {
       type: "addMember",
@@ -77,6 +87,7 @@ export const joinStepArb = fc
         kind,
         name: `Late ${id}`,
         ...(withAvatar ? { avatar: avatarOf(id) } : {}),
+        ...(withPronouns ? { pronouns: pronounsOf(id) } : {}),
       },
     },
   ]);

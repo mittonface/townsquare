@@ -11,6 +11,9 @@ const PASSWORD_MAX = 128;
 // names, which a display name becomes in live games (the hub's memberName;
 // the engine counts UTF-16 units)
 const DISPLAY_NAME_MAX = MAX_NAME;
+// characters in an account's pronouns (#307): as for display names, which
+// they appear under
+const PRONOUNS_MAX = MAX_NAME;
 
 // x@y.z: no whitespace, exactly one "@", a dot in the domain
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/u;
@@ -123,21 +126,48 @@ function normalizeDisplayName(input) {
 }
 
 /**
- * Check that `body` is a plain JSON object with exactly the `required`
- * keys, each a string. Returns an error message or null.
+ * Trim and NFC-normalise an account's pronouns (#307): free text of at most
+ * 40 characters, checked as display names are (no control or format
+ * characters, something visible). An empty value (after trimming) means
+ * none.
+ * @returns {string | null} the pronouns, "" for none, or null if invalid
  */
-function shapeProblem(body, required) {
+function normalizePronouns(input) {
+  if (typeof input !== "string") return null;
+  const pronouns = input.normalize("NFC").trim();
+  if (pronouns.length === 0) return "";
+  if (length(pronouns) > PRONOUNS_MAX) return null;
+  if (UNSAFE_NAME_CHARS.test(pronouns.replace(EMOJI_JOINER, ""))) return null;
+  if (!VISIBLE.test(pronouns)) return null;
+  return pronouns;
+}
+
+/**
+ * Check that `body` is a plain JSON object with exactly the `required`
+ * keys, and perhaps some of the `optional` ones, each a string; with no
+ * `required` keys, at least one `optional` one. Returns an error message
+ * or null.
+ */
+function shapeProblem(body, required, optional = []) {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return "Expected a JSON object";
   }
-  for (const key of Object.keys(body)) {
-    if (!required.includes(key)) return `Unknown field "${key}"`;
+  const keys = Object.keys(body);
+  for (const key of keys) {
+    if (!required.includes(key) && !optional.includes(key)) {
+      return `Unknown field "${key}"`;
+    }
   }
   for (const key of required) {
     if (!Object.prototype.hasOwnProperty.call(body, key)) {
       return `Missing field "${key}"`;
     }
+  }
+  for (const key of keys) {
     if (typeof body[key] !== "string") return `"${key}" must be a string`;
+  }
+  if (required.length === 0 && optional.length > 0 && keys.length === 0) {
+    return `Expected at least one of ${optional.map((k) => `"${k}"`).join(", ")}`;
   }
   return null;
 }
@@ -147,10 +177,12 @@ module.exports = {
   PASSWORD_MIN,
   PASSWORD_MAX,
   DISPLAY_NAME_MAX,
+  PRONOUNS_MAX,
   normalizeEmail,
   normalizePassword,
   passwordProblem,
   normalizeDisplayName,
+  normalizePronouns,
   shapeProblem,
   isCommonPassword,
 };

@@ -1,7 +1,8 @@
 // Accounts in live games (ADR 0002): the member a socket joins as is its
 // account (member id = account id, name = display name, avatar = the
-// account's avatar, #150), and changes to the account reach every live
-// game it is in: a new name or avatar, signing out, deletion.
+// account's avatar, #150, pronouns = the account's pronouns, #307), and
+// changes to the account reach every live game it is in: a new name,
+// avatar or pronouns, signing out, deletion.
 const { MAX_NAME } = require("../../engine/core.ts");
 const { sameAvatar } = require("../../engine/avatars.ts");
 const { CLOSE_CODES, ERROR_CODES } = require("../../engine/protocol.ts");
@@ -19,6 +20,14 @@ function memberName(displayName) {
     name += char;
   }
   return name;
+}
+
+/**
+ * An account's pronouns (#307) as an engine member's: cut to fit like a
+ * name (memberName); "" for none.
+ */
+function memberPronouns(pronouns) {
+  return memberName(pronouns ?? "");
 }
 
 /** An API account's avatar as an engine member's: just the URLs, or null. */
@@ -90,6 +99,23 @@ function createAccountEvents({
       }
     },
 
+    /** See the hub's setAccountPronouns. */
+    setAccountPronouns({ id, pronouns }) {
+      const next = memberPronouns(pronouns);
+      for (const ws of sockets.ofAccount(id)) ws.account.pronouns = next;
+      for (const session of sessions.live.values()) {
+        const member = session.state.members[id];
+        if (!member || (member.pronouns ?? "") === next) continue;
+        accountEvent(session, () =>
+          changeAndPublish(session, SYSTEM, {
+            type: "setMemberPronouns",
+            member: id,
+            pronouns: next,
+          }),
+        );
+      }
+    },
+
     /** See the hub's revokeSessions. */
     revokeSessions(keys, reason) {
       const closing = sockets.revoke(keys, reason);
@@ -138,4 +164,9 @@ function createAccountEvents({
   };
 }
 
-module.exports = { createAccountEvents, memberAvatar, memberName };
+module.exports = {
+  createAccountEvents,
+  memberAvatar,
+  memberName,
+  memberPronouns,
+};

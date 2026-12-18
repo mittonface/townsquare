@@ -138,4 +138,23 @@ describeDb("the schema", () => {
       ),
     ).rejects.toMatchObject({ code: "23514" });
   });
+
+  it("keeps an account's pronouns null or 1 to 40 visible characters (#307)", async () => {
+    const id = await account("pronouns@example.com");
+    const set = (pronouns) =>
+      q("UPDATE accounts SET pronouns = $2 WHERE id = $1", [id, pronouns]);
+    await set("she/her");
+    await set("x".repeat(40));
+    await set("😀".repeat(40)); // characters, not bytes
+    await set(null);
+    for (const bad of ["", "   ", "x".repeat(41)]) {
+      await expect(set(bad), JSON.stringify(bad)).rejects.toMatchObject({
+        constraint: "accounts_pronouns_check",
+      });
+    }
+    const { rows } = await q("SELECT pronouns FROM accounts WHERE id = $1", [
+      id,
+    ]);
+    expect(rows[0].pronouns).toBeNull();
+  });
 });

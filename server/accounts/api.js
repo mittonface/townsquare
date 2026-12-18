@@ -28,6 +28,7 @@ const {
   normalizeDisplayName,
   normalizeEmail,
   normalizePassword,
+  normalizePronouns,
   passwordProblem,
   shapeProblem,
 } = require("./inputs");
@@ -39,6 +40,8 @@ const NO_EVENTS = {
   displayNameChanged() {},
   /** The account's avatar changed (#150): show it in its live games. */
   avatarChanged() {},
+  /** The account's pronouns changed (#307): show them in its live games. */
+  pronounsChanged() {},
   /** These auth sessions (sessionKey values) ended: close their sockets. */
   sessionsRevoked() {},
   /**
@@ -373,8 +376,8 @@ function createAccountsApi({
     if (!allowed.ok) throw throttled(allowed.retryAfter);
   }
 
-  function check(body, fields) {
-    const problem = shapeProblem(body, fields);
+  function check(body, fields, optional) {
+    const problem = shapeProblem(body, fields, optional);
     if (problem) throw badRequest(problem);
   }
 
@@ -597,21 +600,45 @@ function createAccountsApi({
         }
         send(res, 204, undefined, { "Set-Cookie": clearCookie(req) });
       },
+      /**
+       * Change the display name and/or pronouns (#307): any non-empty
+       * subset of `{ displayName, pronouns }`; pronouns "" clears them.
+       * One profile edit, however many fields.
+       */
       async PATCH(req, res, body) {
         const { account } = await requireAccount(req, res);
-        check(body, ["displayName"]);
-        const displayName = normalizeDisplayName(body.displayName);
-        if (!displayName) {
-          throw badRequest(
-            "Display name must be 1 to 40 characters",
-            "invalid_display_name",
-          );
+        check(body, [], ["displayName", "pronouns"]);
+        const changes = {};
+        if (body.displayName !== undefined) {
+          changes.displayName = normalizeDisplayName(body.displayName);
+          if (!changes.displayName) {
+            throw badRequest(
+              "Display name must be 1 to 40 characters",
+              "invalid_display_name",
+            );
+          }
+        }
+        if (body.pronouns !== undefined) {
+          changes.pronouns = normalizePronouns(body.pronouns);
+          if (changes.pronouns === null) {
+            throw badRequest(
+              "Pronouns must be at most 40 characters",
+              "invalid_pronouns",
+            );
+          }
         }
         await countProfileEdit(account);
-        const updated = await store.setDisplayName(account.id, displayName);
-        // everyone in the account's live games sees the new name at once
-        if (updated) events.displayNameChanged(updated);
-        send(res, 200, updated);
+        const updated = await store.setProfile(account.id, changes);
+        if (!updated) {
+          throw new HttpError(401, "not_logged_in", "Not logged in");
+        }
+        // everyone in the account's live games sees the change at once
+        const { account: now, previous } = updated;
+        if (now.displayName !== previous.displayName) {
+          events.displayNameChanged(now);
+        }
+        if (now.pronouns !== previous.pronouns) events.pronounsChanged(now);
+        send(res, 200, now);
       },
     },
 

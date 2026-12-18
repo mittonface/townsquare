@@ -79,6 +79,12 @@ describe("server logs", () => {
     });
     try {
       const { st, a, seats } = await seatedGame(srv, "logs1");
+      // an account's pronouns (#307) go into the game with addMember
+      await srv.join("logs1", "player", {
+        account: srv.accounts.create("Pat", {
+          pronouns: "SECRET-ACCOUNT-PRONOUNS",
+        }),
+      });
       await st.must({
         type: "setSeatLabel",
         seat: seats[1],

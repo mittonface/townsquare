@@ -26,7 +26,10 @@ import { settleConversations } from "./conversations.ts";
 export type MembershipCommand =
   | {
       type: "addMember";
-      member: Omit<Member, "connected" | "avatar"> & { avatar?: Avatar | null };
+      member: Omit<Member, "connected" | "avatar" | "pronouns"> & {
+        avatar?: Avatar | null;
+        pronouns?: string | null;
+      };
     }
   | { type: "setConnected"; member: MemberId; connected: boolean }
   // names come from accounts: the host applies a changed display name, even
@@ -35,6 +38,9 @@ export type MembershipCommand =
   // avatars come from accounts too (#150): the host applies a change at
   // once; null removes it
   | { type: "setMemberAvatar"; member: MemberId; avatar: Avatar | null }
+  // pronouns come from accounts too (#307): the host applies a change at
+  // once; "" (or only spaces) removes them
+  | { type: "setMemberPronouns"; member: MemberId; pronouns: string }
   // the host removes someone from the game: account deletion, or a member
   // taken out of a live game
   | { type: "removeMember"; member: MemberId }
@@ -59,6 +65,7 @@ export const membershipSlice: Slice<MembershipCommand> = {
         kind: literal("storyteller", "player", "spectator"),
         name: validName,
         avatar: optional(nullable(validAvatar)),
+        pronouns: optional(nullable(validName)),
         bot: optional(literal(true)),
       }),
     }),
@@ -72,11 +79,13 @@ export const membershipSlice: Slice<MembershipCommand> = {
         reject("bots only play in sandbox games");
       }
       if (member.bot && member.kind !== "player") reject("bots are players");
-      const { avatar, ...rest } = member;
+      const { avatar, pronouns, ...rest } = member;
+      const p = pronouns?.trim();
       draft.members[member.id] = {
         ...rest,
         connected: true,
         ...(avatar ? { avatar } : {}),
+        ...(p ? { pronouns: p } : {}),
       };
     },
   },
@@ -161,6 +170,20 @@ export const membershipSlice: Slice<MembershipCommand> = {
       requireMember(draft, member);
       if (avatar) draft.members[member].avatar = avatar;
       else delete draft.members[member].avatar;
+    },
+  },
+
+  setMemberPronouns: {
+    validate: command("setMemberPronouns", {
+      member: validId,
+      pronouns: validName,
+    }),
+    allowed: system,
+    apply({ draft, command: { member, pronouns } }) {
+      requireMember(draft, member);
+      const p = pronouns.trim();
+      if (p) draft.members[member].pronouns = p;
+      else delete draft.members[member].pronouns;
     },
   },
 };
