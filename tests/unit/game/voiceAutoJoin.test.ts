@@ -19,12 +19,15 @@ const speaker: VoiceView = {
   seeing: [],
 };
 
+/** The rest of a view, as far as voice reads it: a day, no member. */
+const DAY = { public: { phase: { time: "day", number: 1 } }, me: null };
+
 function setup({
   gestured = false,
   voice = speaker as VoiceView | null,
   serverVoice = true,
 } = {}) {
-  const view = shallowRef({ voice });
+  const view = shallowRef({ ...DAY, voice });
   const state = shallowRef({
     mode: "remote",
     connected: true,
@@ -109,7 +112,7 @@ describe("joining the game joins voice", () => {
     stops.push(t.voice.stop);
     await flush();
     expect(t.voiceToken).not.toHaveBeenCalled();
-    t.view.value = { voice: speaker };
+    t.view.value = { ...DAY, voice: speaker };
     await flush();
     expect(t.voiceToken).toHaveBeenCalledTimes(1);
   });
@@ -119,7 +122,7 @@ describe("joining the game joins voice", () => {
     stops.push(t.voice.stop);
     await flush();
     expect(t.voice.state.value.status).toBe("off");
-    t.view.value = { voice: { ...speaker, hearing: ["p2"] } };
+    t.view.value = { ...DAY, voice: { ...speaker, hearing: ["p2"] } };
     await flush();
     expect(t.voiceToken).toHaveBeenCalledTimes(1);
     await t.voice.join();
@@ -139,7 +142,7 @@ describe("joining the game joins voice", () => {
     const t = setup({ gestured: true, serverVoice: false });
     stops.push(t.voice.stop);
     await flush();
-    t.view.value = { voice: { ...speaker } };
+    t.view.value = { ...DAY, voice: { ...speaker } };
     await flush();
     expect(t.voiceToken).not.toHaveBeenCalled();
     expect(t.voice.waiting.value).toBe(false);

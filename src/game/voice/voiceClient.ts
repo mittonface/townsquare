@@ -200,7 +200,11 @@ export interface VoiceState {
    * outside `view.voice.seeing`), and our own while it's published.
    */
   videos: Readonly<Record<string, MediaTrackLike>>;
-  /** Identities we hear whose microphone is muted, for the video captions. */
+  /**
+   * Identities in `hearing` whose microphone is muted: as last received,
+   * kept while we don't receive it (#303). The app hides them at night
+   * (index.ts `forViewer`).
+   */
   mutedMics: string[];
 }
 
@@ -794,6 +798,7 @@ export class VoiceClient {
     }
     this.#filterSpeaking();
     this.#filterVideos();
+    this.#filterMutedMics();
   }
 
   #subscribe(participant: ParticipantLike) {
@@ -826,6 +831,13 @@ export class VoiceClient {
     if (Object.keys(kept).length !== Object.keys(videos).length) {
       this.#set({ videos: kept });
     }
+  }
+
+  /** Drop the mic-off flags of people we may no longer hear (#303). */
+  #filterMutedMics() {
+    const list = this.#state.value.mutedMics;
+    const kept = list.filter((id) => this.#mayHear(id));
+    if (kept.length !== list.length) this.#set({ mutedMics: kept });
   }
 
   #applyDeafened() {
@@ -925,10 +937,12 @@ export class VoiceClient {
           element.remove();
         }
         if (p) this.#receiving.delete(p.identity);
-        if (p && live()) {
-          this.#setMicMuted(p.identity, false);
-          this.#filterSpeaking();
-        }
+        // their mic-off flag stays as last known while they're still in
+        // `hearing` (#303): at night a player pulled into a storyteller's
+        // chat stays in our lists (#164), and clearing the flag would show
+        // that they left. #filterMutedMics drops it when they leave the
+        // lists; TrackSubscribed sets it again when they come back.
+        if (p && live()) this.#filterSpeaking();
       },
     );
     for (const [event, muted] of [
@@ -938,10 +952,12 @@ export class VoiceClient {
       room.on(event, (publication: PublicationLike, p?: ParticipantLike) => {
         if (!live() || !p || publication.kind !== "audio") return;
         if (p.identity === this.#ownIdentity()) return;
-        this.#setMicMuted(
-          p.identity,
-          muted && this.#mayHear(p.identity) && this.#receiving.has(p.identity),
-        );
+        // only for microphones we receive: a toggle by someone we don't
+        // (away with a storyteller, #164) leaves the last known flag (#303)
+        if (!this.#mayHear(p.identity) || !this.#receiving.has(p.identity)) {
+          return;
+        }
+        this.#setMicMuted(p.identity, muted);
       });
     }
     room.on(

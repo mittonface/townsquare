@@ -25,6 +25,7 @@ type Log = string[];
 
 class FakePublication {
   subscribed: boolean | null = null;
+  isMuted = false;
   readonly kind: string;
   readonly source?: string;
   readonly log: Log;
@@ -469,6 +470,73 @@ describe("following the view", () => {
     // p2's track stops: no longer shown either
     room().emit(EVENTS.TrackUnsubscribed, track, p2.audio, p2);
     expect(client.state.value.speaking).toEqual([]);
+  });
+
+  it("keeps a mic-off flag while it stops receiving someone still in its lists (#303)", async () => {
+    // at night p3 is muted in the town square with us, then the storyteller
+    // takes them into a private chat: our lists still name them (#164), but
+    // their microphone stops coming
+    const lists = ["p2", "p3", "st"];
+    const { client, view } = setup(player({ hearers: lists, hearing: lists }));
+    await client.join();
+    const p3 = room().remoteParticipants.get("p3")!;
+    p3.audio.isMuted = true;
+    const track = new FakeTrack();
+    room().emit(EVENTS.TrackSubscribed, track, p3.audio, p3);
+    expect(client.state.value.mutedMics).toEqual(["p3"]);
+    const before = client.state.value;
+    room().emit(EVENTS.TrackUnsubscribed, track, p3.audio, p3);
+    // and they toggle their microphone while away: we don't receive it
+    room().emit(EVENTS.TrackUnmuted, p3.audio, p3);
+    room().emit(EVENTS.TrackMuted, p3.audio, p3);
+    room().emit(EVENTS.TrackUnmuted, p3.audio, p3);
+    expect(client.state.value).toBe(before);
+    // back with us: the real flag again
+    p3.audio.isMuted = false;
+    room().emit(EVENTS.TrackSubscribed, new FakeTrack(), p3.audio, p3);
+    expect(client.state.value.mutedMics).toEqual([]);
+    // muted again, then they leave our lists (by day): the flag goes
+    room().emit(EVENTS.TrackMuted, p3.audio, p3);
+    expect(client.state.value.mutedMics).toEqual(["p3"]);
+    view(player({ hearers: ["p2", "st"], hearing: ["p2", "st"] }));
+    expect(client.state.value.mutedMics).toEqual([]);
+  });
+
+  it("changes nothing for an observer when the storyteller takes a muted player away at night (#303)", async () => {
+    let state = must(seatedGame(), as("st"), {
+      type: "setPhase",
+      time: "night",
+    });
+    const { client, view } = setup(viewOf(state, "p1").voice!);
+    await client.join();
+    const r = room();
+    // p2 (muted) and p3 (not) talk in the square with us
+    const p2 = r.remoteParticipants.get("p2")!;
+    const p3 = r.remoteParticipants.get("p3")!;
+    p2.audio.isMuted = true;
+    const p2Track = new FakeTrack();
+    r.emit(EVENTS.TrackSubscribed, p2Track, p2.audio, p2);
+    r.emit(EVENTS.TrackSubscribed, new FakeTrack(), p3.audio, p3);
+    r.emit(EVENTS.ActiveSpeakersChanged, [{ identity: "p3" }]);
+    const before = client.state.value;
+    expect(before.mutedMics).toEqual(["p2"]);
+    // the storyteller takes p2 away: our lists don't change (#164)
+    state = must(state, as("st"), { type: "startConversation", with: ["p2"] });
+    state = must(state, as("p2"), {
+      type: "respondToInvite",
+      invite: "i6",
+      accept: true,
+    });
+    view(viewOf(state, "p1").voice!);
+    // p2's allow list leaves us out: LiveKit stops sending their track,
+    // and they unmute to talk to the storyteller
+    r.emit(EVENTS.TrackUnsubscribed, p2Track, p2.audio, p2);
+    r.emit(EVENTS.TrackUnmuted, p2.audio, p2);
+    r.emit(EVENTS.ActiveSpeakersChanged, [
+      { identity: "p3" },
+      { identity: "p2" },
+    ]);
+    expect(client.state.value).toBe(before);
   });
 
   it("a spectator without a listener id gets one with the token", async () => {
