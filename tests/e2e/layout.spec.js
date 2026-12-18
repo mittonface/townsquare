@@ -154,7 +154,7 @@ test("players see the night order tabs only with the setting; storytellers alway
     panel.locator('[data-test="character-ability"]').first(),
   ).toBeVisible();
 
-  const settings = await openSettings(alice);
+  const settings = await openSettings(alice, "game");
   await settings.locator('[data-test="show-night-orders"]').click();
   await expect(rightTab(alice, "firstNight")).toBeVisible();
   await expect(rightTab(alice, "otherNights")).toBeVisible();

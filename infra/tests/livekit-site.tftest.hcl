@@ -267,8 +267,8 @@ run "on_runs_livekit" {
   }
 
   assert {
-    condition     = one([for i in aws_cloudfront_response_headers_policy.security.custom_headers_config[0].items : i.value if i.header == "Permissions-Policy"]) == "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
-    error_message = "Permissions-Policy allows the microphone for this origin only; everything else stays off."
+    condition     = one([for i in aws_cloudfront_response_headers_policy.security.custom_headers_config[0].items : i.value if i.header == "Permissions-Policy"]) == "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
+    error_message = "Permissions-Policy allows the microphone and camera for this origin only; everything else stays off."
   }
 
   assert {

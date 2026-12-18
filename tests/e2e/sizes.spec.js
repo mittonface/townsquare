@@ -81,7 +81,7 @@ test("camera size and token size each scale their own part, and persist across a
   const st = await hostWithSeats(browser, 5, { width: 1280, height: 720 });
   const before = await firstSeatSizes(st);
 
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "general");
   await expect(settings.locator('[data-test="camera-size-value"]')).toHaveText(
     "100%",
   );
@@ -117,7 +117,7 @@ test("camera size and token size each scale their own part, and persist across a
   const reloaded = await firstSeatSizes(st);
   expect(Math.abs(reloaded.card - smallToken.card)).toBeLessThan(1);
   expect(Math.abs(reloaded.token - smallToken.token)).toBeLessThan(1);
-  const again = await openSettings(st);
+  const again = await openSettings(st, "general");
   await expect(again.locator('[data-test="camera-size-value"]')).toHaveText(
     "120%",
   );
@@ -162,7 +162,7 @@ test("the night-order badges are small, on the token's upper edge, and scale wit
   }
 
   // larger tokens, larger badges, in proportion
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "general");
   await stepToEnd(settings, "token-size-up");
   await closeSettings(st);
   const large = await badges();
@@ -210,7 +210,7 @@ for (const { name, viewport } of screens) {
         }
       };
 
-      const settings = await openSettings(st);
+      const settings = await openSettings(st, "general");
       await stepToEnd(settings, "camera-size-up");
       await stepToEnd(settings, "token-size-up");
       await expect(
@@ -222,7 +222,7 @@ for (const { name, viewport } of screens) {
       await closeSettings(st);
       await check("largest");
 
-      const small = await openSettings(st);
+      const small = await openSettings(st, "general");
       await stepToEnd(small, "camera-size-down");
       await stepToEnd(small, "token-size-down");
       await expect(small.locator('[data-test="camera-size-value"]')).toHaveText(

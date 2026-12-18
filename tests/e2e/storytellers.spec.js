@@ -99,7 +99,7 @@ test("the storyteller invites a player to co-storytell, then steps down", async 
   await expectGrimoire(st, roles);
 
   // the original storyteller steps down from the menu
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "game");
   await expect(settings.locator('[data-test="storyteller"]')).toHaveCount(2);
   await closeSettings(st);
   const menu = await openMenu(st, "new-game");
@@ -183,7 +183,7 @@ test("the storyteller raises their hand with Space; everyone sees it on their ti
   }
 
   // Lower All Hands lowers the storyteller's too
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "game");
   await settings.locator('[data-test="lower-all-hands"]').click();
   for (const page of [st, alice]) {
     await expect(tile(page)).toHaveAttribute("data-hand", "down");

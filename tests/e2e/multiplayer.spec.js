@@ -212,7 +212,7 @@ test("a nomination and vote are seen consistently by all clients", async ({
   // is recorded on the server, which no client ever hears about)
   await shortcut(st, "v");
   await expect(st.getByRole("dialog")).toHaveCount(0);
-  const menu = await openSettings(st);
+  const menu = await openSettings(st, "game");
   await menu.getByText("End Game: Good Wins").click();
   await answerDialog(st, true);
   for (const page of everyone) {
@@ -278,7 +278,7 @@ test("raising a hand with Space votes, locks with the clock, and keeps a secret 
   }
 
   // a secret vote: Bob's hand shows to him and the storyteller only
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "game");
   await settings.locator('[data-test="secret-vote"]').click();
   await expect(settings.locator('[data-test="secret-vote"]')).toHaveAttribute(
     "aria-pressed",
