@@ -52,6 +52,17 @@ const openMenu = async (wrapper, seat) => {
   return seatEl(wrapper, seat).find(".menu");
 };
 
+const tokenMenu = (wrapper, seat) =>
+  seatEl(wrapper, seat).find('[data-test="token-menu"]');
+
+/** The token, then its menu's Change Character (#290): the role modal. */
+const chooseCharacter = async (wrapper, seat) => {
+  await seatEl(wrapper, seat).find('[data-test="seat-token"]').trigger("click");
+  await tokenMenu(wrapper, seat)
+    .find('[data-test="token-menu-character"]')
+    .trigger("click");
+};
+
 /** The town square with the BLUFFS and NPCS panels (#148) beside it. */
 const WithPanels = {
   render: () => h("div", [h(TownSquare), h(BluffsPanel), h(NpcsPanel)]),
@@ -216,7 +227,7 @@ describe("TownSquare: the storyteller's grimoire", () => {
     const { wrapper, ui } = mountWithGame(WithPanels, {
       state: grimoireGame(),
     });
-    await seatEl(wrapper, "s3").find(".token").trigger("click");
+    await chooseCharacter(wrapper, "s3");
     expect(ui.modals.role).toBe(true);
     expect(wrapper.findComponent(RoleModal).props()).toEqual({
       seat: "s3",
@@ -801,10 +812,177 @@ describe("a player's notebook on the town square", () => {
       state: grimoireGame(),
       me: "p2",
     });
+    // told: the token has no menu
     await seatEl(wrapper, "s2").find(".token").trigger("click");
+    expect(tokenMenu(wrapper, "s2").exists()).toBe(false);
     expect(ui.modals.role).toBe(false);
-    await seatEl(wrapper, "s3").find(".token").trigger("click");
+    await chooseCharacter(wrapper, "s3");
     expect(ui.modals.role).toBe(true);
+  });
+});
+
+// #290: a click on a token opens its menu; the storyteller's click on a
+// second token nominates from the first
+describe("the token menu (#290)", () => {
+  const items = (wrapper, seat) =>
+    tokenMenu(wrapper, seat)
+      .findAll("button")
+      .map((b) => b.attributes("data-test"));
+  const clickToken = (wrapper, seat) =>
+    seatEl(wrapper, seat).find('[data-test="seat-token"]').trigger("click");
+
+  it("offers the storyteller Change Character, Alignment and Nominate Self", async () => {
+    const { wrapper } = mountWithGame(TownSquare, { state: grimoireGame() });
+    await clickToken(wrapper, "s1");
+    expect(items(wrapper, "s1")).toEqual([
+      "token-menu-character",
+      "token-menu-alignment",
+      "token-menu-nominate-self",
+    ]);
+    expect(tokenMenu(wrapper, "s1").text()).toContain("Nominate Self");
+    expect(
+      seatEl(wrapper, "s1")
+        .find('[data-test="seat-token"]')
+        .attributes("aria-expanded"),
+    ).toBe("true");
+    await clickToken(wrapper, "s1");
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+    // an empty seat can't nominate itself, and with no character, no
+    // alignment to change
+    await clickToken(wrapper, "s4");
+    expect(items(wrapper, "s4")).toEqual(["token-menu-character"]);
+  });
+
+  it("nominates token to token, and closes the menu", async () => {
+    const { wrapper, client } = mountWithGame(TownSquare, {
+      state: seatedGame(),
+    });
+    await clickToken(wrapper, "s1");
+    await clickToken(wrapper, "s2");
+    await flush();
+    expect(client.view.value.public.nomination).toMatchObject({
+      nominator: "s1",
+      nominee: "s2",
+    });
+    expect(wrapper.find('[data-test="token-menu"]').exists()).toBe(false);
+    // with a nomination open, tokens just switch menus
+    await clickToken(wrapper, "s3");
+    expect(items(wrapper, "s3")).toEqual(["token-menu-character"]);
+    await clickToken(wrapper, "s4");
+    await flush();
+    expect(tokenMenu(wrapper, "s3").exists()).toBe(false);
+    expect(tokenMenu(wrapper, "s4").exists()).toBe(true);
+    expect(client.view.value.public.nomination).toMatchObject({
+      nominator: "s1",
+      nominee: "s2",
+    });
+  });
+
+  it("nominates a seat by itself with Nominate Self", async () => {
+    const { wrapper, client } = mountWithGame(TownSquare, {
+      state: seatedGame(),
+    });
+    await clickToken(wrapper, "s2");
+    await tokenMenu(wrapper, "s2")
+      .find('[data-test="token-menu-nominate-self"]')
+      .trigger("click");
+    await flush();
+    expect(client.view.value.public.nomination).toMatchObject({
+      nominator: "s2",
+      nominee: "s2",
+    });
+    expect(wrapper.find('[data-test="token-menu"]').exists()).toBe(false);
+  });
+
+  it("changes alignment as the seat menu does", async () => {
+    const { wrapper, client } = mountWithGame(TownSquare, {
+      state: grimoireGame(),
+    });
+    await clickToken(wrapper, "s2");
+    await tokenMenu(wrapper, "s2")
+      .find('[data-test="token-menu-alignment"]')
+      .trigger("click");
+    await flush();
+    expect(client.view.value.grimoire.roles.s2.alignment).toBe(1);
+  });
+
+  it("switches tokens at night instead of nominating", async () => {
+    const state = must(seatedGame(), st, { type: "setPhase", time: "night" });
+    const { wrapper, client } = mountWithGame(TownSquare, { state });
+    await clickToken(wrapper, "s1");
+    expect(items(wrapper, "s1")).toEqual(["token-menu-character"]);
+    await clickToken(wrapper, "s2");
+    await flush();
+    expect(client.view.value.public.nomination).toBeNull();
+    expect(tokenMenu(wrapper, "s2").exists()).toBe(true);
+  });
+
+  it("closes on the same token, Escape, or a click elsewhere", async () => {
+    const { wrapper } = mountWithGame(TownSquare, { state: seatedGame() });
+    await clickToken(wrapper, "s1");
+    await clickToken(wrapper, "s1");
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+
+    await clickToken(wrapper, "s1");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await wrapper.vm.$nextTick();
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+
+    await clickToken(wrapper, "s1");
+    document.body.click();
+    await wrapper.vm.$nextTick();
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+  });
+
+  it("never stays open beside a seat menu", async () => {
+    const { wrapper } = mountWithGame(TownSquare, { state: seatedGame() });
+    await openMenu(wrapper, "s2");
+    await clickToken(wrapper, "s1");
+    expect(seatEl(wrapper, "s2").find(".menu").exists()).toBe(false);
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(true);
+    await openMenu(wrapper, "s3");
+    await flush();
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+  });
+
+  it("stays shut in the town square view and while choosing seats", async () => {
+    const { wrapper, ui } = mountWithGame(TownSquare, { state: seatedGame() });
+    await clickToken(wrapper, "s1");
+    ui.toggleGrimoire(true);
+    await wrapper.vm.$nextTick();
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+    await clickToken(wrapper, "s1");
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+    ui.toggleGrimoire(false);
+    await wrapper.vm.$nextTick();
+
+    await (await menuItem(wrapper, "s1", "swap-player")).trigger("click");
+    await clickToken(wrapper, "s2");
+    expect(tokenMenu(wrapper, "s2").exists()).toBe(false);
+    expect(wrapper.findAll("li.from")).toHaveLength(1);
+  });
+
+  it("offers a player no nominations: tokens only switch menus", async () => {
+    const state = must(grimoireGame(), as("p1"), {
+      type: "saveNotebook",
+      notebook: { roles: { s3: "monk" }, reminders: {}, notes: "" },
+    });
+    const { wrapper, client } = mountWithGame(TownSquare, { state, me: "p1" });
+    await clickToken(wrapper, "s3");
+    expect(items(wrapper, "s3")).toEqual([
+      "token-menu-character",
+      "token-menu-alignment",
+    ]);
+    const before = client.view.value;
+    await clickToken(wrapper, "s4");
+    await flush();
+    expect(tokenMenu(wrapper, "s3").exists()).toBe(false);
+    expect(items(wrapper, "s4")).toEqual(["token-menu-character"]);
+    expect(client.view.value.public.nomination).toBeNull();
+    expect(client.view.value).toBe(before);
+    expect(
+      wrapper.find('[data-test="token-menu-nominate-self"]').exists(),
+    ).toBe(false);
   });
 });
 

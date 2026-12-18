@@ -201,6 +201,80 @@ export function canChooseSeatRole(view: GameView, seat: SeatId): boolean {
   return myNotebook(view) !== null && seatRole(view, seat) === null;
 }
 
+/**
+ * Can the viewer change this seat's alignment (the seat menu's and the token
+ * menu's Change Alignment)? The storyteller, on a seat with a character in
+ * the grimoire; a player, on their own notebook guess.
+ */
+export function canChangeSeatAlignment(view: GameView, seat: SeatId): boolean {
+  if (isStoryteller(view)) return !!view.grimoire?.roles[seat];
+  return seatToken(view, seat).fromNotebook;
+}
+
+/**
+ * Can the viewer start a nomination from the token menu (#290)? Only the
+ * storyteller (the engine's rule), in the day, with no nomination open.
+ */
+export function canStartNomination(view: GameView): boolean {
+  return (
+    isStoryteller(view) &&
+    view.public.phase.time === "day" &&
+    !view.public.nomination
+  );
+}
+
+/** What a seat's token menu (#290) offers this viewer. */
+export interface TokenMenuItems {
+  /** Change Character: the role modal. */
+  character: boolean;
+  /** Change Alignment: as the seat menu's. */
+  alignment: boolean;
+  /** Nominate Self: the storyteller, for an occupied seat. */
+  nominateSelf: boolean;
+}
+
+export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
+  return {
+    character: canChooseSeatRole(view, seat),
+    alignment: canChangeSeatAlignment(view, seat),
+    nominateSelf:
+      canStartNomination(view) && !!view.public.seatsById[seat]?.occupant,
+  };
+}
+
+/** Does clicking this seat's token open a menu at all? */
+export function hasTokenMenu(view: GameView, seat: SeatId): boolean {
+  const items = tokenMenuItems(view, seat);
+  return items.character || items.alignment || items.nominateSelf;
+}
+
+/** What a click on a seat's token does (#290). */
+export type TokenClick =
+  | { type: "close" }
+  | { type: "open"; seat: SeatId }
+  | { type: "nominate"; nominator: SeatId; nominee: SeatId };
+
+/**
+ * A click on `clicked`'s token while `open`'s token menu is open (or none).
+ * The same token closes its menu; with a menu open, the storyteller's click
+ * on another token makes the first seat nominate the second (when a
+ * nomination can start), and otherwise the click opens that token's menu
+ * instead (or just closes the open one, if that token has no menu).
+ */
+export function tokenClick(
+  view: GameView,
+  open: SeatId | null,
+  clicked: SeatId,
+): TokenClick {
+  if (open === clicked) return { type: "close" };
+  if (open !== null && canStartNomination(view)) {
+    return { type: "nominate", nominator: open, nominee: clicked };
+  }
+  return hasTokenMenu(view, clicked)
+    ? { type: "open", seat: clicked }
+    : { type: "close" };
+}
+
 /** The alignment the role modal's Regular/Good/Evil toggle gives `team`. */
 export function alignmentFor(
   choice: "Regular" | "Good" | "Evil",

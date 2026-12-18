@@ -27,6 +27,7 @@
         :is-nominating="nominate === seat"
         :choosing="swap ? 'swap' : move ? 'move' : nominate ? 'nominate' : null"
         :is-from="(swap || move || nominate) === seat"
+        :token-menu-seat="tokenMenu"
         @trigger="handleTrigger(seat, $event)"
         :class="{
           from: (swap || move || nominate) === seat,
@@ -52,10 +53,12 @@ import RoleModal from "./modals/RoleModal.vue";
 import TownSquareCard from "./TownSquareCard.vue";
 import {
   canChooseSeatRole,
+  hasTokenMenu,
   isStoryteller,
   mySeat,
   seatDisplayName,
   sendOrToast,
+  tokenClick,
   useGame,
 } from "../game";
 import { useUiStore } from "../stores/ui";
@@ -84,6 +87,15 @@ export default {
     seats() {
       return this.view.public.seats;
     },
+    tokenMenuStays() {
+      const seat = this.tokenMenu;
+      return (
+        seat === null ||
+        (!this.ui.isPublic &&
+          this.seats.includes(seat) &&
+          hasTokenMenu(this.view, seat))
+      );
+    },
   },
   data() {
     return {
@@ -92,6 +104,8 @@ export default {
       swap: null,
       move: null,
       nominate: null,
+      // the seat whose token menu is open (#290): one at a time
+      tokenMenu: /** @type {string | null} */ (null),
       // the circle's diameter, px: the smaller of the space's sides
       side: 0,
     };
@@ -104,13 +118,26 @@ export default {
     this.observer.observe(this.$el);
     this.measure();
   },
+  created() {
+    // the token menu closes on a click elsewhere, or Escape (#290)
+    if (typeof document === "undefined") return;
+    document.addEventListener("click", this.clickAwayFromTokenMenu);
+    document.addEventListener("keydown", this.escapeTokenMenu);
+  },
   beforeUnmount() {
     this.observer?.disconnect();
+    document.removeEventListener("click", this.clickAwayFromTokenMenu);
+    document.removeEventListener("keydown", this.escapeTokenMenu);
   },
   watch: {
     // the BLUFFS panel (#148) chose a bluff slot for the role modal
     "ui.selectedBluff"(bluff) {
       if (bluff !== null) this.selectedSeat = null;
+    },
+    // the token menu goes with the grimoire (the town square view shows
+    // the tokens face down), and with its seat or the last thing it offered
+    tokenMenuStays(stays) {
+      if (!stays) this.tokenMenu = null;
     },
   },
   methods: {
@@ -202,15 +229,52 @@ export default {
           this.nominate = from;
         }
       } else {
-        const nominator = this.nominate;
-        this.cancel();
-        await this.send({ type: "nominate", nominator, nominee: to });
+        await this.sendNomination(this.nominate, to);
+      }
+    },
+    /** `nominator` nominates `nominee`: the seat menu's, or the tokens'. */
+    async sendNomination(nominator, nominee) {
+      if (!this.isStoryteller) return;
+      this.cancel();
+      await this.send({ type: "nominate", nominator, nominee });
+    },
+    /**
+     * A click on a seat's token (#290): open or close its menu, switch to
+     * another token's, or (the storyteller, with a menu open) nominate the
+     * clicked seat from the open one. Choosing a seat to swap, move or
+     * nominate keeps its own clicks.
+     */
+    async tokenClick(seat) {
+      if (this.ui.isPublic || this.swap || this.move || this.nominate) return;
+      const action = tokenClick(this.view, this.tokenMenu, seat);
+      if (action.type === "nominate") {
+        await this.sendNomination(action.nominator, action.nominee);
+      } else {
+        this.tokenMenu = action.type === "open" ? action.seat : null;
+      }
+    },
+    /** The token menu's Nominate Self. */
+    async nominateSelf(seat) {
+      await this.sendNomination(seat, seat);
+    },
+    closeTokenMenu() {
+      this.tokenMenu = null;
+    },
+    clickAwayFromTokenMenu(event) {
+      if (this.tokenMenu === null) return;
+      if (event.target?.closest?.("[data-token-menu-keep]")) return;
+      this.tokenMenu = null;
+    },
+    escapeTokenMenu(event) {
+      if (this.tokenMenu !== null && event.key === "Escape") {
+        this.tokenMenu = null;
       }
     },
     cancel() {
       this.move = null;
       this.swap = null;
       this.nominate = null;
+      this.tokenMenu = null;
     },
   },
 };
@@ -271,7 +335,8 @@ export default {
     // a seat with its menu open sits above the other seats and the bluffs
     // (z-index 50), which a narrower circle (a side panel open) can put
     // over the menu
-    &:has(> .player > .menu) {
+    &:has(> .player > .menu),
+    &:has(> .player > .token-spot > .token-menu) {
       z-index: 55 !important;
     }
 
