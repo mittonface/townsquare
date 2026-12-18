@@ -403,6 +403,12 @@ ul {
 #root,
 #app {
   height: 100%;
+  // Nothing in the app is meant to extend past the window, but the cog
+  // menu's closed panel does (turned away, off the right edge). Clipped,
+  // the page can't be scrolled sideways (overflow: hidden on <body> still
+  // scrolls when focus or a click moves into view), which left the panel
+  // drawn on screen and the whole UI shifted left (#273).
+  overflow: clip;
 }
 
 #app {
