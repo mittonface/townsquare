@@ -1,6 +1,8 @@
 # Release Notes
 
 ### Unreleased
+- The character ability tooltip no longer shows beside an open token menu; it comes back on hover once the menu closes. (#298)
+- The vote panel is a compact dark panel headed by the votes needed ("4 votes to tie, 5 to execute"), with who is on the block today and, once the vote is locked, what it did to the block; players and spectators see it too (totals only, hidden after a secret vote that day), the storyteller's controls sit in two rows of paired buttons, and the vote history marks who was on the block at the end of each day (#297)
 - A storyteller who leaves the game is no longer announced as one: the "is now a storyteller" notice clears when they go, so it can't name them if they come back as a spectator or player (#294)
 - Raising your hand during a nomination now votes: Space, the menu's Raise Hand, the seat menu and the sandbox bots' hand buttons set your vote (hand up votes, hand down doesn't) under the usual rules (locked and used ghost votes can't change), the hand on your seat always matches your vote, a secret vote shows your hand only to you and the storytellers, and every hand starts down when a nomination opens (#291)
 - Clicking a seat's token now opens a small token menu beside it: Change Character, Change Alignment and, for the storyteller, Nominate Self. With a token's menu open, the storyteller clicks another seat's token to have the first seat nominate the second; players just switch menus. Same token, Escape or a click elsewhere closes it, and it works by keyboard (#290)

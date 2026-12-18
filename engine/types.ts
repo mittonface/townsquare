@@ -510,6 +510,22 @@ export interface GameView {
   chat: Record<ChatThreadId, ChatThread>;
   /** The game's number (1, then +1 per resetGame): public, e.g. to key unread state. */
   gameNumber: number;
+  /**
+   * Who is on the block today (#297), derived from the vote history for each
+   * view (blockFor in view.ts): totals only, never ballots or the history.
+   * Null for a player or spectator when a vote today was secret.
+   */
+  block: Block | null;
+}
+
+/** Today's block: see `dayBlocks` in votes.ts. */
+export interface Block {
+  /** Who is on the block, with their count, or nobody. */
+  onBlock: { seat: SeatId; name: string; votes: number } | null;
+  /** The highest count today that reached its majority, or null. */
+  highest: number | null;
+  /** Whether `highest` is tied: nobody is on the block. */
+  tied: boolean;
 }
 
 /**

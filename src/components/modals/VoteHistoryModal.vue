@@ -36,7 +36,17 @@
         >
           <td>{{ time(record.at) }}</td>
           <td>{{ record.nominatorName }}</td>
-          <td>{{ record.nomineeName }}</td>
+          <td>
+            {{ record.nomineeName }}
+            <span
+              v-if="onBlock.has(index)"
+              class="on-block"
+              data-test="vote-record-block"
+              title="On the block at the end of the day"
+            >
+              on the block
+            </span>
+          </td>
           <td>{{ record.kind }}{{ record.secret ? " (secret)" : "" }}</td>
           <td>
             {{ record.count }}
@@ -62,6 +72,7 @@
 
 <script>
 import Modal from "./Modal.vue";
+import { dayBlocks } from "../../../engine/index.ts";
 import { isStoryteller, sendOrToast, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
 
@@ -79,6 +90,14 @@ export default {
     },
     history() {
       return this.view.grimoire?.voteHistory ?? [];
+    },
+    /** Indexes of the records that left their nominee on the block that day (#297). */
+    onBlock() {
+      const indexes = new Set();
+      for (const day of dayBlocks(this.history).values()) {
+        if (day.index !== null) indexes.add(day.index);
+      }
+      return indexes;
     },
   },
   methods: {
@@ -142,5 +161,11 @@ tbody {
   td:nth-child(6) {
     text-align: center;
   }
+}
+
+.on-block {
+  font-size: 75%;
+  color: white;
+  white-space: nowrap;
 }
 </style>
