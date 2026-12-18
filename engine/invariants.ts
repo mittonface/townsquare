@@ -61,6 +61,30 @@ export function checkInvariants(state: GameState): string[] {
     pub.result === null || ["good", "evil"].includes(pub.result.winner),
     "result",
   );
+  // revealed characters (#242): exactly the grimoire's, for revealed seats
+  for (const [seat, entry] of Object.entries(pub.revealedRoles)) {
+    check(
+      Object.hasOwn(grimoire.roles, seat) &&
+        grimoire.roles[seat].roleId === entry.roleId &&
+        grimoire.roles[seat].alignment === entry.alignment,
+      `revealed role of ${seat} is not the grimoire's`,
+    );
+  }
+  if (grimoire.revealed) {
+    check(
+      Object.keys(pub.revealedRoles).length ===
+        Object.keys(grimoire.roles).length,
+      "a revealed grimoire reveals every character",
+    );
+  }
+  check(
+    pub.timer === null ||
+      (Number.isInteger(pub.timer.startedAt) &&
+        Number.isInteger(pub.timer.durationMs) &&
+        pub.timer.durationMs > 0 &&
+        pub.timer.endsAt === pub.timer.startedAt + pub.timer.durationMs),
+    "timer",
+  );
 
   // members
   for (const [id, member] of Object.entries(members)) {
@@ -77,7 +101,11 @@ export function checkInvariants(state: GameState): string[] {
       member.avatar === undefined || validAvatar(member.avatar).ok,
       `member ${id} avatar`,
     );
+    // bots (#248) exist only in sandbox games
+    check(member.bot === undefined || member.bot === true, `member ${id} bot`);
+    check(!member.bot || pub.sandbox === true, `bot ${id} outside a sandbox`);
   }
+  check(typeof pub.sandbox === "boolean", "sandbox");
 
   // seats: the order and the table hold the same seats, once each
   check(seats.length <= MAX_SEATS, "too many seats");

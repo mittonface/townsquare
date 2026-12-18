@@ -7,8 +7,8 @@
     <h3>Current Game State</h3>
     <textarea
       :value="gamestate"
-      @input.stop="input = $event.target.value"
-      @click="$event.target.select()"
+      @input.stop="onInput"
+      @click="selectAll"
       @keyup.stop=""
     ></textarea>
     <div class="button-group">
@@ -22,12 +22,13 @@
   </Modal>
 </template>
 
-<script>
-import Modal from "./Modal";
+<script lang="ts">
+import { defineComponent } from "vue";
+import Modal from "./Modal.vue";
 import { gameToJson, importGameJson, isStoryteller, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
 
-export default {
+export default defineComponent({
   components: {
     Modal,
   },
@@ -49,6 +50,12 @@ export default {
     };
   },
   methods: {
+    onInput(event: Event) {
+      this.input = (event.target as HTMLTextAreaElement).value;
+    },
+    selectAll(event: Event) {
+      (event.target as HTMLTextAreaElement).select();
+    },
     copy() {
       navigator.clipboard.writeText(this.input || this.gamestate);
     },
@@ -66,7 +73,7 @@ export default {
       this.ui.toggleModal("gameState");
     },
   },
-};
+});
 </script>
 
 <style lang="scss" scoped>

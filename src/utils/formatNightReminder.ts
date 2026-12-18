@@ -1,4 +1,4 @@
-const escapeHtml = (text) =>
+const escapeHtml = (text: string) =>
   text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -11,7 +11,7 @@ const escapeHtml = (text) =>
  * first, so the only markup in the output is what this function adds:
  * *text* becomes <b>text</b> and :reminder: becomes a reminder token icon.
  */
-export default function formatNightReminder(text) {
+export default function formatNightReminder(text: unknown): string {
   if (text === undefined || text === null) return "";
   return escapeHtml(String(text))
     .replace(/\*(.*?)\*/g, "<b>$1</b>")

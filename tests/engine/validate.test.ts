@@ -266,8 +266,20 @@ const cases: Cases = {
         type: "addMember",
         member: { id: "st", kind: "storyteller", name: x(40) },
       },
+      {
+        type: "addMember",
+        member: { id: "bot-1", kind: "player", name: "Bot 1", bot: true },
+      },
     ],
     invalid: [
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", bot: false },
+      },
+      {
+        type: "addMember",
+        member: { id: "p", kind: "player", name: "x", bot: "yes" },
+      },
       { type: "addMember", member: { id: "st", kind: "admin", name: "x" } },
       { type: "addMember", member: { id: "a b", kind: "player", name: "x" } },
       { type: "addMember", member: { id: x(65), kind: "player", name: "x" } },
@@ -678,6 +690,27 @@ const cases: Cases = {
       { type: "setSetting", key: "secretVote", value: "true" },
     ],
   },
+  setTimer: {
+    valid: [
+      { type: "setTimer", durationMs: 1_000, at: 0 },
+      { type: "setTimer", durationMs: 3_600_000, at: 1_765_000_000_000 },
+      { type: "setTimer", durationMs: 60_000, at: 10_000_000_000_000 },
+    ],
+    invalid: [
+      { type: "setTimer", durationMs: 999, at: 0 },
+      { type: "setTimer", durationMs: 3_600_001, at: 0 },
+      { type: "setTimer", durationMs: 1.5e3 + 0.5, at: 0 },
+      { type: "setTimer", durationMs: "60000", at: 0 },
+      { type: "setTimer", durationMs: 60_000 },
+      { type: "setTimer", durationMs: 60_000, at: -1 },
+      { type: "setTimer", durationMs: 60_000, at: 10_000_000_000_001 },
+      { type: "setTimer", durationMs: 60_000, at: 0, label: "x" },
+    ],
+  },
+  clearTimer: {
+    valid: [{ type: "clearTimer" }],
+    invalid: [{ type: "clearTimer", x: 1 }],
+  },
   // cameras
   setCamerasOff: {
     valid: [{ type: "setCamerasOff", off: true }],
@@ -805,6 +838,16 @@ const cases: Cases = {
   revealGrimoire: {
     valid: [{ type: "revealGrimoire" }],
     invalid: [{ type: "revealGrimoire", to: "p1" }],
+  },
+  revealSeat: {
+    valid: [{ type: "revealSeat", seat: "s1" }],
+    invalid: [
+      { type: "revealSeat" },
+      { type: "revealSeat", seat: 1 },
+      { type: "revealSeat", seat: "" },
+      { type: "revealSeat", seat: "__proto__ x" },
+      { type: "revealSeat", seat: "s1", all: true },
+    ],
   },
   endGame: {
     valid: [
@@ -997,6 +1040,10 @@ const cases: Cases = {
   leaveConversation: {
     valid: [{ type: "leaveConversation" }],
     invalid: [{ type: "leaveConversation", conversation: "c6" }],
+  },
+  recallToTownSquare: {
+    valid: [{ type: "recallToTownSquare" }],
+    invalid: [{ type: "recallToTownSquare", to: ["p1"] }],
   },
   openStorytellerClaims: {
     valid: [{ type: "openStorytellerClaims" }],

@@ -8,6 +8,8 @@ const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
   answerChatInvite,
+  answerDialog,
+  appDialog,
   chatWith,
   claimSeat,
   hostSession,
@@ -33,12 +35,12 @@ test.afterEach(async ({ browser }) => {
 /** The names listed in a private chat, in order. */
 const members = (place) =>
   place
-    .locator(".names > span:not(.invited):not(.spectator)")
+    .locator('[data-test="place-member"]')
     .evaluateAll((items) => items.map((span) => span.textContent.trim()));
 
 /** The names listed in a public room. */
 const occupants = (panel, room) =>
-  panel.locator(`[data-place="${room}"] .occupants`);
+  panel.locator(`[data-place="${room}"] [data-test="room-occupants"]`);
 
 test("start a chat, accept, ask to join, the storyteller enters, nightfall ends it", async ({
   browser,
@@ -61,7 +63,7 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   const bobPanel = await answerChatInvite(bob);
   await expect(bob.locator('[data-test="panel-badge"]')).toHaveCount(0);
   const bobsChat = chatWith(bobPanel, "Bob");
-  await expect(bobsChat).toHaveClass(/mine/);
+  await expect(bobsChat).toHaveAttribute("aria-current", "location");
   await expect.poll(() => members(bobsChat)).toEqual(["Alice", "Bob"]);
 
   // everyone sees who is away, on the seats and in the panel
@@ -76,7 +78,7 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   ).toHaveCount(0);
   await expect(
     seat(alice, "Bob").locator('[data-test="seat-in-chat"]'),
-  ).toHaveClass(/with-me/);
+  ).toHaveAttribute("data-with-me", "true");
 
   // 2. Cara asks to join; Bob (who didn't start it) lets her in
   const caraPanel = await openPlaces(cara);
@@ -89,7 +91,7 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   await expect(request).toContainText("Cara asks to join your chat");
   await request.locator('[data-test="join-request-approve"]').click();
   await expect(request).toHaveCount(0);
-  await expect(caraSees).toHaveClass(/mine/);
+  await expect(caraSees).toHaveAttribute("aria-current", "location");
   await expect(toast(cara, "You joined Private chat 1")).toBeVisible();
   await expect.poll(() => members(caraSees)).toEqual(["Alice", "Bob", "Cara"]);
 
@@ -98,7 +100,7 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   const stSees = chatWith(stPanel, "Alice");
   await expect(stSees.locator('[data-test="chat-request"]')).toHaveCount(0);
   await stSees.locator('[data-test="chat-enter"]').click();
-  await expect(stSees).toHaveClass(/mine/);
+  await expect(stSees).toHaveAttribute("aria-current", "location");
   await expect
     .poll(() => members(chatWith(alicePanel, "Alice")))
     .toEqual(["Alice", "Bob", "Cara", "Storyteller"]);
@@ -109,7 +111,7 @@ test("start a chat, accept, ask to join, the storyteller enters, nightfall ends 
   );
 
   // 4. nightfall: the chat is players only, so it ends and they're told
-  await shortcut(st, "s");
+  await shortcut(st, "n");
   for (const page of [alice, bob, cara]) {
     await expect(
       toast(page, "Night falls: your private chat ended"),
@@ -157,7 +159,10 @@ test("public rooms: walk in with a click, see who is there, storytellers include
   await alicePanel
     .locator('[data-place="tower"] [data-test="room-enter"]')
     .click();
-  await expect(alicePanel.locator('[data-place="tower"]')).toHaveClass(/mine/);
+  await expect(alicePanel.locator('[data-place="tower"]')).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
   await expect(alicePanel.locator('[data-test="place-here"]')).toHaveText(
     "You're in the Tower",
   );
@@ -167,9 +172,9 @@ test("public rooms: walk in with a click, see who is there, storytellers include
     .locator('[data-place="tower"] [data-test="room-enter"]')
     .click();
   await expect(occupants(alicePanel, "tower")).toHaveText("Alice, Bob");
-  await expect(occupants(alicePanel, "tower").locator(".me")).toHaveText(
-    "Alice",
-  );
+  await expect(
+    occupants(alicePanel, "tower").locator('[data-me="true"]'),
+  ).toHaveText("Alice");
 
   // the storyteller walks in too, listed like anyone
   const stPanel = await openPlaces(st);
@@ -191,7 +196,7 @@ test("public rooms: walk in with a click, see who is there, storytellers include
   await expect(occupants(alicePanel, "campfire")).toHaveText("Bob");
 
   // nightfall closes the rooms: everyone back in the town square
-  await shortcut(st, "s");
+  await shortcut(st, "n");
   for (const [page, panel] of [
     [alice, alicePanel],
     [bob, bobPanel],
@@ -254,4 +259,40 @@ test("on a phone held upright the panel covers no seat, and Escape closes it", a
   await bob.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(bob.locator('[data-test="panel-toggle"]')).toBeFocused();
+});
+
+test("Recall to Town Square (#244): those away are asked back, nobody else hears of it", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  const bob = await joinByLink(browser, link, "Bob");
+  await claimSeat(alice, "Alice");
+  await claimSeat(bob, "Bob");
+
+  // night: the storyteller talks with Alice; Bob is in the town square
+  await shortcut(st, "n");
+  await startChat(st, ["Alice"]);
+  await answerChatInvite(alice);
+  const away = seat(st, "Alice").locator('[data-test="seat-in-chat"]');
+  await expect(away).toHaveCount(1);
+
+  await shortcut(st, "r");
+  await expect(
+    toast(st, "Everyone away from the town square was asked to come back"),
+  ).toBeVisible();
+  // Alice is asked, and nobody has moved her
+  await expect(appDialog(alice)).toContainText(
+    "The storyteller asks everyone to come back to the town square",
+  );
+  await expect(away).toHaveCount(1);
+  // Bob hears nothing of it
+  await expect(appDialog(bob)).toHaveCount(0);
+  expect(bob.wsFrames.some((f) => f.includes("recall"))).toBe(false);
+
+  // Alice goes back herself
+  await answerDialog(alice, true);
+  await expect(away).toHaveCount(0);
 });

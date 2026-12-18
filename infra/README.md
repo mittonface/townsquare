@@ -421,6 +421,7 @@ secrets from Secrets Manager when a task starts.
 | `townsquare-production/database-url` | `DATABASE_URL`, with the database password | the database is created or restored (power `on` from `off`), together with the database's password | bump `db_password_version` in [`site/database.tf`](site/database.tf) |
 | `townsquare-production/metrics-token` | `METRICS_TOKEN` | created | bump `metrics_token_version` (same file) |
 | `townsquare-production/livekit` | the LiveKit API key and secret | created | bump `livekit_secret_version` in [`site/livekit.tf`](site/livekit.tf) |
+| `townsquare-production/sandbox-accounts` | `SANDBOX_ACCOUNTS`: the accounts that may host [sandbox games](#the-bot-sandboxs-allow-list) | its value changes | change the `SANDBOX_ACCOUNTS` GitHub secret |
 
 A bump goes out with a release like any change: the apply writes the new
 value (for the database, to RDS and `DATABASE_URL` in the same apply; RDS
@@ -440,6 +441,35 @@ through `off` gives the database a new password the same way.
   encrypted, TLS-only and versioned all the same.
 - **The plan role** can list the secrets' versions (a refresh needs that),
   not read them: see [Security model](#security-model).
+
+#### The bot sandbox's allow-list
+
+Sandbox games with bots (#248, `server/README.md`, "Sandbox games and
+bots") are only for the accounts in the game server's `SANDBOX_ACCOUNTS`.
+In production that list is a **GitHub secret**, so no account id is ever
+committed, and it isn't a generated value like the secrets above: the
+`deploy`, `power` and `infra-plan` workflows pass it to Terraform as
+`TF_VAR_sandbox_accounts` (a sensitive variable), and
+[`site/sandbox.tf`](site/sandbox.tf) writes it write-only to
+`townsquare-production/sandbox-accounts`, with a version derived from the
+value: a plan shows only "(sensitive value)" changing, never the ids.
+Without the secret the list is empty ("none"): nobody can host a sandbox.
+Like `CLOUDFLARE_API_TOKEN_READ`, any same-repository pull request can
+read it (see [Security model](#security-model)); an account id grants
+nothing by itself.
+
+To allow your account:
+
+1. Find your account id: sign in on the site, open
+   `https://<site>/api/me` in the same browser, and copy `id`.
+2. GitHub: **Settings → Secrets and variables → Actions → Secrets tab →
+   New repository secret**, name `SANDBOX_ACCOUNTS`, value the id (several:
+   separated by commas). A repository secret, not an environment one: the
+   plan workflow reads it too.
+3. Release (a merge into `main`): the deploy's apply writes the new value
+   and its roll restarts the server with it. The landing page then shows
+   **Host a sandbox game** to that account. To change or empty the list,
+   edit or delete the secret and release again.
 
 ### Updating the bootstrap stack
 

@@ -93,6 +93,7 @@ data "aws_iam_policy_document" "execution_secrets" {
       [
         aws_secretsmanager_secret.database_url.arn,
         aws_secretsmanager_secret.metrics_token.arn,
+        aws_secretsmanager_secret.sandbox_accounts.arn,
       ],
       aws_secretsmanager_secret.livekit[*].arn,
     )
@@ -208,6 +209,8 @@ resource "aws_ecs_task_definition" "server" {
     secrets = concat([
       { name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.database_url.arn },
       { name = "METRICS_TOKEN", valueFrom = aws_secretsmanager_secret.metrics_token.arn },
+      # the bot sandbox's allow-list (sandbox.tf)
+      { name = "SANDBOX_ACCOUNTS", valueFrom = aws_secretsmanager_secret.sandbox_accounts.arn },
       ],
       local.server_livekit_secrets,
     )
@@ -234,6 +237,7 @@ resource "aws_ecs_task_definition" "server" {
   depends_on = [
     aws_secretsmanager_secret_version.database_url,
     aws_secretsmanager_secret_version.metrics_token,
+    aws_secretsmanager_secret_version.sandbox_accounts,
     aws_secretsmanager_secret_version.livekit,
   ]
 }

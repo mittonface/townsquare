@@ -10,11 +10,14 @@ const {
   hostSession,
   joinByLink,
   openMenu,
+  openSettings,
+  closeSettings,
   openPerson,
   passOutCharacters,
   roleName,
   seat,
   seatMenu,
+  sessionIndicator,
   uniqueSessionId,
 } = require("./helpers");
 
@@ -87,14 +90,18 @@ test("the storyteller invites a player to co-storytell, then steps down", async 
   for (const page of [st, alice, bob]) {
     await expect(toast(page, "Alice is now a storyteller")).toBeVisible();
   }
-  await expect(seat(st, "Alice").locator("svg.seat")).toHaveCount(0);
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-claimed"]'),
+  ).toHaveCount(0);
   await expectGrimoire(alice, roles);
   await expectGrimoire(st, roles);
 
-  // the original storyteller steps down from the Storytellers tab
-  const menu = await openMenu(st, "user-group");
-  await expect(menu.locator('[data-test="storyteller"]')).toHaveCount(2);
-  await menu.locator('[data-test="step-down"]').click();
+  // the original storyteller steps down from the menu
+  const settings = await openSettings(st);
+  await expect(settings.locator('[data-test="storyteller"]')).toHaveCount(2);
+  await closeSettings(st);
+  const menu = await openMenu(st, "new-game");
+  await menu.locator('[data-test="menu-item-step-down"]').click();
   await answerDialog(st, true);
   await expectConnected(st, { storyteller: false });
   await expectNoGrimoire(st, null);
@@ -102,8 +109,9 @@ test("the storyteller invites a player to co-storytell, then steps down", async 
   // Alice runs the game on her own now; Bob still sees only his own
   await expectGrimoire(alice, roles);
   await expectNoGrimoire(bob, "Bob");
-  await expect(alice.locator("#controls .session")).not.toHaveClass(
-    /spectator/,
+  await expect(sessionIndicator(alice)).toHaveAttribute(
+    "data-role",
+    "storyteller",
   );
 });
 
@@ -134,6 +142,8 @@ test("the storyteller leaves; after the grace period a player claims the role", 
     await expect(offer(page)).toHaveCount(0);
   }
   await expectGrimoire(alice, roles);
-  await expect(seat(alice, "Alice").locator("svg.seat")).toHaveCount(0);
+  await expect(
+    seat(alice, "Alice").locator('[data-test="seat-claimed"]'),
+  ).toHaveCount(0);
   await expectNoGrimoire(bob, "Bob");
 });

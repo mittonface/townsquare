@@ -4,7 +4,7 @@
 // aren't protocol messages. Joining, identity and storyteller binding are in
 // v2/join.test.js.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { startServer, delay } from "./helpers.js";
+import { startServer } from "./helpers.js";
 
 let server;
 let n = 0;
@@ -97,7 +97,7 @@ describe("configured origins", () => {
 describe("connection url", () => {
   it("accepts /v2/<session>, case-insensitively", async () => {
     const c = await server.connect(null, { path: "v2/MyGame" });
-    expect(await ping(c)).toEqual({ t: "pong" });
+    expect(await ping(c)).toMatchObject({ t: "pong", now: expect.any(Number) });
   });
 
   it.each([
@@ -123,14 +123,20 @@ describe("oversized messages", () => {
     const other = await server.connect(id);
     sender.sendRaw(JSON.stringify({ t: "ping", pad: "x".repeat(1024 * 1024) }));
     expect((await sender.closed).code).toBe(1009);
-    expect(await ping(other)).toEqual({ t: "pong" });
+    expect(await ping(other)).toMatchObject({
+      t: "pong",
+      now: expect.any(Number),
+    });
   });
 
   it("accepts a message just under the limit", async () => {
     const c = await server.connect(session());
     // a padded ping reaches the protocol, which answers it
     c.sendRaw(JSON.stringify({ t: "ping", pad: "x".repeat(1024 * 1024 - 40) }));
-    expect(await c.next()).toEqual({ t: "pong" });
+    expect(await c.next()).toMatchObject({
+      t: "pong",
+      now: expect.any(Number),
+    });
     expect(c.isOpen).toBe(true);
   });
 });
@@ -145,15 +151,15 @@ describe("invalid messages", () => {
     const c = await server.connect(session());
     c.sendRaw(raw);
     expect(await c.next()).toMatchObject({ t: "error", code: "bad_message" });
-    expect(await ping(c)).toEqual({ t: "pong" });
+    expect(await ping(c)).toMatchObject({ t: "pong", now: expect.any(Number) });
   });
 
   it("drops binary messages silently", async () => {
     const c = await server.connect(session());
     c.ws.send(Buffer.from('{"t":"ping"}'), { binary: true });
-    await delay(50);
+    // an answer would come before the pong
+    expect(await ping(c)).toMatchObject({ t: "pong", now: expect.any(Number) });
     expect(c.messages).toEqual([]);
-    expect(await ping(c)).toEqual({ t: "pong" });
   });
 
   it("answers with text frames", async () => {

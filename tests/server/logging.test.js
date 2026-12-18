@@ -1,7 +1,6 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createRequire } from "node:module";
-import { delay } from "./helpers.js";
 import { seatedGame, startV2Server } from "./v2/helpers.js";
 
 const require = createRequire(import.meta.url);
@@ -99,7 +98,14 @@ describe("server logs", () => {
       usurper.send({ t: "join", as: "storyteller" });
       await usurper.closed;
       await a.close();
-      await delay(50);
+      // the server logs the close once it has handled it
+      await vi.waitFor(
+        () =>
+          expect(stream.records.map((r) => r.msg)).toEqual(
+            expect.arrayContaining(["left", "disconnected"]),
+          ),
+        { interval: 5 },
+      );
     } finally {
       await srv.stop();
     }

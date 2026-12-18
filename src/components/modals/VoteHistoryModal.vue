@@ -29,7 +29,11 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="(record, index) in history" :key="index">
+        <tr
+          v-for="(record, index) in history"
+          :key="index"
+          data-test="vote-record"
+        >
           <td>{{ time(record.at) }}</td>
           <td>{{ record.nominatorName }}</td>
           <td>{{ record.nomineeName }}</td>
@@ -57,7 +61,7 @@
 </template>
 
 <script>
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 import { isStoryteller, sendOrToast, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
 

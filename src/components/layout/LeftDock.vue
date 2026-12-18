@@ -1,7 +1,14 @@
 <template>
   <div class="left-dock" :class="{ narrow: layout.narrow }">
+    <!-- a sandbox game's storyteller seeing a bot's view (#248) -->
+    <ViewAsBanner />
     <!-- the tabs down the left edge: one docked panel at a time -->
-    <nav v-if="tabs.length" class="edge-tabs left" aria-label="Panels">
+    <nav
+      v-if="tabs.length"
+      class="edge-tabs left"
+      data-test="edge-tabs"
+      aria-label="Panels"
+    >
       <button
         v-for="panel in tabs"
         :key="panel"
@@ -117,7 +124,7 @@
 
 <script>
 // The left edge (#148): tabs for VOICE (the Chats panel, #125), TEXT (the
-// text chat, #112), NPCS and BLUFFS. A tab docks its panel beside the tabs
+// text chat, #112), NPCS, BLUFFS and, in a sandbox game, BOTS (#248). A tab docks its panel beside the tabs
 // (one at a time, below the storytellers' cameras); a docked panel can pop
 // out into a floating window (FloatingWindow.vue), and several can float.
 // On a narrow screen the docked panel is a bottom sheet and nothing floats.
@@ -147,6 +154,8 @@ import StorytellerBar from "../StorytellerBar.vue";
 import FloatingWindow from "./FloatingWindow.vue";
 import NpcsPanel from "./NpcsPanel.vue";
 import BluffsPanel from "./BluffsPanel.vue";
+import BotsPanel from "./BotsPanel.vue";
+import ViewAsBanner from "./ViewAsBanner.vue";
 import { LEFT_ICONS, LEFT_TITLES, usePanelTabs } from "./tabs";
 
 const CONTENT = markRaw({
@@ -154,6 +163,7 @@ const CONTENT = markRaw({
   text: TextChatPanel,
   npcs: NpcsPanel,
   bluffs: BluffsPanel,
+  bots: BotsPanel,
 });
 
 /** The tabs' data-test names (the voice and chat ones predate #148). */
@@ -162,10 +172,11 @@ const TAB_TEST = {
   text: "chat-toggle",
   npcs: "npcs-toggle",
   bluffs: "bluffs-toggle",
+  bots: "bots-toggle",
 };
 
 export default {
-  components: { FloatingWindow, StorytellerBar },
+  components: { FloatingWindow, StorytellerBar, ViewAsBanner },
   setup() {
     const game = useGame();
     const { left } = usePanelTabs();
@@ -236,6 +247,8 @@ export default {
           return "NPCs";
         case "bluffs":
           return isStoryteller(this.view) ? "Demon Bluffs" : "Other Characters";
+        case "bots":
+          return "Bots (sandbox)";
       }
       return "";
     },
@@ -271,14 +284,19 @@ export default {
           else this.windowRefs[panel]?.$el?.querySelector?.("header")?.focus();
           return;
         }
-        const content = this.$refs.content;
+        // the panel's component, which may have a focus() method
+        const content = /** @type {{ focus?: () => void } | undefined} */ (
+          this.$refs.content
+        );
+        const frame = /** @type {HTMLElement | undefined} */ (this.$refs.frame);
         if (typeof content?.focus === "function") content.focus();
-        else this.$refs.frame?.focus({ preventScroll: true });
+        else frame?.focus({ preventScroll: true });
       });
     },
     close() {
       const panel = this.docked;
       this.layout.closeLeft();
+      if (!panel) return;
       this.$nextTick(() =>
         this.tabRefs[panel]?.focus?.({ preventScroll: true }),
       );

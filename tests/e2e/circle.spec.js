@@ -3,8 +3,9 @@ const { test, expect } = require("@playwright/test");
 const {
   hostSession,
   openPerson,
+  closeGather,
+  openGather,
   seats,
-  shortcut,
   uniqueSessionId,
 } = require("./helpers");
 
@@ -26,11 +27,13 @@ for (const { name, viewport } of screens) {
     }) => {
       const st = await openPerson(browser, "/", { viewport });
       await hostSession(st, uniqueSessionId());
+      const gather = await openGather(st);
       while ((await seats(st).count()) < count) {
         const have = await seats(st).count();
-        await shortcut(st, "a");
+        await gather.locator('[data-test="gather-add"]').click();
         await expect(seats(st)).toHaveCount(have + 1);
       }
+      await closeGather(st);
       // let the seats settle after the last one arrives
       await st.waitForTimeout(500);
 
@@ -42,7 +45,7 @@ for (const { name, viewport } of screens) {
         }),
       );
       expect(cards).toHaveLength(count);
-      const ring = await st.locator("#townsquare .circle").boundingBox();
+      const ring = await st.locator('[data-test="circle"]').boundingBox();
       // the ring itself is a square: as wide as it is tall
       expect(Math.abs(ring.width - ring.height)).toBeLessThan(1);
       const centres = cards.map((b) => ({
@@ -73,12 +76,14 @@ for (const { name, viewport } of screens) {
       }
 
       // and the ring stays clear of the edge tabs
-      const tabs = await st.locator(".edge-tabs").evaluateAll((els) =>
-        els.map((el) => {
-          const r = el.getBoundingClientRect();
-          return { left: r.left, right: r.right };
-        }),
-      );
+      const tabs = await st
+        .locator('[data-test="edge-tabs"]')
+        .evaluateAll((els) =>
+          els.map((el) => {
+            const r = el.getBoundingClientRect();
+            return { left: r.left, right: r.right };
+          }),
+        );
       const left = Math.min(...cards.map((c) => c.x));
       const right = Math.max(...cards.map((c) => c.x + c.w));
       for (const tab of tabs) {

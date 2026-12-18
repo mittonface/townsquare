@@ -45,7 +45,9 @@ const seatEl = (wrapper, seat) =>
 
 const openMenu = async (wrapper, seat) => {
   if (!seatEl(wrapper, seat).find(".menu").exists()) {
-    await seatEl(wrapper, seat).find("div.name").trigger("click");
+    await seatEl(wrapper, seat)
+      .find('[data-test="seat-name"]')
+      .trigger("click");
   }
   return seatEl(wrapper, seat).find(".menu");
 };
@@ -56,7 +58,7 @@ const WithPanels = {
 };
 
 const menuItem = async (wrapper, seat, cls) =>
-  (await openMenu(wrapper, seat)).find(`li.${cls}`);
+  (await openMenu(wrapper, seat)).find(`.${cls}`);
 
 describe("TownSquare: the storyteller's grimoire", () => {
   it("renders every seat with names, roles, reminders, bluffs and NPCs", () => {
@@ -310,7 +312,7 @@ describe("TownSquare: a player's view", () => {
     const state = must(seatedGame(), st, { type: "addSeat" }); // s5
     const { wrapper, client } = mountWithGame(TownSquare, { state, me: "p1" });
     // an unnamed empty seat shows its number, and players are told to click
-    expect(seatEl(wrapper, "s5").find("div.name").text()).toBe(
+    expect(seatEl(wrapper, "s5").find('[data-test="seat-name"]').text()).toBe(
       "Seat 5Click to claim",
     );
     // only empty seats offer it
@@ -320,7 +322,9 @@ describe("TownSquare: a player's view", () => {
     await seatEl(wrapper, "s5").find("[data-test=claim-seat]").trigger("click");
     await flush();
     expect(client.view.value.public.seatsById.s5.occupant).toBe("p1");
-    expect(seatEl(wrapper, "s5").find("div.name").text()).toBe("Alice");
+    expect(seatEl(wrapper, "s5").find('[data-test="seat-name"]').text()).toBe(
+      "Alice",
+    );
     expect(seatEl(wrapper, "s5").find("[data-test=claim-seat]").exists()).toBe(
       false,
     );
@@ -436,14 +440,14 @@ describe("Player: seat status (storyteller)", () => {
   it("empties the seat of its player, keeping the member", async () => {
     const { wrapper, client } = mountSeat(seatedGame());
     expect(client.view.value.public.seatsById.s1.occupant).toBe("p1");
-    await wrapper.find("div.name").trigger("click");
-    await wrapper.find(".menu li.empty-seat").trigger("click");
+    await wrapper.find('[data-test="seat-name"]').trigger("click");
+    await wrapper.find(".menu .empty-seat").trigger("click");
     await flush();
     expect(client.view.value.public.seatsById.s1.occupant).toBeNull();
     expect(client.view.value.members.some((m) => m.id === "p1")).toBe(true);
     // nobody to empty any more
-    await wrapper.find("div.name").trigger("click");
-    expect(wrapper.find(".menu li.empty-seat").exists()).toBe(false);
+    await wrapper.find('[data-test="seat-name"]').trigger("click");
+    expect(wrapper.find(".menu .empty-seat").exists()).toBe(false);
   });
 
   it("changes alignment, pronouns, two votes and names", async () => {
@@ -460,9 +464,9 @@ describe("Player: seat status (storyteller)", () => {
     const { wrapper, client } = mountSeat(state);
     const item = async (cls) => {
       if (!wrapper.find(".menu").exists()) {
-        await wrapper.find("div.name").trigger("click");
+        await wrapper.find('[data-test="seat-name"]').trigger("click");
       }
-      return wrapper.find(`.menu li.${cls}`);
+      return wrapper.find(`.menu .${cls}`);
     };
     await (await item("change-alignment")).trigger("click");
     await flush();
@@ -486,8 +490,8 @@ describe("Player: seat status (storyteller)", () => {
       state: seatedGame(),
       props: { seat: "s4" },
     });
-    await wrapper.find("div.name").trigger("click");
-    await wrapper.find(".menu li.rename").trigger("click");
+    await wrapper.find('[data-test="seat-name"]').trigger("click");
+    await wrapper.find(".menu .rename").trigger("click");
     expect(dialogs.queue[0]).toMatchObject({ defaultValue: "Dan" });
     settle("Dana");
     await flush();

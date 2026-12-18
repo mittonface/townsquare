@@ -75,7 +75,11 @@
           Shuffle characters
         </div>
       </div>
-      <div class="illegal warning" v-if="isIllegalTokenSelected">
+      <div
+        class="illegal warning"
+        data-test="illegal-warning"
+        v-if="isIllegalTokenSelected"
+      >
         <font-awesome-icon icon="triangle-exclamation" />
         <span>
           Warning: there are characters selected cannot be sent to players! You
@@ -95,9 +99,9 @@
 </template>
 
 <script>
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 import gameJSON from "./../../counts.json";
-import Token from "./../Token";
+import Token from "./../Token.vue";
 import {
   npcsInPlay,
   scriptRoles,
@@ -138,6 +142,7 @@ export default {
     },
     /** The script's characters by team, without Travellers. */
     roleSelection() {
+      /** @type {Record<string, import("../../../engine/index.ts").RoleDefinition[]>} */
       const groups = {};
       scriptRoles(this.view).forEach((role) => {
         if (role.team === "traveller") return;

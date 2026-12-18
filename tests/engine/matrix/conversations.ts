@@ -40,4 +40,6 @@ export const rows: MatrixRows<ConversationCommand> = {
     { type: "leaveConversation" },
     ["storyteller", "ownSeatPlayer", "otherPlayer", "spectator"],
   ],
+  // storytellers only (#244); p2 is away in c6
+  recallToTownSquare: [{ type: "recallToTownSquare" }, ["storyteller"]],
 };

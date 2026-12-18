@@ -4,11 +4,16 @@
     <div>
       Welcome to the (unofficial)
       <b>Virtual Town Square and Grimoire</b> for Blood on the Clocktower!
-      Please add more players through the
-      <span class="button" @click="ui.toggleMenu()">
+      Gather your players (<b>[1]</b>) through the
+      <button
+        type="button"
+        class="button"
+        data-test="intro-menu"
+        @click="ui.toggleMenu()"
+      >
         <font-awesome-icon icon="gear" /> Menu
-      </span>
-      on the top right or by pressing <b>[A]</b>.<br />
+      </button>
+      on the top right.<br />
       <div class="footer">
         This project is free and open source and can be found on
         <a href="https://github.com/nicholas-eden/townsquare" target="_blank"
@@ -30,21 +35,22 @@
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent } from "vue";
 import { useUiStore } from "../stores/ui";
 
-export default {
+export default defineComponent({
   setup() {
     return { ui: useUiStore() };
   },
   data() {
     return {
-      language: window.navigator.userLanguage || window.navigator.language,
+      language: window.navigator.language,
       // files in public/ are served from the base path (see vite.config.mjs)
       logoUrl: `${import.meta.env.BASE_URL}static/apple-icon.png`,
     };
   },
-};
+});
 </script>
 
 <style scoped lang="scss">
@@ -62,6 +68,16 @@ export default {
   justify-content: center;
   a {
     color: white;
+  }
+  // App.vue's .button look, on a real button
+  .button {
+    font: inherit;
+    font-weight: bold;
+    line-height: 170%;
+    &:focus-visible {
+      outline: 2px solid #008cf7;
+      outline-offset: 2px;
+    }
   }
   a.redirect {
     display: block;

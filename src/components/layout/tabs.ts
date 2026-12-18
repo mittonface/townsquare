@@ -9,8 +9,10 @@ import {
   npcsInPlay,
   scriptRoles,
   useGame,
+  useSession,
   voiceTabAvailable,
 } from "../../game";
+import { useAccountStore } from "../../stores/account";
 import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import {
@@ -25,6 +27,7 @@ export const LEFT_TITLES: Record<LeftPanel, string> = {
   text: "Text",
   npcs: "NPCs",
   bluffs: "Bluffs",
+  bots: "Bots",
 };
 
 export const LEFT_ICONS: Record<LeftPanel, string> = {
@@ -32,6 +35,7 @@ export const LEFT_ICONS: Record<LeftPanel, string> = {
   text: "envelope",
   npcs: "dragon",
   bluffs: "mask",
+  bots: "robot",
 };
 
 export const RIGHT_TITLES: Record<RightPanel, string> = {
@@ -44,6 +48,8 @@ export function usePanelTabs() {
   const { view } = useGame();
   const ui = useUiStore();
   const layout = useLayoutStore();
+  const session = useSession();
+  const account = useAccountStore();
   const left = computed(() => {
     const v = view.value;
     const seated = v.public.seats.length > 0;
@@ -52,6 +58,12 @@ export function usePanelTabs() {
       text: chatAvailable(v),
       npcs: seated && (npcsInPlay(v).length > 0 || isStoryteller(v)),
       bluffs: seated && !ui.isPublic,
+      // a sandbox game's storyteller (#248), even while viewing as a bot:
+      // their own role, not the view's
+      bots:
+        v.public.sandbox === true &&
+        session.state.value.role === "storyteller" &&
+        account.sandboxAllowed,
     });
   });
   const right = computed(() =>

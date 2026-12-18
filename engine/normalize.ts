@@ -34,8 +34,13 @@ export function normalizeState(saved: GameState): GameState {
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;
+    // roles revealed one by one (#242): none yet, unless the whole grimoire
+    // was (settleReveals fills it in on the next command)
+    if (!isObject(pub.revealedRoles)) pub.revealedRoles = {};
+    pub.timer ??= null; // #245
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
+    pub.sandbox ??= false; // bot sandbox (#248): saved games are normal ones
     // camera switches (#129): cameras on, nobody's turned off
     if (!isObject(pub.cameras)) pub.cameras = { off: false, blocked: [] };
     if (isObject(pub.seatsById)) {

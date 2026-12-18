@@ -1,6 +1,6 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
-import App from "./App";
+import App from "./App.vue";
 import {
   configureSession,
   createGamePlugin,
@@ -10,6 +10,7 @@ import {
 } from "./game";
 import { resumeFromLink } from "./game/landing.ts";
 import { configureVoice } from "./game/voice";
+import { recallNotice } from "./game/recall.ts";
 import { resumeFromShareLink, useAccountStore } from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
 import DialogPlugin from "./utils/dialog";
@@ -39,6 +40,8 @@ const session = configureSession({
     isMuted: () => ui.isMuted,
     // a refused socket: signed out (here or elsewhere)?
     stillSignedIn: () => account.stillSignedIn(),
+    // the storyteller's Recall to Town Square (#244)
+    onNotify: recallNotice(game),
   },
 });
 // voice chat in live games whose server has it (#38)

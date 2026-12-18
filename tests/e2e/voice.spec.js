@@ -120,14 +120,15 @@ test("players and the storyteller talk in the square; a private conversation is 
     await expect.poll(() => playing(page)).toBe(2);
   }
   // and sees them speaking
-  await expect(seat(st, "Alice").locator(".player")).toHaveClass(/speaking/);
-  await expect(seat(alice, "Bob").locator(".player")).toHaveClass(/speaking/);
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "true");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true");
 
   // mute: Bob's seat stops showing him speaking for the others
   await bob.locator('[data-test="voice-mute"]').click();
   await expect(bob.locator('[data-test="voice-status"]')).toHaveText("Muted");
-  await expect(seat(alice, "Bob").locator(".player")).not.toHaveClass(
-    /speaking/,
+  await expect(seat(alice, "Bob")).not.toHaveAttribute(
+    "data-speaking",
+    "true",
     { timeout: 15_000 },
   );
   await bob.locator('[data-test="voice-mute"]').click();
@@ -154,8 +155,9 @@ test("players and the storyteller talk in the square; a private conversation is 
   );
   await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Muted");
   await expect.poll(() => audible(alice)).toBe(0);
-  await expect(seat(bob, "Alice").locator(".player")).not.toHaveClass(
-    /speaking/,
+  await expect(seat(bob, "Alice")).not.toHaveAttribute(
+    "data-speaking",
+    "true",
     { timeout: 15_000 },
   );
   await expect.poll(() => audible(bob)).toBe(2);
@@ -164,7 +166,7 @@ test("players and the storyteller talk in the square; a private conversation is 
   await alice.locator('[data-test="voice-mute"]').click();
   await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
   await expect(aliceDeafen).toHaveAttribute("aria-pressed", "true");
-  await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/, {
+  await expect(seat(bob, "Alice")).toHaveAttribute("data-speaking", "true", {
     timeout: 15_000,
   });
   expect(await audible(alice)).toBe(0);
@@ -186,22 +188,21 @@ test("players and the storyteller talk in the square; a private conversation is 
   await expect.poll(() => playing(st)).toBe(0);
   await expect.poll(() => playing(alice)).toBe(1);
   await expect.poll(() => playing(bob)).toBe(1);
-  await expect(seat(st, "Alice").locator(".player")).not.toHaveClass(
-    /speaking/,
-  );
-  await expect(seat(st, "Bob").locator(".player")).not.toHaveClass(/speaking/);
-  await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/);
+  await expect(seat(st, "Alice")).not.toHaveAttribute("data-speaking", "true");
+  await expect(seat(st, "Bob")).not.toHaveAttribute("data-speaking", "true");
+  await expect(seat(bob, "Alice")).toHaveAttribute("data-speaking", "true");
 
   // the mic still works after the move: Bob mutes and Alice stops seeing him
   await bob.locator('[data-test="voice-mute"]').click();
   await expect(bob.locator('[data-test="voice-status"]')).toHaveText("Muted");
-  await expect(seat(alice, "Bob").locator(".player")).not.toHaveClass(
-    /speaking/,
+  await expect(seat(alice, "Bob")).not.toHaveAttribute(
+    "data-speaking",
+    "true",
     { timeout: 15_000 },
   );
   await bob.locator('[data-test="voice-mute"]').click();
   await expect(bob.locator('[data-test="voice-status"]')).toHaveText("Live");
-  await expect(seat(alice, "Bob").locator(".player")).toHaveClass(/speaking/, {
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
     timeout: 15_000,
   });
 
@@ -225,8 +226,8 @@ test("players and the storyteller talk in the square; a private conversation is 
   await seatMenu(st, "Bob", "Invite as co-storyteller");
   await bob.locator('[data-test="promotion-accept"]').click();
   await expectConnected(bob, { storyteller: true });
-  const menu = await openMenu(st, "user-group");
-  await menu.locator('[data-test="step-down"]').click();
+  const menu = await openMenu(st, "new-game");
+  await menu.locator('[data-test="menu-item-step-down"]').click();
   await answerDialog(st, true);
   await expectConnected(st, { storyteller: false });
   await closeMenu(st);
@@ -264,11 +265,11 @@ test("players and the storyteller talk in the square; a private conversation is 
     .locator('[data-place="tower"] [data-test="room-enter"]')
     .click();
   await expect(
-    aliceRooms.locator('[data-place="tower"] .occupants'),
+    aliceRooms.locator('[data-place="tower"] [data-test="room-occupants"]'),
   ).toHaveText("Alice, Bob");
   await expect.poll(() => playing(bob)).toBe(1);
   await expect.poll(() => playing(alice)).toBe(1);
-  await expect(seat(bob, "Alice").locator(".player")).toHaveClass(/speaking/);
+  await expect(seat(bob, "Alice")).toHaveAttribute("data-speaking", "true");
   await expect.poll(() => playing(st)).toBe(0);
   // the spectator follows (rejoining under a new listener id by itself):
   // hears both, unheard and unseen
@@ -279,10 +280,10 @@ test("players and the storyteller talk in the square; a private conversation is 
   await expect(st.locator('[data-test="voice-place"]')).toHaveText("Tower");
   await inVoice(st);
   await expect.poll(() => playing(st)).toBe(2);
-  await expect(seat(st, "Alice").locator(".player")).toHaveClass(/speaking/);
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "true");
   await expect.poll(() => listeners(alice).length).toBe(1);
   await expect(
-    aliceRooms.locator('[data-place="tower"] .occupants'),
+    aliceRooms.locator('[data-place="tower"] [data-test="room-occupants"]'),
   ).toHaveText("Alice, Bob");
 
   for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);

@@ -86,6 +86,7 @@ export interface MountWithGameOptions<P> extends TestClientOptions {
       | "isArtUnofficial"
       | "isImageOptIn"
       | "isMockAssignmentsAllowed"
+      | "isTutorialHidden"
       | "chatThread"
     >
   >;

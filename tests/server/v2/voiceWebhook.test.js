@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { seatedGame, startV2Server } from "./helpers";
+import { drain, seatedGame, startV2Server } from "./helpers";
 
 const require = createRequire(import.meta.url);
 const { createVoice } = require("../../../server/voice/index.js");
@@ -79,7 +79,7 @@ describe("the voice webhook", () => {
     rooms.removeParticipant.mockClear();
     const res = await webhook("othertask", "someone");
     expect(res.status).toBe(200);
-    await new Promise((r) => setTimeout(r, 50));
+    await drain();
     expect(rooms.removeParticipant).not.toHaveBeenCalledWith(
       "othertask",
       "someone",
@@ -90,7 +90,7 @@ describe("the voice webhook", () => {
     rooms.removeParticipant.mockClear();
     const res = await webhook("hook", game.a.me.id);
     expect(res.status).toBe(200);
-    await new Promise((r) => setTimeout(r, 50));
+    await drain();
     expect(rooms.removeParticipant).not.toHaveBeenCalledWith(
       "hook",
       game.a.me.id,
@@ -108,7 +108,21 @@ describe("the voice webhook", () => {
   });
 
   it("only takes POST", async () => {
-    expect((await fetch(base)).status).toBe(405);
+    const res = await fetch(base);
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("POST");
+  });
+
+  it("refuses a body over 64 KB with 413, unread", async () => {
+    rooms.removeParticipant.mockClear();
+    const res = await fetch(base, {
+      method: "POST",
+      body: "x".repeat(64 * 1024 + 1),
+      headers: { "Content-Type": "application/webhook+json" },
+    });
+    expect(res.status).toBe(413);
+    expect(res.headers.get("connection")).toBe("close");
+    expect(rooms.removeParticipant).not.toHaveBeenCalled();
   });
 
   it("the periodic sweep removes whoever may not be in the room", async () => {

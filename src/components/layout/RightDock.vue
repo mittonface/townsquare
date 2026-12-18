@@ -1,6 +1,11 @@
 <template>
   <div class="right-dock" :class="{ narrow: layout.narrow }">
-    <nav v-if="tabs.length" class="edge-tabs right" aria-label="Script">
+    <nav
+      v-if="tabs.length"
+      class="edge-tabs right"
+      data-test="edge-tabs"
+      aria-label="Script"
+    >
       <button
         v-for="panel in tabs"
         :key="panel"
@@ -115,12 +120,17 @@ export default {
       const opening = this.open !== panel;
       this.layout.toggleRight(panel);
       if (opening) {
-        this.$nextTick(() => this.$refs.frame?.focus({ preventScroll: true }));
+        this.$nextTick(() =>
+          /** @type {HTMLElement | undefined} */ (this.$refs.frame)?.focus({
+            preventScroll: true,
+          }),
+        );
       }
     },
     close() {
       const panel = this.open;
       this.layout.closeRight();
+      if (!panel) return;
       this.$nextTick(() =>
         this.tabRefs[panel]?.focus?.({ preventScroll: true }),
       );

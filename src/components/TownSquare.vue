@@ -1,6 +1,8 @@
 <template>
   <div
     id="townsquare"
+    data-test="townsquare"
+    :data-grimoire="ui.isPublic ? 'hidden' : 'shown'"
     class="square"
     :class="{
       public: ui.isPublic,
@@ -10,6 +12,7 @@
   >
     <ul
       class="circle"
+      data-test="circle"
       :class="['size-' + seats.length]"
       :style="{ '--side': side + 'px' }"
     >
@@ -18,6 +21,8 @@
         :key="seat"
         :seat="seat"
         :is-nominating="nominate === seat"
+        :choosing="swap ? 'swap' : move ? 'move' : nominate ? 'nominate' : null"
+        :is-from="(swap || move || nominate) === seat"
         @trigger="handleTrigger(seat, $event)"
         :class="{
           from: (swap || move || nominate) === seat,
@@ -34,9 +39,9 @@
 </template>
 
 <script>
-import Player from "./Player";
-import ReminderModal from "./modals/ReminderModal";
-import RoleModal from "./modals/RoleModal";
+import Player from "./Player.vue";
+import ReminderModal from "./modals/ReminderModal.vue";
+import RoleModal from "./modals/RoleModal.vue";
 import {
   canChooseSeatRole,
   isStoryteller,
@@ -59,6 +64,8 @@ export default {
       view: game.view,
       ui: useUiStore(),
       send: (command) => sendOrToast(game, command),
+      // not in data(): a reactive proxy of a ResizeObserver can't be used
+      observer: /** @type {ResizeObserver | null} */ (null),
     };
   },
   computed: {

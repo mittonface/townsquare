@@ -45,7 +45,7 @@ grimoire" below) are the hosts:
 
 | Effect | Who performs it |
 | --- | --- |
-| `notify` | Plays the role sound for `to`. The server forwards it to that member's sockets only |
+| `notify` | Plays the role sound for `to` (`reason`: `characterSent`, `promotion`, or `recall`, a storyteller's Recall to Town Square, which also asks them back). The server forwards it to that member's sockets only |
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
 | `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
@@ -83,6 +83,15 @@ night). It lives on the member, so it reaches exactly the views the member does:
 spectator's to players (covered by the leak tests). Show `still` to viewers who prefer reduced
 motion (`src/components/AvatarImage.vue`).
 
+### Sandbox games and bots
+
+A **sandbox game** (#248) has `public.sandbox` set: only the host decides,
+with `createGame(edition, { sandbox: true })`, and no command changes it.
+Only there may the host add **bots**: `addMember` with `bot: true`, always
+players (`member.bot`; `checkInvariants` finds a bot outside a sandbox).
+The engine treats a bot like any player; the server drives it and keeps
+sandbox games out of history (`server/README.md`).
+
 ### Slices
 
 | Slice | Commands |
@@ -92,14 +101,14 @@ motion (`src/components/AvatarImage.vue`).
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters`, `tellPlayer`, `clearTold` |
 | `cameras` | `setCamerasOff`, `setCameraBlocked` (and `settleCameras`, which `apply` runs after every command) |
-| `phase` | `setPhase`, `setSetting` |
+| `phase` | `setPhase`, `setSetting`, `setTimer`, `clearTimer` |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
-| `endgame` | `revealGrimoire`, `endGame`, `resetGame` |
+| `endgame` | `revealGrimoire`, `revealSeat`, `endGame`, `resetGame` (and `settleReveals`, which `apply` runs after every command) |
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
-| `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation` (and `settleConversations`, which other slices call) |
+| `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation`, `recallToTownSquare` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 
 ### Conversations
@@ -140,6 +149,11 @@ open day and night) or one private conversation.
   leaves the viewer out (the app shows someone speaking only when it receives their microphone).
   The leak test checks a player's whole night view equals the view of the same state with those
   players moved to the square. By day, and for storytellers and spectators, nothing changes.
+- **Recall (#244):** `recallToTownSquare` (storytellers) asks everyone away from the square
+  (chats, rooms, listening spectators; not the sender) to come back, as one `notify`
+  (`reason: "recall"`) each. Nobody moves and the state is unchanged (but the version), so no
+  view changes: a player in the square learns nothing, not even that a recall happened. With
+  nobody away it is refused.
 - **Settling:** `settleConversations(draft)` restores all of this after anything that could
   break it; `removeMember`, `setPhase`, promotion, `claimStoryteller`,
   `removeStoryteller` and `stepDown` call it. A storyteller who becomes a spectator returns to
@@ -212,6 +226,17 @@ passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to su
   spectators in the same place: a player can tell an unnamed listener is there, never who
   (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.
 
+### Timer
+
+The storytellers' countdown (#245, `slices/phase.ts`): `setTimer { durationMs, at }`
+(1 second to an hour) stores `public.timer` (`startedAt`, `durationMs`, `endsAt`), which everyone
+sees; a new one replaces it, `clearTimer` cancels it, and `resetGame` clears it. The engine has no
+clock, so `at` is the start time on the host's: the server overwrites whatever a client sent with
+its own (`server/hub/protocol.js`), and answers every `ping` with its clock (`{ t: "pong", now }`),
+from which clients work out their offset to it. Everyone then counts down to the same `endsAt`,
+whatever their own clock says, after a reload too. Nothing clears the timer at zero: clients show
+"Time's up" for a few seconds after `endsAt` (`src/game/timer.ts`), then nothing.
+
 ### Voting rules
 
 - **Ghost votes:** a player can't vote for a dead seat that has used its ghost vote, unless the
@@ -220,6 +245,27 @@ passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to su
   only if the vote ran to the end (every seat locked), as in the old app; `record: true` or
   `false` overrides that. `at` is the host's timestamp (the engine never reads the clock) and is
   stored on the `VoteRecord`.
+
+### Revealing the grimoire
+
+The end of the game (#242, `slices/endgame.ts`), driven by the storyteller's Reveal Grimoire
+screen:
+
+1. `endGame { winner }` records who won (public, and the `gameEnded` effect for history) and
+   **clears every player's notebook**: their guessed tokens and notes make way for the real
+   characters. Nothing is revealed yet.
+2. `revealSeat { seat }` (storyteller, only once the game has ended, on a seat with a character)
+   shows that seat's character and alignment to everyone, in `public.revealedRoles`. Nothing else
+   of the grimoire (reminders, bluffs, other seats) leaves it.
+3. `revealGrimoire` (Reveal All) shows the whole grimoire to everyone, as before (never the vote
+   history), and every character in `public.revealedRoles`.
+
+`public.revealedRoles` is a public partition of its own, not a filtered grimoire: `settleReveals`
+keeps it equal to the grimoire's entries for exactly the revealed seats (every seat once the
+grimoire is revealed), so a changed character shows its new value, and a seat that is gone or has
+no character any more drops out. `resetGame` and `importGame` empty it. The leak tests check
+that a non-storyteller's view holds no character outside it (and their own `told`), and that only
+a storyteller's `revealSeat` (that seat) or `revealGrimoire` ever adds a seat to it.
 
 ### Import and export
 

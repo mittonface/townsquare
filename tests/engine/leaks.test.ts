@@ -21,6 +21,7 @@ import {
   MEMBERS,
   PLAYERS,
   avatarOf,
+  seatArb,
 } from "./arbitraries/shared.ts";
 
 /**
@@ -86,9 +87,19 @@ function stringsIn(value: unknown, out = new Set<string>()): Set<string> {
   return out;
 }
 
-/** Everything in a view except the parts this viewer may legitimately hold. */
+/**
+ * Everything in a view except the parts this viewer may legitimately hold:
+ * their told character, their notebook, the grimoire once revealed, and the
+ * characters a storyteller revealed (#242; checked on their own below).
+ */
 const outsideOwnPartitions = (v: GameView) =>
-  JSON.stringify({ ...v, told: {}, notebook: null, grimoire: null });
+  JSON.stringify({
+    ...v,
+    public: { ...v.public, revealedRoles: {} },
+    told: {},
+    notebook: null,
+    grimoire: null,
+  });
 
 function checkView(state: GameState, viewer: string) {
   const v = view(state, viewer);
@@ -106,6 +117,17 @@ function checkView(state: GameState, viewer: string) {
     expect(v.grimoire?.voteHistory).toEqual([]);
   } else {
     expect(v.grimoire).toBeNull();
+  }
+  // revealed characters (#242): the state's, which the invariants keep equal
+  // to the grimoire for the revealed seats, and which only a storyteller's
+  // reveal adds to (the "only when revealed" property below)
+  expect(v.public.revealedRoles).toEqual(state.public.revealedRoles);
+  if (!state.grimoire.revealed) {
+    for (const seat of Object.keys(v.public.revealedRoles)) {
+      expect(state.public.result, `${seat} revealed before the end`).not.toBe(
+        null,
+      );
+    }
   }
   // grimoire markers appear nowhere else (told roles are checked below)
   expect(outsideOwnPartitions(v)).not.toMatch(/GRIM-|REM-/);
@@ -455,6 +477,43 @@ describe("views never leak", () => {
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
+  it("a recall (#244) tells nobody in the square that someone is with the storyteller at night", () => {
+    // night: the storyteller talks with p1, the spectator listens in
+    const away = run([
+      [as("st"), { type: "setPhase", time: "night" }],
+      [as("st"), { type: "startConversation", with: ["p1"] }],
+      [as("p1"), { type: "respondToInvite", invite: "i6", accept: true }],
+      [as("spec"), { type: "enterConversation", conversation: "c5" }],
+    ]);
+    expect(locationOf(away, "p1")).toBe("c5");
+    // the same night with nobody away
+    const home = run([[as("st"), { type: "setPhase", time: "night" }]]);
+
+    const recalled = apply(away, as("st"), { type: "recallToTownSquare" });
+    expect(recalled.ok).toBe(true);
+    if (!recalled.ok) return;
+    // only those away hear it, each their own; nobody in the square is named
+    expect(recalled.effects).toEqual([
+      { type: "notify", to: "p1", reason: "recall" },
+      { type: "notify", to: "spec", reason: "recall" },
+    ]);
+    // and nothing changes for anyone but the version (hosts send a view
+    // only when it changed apart from that, server/hub/views.js): a player
+    // in the square gets nothing, as when there was nobody to recall
+    // (refused, unseen)
+    const unversioned = (s: GameState) => ({ ...s, version: 0 });
+    expect(unversioned(recalled.state)).toEqual(unversioned(away));
+    for (const viewer of ["p2", "p3"]) {
+      expect({ ...view(recalled.state, viewer), version: 0 }).toEqual({
+        ...view(away, viewer),
+        version: 0,
+      });
+      checkView(recalled.state, viewer);
+    }
+    const none = apply(home, as("st"), { type: "recallToTownSquare" });
+    expect(none.ok).toBe(false);
+  });
+
   it("keeps the spectator room and other players' DMs out of players' views", () => {
     const send = (
       from: string,
@@ -619,6 +678,97 @@ describe("views never leak", () => {
     );
   }, 60_000);
 
+  // #242: a character becomes public only when a storyteller reveals that
+  // seat (revealSeat) or the whole grimoire (revealGrimoire); nothing else
+  // anyone sends adds a seat to public.revealedRoles
+  it("for any command sequence, characters become public only when a storyteller reveals them", () => {
+    let reveals = 0;
+    // the end of the game and reveals, often enough to be found: by anyone,
+    // at any point, mixed with everything else
+    const endingArb: fc.Arbitrary<Step> = fc.tuple(
+      actorArb,
+      fc.oneof(
+        fc.constant<Command>({ type: "endGame", winner: "evil" }),
+        fc.constant<Command>({ type: "revealGrimoire" }),
+        seatArb.map((seat): Command => ({ type: "revealSeat", seat })),
+      ),
+    );
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.oneof(
+            { arbitrary: stepArb, weight: 4 },
+            { arbitrary: endingArb, weight: 1 },
+          ),
+          { maxLength: 40, size: "max" },
+        ),
+        (steps) => {
+          // characters on three seats to reveal
+          let state = run([
+            [as("st"), { type: "assignRole", seat: "s1", roleId: "GRIM-a" }],
+            [as("st"), { type: "assignRole", seat: "s2", roleId: "GRIM-b" }],
+            [as("st"), { type: "assignRole", seat: "s3", roleId: "GRIM-c" }],
+          ]);
+          for (const step of steps) {
+            const resolved = typeof step === "function" ? step(state) : step;
+            if (!resolved) continue;
+            const [actor, command] = resolved;
+            const result = apply(state, actor, command);
+            if (!result.ok) continue;
+            const before = Object.keys(state.public.revealedRoles);
+            const added = Object.keys(result.state.public.revealedRoles).filter(
+              (seat) => !before.includes(seat),
+            );
+            // (once the whole grimoire is public, a character the
+            // storytellers add is public too)
+            if (added.length && !state.grimoire.revealed) {
+              reveals++;
+              expect(actor.kind).toBe("member");
+              const by = actor.kind === "member" ? actor.id : "";
+              expect(state.members[by]?.kind).toBe("storyteller");
+              if (command.type === "revealSeat") {
+                expect(added).toEqual([command.seat]);
+              } else {
+                expect(command.type).toBe("revealGrimoire");
+              }
+            }
+            state = result.state;
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+    // the search really reveals characters, one by one and all at once
+    expect(reveals).toBeGreaterThan(10);
+  }, 60_000);
+
+  it("shows players and spectators a revealed seat's character, and no other", () => {
+    const state = run([
+      [as("st"), { type: "assignRole", seat: "s1", roleId: "GRIM-imp" }],
+      [as("st"), { type: "assignRole", seat: "s2", roleId: "GRIM-chef" }],
+      [as("st"), { type: "setAlignment", seat: "s1", alignment: 2 }],
+      [
+        as("st"),
+        {
+          type: "addReminder",
+          seat: "s1",
+          reminder: { roleId: "imp", text: "REM-x" },
+        },
+      ],
+      [as("st"), { type: "endGame", winner: "good" }],
+      [as("st"), { type: "revealSeat", seat: "s1" }],
+    ]);
+    for (const viewer of ["p1", "p2", "p3", "spec", "nobody"]) {
+      const v = view(state, viewer);
+      expect(v.public.revealedRoles).toEqual({
+        s1: { roleId: "GRIM-imp", alignment: 2 },
+      });
+      expect(v.grimoire).toBeNull();
+      expect(JSON.stringify(v)).not.toMatch(/GRIM-chef|REM-x/);
+      checkView(state, viewer);
+    }
+  });
+
   it("the random search reaches conversations, with spectators and at night, and public rooms", () => {
     const seen = {
       conversation: 0,
@@ -639,7 +789,7 @@ describe("views never leak", () => {
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
-      { numRuns: 1000, seed: 2 },
+      { numRuns: 1500, seed: 2 },
     );
     for (const steps of samples) {
       const state = run(steps);
@@ -684,7 +834,7 @@ describe("views never leak", () => {
     for (const [what, count] of Object.entries(seen)) {
       expect(count, what).toBeGreaterThan(10);
     }
-  }, 30_000); // 1000 long runs: several seconds on CI with coverage
+  }, 30_000); // 1500 long runs: several seconds on CI with coverage
 
   it("the random search reaches every chat channel, and removals", () => {
     const seen = { dm: 0, st: 0, spectators: 0, public: 0, removed: 0 };

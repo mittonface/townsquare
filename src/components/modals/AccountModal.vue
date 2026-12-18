@@ -2,7 +2,7 @@
   <Modal class="account" :show="open" @close="close">
     <div class="account-panel" data-test="account" @keyup.stop="">
       <!-- signed in: settings -->
-      <template v-if="account.signedIn">
+      <template v-if="account.account">
         <h3>Your account</h3>
         <p class="note">
           Signed in as <strong>{{ account.account.displayName }}</strong>
@@ -70,7 +70,7 @@
               class="button townsfolk"
               :disabled="busy"
               data-test="upload-avatar"
-              @click="$refs.avatarFile.click()"
+              @click="chooseAvatarFile"
             >
               Upload image
             </button>
@@ -181,7 +181,7 @@
 </template>
 
 <script>
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 import SignInForm from "../SignInForm.vue";
 import AvatarImage from "../AvatarImage.vue";
 import {
@@ -258,6 +258,9 @@ export default {
     },
   },
   methods: {
+    chooseAvatarFile() {
+      /** @type {HTMLInputElement} */ (this.$refs.avatarFile).click();
+    },
     reset() {
       this.currentPassword = "";
       this.newPassword = "";
@@ -285,7 +288,7 @@ export default {
         () => this.account.setDisplayName(this.displayName),
         "other",
         () => {
-          this.displayName = this.account.account.displayName;
+          this.displayName = this.account.account?.displayName ?? "";
           this.$dialog.toast("Display name saved");
         },
       );
@@ -353,7 +356,7 @@ export default {
             name: "email",
             label: "Your email",
             type: "email",
-            expect: this.account.account.email,
+            expect: this.account.account?.email,
           },
           {
             name: "password",

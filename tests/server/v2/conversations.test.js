@@ -2,7 +2,7 @@
 // location, spectators included) is for the server's voice layer and never
 // reaches a client, and players never learn a spectator is listening.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { delay, seatedGame, startV2Server } from "./helpers";
+import { seatedGame, startV2Server } from "./helpers";
 
 let srv;
 let game;
@@ -20,7 +20,8 @@ beforeAll(async () => {
   await spec.must({ type: "enterConversation", conversation });
   const last = await st.must({ type: "enterConversation", conversation });
   await Promise.all([st, a, b, spec].map((c) => c.viewAt(last.version)));
-  await delay(100); // anything sent after the last view
+  // anything sent after the last view
+  await Promise.all([st, a, b, spec].map((c) => c.settled()));
 });
 afterAll(() => srv.stop());
 
@@ -90,7 +91,7 @@ describe("conversations over the wire", () => {
     expect(seen.conversations.byId[conversation].members).toContain(
       spec.member.id,
     );
-    await delay(100);
+    await Promise.all([st, a, game.b, spec].map((c) => c.settled()));
     for (const client of [st, a, game.b, spec]) {
       for (const frame of client.raw) {
         const message = JSON.parse(frame);

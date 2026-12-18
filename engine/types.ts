@@ -53,6 +53,12 @@ export interface Member {
    * spectator's never reaches players.
    */
   avatar?: Avatar;
+  /**
+   * A puppet player the host drives for testing (#248): only in sandbox
+   * games (`public.sandbox`), added by the host, never by a command anyone
+   * sends. Absent for everyone else.
+   */
+  bot?: true;
 }
 
 /** Who is issuing a command. `system` is the host (timers, connections). */
@@ -193,6 +199,15 @@ export interface PublicState {
   /** Storyteller camera switches (engine/slices/cameras.ts, #129). */
   cameras: CameraSettings;
   result: GameResult | null; // set by endGame; everyone learns who won
+  /** The storytellers' countdown (#245), or null when none is set. */
+  timer: Timer | null;
+  /**
+   * The characters revealed to everyone at the end of the game (#242): the
+   * grimoire's entry for each seat a storyteller revealed (revealSeat), or
+   * for every seat once the whole grimoire is (revealGrimoire). Kept equal
+   * to the grimoire by settleReveals (engine/slices/endgame.ts).
+   */
+  revealedRoles: Record<SeatId, RevealedRole>;
   /**
    * The host opened the storyteller role to claims (no storyteller connected
    * for the grace period). See engine/slices/storytellers.ts. Missing in
@@ -201,6 +216,19 @@ export interface PublicState {
   claimsOpen?: boolean;
   /** Who last became a storyteller, for everyone to see. */
   storytellerNotice?: StorytellerNotice | null;
+  /**
+   * A sandbox game (#248): set by the host when the game is created, for an
+   * allow-listed account to test with puppet players (bots), and never
+   * changed afterwards. Normal games are never sandboxes. The host keeps
+   * sandbox games out of history.
+   */
+  sandbox: boolean;
+}
+
+/** A seat's character as revealed to everyone (#242). */
+export interface RevealedRole {
+  roleId: RoleId;
+  alignment: Alignment;
 }
 
 /** Someone became a storyteller: promoted, or claiming the role. */
@@ -209,6 +237,17 @@ export interface StorytellerNotice {
   member: MemberId;
   name: string; // their name when it happened
   version: number; // the state version it happened at, to tell notices apart
+}
+
+/**
+ * A countdown everyone sees (#245), set and cancelled by storytellers. Times
+ * are the server's clock, in ms since the epoch; clients count down to
+ * `endsAt` from their offset to that clock, so everyone agrees.
+ */
+export interface Timer {
+  startedAt: number;
+  durationMs: number;
+  endsAt: number; // startedAt + durationMs
 }
 
 export type Side = "good" | "evil";
@@ -502,7 +541,11 @@ export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
 
 /** Side effects for the host (browser or server) to perform. */
 export type Effect =
-  | { type: "notify"; to: MemberId; reason: "characterSent" | "promotion" }
+  | {
+      type: "notify";
+      to: MemberId;
+      reason: "characterSent" | "promotion" | "recall";
+    }
   | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
   | { type: "voteClock"; action: "cancel" }
   | { type: "analytics"; event: string; params: Record<string, unknown> }

@@ -11,12 +11,16 @@ export const MODALS = [
   "edition",
   "npc",
   "gameState",
+  "gather",
   "messages",
   "nightOrder",
   "reference",
   "reminder",
+  "reveal",
   "role",
   "roles",
+  "settings",
+  "timer",
   "voteHistory",
 ] as const;
 export type ModalName = (typeof MODALS)[number];
@@ -28,6 +32,7 @@ const FLAGS = {
   isArtUnofficial: "unofficial",
   isImageOptIn: "imageOptIn",
   isMockAssignmentsAllowed: "mockAssignments",
+  isTutorialHidden: "tutorialHidden",
 } as const;
 
 function storage(): Storage | null {
@@ -64,6 +69,15 @@ const toggler = (flag: { value: boolean }) => (value?: unknown) => {
 const pageTitle = (isPublic: boolean) =>
   `Blood on the Clocktower ${isPublic ? "Town Square" : "Grimoire"}`;
 
+/**
+ * Menu rows whose windows other work builds (#240): Show Town Square (#243).
+ * While its flag is true its row is greyed and its shortcut does nothing;
+ * that work sets it false and fills in `openTownSquareCounts` below.
+ */
+export const UPCOMING: Readonly<Record<"townSquareCounts", boolean>> = {
+  townSquareCounts: true,
+};
+
 export const useUiStore = defineStore("ui", () => {
   const zoom = ref(parseFloat(read("zoom") ?? "") || 0);
   const background = ref(read("background") ?? "");
@@ -98,6 +112,8 @@ export const useUiStore = defineStore("ui", () => {
   const isMockAssignmentsAllowed = ref(
     read(FLAGS.isMockAssignmentsAllowed) !== null,
   );
+  /** "Show App Tutorial Steps" unticked (#241): the panels' hints hide. */
+  const isTutorialHidden = ref(read(FLAGS.isTutorialHidden) !== null);
   const modals = reactive(
     Object.fromEntries(MODALS.map((name) => [name, false])) as Record<
       ModalName,
@@ -113,6 +129,7 @@ export const useUiStore = defineStore("ui", () => {
   persistFlag(isArtUnofficial, FLAGS.isArtUnofficial);
   persistFlag(isImageOptIn, FLAGS.isImageOptIn);
   persistFlag(isMockAssignmentsAllowed, FLAGS.isMockAssignmentsAllowed);
+  persistFlag(isTutorialHidden, FLAGS.isTutorialHidden);
   watch(zoom, (z) => write("zoom", z ? String(z) : null), { flush: "sync" });
   watch(background, (b) => write("background", b || null), { flush: "sync" });
   watch(
@@ -133,6 +150,11 @@ export const useUiStore = defineStore("ui", () => {
     }
   }
 
+  /** Open `name` (closing every other modal); it stays open if it is. */
+  function openModal(name: ModalName) {
+    for (const modal of MODALS) modals[modal] = modal === name;
+  }
+
   return {
     zoom,
     background,
@@ -149,8 +171,22 @@ export const useUiStore = defineStore("ui", () => {
     isArtUnofficial,
     isImageOptIn,
     isMockAssignmentsAllowed,
+    isTutorialHidden,
     modals,
     toggleModal,
+    /**
+     * The storyteller's Reveal Grimoire screen (#242; the menu's "Reveal
+     * Grimoire", G): who won, then each seat's character. Shows nothing to
+     * anyone else.
+     */
+    openReveal: () => openModal("reveal"),
+    closeReveal: () => (modals.reveal = false),
+    /**
+     * The storyteller's Set Timer dialog (#245; the menu's "Set Timer", Z).
+     * Only storytellers can set a timer: the dialog shows nothing to others.
+     */
+    openTimer: () => openModal("timer"),
+    closeTimer: () => (modals.timer = false),
     setZoom: (value: number) => (zoom.value = value),
     setBackground: (value: string) => (background.value = value),
     toggleGrimoire: toggler(isPublic),
@@ -165,11 +201,14 @@ export const useUiStore = defineStore("ui", () => {
       chatThread.value = thread;
       useLayoutStore().openLeft("text");
     },
+    /** Show Town Square [T], anyone (#243): not built yet (UPCOMING). */
+    openTownSquareCounts() {},
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),
     toggleUnofficial: toggler(isArtUnofficial),
     toggleImageOptIn: toggler(isImageOptIn),
     toggleMockAssignments: toggler(isMockAssignmentsAllowed),
+    toggleTutorialHidden: toggler(isTutorialHidden),
   };
 });
 

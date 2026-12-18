@@ -63,6 +63,10 @@ export const arbitraries: Weighted<ConversationCommand>[] = [
     weight: 1,
   },
   { arbitrary: fc.constant({ type: "leaveConversation" as const }), weight: 1 },
+  {
+    arbitrary: fc.constant({ type: "recallToTownSquare" as const }),
+    weight: 1,
+  },
 ];
 
 /**

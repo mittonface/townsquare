@@ -11,12 +11,10 @@ const { createPool } = require("./db");
 const { migrate } = require("./db/migrate");
 const { createPostgresStore } = require("./db/sessions");
 const { createHub } = require("./v2");
+const { sandboxAllowList } = require("./hub/sandbox");
 const { createScheduler } = require("./scheduler");
 const { createVoice, isCamera } = require("./voice");
-
-/** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
-const VOICE_WEBHOOK_PATH = "/livekit/webhook";
-const WEBHOOK_MAX_BYTES = 64 * 1024;
+const { HttpError, allowMethods, readBody } = require("./http");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 const { storedSessionsOf } = require("./accounts/deletion");
@@ -31,6 +29,9 @@ const {
 
 /** Uploaded avatars, served from local storage (#150). */
 const AVATAR_PATH = "/avatars/";
+/** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
+const VOICE_WEBHOOK_PATH = "/livekit/webhook";
+const WEBHOOK_MAX_BYTES = 64 * 1024;
 
 const DEFAULTS = {
   port: 8001,
@@ -129,6 +130,9 @@ function isAuthorized(header, token) {
  *   sessionKey: string} | null>} [options.authenticate] **tests only**:
  *   replaces the session-cookie lookup of /v2 upgrades, so protocol tests
  *   can run without a database. Production never sets it
+ * @param {string | string[]} [options.sandboxAccounts] the accounts that
+ *   may host sandbox games with bots (#248): ids, or "*" for anyone
+ *   (development). Nobody without it
  * @param {{url: string, apiKey: string, apiSecret: string}} [options.voice]
  *   LiveKit, for voice (#38, server/voice); voice is off without it
  * @param {object} [options.voiceClient] **tests only**: replaces
@@ -217,11 +221,14 @@ async function createServer(options = {}) {
   const avatarStorage =
     options.avatarStorage ?? createAvatarStorage(options.avatars);
   logger.info("avatars", { storage: avatarStorage?.kind ?? "none" });
+  // the accounts that may host sandbox games (#248): SANDBOX_ACCOUNTS
+  const sandboxAllowed = sandboxAllowList(options.sandboxAccounts);
   // this server in account notifications: it skips the ones it sent (#157)
   const origin = crypto.randomUUID();
   const accounts = pool
     ? createAccountsApi({
         ...options.accounts,
+        sandboxAllowed,
         origin,
         pool,
         isAllowedOrigin,
@@ -411,6 +418,8 @@ async function createServer(options = {}) {
     voiceStartupGrace: options.voiceStartupGrace,
     // per member, on top of the per-socket limit (#112); tests make it small
     chatRateLimit: options.chatRateLimit,
+    // who may host sandbox games and drive their bots (#248)
+    sandboxAllowed,
     logger,
     // finished games are recorded in the database; memory mode has none
     history: options.history ?? (pool ? createHistoryWriter(pool) : null),
@@ -605,27 +614,15 @@ async function createServer(options = {}) {
    * (hub.voiceTrackPublished, #129). Anything unsigned or badly signed: 401.
    */
   function voiceWebhook(req, res) {
-    if (req.method !== "POST") {
-      res.statusCode = 405;
-      res.end();
-      return;
-    }
-    let size = 0;
-    const chunks = [];
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > WEBHOOK_MAX_BYTES) {
-        res.statusCode = 413;
-        res.end();
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (res.writableEnded) return;
-      const body = Buffer.concat(chunks).toString("utf8");
-      hubVoice.receiveWebhook(body, req.headers.authorization).then(
+    if (!allowMethods(req, res, ["POST"])) return;
+    readBody(req, WEBHOOK_MAX_BYTES)
+      .then((buffer) =>
+        hubVoice.receiveWebhook(
+          buffer.toString("utf8"),
+          req.headers.authorization,
+        ),
+      )
+      .then(
         (event) => {
           const room = event.room?.name;
           const identity = event.participant?.identity;
@@ -649,12 +646,20 @@ async function createServer(options = {}) {
           res.end();
         },
         (error) => {
-          logger.warn("rejected a voice webhook", { error });
-          res.statusCode = 401;
+          if (res.headersSent) return;
+          if (error instanceof HttpError) {
+            // too large: the connection closes, unread
+            res.statusCode = error.status;
+            for (const [name, value] of Object.entries(error.headers)) {
+              res.setHeader(name, value);
+            }
+          } else {
+            logger.warn("rejected a voice webhook", { error });
+            res.statusCode = 401;
+          }
           res.end();
         },
       );
-    });
   }
 
   // HTTP endpoints: the accounts API, /healthz, and /metrics when a token
@@ -717,12 +722,7 @@ async function createServer(options = {}) {
    * content-hashed, so they can be cached for ever.
    */
   function serveAvatar(req, res, name) {
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.statusCode = 405;
-      res.setHeader("Allow", "GET, HEAD");
-      res.end();
-      return;
-    }
+    if (!allowMethods(req, res, ["GET", "HEAD"])) return;
     if (!AVATAR_NAME_PATTERN.test(name)) {
       res.statusCode = 404;
       res.end();
@@ -810,6 +810,11 @@ async function createServer(options = {}) {
     sweepSessions,
     /** Resolves once every pending session write has landed (tests). */
     idle: () => hub.flush(),
+    /**
+     * Run background job `name` now ("heartbeat", "auth sessions", ...),
+     * or join its run in progress (tests).
+     */
+    runJob: (name) => jobs.run(name),
   };
 }
 

@@ -122,7 +122,8 @@ function inStorytellerConversation(
  * May `member` publish their camera now? Storytellers and players only,
  * while cameras are on for the game and for them, and at night only inside a
  * conversation with a storyteller. The server grants LiveKit's camera source
- * exactly when this holds (server/v2.js), so nobody else can be seen.
+ * exactly when this holds (server/hub/voiceEnforcer.js), so nobody else can
+ * be seen.
  */
 export function mayPublishCamera(state: GameState, member: MemberId): boolean {
   if (!Object.hasOwn(state.members, member)) return false;
