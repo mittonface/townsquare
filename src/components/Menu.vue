@@ -260,6 +260,15 @@ export default {
   &.open {
     transform: rotate(0deg);
   }
+  // closed, the panel is not drawn at all once it has turned away (#273)
+  > .panel {
+    visibility: hidden;
+    transition: visibility 0s 500ms;
+  }
+  &.open > .panel {
+    visibility: visible;
+    transition-delay: 0s;
+  }
   // closed, the turned-away panel still has a box down the right edge: let
   // clicks through it (to the text chat panel there), but not the cog's
   &:not(.open) {

@@ -1,0 +1,1 @@
+- The cog menu's panel is no longer left drawn sideways at the right edge after it is closed: it is hidden once turned away, and the page can no longer be scrolled sideways by it. (#273)
