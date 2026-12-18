@@ -53,6 +53,12 @@ export interface Member {
    * spectator's never reaches players.
    */
   avatar?: Avatar;
+  /**
+   * A puppet player the host drives for testing (#248): only in sandbox
+   * games (`public.sandbox`), added by the host, never by a command anyone
+   * sends. Absent for everyone else.
+   */
+  bot?: true;
 }
 
 /** Who is issuing a command. `system` is the host (timers, connections). */
@@ -201,6 +207,13 @@ export interface PublicState {
   claimsOpen?: boolean;
   /** Who last became a storyteller, for everyone to see. */
   storytellerNotice?: StorytellerNotice | null;
+  /**
+   * A sandbox game (#248): set by the host when the game is created, for an
+   * allow-listed account to test with puppet players (bots), and never
+   * changed afterwards. Normal games are never sandboxes. The host keeps
+   * sandbox games out of history.
+   */
+  sandbox: boolean;
 }
 
 /** Someone became a storyteller: promoted, or claiming the role. */
