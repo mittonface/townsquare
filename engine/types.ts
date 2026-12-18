@@ -193,6 +193,8 @@ export interface PublicState {
   /** Storyteller camera switches (engine/slices/cameras.ts, #129). */
   cameras: CameraSettings;
   result: GameResult | null; // set by endGame; everyone learns who won
+  /** The storytellers' countdown (#245), or null when none is set. */
+  timer: Timer | null;
   /**
    * The characters revealed to everyone at the end of the game (#242): the
    * grimoire's entry for each seat a storyteller revealed (revealSeat), or
@@ -222,6 +224,17 @@ export interface StorytellerNotice {
   member: MemberId;
   name: string; // their name when it happened
   version: number; // the state version it happened at, to tell notices apart
+}
+
+/**
+ * A countdown everyone sees (#245), set and cancelled by storytellers. Times
+ * are the server's clock, in ms since the epoch; clients count down to
+ * `endsAt` from their offset to that clock, so everyone agrees.
+ */
+export interface Timer {
+  startedAt: number;
+  durationMs: number;
+  endsAt: number; // startedAt + durationMs
 }
 
 export type Side = "good" | "evil";

@@ -107,6 +107,7 @@ export const endgameSlice: Slice<EndgameCommand> = {
       draft.public.phase = { time: "day", number: 0 };
       draft.public.result = null;
       draft.public.revealedRoles = {};
+      draft.public.timer = null;
       draft.gameNumber += 1;
       draft.chat = {}; // each game its own chat (history has the old one)
       resetSeatTokens(draft);

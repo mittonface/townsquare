@@ -38,6 +38,7 @@
       <GameStateModal />
       <RevealModal />
       <GameResultBanner />
+      <TimerModal />
       <StorytellerNotices />
       <ConversationNotices />
       <LeftDock />
@@ -133,6 +134,9 @@ const RevealModal = defineAsyncComponent(
 const GameResultBanner = defineAsyncComponent(
   () => import("@/components/GameResultBanner.vue"),
 );
+const TimerModal = defineAsyncComponent(
+  () => import("@/components/modals/TimerModal.vue"),
+);
 
 export default {
   components: {
@@ -144,6 +148,7 @@ export default {
     StatusBlock,
     RevealModal,
     GameResultBanner,
+    TimerModal,
     AppDialog,
     GameStateModal,
     VoteHistoryModal,

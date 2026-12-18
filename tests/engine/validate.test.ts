@@ -678,6 +678,27 @@ const cases: Cases = {
       { type: "setSetting", key: "secretVote", value: "true" },
     ],
   },
+  setTimer: {
+    valid: [
+      { type: "setTimer", durationMs: 1_000, at: 0 },
+      { type: "setTimer", durationMs: 3_600_000, at: 1_765_000_000_000 },
+      { type: "setTimer", durationMs: 60_000, at: 10_000_000_000_000 },
+    ],
+    invalid: [
+      { type: "setTimer", durationMs: 999, at: 0 },
+      { type: "setTimer", durationMs: 3_600_001, at: 0 },
+      { type: "setTimer", durationMs: 1.5e3 + 0.5, at: 0 },
+      { type: "setTimer", durationMs: "60000", at: 0 },
+      { type: "setTimer", durationMs: 60_000 },
+      { type: "setTimer", durationMs: 60_000, at: -1 },
+      { type: "setTimer", durationMs: 60_000, at: 10_000_000_000_001 },
+      { type: "setTimer", durationMs: 60_000, at: 0, label: "x" },
+    ],
+  },
+  clearTimer: {
+    valid: [{ type: "clearTimer" }],
+    invalid: [{ type: "clearTimer", x: 1 }],
+  },
   // cameras
   setCamerasOff: {
     valid: [{ type: "setCamerasOff", off: true }],

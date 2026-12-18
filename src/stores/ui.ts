@@ -18,6 +18,7 @@ export const MODALS = [
   "reveal",
   "role",
   "roles",
+  "timer",
   "voteHistory",
 ] as const;
 export type ModalName = (typeof MODALS)[number];
@@ -164,6 +165,12 @@ export const useUiStore = defineStore("ui", () => {
      */
     openReveal: () => openModal("reveal"),
     closeReveal: () => (modals.reveal = false),
+    /**
+     * The storyteller's Set Timer dialog (#245; the menu's "Set Timer", Z).
+     * Only storytellers can set a timer: the dialog shows nothing to others.
+     */
+    openTimer: () => openModal("timer"),
+    closeTimer: () => (modals.timer = false),
     setZoom: (value: number) => (zoom.value = value),
     setBackground: (value: string) => (background.value = value),
     toggleGrimoire: toggler(isPublic),

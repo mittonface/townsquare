@@ -44,6 +44,7 @@ export function createGame(editionId = "tb"): GameState {
       markedSeat: null,
       result: null,
       revealedRoles: {},
+      timer: null,
       claimsOpen: false,
       storytellerNotice: null,
       settings: {
