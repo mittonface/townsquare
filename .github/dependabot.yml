@@ -68,3 +68,15 @@ updates:
       # tried by a release, so one change to check there instead of several
       actions:
         patterns: ["*"]
+  - package-ecosystem: docker
+    # server/Dockerfile: the base image is pinned by digest, so a new digest
+    # of the same tag (security fixes in Debian and Node) arrives here
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    groups:
+      docker:
+        patterns: ["*"]

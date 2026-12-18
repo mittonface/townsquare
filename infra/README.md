@@ -400,9 +400,11 @@ one is never cancelled (concurrency group `deploy-production`).
 Not set up yet, to keep costs down (add when needed): AWS WAF on CloudFront
 (about USD 6+/month; the accounts API already rate-limits logins and
 registrations per IP and per email), CloudFront access logs, VPC flow logs,
-customer managed KMS keys, Container Insights. `trivy config infra` passed
-with these recorded as inline `trivy:ignore` comments when last run by hand;
-no workflow runs `trivy` or `tflint` yet (#174).
+customer managed KMS keys, Container Insights. CI runs
+`trivy config` (infra/ and server/Dockerfile) and `tflint` on every pull
+request (`.github/workflows/infra-lint.yml`); what trivy flags and we accept
+is an inline `trivy:ignore` comment with its reason, or an entry in
+`.trivyignore.yaml`.
 
 ### Secrets
 
@@ -1161,7 +1163,7 @@ All through pull requests, like any change:
 
 Not part of the normal flow. If CI is unavailable and something must change,
 an administrator can, from CloudShell or a workstation with Terraform 1.11+
-(the workflows use 1.17.3):
+(the workflows use the version in `.github/production.env`):
 
 ```shell
 cd infra
