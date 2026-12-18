@@ -85,11 +85,9 @@ describe("normalizeState", () => {
       seat: "s4",
       pronouns: "they/them",
     });
-    s = must(s, as("p1"), {
-      type: "setPronouns",
-      seat: "s1",
-      pronouns: "she/her",
-    });
+    // as an engine from before #307 let the occupant type them
+    s = structuredClone(s);
+    s.public.seatsById.s1.pronouns = "she/her";
     const state = normalizeState(s);
     expect(state.public.seatsById.s1.pronouns).toBe("");
     expect(state.public.seatsById.s4.pronouns).toBe("they/them");

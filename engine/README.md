@@ -90,9 +90,12 @@ or absent for none. The host passes them with `addMember` and applies changes wi
 `setMemberPronouns` (`system` only, day or night; `""` removes them). Like avatars they live on the
 member, so a spectator's never reach players (covered by the leak tests).
 
-A seat's own `pronouns` (`setPronouns`) are typed for whoever sits there, or as the storyteller's
-note on an empty seat. They leave with the occupant: `vacate` and `unseat` clear them, `importGame`
-keeps only an empty seat's, and `normalizeState` drops an occupied seat's from a saved state.
+A seat's own `pronouns` are the storyteller's note for an **empty** seat (`setPronouns`, storyteller
+only, refused on an occupied seat), like its label. An occupied seat shows its occupant's account
+pronouns: `seatPronouns(state, seat)` is the occupant's `pronouns ?? ""` when occupied, else the
+seat's. Nobody in the game sets an occupant's pronouns. An occupied seat's own `pronouns` are always
+`""` (an invariant): `claimSeat` drops the note, `vacate` and `unseat` clear them, `importGame`
+keeps only an empty seat's, and `normalizeState` drops an occupied seat's from older saved states.
 
 ### Sandbox games and bots
 

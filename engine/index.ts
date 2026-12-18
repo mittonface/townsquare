@@ -19,7 +19,7 @@ export {
   voiceIdentity,
 } from "./voice.ts";
 export { permissions, isAllowed } from "./permissions.ts";
-export { createGame, seatDisplayName } from "./state.ts";
+export { createGame, seatDisplayName, seatPronouns } from "./state.ts";
 export { gameRecord, playerResult, resolveAlignment } from "./result.ts";
 export { exportGame } from "./slices/game.ts";
 export {

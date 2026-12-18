@@ -185,6 +185,20 @@ export function seatDisplayName(state: GameState, seat: SeatId): string {
 }
 
 /**
+ * The pronouns to show for a seat (#307): an occupied seat shows its
+ * occupant's account pronouns ("" for none), an empty one the storyteller's
+ * note (`setPronouns`).
+ */
+export function seatPronouns(state: GameState, seat: SeatId): string {
+  if (!Object.hasOwn(state.public.seatsById, seat)) return "";
+  const s = state.public.seatsById[seat];
+  if (s.occupant === null) return s.pronouns;
+  return Object.hasOwn(state.members, s.occupant)
+    ? state.members[s.occupant].pronouns ?? ""
+    : "";
+}
+
+/**
  * Where a member is: a public room, a private conversation, or null for the
  * town square.
  */

@@ -134,7 +134,7 @@ describe("grimoire", () => {
       s = must(s, as("st"), { type: "setDead", seat: "s1", isDead: true });
       s = must(s, as("st"), {
         type: "setPronouns",
-        seat: "s1",
+        seat: "s4",
         pronouns: "they",
       });
       return s;
@@ -147,11 +147,11 @@ describe("grimoire", () => {
       expect(s.grimoire.nightProgress).toEqual({});
       expect(s.public.seatsById.s1).toMatchObject({
         label: "",
-        pronouns: "they",
         occupant: "p1",
         isDead: false,
         travellerRole: null,
       });
+      expect(s.public.seatsById.s4.pronouns).toBe("they");
     });
 
     it("clears the bluffs", () => {

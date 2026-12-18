@@ -5,6 +5,7 @@ import {
   createGame,
   MAX_SEATS,
   seatDisplayName,
+  seatPronouns,
 } from "../../engine/index.ts";
 import { SYSTEM, as, must, seatedGame } from "./fixtures.ts";
 
@@ -393,69 +394,65 @@ describe("seats", () => {
     expect(Object.keys(s.members)).toContain("p1");
   });
 
-  it("lets a player set only their own pronouns", () => {
+  it("lets only the storyteller set pronouns, and only on an empty seat (#307)", () => {
     let s = seatedGame();
-    s = must(s, as("p1"), {
+    s = must(s, as("st"), {
       type: "setPronouns",
-      seat: "s1",
-      pronouns: " she/her ",
+      seat: "s4",
+      pronouns: " they/them ",
     });
-    expect(s.public.seatsById.s1.pronouns).toBe("she/her");
-    expect(
-      apply(s, as("p1"), { type: "setPronouns", seat: "s2", pronouns: "x" }).ok,
-    ).toBe(false);
+    expect(s.public.seatsById.s4.pronouns).toBe("they/them");
+    const tries: [string, string][] = [
+      ["st", "s1"], // occupied: pronouns come from the player's account
+      ["p1", "s1"], // their own seat
+      ["p1", "s4"],
+      ["spec", "s4"],
+    ];
+    for (const [who, seat] of tries) {
+      const r = apply(s, as(who), { type: "setPronouns", seat, pronouns: "x" });
+      expect(r.ok, `${who} on ${seat}`).toBe(false);
+    }
   });
 
-  it("lets the storyteller set any seat's pronouns (#307: pending whether occupied seats keep this)", () => {
-    let s = seatedGame();
-    s = must(s, as("st"), { type: "setPronouns", seat: "s4", pronouns: "he" });
-    s = must(s, as("st"), { type: "setPronouns", seat: "s2", pronouns: "xe" });
-    expect(s.public.seatsById.s4.pronouns).toBe("he");
-    expect(s.public.seatsById.s2.pronouns).toBe("xe");
-    expect(
-      apply(s, as("spec"), { type: "setPronouns", seat: "s4", pronouns: "x" })
-        .ok,
-    ).toBe(false);
-  });
-
-  describe("a seat's pronouns leave with its occupant (#307)", () => {
-    const withPronouns = () =>
-      must(seatedGame(), as("p1"), {
+  describe("a seat's pronouns (#307)", () => {
+    const withNote = () =>
+      must(seatedGame(), as("st"), {
         type: "setPronouns",
-        seat: "s1",
-        pronouns: "she/her",
+        seat: "s4",
+        pronouns: "he/him",
       });
 
-    it("when they leave or move seats", () => {
-      let s = must(withPronouns(), as("p1"), { type: "claimSeat", seat: null });
-      expect(s.public.seatsById.s1.pronouns).toBe("");
-      s = withPronouns();
-      s = must(s, as("st"), { type: "addSeat", label: "" });
-      const fresh = s.public.seats.at(-1)!;
-      s = must(s, as("p1"), { type: "claimSeat", seat: fresh });
-      expect(s.public.seatsById.s1.pronouns).toBe("");
-      expect(s.public.seatsById[fresh].pronouns).toBe("");
-      // claiming the seat you're in already changes nothing
-      s = must(withPronouns(), as("p1"), { type: "claimSeat", seat: "s1" });
-      expect(s.public.seatsById.s1.pronouns).toBe("she/her");
-    });
-
-    it("when the storyteller unseats them, or they're removed", () => {
-      let s = must(withPronouns(), as("st"), { type: "unseat", seat: "s1" });
-      expect(s.public.seatsById.s1.pronouns).toBe("");
-      s = must(withPronouns(), SYSTEM, { type: "removeMember", member: "p1" });
-      expect(s.public.seatsById.s1.pronouns).toBe("");
+    it("are the occupant's account pronouns while it's occupied, else the storyteller's note", () => {
+      let s = withNote();
+      expect(seatPronouns(s, "s4")).toBe("he/him");
+      expect(seatPronouns(s, "s1")).toBe("");
+      s = must(s, SYSTEM, {
+        type: "setMemberPronouns",
+        member: "p1",
+        pronouns: "she/her",
+      });
+      expect(seatPronouns(s, "s1")).toBe("she/her");
+      expect(seatPronouns(s, "nope")).toBe("");
+      // p1 moves to s4: the note goes, their pronouns follow them
+      s = must(s, as("p1"), { type: "claimSeat", seat: "s4" });
+      expect(s.public.seatsById.s4.pronouns).toBe("");
+      expect(seatPronouns(s, "s4")).toBe("she/her");
+      expect(seatPronouns(s, "s1")).toBe("");
+      // and when they leave, the note doesn't come back
+      s = must(s, as("p1"), { type: "claimSeat", seat: null });
+      expect(seatPronouns(s, "s4")).toBe("");
       expect(checkInvariants(s)).toEqual([]);
     });
 
-    it("but an empty seat keeps the storyteller's note when unseated", () => {
-      let s = must(seatedGame(), as("st"), {
-        type: "setPronouns",
-        seat: "s4",
-        pronouns: "they",
-      });
-      s = must(s, as("st"), { type: "unseat", seat: "s4" });
-      expect(s.public.seatsById.s4.pronouns).toBe("they");
+    it("keeps the note when an empty seat is unseated", () => {
+      const s = must(withNote(), as("st"), { type: "unseat", seat: "s4" });
+      expect(s.public.seatsById.s4.pronouns).toBe("he/him");
+    });
+
+    it("are empty on every occupied seat (an invariant)", () => {
+      const s = structuredClone(seatedGame());
+      s.public.seatsById.s1.pronouns = "typed";
+      expect(checkInvariants(s).join()).toMatch(/s1 .*pronouns/);
     });
   });
 

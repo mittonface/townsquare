@@ -113,10 +113,10 @@ describe("broadcasting views (#158)", () => {
     expect(after).toEqual([before[0] + 1, before[1], before[2], before[3]]);
 
     // a public change still reaches everyone, with the current version
-    command(st, { type: "setPronouns", seat: seats[1], pronouns: "she/her" });
+    command(st, { type: "setSeatLabel", seat: seats[1], label: "she/her" });
     for (const ws of [st, a, b, spec]) {
       const { view } = views(ws).at(-1);
-      expect(view.public.seatsById[seats[1]].pronouns).toBe("she/her");
+      expect(view.public.seatsById[seats[1]].label).toBe("she/her");
       expect(view.version).toBe(views(st).at(-1).view.version);
     }
   });
@@ -134,15 +134,15 @@ describe("broadcasting views (#158)", () => {
     const { st, a, seats } = await game("behind");
     const seen = views(a).length;
     a.bufferedAmount = 2 * 1024 * 1024;
-    for (const pronouns of ["he/him", "she/her", "they/them"]) {
-      command(st, { type: "setPronouns", seat: seats[0], pronouns });
+    for (const label of ["he/him", "she/her", "they/them"]) {
+      command(st, { type: "setSeatLabel", seat: seats[0], label });
     }
     expect(views(a)).toHaveLength(seen);
     // it has caught up: its last send was written out
     a.bufferedAmount = 0;
     a.flushes.at(-1)();
     expect(views(a)).toHaveLength(seen + 1);
-    expect(views(a).at(-1).view.public.seatsById[seats[0]].pronouns).toBe(
+    expect(views(a).at(-1).view.public.seatsById[seats[0]].label).toBe(
       "they/them",
     );
     // and only once
@@ -154,11 +154,11 @@ describe("broadcasting views (#158)", () => {
     start();
     const { st, b, seats } = await game("stuck");
     b.bufferedAmount = 9 * 1024 * 1024;
-    command(st, { type: "setPronouns", seat: seats[1], pronouns: "xe/xem" });
+    command(st, { type: "setSeatLabel", seat: seats[1], label: "xe/xem" });
     expect(b.terminated).toBe(true);
     expect(counted.terminated).toBe(1);
     // everyone else carries on
-    expect(views(st).at(-1).view.public.seatsById[seats[1]].pronouns).toBe(
+    expect(views(st).at(-1).view.public.seatsById[seats[1]].label).toBe(
       "xe/xem",
     );
   });

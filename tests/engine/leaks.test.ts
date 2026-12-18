@@ -483,13 +483,8 @@ describe("views never leak", () => {
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
-  it("hides a player's pronouns once they step down to spectate, seat included (#307)", () => {
+  it("hides a player's pronouns once they step down to spectate (#307)", () => {
     const state = run([
-      // pronouns typed on the seat leave with them too
-      [
-        as("p1"),
-        { type: "setPronouns", seat: "s1", pronouns: pronounsOf("p1") },
-      ],
       [as("st"), { type: "requestPromotion", member: "p1" }],
       [as("p1"), { type: "respondToPromotion", request: "r5", accept: true }],
       [as("p1"), { type: "stepDown" }],

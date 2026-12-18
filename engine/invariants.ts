@@ -130,6 +130,11 @@ export function checkInvariants(state: GameState): string[] {
     check(!n || Number(n) < state.nextId, `seat ${id} is not below nextId`);
     check(seat.label.length <= MAX_NAME, `seat ${id} label is too long`);
     check(seat.pronouns.length <= MAX_NAME, `seat ${id} pronouns too long`);
+    // an occupied seat shows its occupant's account pronouns (#307)
+    check(
+      seat.occupant === null || seat.pronouns === "",
+      `seat ${id} is occupied but has pronouns`,
+    );
     for (const flag of [
       "isDead",
       "ghostVoteUsed",

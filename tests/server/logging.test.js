@@ -90,9 +90,11 @@ describe("server logs", () => {
         seat: seats[1],
         label: "SECRET-NAME",
       });
-      await a.must({
+      // an empty seat's pronouns (#307: the storyteller's note)
+      const added = await st.must({ type: "addSeat" });
+      await st.must({
         type: "setPronouns",
-        seat: seats[0],
+        seat: added.public.seats.at(-1),
         pronouns: "SECRET-PRONOUNS",
       });
       a.send("SECRET-GARBAGE");
