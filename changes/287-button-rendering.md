@@ -1,1 +1,0 @@
-- Buttons draw as one clean rounded shape: the fill and gloss are no longer clipped to a square-ended band that left darker caps at the rounded ends of padded buttons such as the landing page's Host a new game (#287)
