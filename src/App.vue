@@ -37,6 +37,7 @@
       <VoteHistoryModal />
       <GameStateModal />
       <SettingsModal />
+      <GatherModal />
       <StorytellerNotices />
       <ConversationNotices />
       <LeftDock />
@@ -104,6 +105,9 @@ const VoteHistoryModal = defineAsyncComponent(
 const GameStateModal = defineAsyncComponent(
   () => import("@/components/modals/GameStateModal"),
 );
+const GatherModal = defineAsyncComponent(
+  () => import("@/components/modals/GatherModal"),
+);
 const SettingsModal = defineAsyncComponent(
   () => import("@/components/modals/SettingsModal"),
 );
@@ -140,6 +144,7 @@ export default {
     AppDialog,
     GameStateModal,
     SettingsModal,
+    GatherModal,
     VoteHistoryModal,
     NpcModal,
     NightOrderModal,

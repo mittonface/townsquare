@@ -22,7 +22,7 @@ const {
   joinByLink,
   reload,
   addPlayers,
-  seatStepper,
+  openGather,
   seatMenu,
   claimSeat,
   roleName,
@@ -512,10 +512,14 @@ test("the storyteller adds empty seats; a player claims one and shows their name
   const st = await openPerson(browser);
   const link = await hostSession(st, uniqueSessionId());
 
-  // three quick clicks, no names typed
-  const stepper = await seatStepper(st);
-  for (let i = 0; i < 3; i++) await stepper.add();
-  await expect(stepper.count).toHaveText("3");
+  // three quick clicks in Gather Your Players, no names typed
+  const gather = await openGather(st);
+  for (let i = 0; i < 3; i++) {
+    await gather.locator('[data-test="gather-add"]').click();
+  }
+  await expect(gather.locator('[data-test="gather-count"]')).toHaveText(
+    "3 seats, 0 claimed",
+  );
   await expect(seats(st)).toHaveCount(3);
   await expect(empty(st)).toHaveCount(3);
   await expect(seat(st, "Seat 2")).toHaveCount(1);
@@ -535,10 +539,14 @@ test("the storyteller adds empty seats; a player claims one and shows their name
   }
   await expect(seat(zoe, "Zoe")).toHaveAttribute("data-mine", "true");
 
-  // "-" removes empty seats only: Zoe keeps hers, and then it is disabled
-  for (let i = 0; i < 2; i++) await stepper.remove();
-  await expect(stepper.removeButton).toBeDisabled();
-  await expect(stepper.count).toHaveText("1");
+  // Clear Empty removes empty seats only: Zoe keeps hers, and then it is
+  // disabled
+  const clearEmpty = gather.locator('[data-test="gather-clear-empty"]');
+  await clearEmpty.click();
+  await expect(clearEmpty).toBeDisabled();
+  await expect(gather.locator('[data-test="gather-count"]')).toHaveText(
+    "1 seat, 1 claimed",
+  );
   await expect(seats(zoe)).toHaveCount(1);
   await expect(seat(zoe, "Zoe")).toHaveAttribute("data-mine", "true");
 

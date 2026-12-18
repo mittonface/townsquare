@@ -3,8 +3,8 @@ const { test, expect } = require("@playwright/test");
 const {
   hostSession,
   openPerson,
-  closeSettings,
-  seatStepper,
+  closeGather,
+  openGather,
   seats,
   uniqueSessionId,
 } = require("./helpers");
@@ -27,13 +27,13 @@ for (const { name, viewport } of screens) {
     }) => {
       const st = await openPerson(browser, "/", { viewport });
       await hostSession(st, uniqueSessionId());
-      const stepper = await seatStepper(st);
+      const gather = await openGather(st);
       while ((await seats(st).count()) < count) {
         const have = await seats(st).count();
-        await stepper.add();
+        await gather.locator('[data-test="gather-add"]').click();
         await expect(seats(st)).toHaveCount(have + 1);
       }
-      await closeSettings(st);
+      await closeGather(st);
       // let the seats settle after the last one arrives
       await st.waitForTimeout(500);
 

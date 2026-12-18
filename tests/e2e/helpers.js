@@ -223,13 +223,31 @@ async function closeSettings(page) {
   await expect(settings).toBeHidden();
 }
 
-/** Storyteller: one more empty seat (Settings' seat stepper). */
+/**
+ * Storyteller: open Gather Your Players ([1], or New Game > Gather Your
+ * Players, #241). Resolves to the panel.
+ */
+async function openGather(page) {
+  const gather = page.locator('[data-test="gather"]');
+  if (!(await gather.isVisible())) await shortcut(page, "1");
+  await expect(gather).toBeVisible();
+  return gather;
+}
+
+/** Close Gather Your Players (Escape closes any modal). */
+async function closeGather(page) {
+  const gather = page.locator('[data-test="gather"]');
+  if (await gather.isVisible()) await shortcut(page, "Escape");
+  await expect(gather).toBeHidden();
+}
+
+/** Storyteller: one more empty seat (Gather Your Players' Add Seat). */
 async function addSeat(page) {
   const count = await seats(page).count();
-  const settings = await openSettings(page);
-  await settings.locator('[data-test="add-seat"]').click();
+  const gather = await openGather(page);
+  await gather.locator('[data-test="gather-add"]').click();
   await expect(seats(page)).toHaveCount(count + 1);
-  await closeSettings(page);
+  await closeGather(page);
 }
 
 /**
@@ -318,18 +336,6 @@ async function addPlayers(page, names) {
     await answerDialog(page, name);
     await expect(seat(page, name)).toHaveCount(1);
   }
-}
-
-/** Storyteller: the "- N +" seat stepper in Settings. */
-async function seatStepper(page) {
-  const settings = await openSettings(page);
-  return {
-    add: () => settings.locator('[data-test="add-seat"]').click(),
-    remove: () => settings.locator('[data-test="remove-seat"]').click(),
-    // aria-disabled while there is no empty seat to remove
-    removeButton: settings.locator('[data-test="remove-seat"]'),
-    count: settings.locator('[data-test="seat-count"] .count'),
-  };
 }
 
 /** Open the seat's name menu and pick an entry by its text. */
@@ -490,11 +496,12 @@ module.exports = {
   openSettings,
   closeSettings,
   addSeat,
+  openGather,
+  closeGather,
   hostSession,
   joinByLink,
   reload,
   addPlayers,
-  seatStepper,
   seatMenu,
   claimSeat,
   roleName,
