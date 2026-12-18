@@ -13,6 +13,11 @@
  * ends the client with `connection.error` set. An upgrade the server refuses
  * (no valid cookie: HTTP 401) looks like any failed connection to a browser,
  * so the client then asks `stillSignedIn()` and ends with "signed_out" if not.
+ *
+ * In a sandbox game (#248) the storyteller drives bots with `sandbox()` and
+ * may view the game as one: the server then sends the bot's view, labelled
+ * `viewingAs`, `me` is the bot, and `send` acts as the bot (so the whole
+ * player UI works for it). `sendAsSelf` always acts as the joined member.
  */
 import { shallowReadonly, shallowRef, type Ref } from "vue";
 import {
@@ -27,6 +32,7 @@ import {
   PROTOCOL_VERSION,
   type JoinAs,
   type NotifyEffect,
+  type SandboxAction,
   type ServerMessage,
   type VoiceTokenError,
 } from "../../engine/protocol.ts";
@@ -123,6 +129,11 @@ export interface RemoteGameClientOptions {
   session: string;
   as: JoinAs;
   /**
+   * Ask for a sandbox game (#248): only used if the session doesn't exist
+   * yet, and only an allow-listed account may.
+   */
+  sandbox?: boolean;
+  /**
    * Asked when a socket fails before it opens (the server refuses an upgrade
    * without a valid session cookie). Resolving false ends the client with
    * "signed_out"; true (or no function) retries as usual.
@@ -155,6 +166,7 @@ const FATAL_CLOSES: Record<number, string> = {
   [CLOSE_CODES.ACCOUNT_DELETED]: ERROR_CODES.ACCOUNT_DELETED,
   [CLOSE_CODES.SESSION_ENDED]: ERROR_CODES.SESSION_ENDED,
   [CLOSE_CODES.SESSION_FULL]: ERROR_CODES.SESSION_FULL,
+  [CLOSE_CODES.SANDBOX_NOT_ALLOWED]: ERROR_CODES.SANDBOX_NOT_ALLOWED,
 };
 
 const FATAL_ERRORS: readonly string[] = Object.values(FATAL_CLOSES);
@@ -189,6 +201,11 @@ export class RemoteGameClient implements GameClient {
   readonly mode = "remote" as const;
   readonly view: Readonly<Ref<GameView>>;
   readonly me: Readonly<Ref<MemberId | null>>;
+  /**
+   * The bot whose view this is, in a sandbox game (#248); null while it is
+   * our own (always, outside sandboxes).
+   */
+  readonly viewingAs: Readonly<Ref<MemberId | null>>;
   readonly connection: Readonly<Ref<Readonly<ConnectionState>>>;
   /**
    * Resolves when the first attempt has settled: joined (with a view), ended
@@ -199,6 +216,9 @@ export class RemoteGameClient implements GameClient {
 
   readonly #view = shallowRef<GameView>(emptyView());
   readonly #me = shallowRef<MemberId | null>(null);
+  readonly #viewingAs = shallowRef<MemberId | null>(null);
+  /** The member we joined as (`welcome`), whoever's view we hold. */
+  #self: MemberId | null = null;
   readonly #connection = shallowRef<ConnectionState>({
     status: "connecting",
     member: null,
@@ -245,12 +265,41 @@ export class RemoteGameClient implements GameClient {
     this.#analytics = createAnalytics({ track: options.track, now: this.#now });
     this.view = shallowReadonly(this.#view);
     this.me = shallowReadonly(this.#me);
+    this.viewingAs = shallowReadonly(this.#viewingAs);
     this.connection = shallowReadonly(this.#connection);
     this.ready = new Promise((resolve) => (this.#settle = resolve));
     this.#connect();
   }
 
+  /**
+   * Apply `command` as `me`: our member, or the bot we are viewing as in a
+   * sandbox game (#248), as if it had sent it.
+   */
   send(command: Command): Promise<SendResult> {
+    const bot = this.#viewingAs.value;
+    if (bot) return this.sandbox({ kind: "command", bot, command });
+    return this.sendAsSelf(command);
+  }
+
+  /** Apply `command` as the member we joined as, whoever's view we hold. */
+  sendAsSelf(command: Command): Promise<SendResult> {
+    return this.#request({ t: "command", command });
+  }
+
+  /**
+   * A sandbox game's storyteller drives its bots, or views the game as one
+   * (#248). The server refuses it anywhere else.
+   */
+  sandbox(action: SandboxAction): Promise<SendResult> {
+    return this.#request({ t: "sandbox", action });
+  }
+
+  /** Send a message answered with a `result`, and wait for it. */
+  #request(
+    message:
+      | { t: "command"; command: Command }
+      | { t: "sandbox"; action: SandboxAction },
+  ): Promise<SendResult> {
     if (this.#disposed) {
       return Promise.resolve({ ok: false, error: "the game is closed" });
     }
@@ -269,7 +318,7 @@ export class RemoteGameClient implements GameClient {
       }, this.#options.commandTimeoutMs ?? 10_000);
       this.#pending.set(id, { resolve, timer });
       try {
-        socket.send(JSON.stringify({ t: "command", id, command }));
+        socket.send(JSON.stringify({ ...message, id }));
       } catch (e) {
         console.warn("Couldn't send a command", e);
         this.#finish(id, { ok: false, error: "couldn't reach the server" });
@@ -369,7 +418,13 @@ export class RemoteGameClient implements GameClient {
   }
 
   #join(socket: SocketLike) {
-    socket.send(JSON.stringify({ t: "join", as: this.#options.as }));
+    socket.send(
+      JSON.stringify(
+        this.#options.sandbox
+          ? { t: "join", as: this.#options.as, sandbox: true }
+          : { t: "join", as: this.#options.as },
+      ),
+    );
   }
 
   /** The socket closed (or is presumed dead) with `code`. */
@@ -454,10 +509,18 @@ export class RemoteGameClient implements GameClient {
             `Server protocol ${message.protocol}, client ${PROTOCOL_VERSION}`,
           );
         }
+        this.#self = message.me.id;
         this.#me.value = message.me.id;
+        this.#viewingAs.value = null;
         this.#update({ member: message.me, voice: !!message.voice });
         break;
-      case "view":
+      case "view": {
+        // a bot's view in a sandbox game (#248): we are that bot until the
+        // server sends our own again
+        const as =
+          typeof message.viewingAs === "string" ? message.viewingAs : null;
+        this.#viewingAs.value = as;
+        if (this.#self) this.#me.value = as ?? this.#self;
         this.#view.value = deepFreeze(message.view);
         if (!this.#welcomed && this.#me.value) {
           this.#welcomed = true;
@@ -466,6 +529,7 @@ export class RemoteGameClient implements GameClient {
           this.#settle();
         }
         break;
+      }
       case "result":
         if (typeof message.id === "number") {
           this.#finish(

@@ -83,6 +83,15 @@ night). It lives on the member, so it reaches exactly the views the member does:
 spectator's to players (covered by the leak tests). Show `still` to viewers who prefer reduced
 motion (`src/components/AvatarImage.vue`).
 
+### Sandbox games and bots
+
+A **sandbox game** (#248) has `public.sandbox` set: only the host decides,
+with `createGame(edition, { sandbox: true })`, and no command changes it.
+Only there may the host add **bots**: `addMember` with `bot: true`, always
+players (`member.bot`; `checkInvariants` finds a bot outside a sandbox).
+The engine treats a bot like any player; the server drives it and keeps
+sandbox games out of history (`server/README.md`).
+
 ### Slices
 
 | Slice | Commands |

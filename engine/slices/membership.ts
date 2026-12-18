@@ -59,6 +59,7 @@ export const membershipSlice: Slice<MembershipCommand> = {
         kind: literal("storyteller", "player", "spectator"),
         name: validName,
         avatar: optional(nullable(validAvatar)),
+        bot: optional(literal(true)),
       }),
     }),
     allowed: system,
@@ -66,6 +67,11 @@ export const membershipSlice: Slice<MembershipCommand> = {
       if (Object.hasOwn(draft.members, member.id)) {
         reject("member already exists");
       }
+      // bots (#248) only play in sandbox games, as players
+      if (member.bot && !draft.public.sandbox) {
+        reject("bots only play in sandbox games");
+      }
+      if (member.bot && member.kind !== "player") reject("bots are players");
       const { avatar, ...rest } = member;
       draft.members[member.id] = {
         ...rest,

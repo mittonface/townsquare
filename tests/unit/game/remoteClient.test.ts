@@ -440,6 +440,7 @@ describe("RemoteGameClient: reconnecting", () => {
     [4006, "account_deleted"],
     [4007, "session_ended"],
     [4008, "session_full"],
+    [4009, "sandbox_not_allowed"],
   ])("doesn't reconnect after %i, and reports %s", async (code, error) => {
     vi.useFakeTimers();
     const c = client();
@@ -622,5 +623,86 @@ describe("RemoteGameClient: voice tokens", () => {
     const pending = c.voiceToken();
     net.latest.drop();
     expect(await pending).toEqual({ ok: false, error: "not_connected" });
+  });
+});
+
+describe("RemoteGameClient: sandbox games (#248)", () => {
+  /** The bot's view: a player's view of a game where `bot-1` is a bot. */
+  function botView(): GameView {
+    let state = createGame("tb", { sandbox: true });
+    for (const member of [
+      { id: ME, kind: "storyteller" as const, name: "Pat" },
+      {
+        id: "bot-1",
+        kind: "player" as const,
+        name: "Bot 1",
+        bot: true as const,
+      },
+    ]) {
+      const r = apply(state, { kind: "system" }, { type: "addMember", member });
+      if (!r.ok) throw new Error(r.error);
+      state = r.state;
+    }
+    return viewOf(state, "bot-1");
+  }
+
+  it("asks for a sandbox game only when told to", () => {
+    client({ as: "storyteller", sandbox: true });
+    net.latest.open();
+    expect(net.latest.sent).toEqual([
+      { t: "join", as: "storyteller", sandbox: true },
+    ]);
+  });
+
+  it("is a bot while the server sends its view, acting as it, and back", async () => {
+    const c = client({ as: "storyteller" });
+    welcome();
+    await c.ready;
+    expect(c.viewingAs.value).toBeNull();
+
+    net.latest.receive({ t: "view", viewingAs: "bot-1", view: botView() });
+    expect(c.viewingAs.value).toBe("bot-1");
+    expect(c.me.value).toBe("bot-1");
+    expect(c.view.value.me?.id).toBe("bot-1");
+
+    // what the page does, the bot does
+    const pending = c.send({ type: "claimSeat", seat: null });
+    const [sent] = net.latest.sentOf("sandbox");
+    expect(sent).toMatchObject({
+      t: "sandbox",
+      action: {
+        kind: "command",
+        bot: "bot-1",
+        command: { type: "claimSeat", seat: null },
+      },
+    });
+    net.latest.receive({ t: "result", id: sent.id as number, ok: true });
+    expect(await pending).toEqual({ ok: true });
+    expect(net.latest.sentOf("command")).toEqual([]);
+
+    // our own commands still go as ourselves
+    void c.sendAsSelf({ type: "addSeats", count: 1 });
+    expect(net.latest.sentOf("command")).toMatchObject([
+      { t: "command", command: { type: "addSeats", count: 1 } },
+    ]);
+
+    net.latest.receive({ t: "view", view: viewWith() });
+    expect(c.viewingAs.value).toBeNull();
+    expect(c.me.value).toBe(ME);
+  });
+
+  it("sends sandbox actions and resolves on their result", async () => {
+    const c = client({ as: "storyteller" });
+    welcome();
+    const pending = c.sandbox({ kind: "addBots", count: 3 });
+    const [sent] = net.latest.sentOf("sandbox");
+    expect(sent).toMatchObject({ action: { kind: "addBots", count: 3 } });
+    net.latest.receive({
+      t: "result",
+      id: sent.id as number,
+      ok: false,
+      error: "not a sandbox game",
+    });
+    expect(await pending).toEqual({ ok: false, error: "not a sandbox game" });
   });
 });

@@ -85,7 +85,11 @@ export function checkInvariants(state: GameState): string[] {
       member.avatar === undefined || validAvatar(member.avatar).ok,
       `member ${id} avatar`,
     );
+    // bots (#248) exist only in sandbox games
+    check(member.bot === undefined || member.bot === true, `member ${id} bot`);
+    check(!member.bot || pub.sandbox === true, `bot ${id} outside a sandbox`);
   }
+  check(typeof pub.sandbox === "boolean", "sandbox");
 
   // seats: the order and the table hold the same seats, once each
   check(seats.length <= MAX_SEATS, "too many seats");
