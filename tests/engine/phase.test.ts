@@ -22,43 +22,6 @@ describe("phase", () => {
     expect(s.public.markedSeat).toBe("s2");
   });
 
-  it("reports each phase change for analytics, without reading the clock", () => {
-    const night = apply(seatedGame(), st, { type: "setPhase", time: "night" });
-    expect(night.ok && night.effects).toEqual([
-      {
-        type: "analytics",
-        event: "phase_change",
-        params: {
-          time: "night",
-          nightNumber: 1,
-          playerCount: 4,
-          edition: "tb",
-        },
-      },
-    ]);
-    if (!night.ok) return;
-    const day = apply(night.state, st, { type: "setPhase", time: "day" });
-    expect(day.ok && day.effects[0]).toMatchObject({
-      params: { time: "day", nightNumber: 1 },
-    });
-    // no change, no event
-    const same = apply(night.state, st, { type: "setPhase", time: "night" });
-    expect(same.ok && same.effects).toEqual([]);
-  });
-
-  it("reports vote watching for analytics", () => {
-    const events = (key: "secretVote" | "twoVotesEnabled", value: boolean) => {
-      const r = apply(seatedGame(), st, { type: "setSetting", key, value });
-      return r.ok
-        ? r.effects.map((e) => e.type === "analytics" && e.event)
-        : null;
-    };
-    // a secret vote is one nobody can watch
-    expect(events("secretVote", true)).toEqual(["vote_watching_disabled"]);
-    expect(events("secretVote", false)).toEqual(["vote_watching_enabled"]);
-    expect(events("twoVotesEnabled", true)).toEqual([]);
-  });
-
   it("turning two votes off takes every seat's second vote", () => {
     let s = must(seatedGame(), st, {
       type: "setSetting",

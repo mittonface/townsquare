@@ -162,7 +162,7 @@ $ npm run test:e2e
 
   - **`stores`**: the Pinia store for UI-only state (`useUiStore()`)
 
-  - **`utils`**: small shared helpers (dialogs, images, analytics)
+  - **`utils`**: small shared helpers (dialogs, images)
 
 ## Architecture
 

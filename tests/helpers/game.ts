@@ -55,19 +55,17 @@ export interface TestClientOptions extends LocalGameClientOptions {
 
 /**
  * A LocalGameClient that saves to memory and records effects instead of
- * performing them: `playSound` and `track` are spies.
+ * performing them: `playSound` is a spy.
  */
 export function testClient(options: TestClientOptions = {}) {
   const playSound = vi.fn();
-  const track = vi.fn();
   const client = new LocalGameClient({
     storage: memoryStorage(),
     me: options.state ? "st" : undefined,
     playSound,
-    track,
     ...options,
   });
-  return { client, playSound, track };
+  return { client, playSound };
 }
 
 export interface MountWithGameOptions<P> extends TestClientOptions {
@@ -115,7 +113,7 @@ export function mountWithGame<P extends Record<string, unknown>>(
     mount: mountOptions = {},
     ...clientOptions
   } = options;
-  const { client, playSound, track } = testClient(clientOptions);
+  const { client, playSound } = testClient(clientOptions);
   const pinia = createPinia();
   setActivePinia(pinia);
   const ui = useUiStore();
@@ -139,5 +137,5 @@ export function mountWithGame<P extends Record<string, unknown>>(
     },
   });
   mounted.add({ unmount: () => wrapper.unmount(), client });
-  return { wrapper, client, ui, layout, playSound, track };
+  return { wrapper, client, ui, layout, playSound };
 }

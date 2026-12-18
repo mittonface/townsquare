@@ -382,17 +382,16 @@ one is never cancelled (concurrency group `deploy-production`).
   two years, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
   `Cross-Origin-Opener-Policy` and this CSP:
-  - `script-src 'self' 'sha256-…' https://www.googletagmanager.com`: the bundle,
-    the inline Google Analytics snippet in `index.html` (by hash, computed from
-    the file at apply time) and gtag.js. **If that snippet changes, the next
+  - `script-src 'self'` (plus `'sha256-…'` for each inline script in
+    `index.html`, computed from the file at apply time; there are none today):
+    the bundle only. **If an inline script is added or changes, the next
     deploy re-applies the hash**; the plan comment shows the CSP change.
   - `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`: Font Awesome
     and Vue set inline styles; Google Fonts' stylesheet.
   - `font-src 'self' https://fonts.gstatic.com`.
   - `img-src 'self' data: blob: https:` and `connect-src 'self'
     wss://play.ottawaplaysbotc.com https:`, because custom scripts can be loaded
-    from any HTTPS URL and name character art on any host. This also covers
-    Google Analytics' beacons.
+    from any HTTPS URL and name character art on any host.
   - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
     `frame-ancestors 'none'`.
 - ECR scans images on push; tags are immutable.
