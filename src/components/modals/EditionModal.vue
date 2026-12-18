@@ -9,7 +9,9 @@
       <ul class="editions">
         <li
           v-for="edition in editions"
+          v-press
           class="edition"
+          data-test="edition-option"
           :class="['edition-' + edition.id]"
           :style="{
             backgroundImage: cssUrl(editionUrl(edition.id)),
@@ -20,7 +22,9 @@
           {{ edition.name }}
         </li>
         <li
+          v-press
           class="edition edition-custom"
+          data-test="edition-custom"
           @click="isCustom = true"
           :style="{
             backgroundImage: cssUrl(editionUrl('custom')),
@@ -56,6 +60,8 @@
       <ul class="scripts">
         <li
           v-for="(script, index) in customs.teensyville"
+          v-press
+          data-test="custom-script"
           :key="index"
           @click="loadCustom(script)"
         >
@@ -63,6 +69,8 @@
         </li>
         <li
           v-for="(script, index) in customs.standard"
+          v-press
+          data-test="custom-script"
           :key="index + customs.teensyville.length"
           @click="loadCustom(script)"
         >
@@ -76,18 +84,38 @@
         @change="handleUpload"
       />
       <div class="button-group">
-        <div class="button" @click="openUpload">
+        <button
+          type="button"
+          class="button"
+          data-test="custom-upload"
+          @click="openUpload"
+        >
           <font-awesome-icon icon="file-arrow-up" /> Upload JSON
-        </div>
-        <div class="button" @click="promptURL">
+        </button>
+        <button
+          type="button"
+          class="button"
+          data-test="custom-url"
+          @click="promptURL"
+        >
           <font-awesome-icon icon="link" /> Enter URL
-        </div>
-        <div class="button" @click="readFromClipboard">
+        </button>
+        <button
+          type="button"
+          class="button"
+          data-test="custom-clipboard"
+          @click="readFromClipboard"
+        >
           <font-awesome-icon icon="clipboard" /> Use JSON from Clipboard
-        </div>
-        <div class="button" @click="isCustom = false">
+        </button>
+        <button
+          type="button"
+          class="button"
+          data-test="custom-back"
+          @click="isCustom = false"
+        >
           <font-awesome-icon icon="arrow-rotate-left" /> Back
-        </div>
+        </button>
       </div>
     </div>
   </Modal>
@@ -100,6 +128,7 @@ import editionJSON from "../../../engine/reference/editions.json";
 import { editionUrl } from "../../utils/assets";
 import { sendOrToast, splitScript, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
+import { press } from "../../utils/press.ts";
 import Modal from "./Modal.vue";
 
 const message = (error) =>
@@ -109,6 +138,7 @@ export default {
   components: {
     Modal,
   },
+  directives: { press },
   setup() {
     const game = useGame();
     return {
@@ -234,9 +264,16 @@ ul.editions .edition {
     1px 1px 0 #000,
     0 0 5px rgba(0, 0, 0, 0.75);
   cursor: pointer;
-  &:hover {
+  &:hover,
+  &:focus-visible {
     color: red;
   }
+}
+
+ul.editions .edition:focus-visible,
+.custom .scripts li:focus-visible {
+  outline: 2px solid #008cf7;
+  outline-offset: 2px;
 }
 
 .custom {
@@ -252,7 +289,8 @@ ul.editions .edition {
     width: 50%;
     text-align: left;
     margin: 10px auto;
-    li:hover {
+    li:hover,
+    li:focus-visible {
       color: red;
     }
   }
