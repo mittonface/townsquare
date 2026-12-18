@@ -421,7 +421,11 @@ describe("Menu: the controls beside the cog", () => {
 
   it("hides the vote history summary from a player", () => {
     const { wrapper } = mountMenu({ me: "p1" });
-    expect(wrapper.find(".nomlog-summary").isVisible()).toBe(false);
+    // v-show's inline style: the wrapper isn't attached to the document, and
+    // jsdom (like a browser) gives a detached element no computed style
+    expect(wrapper.find(".nomlog-summary").attributes("style")).toContain(
+      "display: none",
+    );
   });
 });
 
