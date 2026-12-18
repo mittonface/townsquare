@@ -1,0 +1,1 @@
+- The character ability tooltip no longer shows beside an open token menu; it comes back on hover once the menu closes. (#298)

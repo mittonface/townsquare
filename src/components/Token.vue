@@ -37,7 +37,7 @@
       </text>
     </svg>
     <div class="edition" :class="[`edition-${role.edition}`, role.team]"></div>
-    <div class="ability" v-if="role.ability">
+    <div class="ability" v-if="role.ability && !hideAbility">
       {{ role.ability }}
     </div>
   </div>
@@ -61,6 +61,11 @@ export default {
     alignmentIndex: {
       type: Number,
       default: 0,
+    },
+    // no ability tooltip on hover: a token menu is open (#298)
+    hideAbility: {
+      type: Boolean,
+      default: false,
     },
   },
   computed: {

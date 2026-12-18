@@ -61,6 +61,10 @@ test("the storyteller nominates token to token, and with Nominate Self", async (
     "Change Alignment",
     "Nominate Self",
   ]);
+  // the ability tooltip is gone while the menu is open, even on hover (#298)
+  await token(st, "Alice").hover();
+  await expect(seat(st, "Alice").locator(".token .ability")).toHaveCount(0);
+  await expect(st.locator(".token .ability")).toHaveCount(0);
   if (SHOTS) {
     await st.waitForTimeout(300); // the fold-out
     await st.screenshot({ path: `${SHOTS}/token-menu-290.png` });

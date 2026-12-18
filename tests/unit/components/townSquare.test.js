@@ -831,6 +831,20 @@ describe("the token menu (#290)", () => {
   const clickToken = (wrapper, seat) =>
     seatEl(wrapper, seat).find('[data-test="seat-token"]').trigger("click");
 
+  it("hides the ability tooltip while a token menu is open (#298)", async () => {
+    const { wrapper } = mountWithGame(TownSquare, { state: grimoireGame() });
+    const ability = (seat) => seatEl(wrapper, seat).find(".token .ability");
+    expect(ability("s1").exists()).toBe(true);
+    await clickToken(wrapper, "s1");
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(true);
+    // this token's, and every other token's: none overlaps the menu
+    expect(ability("s1").exists()).toBe(false);
+    expect(wrapper.findAll(".token .ability")).toHaveLength(0);
+    await clickToken(wrapper, "s1");
+    expect(tokenMenu(wrapper, "s1").exists()).toBe(false);
+    expect(ability("s1").exists()).toBe(true);
+  });
+
   it("offers the storyteller Change Character, Alignment and Nominate Self", async () => {
     const { wrapper } = mountWithGame(TownSquare, { state: grimoireGame() });
     await clickToken(wrapper, "s1");
