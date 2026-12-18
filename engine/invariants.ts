@@ -251,10 +251,10 @@ export function checkInvariants(state: GameState): string[] {
   if (notice) {
     check(isId(notice.member), "storytellerNotice member");
     check(notice.name.length <= MAX_NAME, "storytellerNotice name");
-    // only someone who still is a storyteller (or has left the game) is
-    // announced: a former spectator who stepped down is hidden again
+    // only someone who still is a storyteller is announced: one who stepped
+    // down, was removed or left (even if they rejoin under the same id) isn't
     check(
-      !has(members, notice.member) ||
+      has(members, notice.member) &&
         members[notice.member].kind === "storyteller",
       "storytellerNotice names someone who isn't a storyteller",
     );

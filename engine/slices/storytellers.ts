@@ -75,6 +75,21 @@ export function settleStorytellerHands(state: GameState): void {
   if (keep.length !== hands.length) state.public.storytellerHands = keep;
 }
 
+/**
+ * Keep `public.storytellerNotice` to a current storyteller: one who stepped
+ * down, was removed as one or left the game is no longer announced, so the
+ * notice never names a player or spectator, not even someone who rejoins
+ * under the same id. Runs after every command (apply).
+ */
+export function settleStorytellerNotice(state: GameState): void {
+  const notice = state.public.storytellerNotice;
+  if (!notice) return;
+  const still =
+    Object.hasOwn(state.members, notice.member) &&
+    state.members[notice.member].kind === "storyteller";
+  if (!still) state.public.storytellerNotice = null;
+}
+
 const claimsOpen = (state: GameState) =>
   storytellerClaimsOpen(state.public, Object.values(state.members));
 
@@ -112,21 +127,14 @@ function becomeStoryteller(
   settleConversations(draft);
 }
 
-/** A storyteller who stops being one is no longer announced as one. */
-function forgetNotice(draft: GameState, member: MemberId) {
-  if (draft.public.storytellerNotice?.member === member) {
-    draft.public.storytellerNotice = null;
-  }
-}
-
 /**
- * A storyteller who becomes a spectator: no longer announced, their promotion
+ * A storyteller who becomes a spectator: no longer announced (apply runs
+ * settleStorytellerNotice), their promotion
  * requests lapse (a spectator is never shown to players) and they return to
  * the town square, which may end their conversation.
  */
 function demote(draft: GameState, member: MemberId) {
   draft.members[member].kind = "spectator";
-  forgetNotice(draft, member);
   draft.requests = draft.requests.filter((r) => r.from !== member);
   // from a public room too (#162), where they'd otherwise stay, now hidden
   moveTo(draft, member, null);

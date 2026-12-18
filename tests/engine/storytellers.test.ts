@@ -142,6 +142,43 @@ describe("promotion notices", () => {
     expect(r.effects[0]).toMatchObject({ type: "storytellerChanged" });
   });
 
+  // the voice property test's counterexample (seed 1326604887): the notice
+  // outlived its storyteller, then named them when they rejoined a spectator
+  it("forgets the notice when that storyteller leaves, even if they rejoin", () => {
+    let s = must(seatedGame(), as("st"), {
+      type: "requestPromotion",
+      member: "p1",
+    });
+    s = must(s, as("p1"), {
+      type: "respondToPromotion",
+      request: s.requests[0].id,
+      accept: true,
+    });
+    expect(s.public.storytellerNotice?.member).toBe("p1");
+    s = must(s, SYSTEM, { type: "removeMember", member: "p1" });
+    expect(s.public.storytellerNotice).toBeNull();
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p1", kind: "spectator", name: "Late p1" },
+    });
+    expect(s.public.storytellerNotice).toBeNull();
+    expect(JSON.stringify(view(s, "p2"))).not.toContain('"p1"');
+  });
+
+  it("forgets the notice when that storyteller is removed as one", () => {
+    let s = must(seatedGame(), as("st"), {
+      type: "requestPromotion",
+      member: "p1",
+    });
+    s = must(s, as("p1"), {
+      type: "respondToPromotion",
+      request: s.requests[0].id,
+      accept: true,
+    });
+    s = must(s, as("st"), { type: "removeStoryteller", member: "p1" });
+    expect(s.public.storytellerNotice).toBeNull();
+  });
+
   it("shows a promotion request to a spectator only to them", () => {
     const s = must(seatedGame(), as("st"), {
       type: "requestPromotion",
