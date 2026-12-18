@@ -351,6 +351,8 @@ export const seatSlice: Slice<SeatCommand> = {
       for (const seat of Object.values(draft.public.seatsById)) {
         seat.handRaised = false;
       }
+      // the storytellers' own too (#277)
+      draft.public.storytellerHands = [];
     },
   },
 };

@@ -61,8 +61,8 @@ import {
   invitable,
   isStoryteller,
   myLocation,
-  mySeat,
   sendOrToast,
+  toggleHandCommand,
   useGame,
   useSession,
 } from "./game";
@@ -308,18 +308,19 @@ export default {
       if (event.target?.closest?.("[data-invite-keep]")) return;
       this.ui.isInviting = false;
     },
-    /** Raise or lower the viewer's hand, if they have a seat. */
+    /**
+     * Raise or lower the viewer's hand: their seat's, or a storyteller's own
+     * (#277).
+     */
     space(event) {
       if (this.showLanding || isTyping(event?.target)) return;
       // Space on a focused button presses it, and nothing else
       if (pressesItself(event?.target)) return;
-      const seat = mySeat(this.view);
-      if (!seat) return;
-      this.send({
-        type: "raiseHand",
-        seat,
-        raised: !this.view.public.seatsById[seat].handRaised,
-      });
+      const command = toggleHandCommand(
+        this.view,
+        this.session.state.value.mode === "remote",
+      );
+      if (command) this.send(command);
     },
   },
 };

@@ -92,6 +92,7 @@ interface PublicState {
     twoVotesEnabled: boolean;
   };
   cameras: { off: boolean; blocked: MemberId[] }; // storyteller camera switches (#129)
+  storytellerHands: MemberId[];           // storytellers with their own hand up (#277); never a vote
   claimsOpen?: boolean;                   // the storyteller role is open to claims
   storytellerNotice?: { kind; member; name; version } | null; // who last became a storyteller
 }
@@ -184,6 +185,7 @@ acting on their own seat.
 | Membership | `removeMember` | system (account deletion, or taking someone out of a live game): vacates the seat, removes their told info, notebook and requests |
 | Seat status | `setDead`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` | ST |
 | Hand | `raiseHand` | ST; self |
+| Hand | `raiseStorytellerHand` (their own, shown on their tile, #277; lowered by `lowerHands` and when they stop being a storyteller) | ST (self only) |
 | Membership | `claimSeat`, `leaveSeat` | player (self) |
 | Grimoire | `assignRole`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `addNpc`, `removeNpc`, `setNightResponded`, `clearRoles`, `mockAssign` | ST |
 | Telling | `sendCharacters` (copies grimoire to `told`, with per-player overrides), `tellPlayer` | ST |

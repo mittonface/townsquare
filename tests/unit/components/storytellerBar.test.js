@@ -31,6 +31,65 @@ const mountBar = (options) =>
   });
 
 describe("the storyteller bar", () => {
+  it("shows a storyteller's raised hand (#277) on their tile to everyone, day and night", async () => {
+    const twoStorytellers = () => {
+      const s = run(seatedGame(), [
+        "st",
+        { type: "requestPromotion", member: "spec" },
+      ]);
+      return run(
+        s,
+        [
+          "spec",
+          {
+            type: "respondToPromotion",
+            request: s.requests[0].id,
+            accept: true,
+          },
+        ],
+        ["spec", { type: "raiseStorytellerHand", raised: true }],
+      );
+    };
+    const hands = (wrapper) =>
+      wrapper
+        .findAll('[data-test="storyteller-tile"]')
+        .map((t) => [
+          t.attributes("data-identity"),
+          t.attributes("data-hand"),
+          t.find('[data-test="storyteller-hand"]').exists(),
+        ]);
+    for (const state of [
+      twoStorytellers(),
+      run(twoStorytellers(), ["st", { type: "setPhase", time: "night" }]),
+    ]) {
+      for (const me of ["p1", "st", "spec"]) {
+        const { wrapper } = mountBar({ state, me });
+        expect(hands(wrapper), me).toEqual([
+          ["st", "down", false],
+          ["spec", "up", true],
+        ]);
+        expect(
+          wrapper
+            .find('[data-test="storyteller-hand"]')
+            .attributes("aria-label"),
+        ).toBe("Spectator raised their hand");
+      }
+    }
+    // a spectator who isn't a storyteller sees it too
+    const up = run(seatedGame(), [
+      "st",
+      { type: "raiseStorytellerHand", raised: true },
+    ]);
+    expect(hands(mountBar({ state: up, me: "spec" }).wrapper)).toEqual([
+      ["st", "up", true],
+    ]);
+    // and lowered with everyone's
+    const down = run(up, ["st", { type: "lowerHands" }]);
+    expect(hands(mountBar({ state: down, me: "spec" }).wrapper)).toEqual([
+      ["st", "down", false],
+    ]);
+  });
+
   it("shows a tile for each storyteller in a live game, with a placeholder while the camera is off", () => {
     live.value = true;
     const { wrapper } = mountBar({ state: seatedGame(), me: "p1" });

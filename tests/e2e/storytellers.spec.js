@@ -1,11 +1,13 @@
 // Co-storytellers (ADR 0001 section 3): inviting a player to storytell, and
 // claiming the role once the storyteller has gone. The e2e server's grace
-// period is short (STORYTELLER_GRACE_MS in playwright.config.js).
+// period is short (STORYTELLER_GRACE_MS in playwright.config.js). And a
+// storyteller's own raised hand (#277).
 const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
   answerDialog,
   claimSeat,
+  closeMenu,
   expectConnected,
   hostSession,
   joinByLink,
@@ -146,4 +148,45 @@ test("the storyteller leaves; after the grace period a player claims the role", 
     seat(alice, "Alice").locator('[data-test="seat-claimed"]'),
   ).toHaveCount(0);
   await expectNoGrimoire(bob, "Bob");
+});
+
+test("the storyteller raises their hand with Space; everyone sees it on their tile until hands are lowered (#277)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  await claimSeat(alice, "Alice");
+  const tile = (page) => page.locator('[data-test="storyteller-tile"]');
+  const hand = (page) => tile(page).locator('[data-test="storyteller-hand"]');
+  await expect(tile(alice)).toHaveAttribute("data-hand", "down");
+  await expect(hand(alice)).toHaveCount(0);
+
+  // Space, with nothing focused that Space would press
+  await st.locator("#app").press("Space");
+  for (const page of [st, alice]) {
+    await expect(tile(page)).toHaveAttribute("data-hand", "up");
+    await expect(hand(page)).toBeVisible();
+  }
+  // the menu row shows it pressed; it isn't Alice's seat's hand
+  const menu = await openMenu(st, "during-game");
+  const row = menu.locator('[data-test="menu-item-raise-hand"]');
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(row).toContainText("Lower Hand");
+  await closeMenu(st);
+  await expect(seat(alice, "Alice")).toHaveAttribute("data-hand", "down");
+  if (process.env.E2E_SCREENSHOTS) {
+    await alice.screenshot({
+      path: `${process.env.E2E_SCREENSHOTS}/storyteller-hand-player-view.png`,
+    });
+  }
+
+  // Lower All Hands lowers the storyteller's too
+  const settings = await openSettings(st);
+  await settings.locator('[data-test="lower-all-hands"]').click();
+  for (const page of [st, alice]) {
+    await expect(tile(page)).toHaveAttribute("data-hand", "down");
+    await expect(hand(page)).toHaveCount(0);
+  }
 });

@@ -39,7 +39,9 @@ export type StorytellerCommand =
   | { type: "stepDown" }
   | { type: "openStorytellerClaims" }
   | { type: "closeStorytellerClaims" }
-  | { type: "claimStoryteller" };
+  | { type: "claimStoryteller" }
+  // the sender's own hand (#277); a seat's is `raiseHand`
+  | { type: "raiseStorytellerHand"; raised: boolean };
 
 /**
  * Whether the storyteller role can be claimed now: the host opened claims and
@@ -56,6 +58,21 @@ export function storytellerClaimsOpen(
     if (m.kind === "storyteller" && m.connected) return false;
   }
   return true;
+}
+
+/**
+ * Keep `public.storytellerHands` to current storytellers (#277): someone who
+ * stepped down, was removed as one or left the game has their hand lowered,
+ * so a spectator is never named there. Runs after every command (apply).
+ */
+export function settleStorytellerHands(state: GameState): void {
+  const hands = state.public.storytellerHands;
+  const keep = hands.filter(
+    (id) =>
+      Object.hasOwn(state.members, id) &&
+      state.members[id].kind === "storyteller",
+  );
+  if (keep.length !== hands.length) state.public.storytellerHands = keep;
 }
 
 const claimsOpen = (state: GameState) =>
@@ -222,6 +239,22 @@ export const storytellerSlice: Slice<StorytellerCommand> = {
         member,
         name: draft.members[member].name,
       });
+    },
+  },
+
+  // A signal on the storyteller's tile, seen by everyone (#277); never a
+  // vote. Only their own: no storyteller raises another's.
+  raiseStorytellerHand: {
+    validate: command("raiseStorytellerHand", { raised: boolean }),
+    allowed: storyteller,
+    apply({ draft, actor, command: { raised } }) {
+      const me = actorId(actor);
+      const hands = draft.public.storytellerHands;
+      const up = hands.includes(me);
+      if (raised && !up) hands.push(me);
+      if (!raised && up) {
+        draft.public.storytellerHands = hands.filter((id) => id !== me);
+      }
     },
   },
 };

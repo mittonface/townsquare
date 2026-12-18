@@ -198,6 +198,13 @@ export interface PublicState {
   settings: Settings;
   /** Storyteller camera switches (engine/slices/cameras.ts, #129). */
   cameras: CameraSettings;
+  /**
+   * The storytellers with their hand raised (#277), in the order they
+   * raised it: a signal on their camera tile, never a vote. Each raises and
+   * lowers only their own; `lowerHands` lowers them all, and someone who
+   * stops being a storyteller drops off (settleStorytellerHands).
+   */
+  storytellerHands: MemberId[];
   result: GameResult | null; // set by endGame; everyone learns who won
   /** The storytellers' countdown (#245), or null when none is set. */
   timer: Timer | null;
