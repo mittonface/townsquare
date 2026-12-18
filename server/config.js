@@ -74,6 +74,14 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
       ),
     }),
     sessionTtl: number(env.SESSION_TTL, undefined, "SESSION_TTL"),
+    // how often empty sessions are checked, and the quiet start after a
+    // restart: their defaults are for production; tests/e2e shortens them
+    sessionSweepInterval: number(
+      env.SESSION_SWEEP_MS,
+      undefined,
+      "SESSION_SWEEP_MS",
+    ),
+    startupGrace: number(env.STARTUP_GRACE_MS, undefined, "STARTUP_GRACE_MS"),
     storytellerGrace: number(
       env.STORYTELLER_GRACE_MS,
       undefined,

@@ -65,6 +65,13 @@ module.exports = defineConfig({
         // a short grace before the storyteller role opens to claims, so
         // tests/e2e/storytellers.spec.js needn't wait 5 minutes
         STORYTELLER_GRACE_MS: "3000",
+        // a game nobody is connected to ends after 10 s, checked every
+        // second, without the startup grace, so tests/e2e/landing.spec.js
+        // can host an ended game's id again (#281). Matches SESSION_TTL_MS
+        // in tests/e2e/helpers.js
+        SESSION_TTL: "10000",
+        SESSION_SWEEP_MS: "1000",
+        STARTUP_GRACE_MS: "0",
         // voice (tests/e2e/voice.spec.js) only with a LiveKit server
         ...(process.env.E2E_LIVEKIT_URL
           ? {

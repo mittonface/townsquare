@@ -1,0 +1,1 @@
+- A session id can be used again once its game has ended: hosting it starts a fresh game under the same id (nothing carried over; the old game's history stays its own), while a stale link or a reconnect to the ended game still says it has ended, and a live id can never be taken over. (#281)

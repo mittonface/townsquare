@@ -79,16 +79,8 @@ function createEffects({ logger, count, history, send, clocks }) {
   }
 
   /**
-   * Settles once `session`'s row is in the store, which history refers to:
-   * at once unless it is new and its first write is pending.
-   */
-  function stored(session) {
-    return session.persisted ? undefined : session.saving;
-  }
-
-  /**
    * Record a chat message, or its removal, in history ("track everything,
-   * don't surface": ADR 0002), in order, once the session's row is stored.
+   * don't surface": ADR 0002), in order (its row is stored: sessions.create).
    * A failure is logged; the message stays in the live game.
    */
   function recordChat(session, effect) {
@@ -99,7 +91,7 @@ function createEffects({ logger, count, history, send, clocks }) {
     if (!write) return; // memory mode: no database
     const record = { ...effect };
     delete record.type;
-    session.recording = Promise.all([stored(session), session.recording])
+    session.recording = session.recording
       .then(() => write.call(history, session.id, record))
       .catch((error) => {
         count.chatFailed?.();
@@ -112,8 +104,8 @@ function createEffects({ logger, count, history, send, clocks }) {
   }
 
   /**
-   * Write a finished game to history, once the session's row is stored
-   * (history refers to it). A failure is logged and counted; the
+   * Write a finished game to history (it refers to the session's row,
+   * stored since it was created). A failure is logged and counted; the
    * live game carries on, and the next gameEnded is a new attempt.
    */
   function recordHistory(session, effect) {
@@ -126,7 +118,7 @@ function createEffects({ logger, count, history, send, clocks }) {
     }
     const record = { ...effect };
     delete record.type;
-    session.recording = Promise.all([stored(session), session.recording])
+    session.recording = session.recording
       .then(() => history.write(session.id, record))
       .then(
         ({ written }) => {

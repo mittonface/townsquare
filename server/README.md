@@ -91,6 +91,8 @@ writes, sessions being closed, sweeps and account checks have finished.
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
 | `RATE_LIMIT_PER_SECOND` | `10` | Sustained messages per second per socket |
 | `SESSION_TTL` | `600000` (10 min) | ms with nobody at all connected (players, storytellers, spectators) after which a live session closes for good; see [Closing empty sessions](#closing-empty-sessions) |
+| `SESSION_SWEEP_MS` | `30000` (30 s) | ms between checks for sessions to close (the e2e tests shorten it) |
+| `STARTUP_GRACE_MS` | `120000` (2 min) | ms after start in which no session closes, so clients can reconnect first |
 | `STORYTELLER_GRACE_MS` | `300000` (5 min) | ms with no storyteller connected before anyone in the session may claim the role |
 | `DATABASE_URL` | unset (no accounts, no live games) | Postgres connection string, e.g. `postgres://user:pass@host:5432/db`. Migrates on start and keeps accounts and sessions there; see [Database](#database). Needed for [accounts](#accounts-api), and so for live games |
 | `LIVEKIT_URL` | unset (voice off) | The LiveKit server browsers connect to, `ws://` or `wss://`; the server calls its API on the same host over `http(s)`. Set all three `LIVEKIT_*` or none; see [Voice](#voice) |
@@ -149,7 +151,7 @@ Client to server:
 
 | Message | Meaning |
 | --- | --- |
-| `{ t: "join", as, sandbox? }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. `sandbox: true` creates a [sandbox game](#sandbox-games-and-bots). Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
+| `{ t: "join", as, sandbox?, host? }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. `sandbox: true` creates a [sandbox game](#sandbox-games-and-bots). `host: true` (storyteller only: the client's Host) starts a fresh game under a name whose session has ended (see [Closing empty sessions](#closing-empty-sessions)). Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
 | `{ t: "command", id, command }` | Apply an engine `Command` as the joined member. `id` is a client-chosen string (up to 64 characters) or number. |
 | `{ t: "ping" }` | Answered with `{ t: "pong", now }`: `now` is the server's clock (ms since the epoch), from which clients work out their offset to it for the storytellers' timer (#245). |
 | `{ t: "voiceToken", id }` | Ask for a token to join the session's voice room as the joined member. Answered with a `voiceToken`. See [Voice](#voice). |
@@ -441,10 +443,30 @@ closes.
   deleted (`RoomService.deleteRoom`) when voice is configured. Game history
   stays: finished games are already recorded, and a game in progress records
   no result. Chat messages already sent stay in `game_messages`.
-- **Afterwards.** Joining it, as anyone, is refused with `session_ended`
-  and close code 4007, so a client that reconnects after a long sleep
-  doesn't silently start an empty game under the old name. The name is
-  forgotten after 7 days (the hourly sweep) and can then start a new game.
+- **Afterwards.** Joining it is refused with `session_ended` and close code
+  4007, so a client that reconnects after a long sleep (or a stale link)
+  doesn't silently land in an empty game under the old name. The name is
+  forgotten after 7 days (the hourly sweep).
+- **Hosting it again (#281).** A storyteller's Host (`join` with
+  `host: true`, sent by the client's Host until its first welcome, never
+  on a reconnect) starts a fresh game under the name at once: a new
+  `live_sessions` row (new id, version 1, nothing carried over), and the
+  name is no longer ended. The old game's history stays under its old
+  `live_session_id`. A sandbox game needs the allow-list as usual. A name
+  that is live (stored, even one nobody has reconnected to in a restart's
+  startup grace) is never taken: Host joins it, and only its storytellers
+  may.
+- **Races between server tasks.** Every game under a name is its own
+  incarnation, its row's id (the store's `key`). The store's `create` takes
+  a name in one transaction: insert the row unless the name is stored
+  (`ON CONFLICT DO NOTHING`, so of two hosts at once, on any tasks, one
+  creates and the other joins that game, refused as a second storyteller),
+  then clear the ended name, in a second statement that sees an `end` of
+  the previous game that committed while the insert waited on its row.
+  Writes (`UPDATE ... WHERE id = key`) and ends (`DELETE ... WHERE id =
+  key`) name the incarnation, so a sweep that listed the old game, or a
+  late write from a task that held it, can't close or overwrite the game
+  hosted since (`session ended elsewhere: not written`).
 - The log line is `session closed` (with `emptyMs`); `voice room deleted`
   follows when there was one. Closing assumes one server task per session,
   like voice enforcement: `end` refuses a session whose stored version is
@@ -542,7 +564,7 @@ phases only add code:
 | `login_throttle` | Login and registration limits per email, email and network, IP, account, or across all clients |
 | `known_devices` | Browsers that have logged in to an account (the device cookie's SHA-256); deleted with the account (migration 0002) |
 | `live_sessions` | The session store: engine state as JSONB, `version`, `empty_since` (renamed from `expires_at` by migration 0004) |
-| `ended_sessions` | Names of sessions that closed in the last 7 days, so joining them answers `session_ended` (migration 0004) |
+| `ended_sessions` | Names of sessions that closed in the last 7 days and nobody has hosted again, so joining them answers `session_ended` (migration 0004, #281) |
 | `games`, `game_participants`, `game_votes`, `game_ballots` | Finished games. Deleting an account sets `game_participants.account_id` to null and keeps the rows |
 | `game_messages` | Every chat message, as sent ([Chat history](#chat-history)). Deleting an account anonymises its rows and keeps them |
 
@@ -552,9 +574,9 @@ When a storyteller sends `endGame`, the engine emits a `gameEnded` effect and
 the hub (`perform` in `hub/effects.js`) hands it to
 `server/history/writer.js`, which writes the game, its participants, votes and ballots in one transaction (one
 multi-row INSERT per table, #157). The
-effect holds every character, so it is **never forwarded to a client**. The
-write waits for the session's row to be stored (history points at its
-`live_sessions` row), which matters only for a brand-new session. `games` is unique on (live session, game number), so a
+effect holds every character, so it is **never forwarded to a client**. History
+points at the session's `live_sessions` row, which is stored before anyone
+joins (`create`, #281). `games` is unique on (live session, game number), so a
 retried or duplicated record writes nothing. Choices: every member (including
 spectators and the storyteller) is a participant, so ballots always have one;
 a vote's nominator/nominee is null for a seat nobody held, and a raised hand
@@ -603,7 +625,7 @@ stays open. The server closes sockets with these codes:
 | 4004 | No such session (nobody hosts it yet) | Retries, shows "waiting" |
 | 4005 | Not a storyteller in this session | Leaves, shows the reason   |
 | 4006 | The account was deleted         | Leaves, shows "account deleted" |
-| 4007 | The session has ended (closed after nobody was connected for `SESSION_TTL`) | Leaves, shows "this session has ended" |
+| 4007 | The session has ended (closed after nobody was connected for `SESSION_TTL`), and nobody has hosted its name again | Leaves, shows "this session has ended" |
 | 4008 | A new spectator, and the session already has 50 (#158); spectators already in it rejoin as usual | Leaves, shows "as many spectators as it can take" |
 | 4009 | A sandbox game asked for by an account not in `SANDBOX_ACCOUNTS` (#248) | Leaves, shows the reason |
 

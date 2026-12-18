@@ -1,5 +1,6 @@
-// The hub's game sessions: those held in memory (`live`), loading or being
-// ended, and their lifecycle: loaded from the SessionStore, written
+// The hub's game sessions: those held in memory (`live`), loading, being
+// created or being ended, and their lifecycle: created in the SessionStore
+// (a name that ended can be hosted again, #281), loaded from it, written
 // through to it after every change (coalesced, #157), closed once nobody
 // has been connected for the TTL (#145), and written once more on
 // shutdown (#155).
@@ -66,16 +67,23 @@ function createSessions({
    */
   const live = new Map();
   const loading = new Map();
+  /** session id -> the promise of its creation (create) */
+  const creating = new Map();
   /** session id -> the promise of its closing (closeSession, end) */
   const ending = new Map();
   /** The session sweep running now (sweep), if any. */
   let sessionSweep = null;
 
-  function newSession(id, state, version = 0, persisted = false) {
+  /**
+   * A session held here: `key` is its incarnation in the store (#281), the
+   * one its writes and its end may touch.
+   */
+  function newSession(id, state, version, key) {
     // two would split the game (and collide on `version`): callers check
     if (live.has(id)) throw new Error("session already live");
     const session = {
       id,
+      key,
       state,
       version,
       sockets: new Set(),
@@ -83,8 +91,6 @@ function createSessions({
       graceTimer: null,
       /** since when nobody has been connected; null while anyone is */
       emptySince: null,
-      /** its row is in the store (history refers to it) */
-      persisted,
       /** settles once the state as of now is written (write) */
       saving: Promise.resolve(),
       /** a write is queued that hasn't read the state yet (write) */
@@ -106,8 +112,14 @@ function createSessions({
   /** The live session, loading it from the store if needed; undefined if none. */
   function open(id) {
     if (live.has(id)) return Promise.resolve(live.get(id));
-    // closing now: wait, then load it only if it wasn't closed after all
+    // closing or being created now: wait, then look again
     if (ending.has(id)) return ending.get(id).then(() => open(id));
+    if (creating.has(id)) {
+      return creating.get(id).then(
+        () => open(id),
+        () => open(id),
+      );
+    }
     if (!loading.has(id)) {
       const promise = store.get(id).then(
         (record) => {
@@ -115,7 +127,7 @@ function createSessions({
           if (live.has(id) || !record) return live.get(id);
           // saved by an older engine: fill in the fields added since
           const state = normalizeState(record.state);
-          const session = newSession(id, state, record.version, true);
+          const session = newSession(id, state, record.version, record.key);
           // stored while someone was connected (the server stopped without
           // closing its sockets): nobody has been since this server started
           session.emptySince = record.emptySince ?? startedAt;
@@ -131,6 +143,37 @@ function createSessions({
       loading.set(id, promise);
     }
     return loading.get(id);
+  }
+
+  /**
+   * Start a new session `id` with `state` in the store: one nobody is
+   * connected to yet (the creator joins it next). The store does it
+   * atomically, so of two server tasks creating the same name at once only
+   * one does, and a name that ended is cleared (#281); a name stored
+   * already (live, here or on another task) is never replaced. One at a
+   * time per name here, after any load or close of it. Resolves to the new
+   * session, or undefined if it exists already (open() it instead).
+   */
+  async function create(id, state) {
+    for (;;) {
+      const pending = creating.get(id) ?? loading.get(id) ?? ending.get(id);
+      if (!pending) break;
+      await pending.catch(() => {});
+    }
+    if (live.has(id)) return undefined;
+    // stored as connected to: its storyteller is joining. Here it counts
+    // as empty until they have, so it closes if they never do
+    const record = { state, version: 1, emptySince: null };
+    const promise = store.create(id, record).then((key) => {
+      // taken meanwhile, elsewhere, or loaded here (it is ours, then)
+      if (key === undefined || live.has(id)) return undefined;
+      const session = newSession(id, state, record.version, key);
+      session.emptySince = now();
+      return session;
+    });
+    const done = promise.finally(() => creating.delete(id));
+    creating.set(id, done);
+    return done;
   }
 
   /**
@@ -171,8 +214,6 @@ function createSessions({
     session.version += 1;
     if (session.queued) return;
     session.queued = true;
-    // a new session's first write creates its row: no waiting for that
-    if (!session.persisted) session.hurried = true;
     session.saving = session.saving
       .then(() => pause(session))
       .then(() => {
@@ -182,10 +223,10 @@ function createSessions({
           state: session.state,
           emptySince: session.emptySince,
           version: session.version,
+          key: session.key,
         };
         return store.set(session.id, record).then(
           () => {
-            session.persisted = true;
             count.sessionWritten?.();
             logRecovery();
           },
@@ -251,7 +292,8 @@ function createSessions({
       // another server task wrote a newer state: during a deploy, the old
       // task still finishing. While the clients are connected here, ours is
       // what they see: write it over theirs (#155). The latest write here
-      // does it; a write queued behind it would anyway.
+      // does it; a write queued behind it would anyway. (Or this session
+      // was ended elsewhere: adopt() sees that and leaves it.)
       if (holding(session) && record.version === session.version) {
         return adopt(session);
       }
@@ -268,11 +310,18 @@ function createSessions({
 
   /**
    * Take the stored version of `session` as ours and write our state over
-   * it (see write). Not if it was ended meanwhile: that would bring it back.
+   * it (see write). Not if it was ended meanwhile: that would bring it back,
+   * or take over the game hosted under its name since (#281).
    */
   async function adopt(session) {
     const stored = await store.get(session.id);
-    if (!stored || !holding(session)) return;
+    if (!holding(session)) return;
+    if (!stored || stored.key !== session.key) {
+      logger.warn("session ended elsewhere: not written", {
+        session: session.id,
+      });
+      return;
+    }
     logger.warn("session written elsewhere: keeping ours", {
       session: session.id,
       ours: session.version,
@@ -296,18 +345,21 @@ function createSessions({
   }
 
   /**
-   * End session `id` in the store (removed, its name remembered as ended)
-   * once `before` has settled, then tell onEnded (which deletes its voice
-   * room). Joins wait until it is done (open). Failures are logged, and
-   * the next sweep tries again from the store.
+   * End session `id`, incarnation `key`, in the store (removed, its name
+   * remembered as ended) once `before` has settled, then tell onEnded
+   * (which deletes its voice room). Not if it was written since its
+   * `version`, or is another incarnation: the name was hosted again (#281).
+   * Joins wait until it is done (open). Failures are logged, and the next
+   * sweep tries again from the store.
    */
-  function end(id, version, emptySince, before = Promise.resolve()) {
+  function end(id, key, version, emptySince, before = Promise.resolve()) {
     const done = before
-      .then(() => store.end(id, { version, at: now() }))
+      .then(() => store.end(id, { version, at: now(), key }))
       .then(
         (ended) => {
           if (!ended) {
-            // written since (another server task holds it): not closed
+            // written since (another server task holds it), or hosted
+            // again: not closed
             logger.warn("session not closed: written elsewhere", {
               session: id,
             });
@@ -340,6 +392,7 @@ function createSessions({
     hurry(session);
     return end(
       session.id,
+      session.key,
       session.version,
       session.emptySince,
       Promise.all([session.saving, session.recording]),
@@ -367,12 +420,18 @@ function createSessions({
     } catch (error) {
       logger.error("listing sessions failed", { error });
     }
-    for (const { id, version, emptySince } of stored) {
-      if (isClosed() || live.has(id) || loading.has(id) || ending.has(id)) {
+    for (const { id, key, version, emptySince } of stored) {
+      if (
+        isClosed() ||
+        live.has(id) ||
+        loading.has(id) ||
+        creating.has(id) ||
+        ending.has(id)
+      ) {
         continue;
       }
       const since = emptySince ?? startedAt;
-      if (due(id, since)) end(id, version, since);
+      if (due(id, since)) end(id, key, version, since);
     }
     await Promise.all(ending.values());
   }
@@ -404,8 +463,8 @@ function createSessions({
 
   return {
     live,
-    newSession,
     open,
+    create,
     writable,
     persist,
     markEmpty,
@@ -450,6 +509,7 @@ function createSessions({
         const current = [
           ...[...live.values()].flatMap((s) => [s.saving, s.recording]),
           ...ending.values(),
+          ...[...creating.values()].map((p) => p.catch(() => {})),
           ...(sessionSweep ? [sessionSweep] : []),
         ];
         const same =
