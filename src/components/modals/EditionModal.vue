@@ -95,12 +95,15 @@
 
 <script>
 import cssUrl from "../../utils/cssUrl";
-import customsJSON from "../../customs";
+import customsJSON from "../../customs.json";
 import editionJSON from "../../../engine/reference/editions.json";
 import { editionUrl } from "../../utils/assets";
 import { sendOrToast, splitScript, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
+
+const message = (error) =>
+  error instanceof Error ? error.message : String(error);
 
 export default {
   components: {
@@ -115,7 +118,11 @@ export default {
   },
   data: function () {
     return {
-      customs: customsJSON,
+      // each script: its _meta entry, then character ids
+      customs:
+        /** @type {Record<"teensyville" | "standard", [{ name: string; author: string }, ...string[]][]>} */ (
+          customsJSON
+        ),
       editions: editionJSON,
       isCustom: false,
     };
@@ -123,22 +130,26 @@ export default {
   methods: {
     cssUrl,
     editionUrl,
+    uploadInput() {
+      return /** @type {HTMLInputElement} */ (this.$refs.upload);
+    },
     openUpload() {
-      this.$refs.upload.click();
+      this.uploadInput().click();
     },
     handleUpload() {
-      const file = this.$refs.upload.files[0];
+      const input = this.uploadInput();
+      const file = input.files?.[0];
       if (file && file.size) {
         const reader = new FileReader();
         reader.addEventListener("load", () => {
           try {
-            const roles = JSON.parse(reader.result);
+            const roles = JSON.parse(String(reader.result));
             this.loadCustom(roles);
           } catch (e) {
             console.log(e);
-            this.$dialog.alert("Error reading custom script: " + e.message);
+            this.$dialog.alert("Error reading custom script: " + message(e));
           }
-          this.$refs.upload.value = "";
+          input.value = "";
         });
         reader.readAsText(file);
       }
@@ -164,7 +175,7 @@ export default {
         await this.loadCustom(script);
       } catch (e) {
         console.log(e);
-        this.$dialog.alert("Error loading custom script: " + e.message);
+        this.$dialog.alert("Error loading custom script: " + message(e));
       }
     },
     async readFromClipboard() {
@@ -174,7 +185,7 @@ export default {
         await this.loadCustom(roles);
       } catch (e) {
         console.log(e);
-        this.$dialog.alert("Error reading custom script: " + e.message);
+        this.$dialog.alert("Error reading custom script: " + message(e));
       }
     },
     async loadOfficial(edition) {

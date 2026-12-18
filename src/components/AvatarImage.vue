@@ -32,7 +32,7 @@
 export default {
   props: {
     /** `{ src, still }`, or null/undefined for the default. */
-    avatar: { type: Object, default: null },
+    avatar: { type: [Object, null], default: null },
     /** Whose avatar: its initial is the default, and the alt text. */
     name: { type: String, default: "" },
     /** The image's alt text; empty when a label next to it names them. */

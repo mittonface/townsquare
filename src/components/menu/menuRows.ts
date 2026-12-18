@@ -17,7 +17,7 @@ import {
   useSession,
 } from "../../game";
 import type { Command } from "../../../engine/index.ts";
-import { dialog } from "../../utils/dialog.js";
+import { dialog } from "../../utils/dialog.ts";
 import { describeError } from "../../account/api.ts";
 import { useAccountStore } from "../../stores/account.ts";
 import { useLayoutStore } from "../../stores/layout.ts";

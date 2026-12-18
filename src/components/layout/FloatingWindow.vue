@@ -64,6 +64,9 @@
 // (src/utils/layout.ts clamps it); the layout store keeps where it is.
 import { dragRect, resizeRect } from "../../utils/layout";
 
+/** @typedef {import("../../utils/layout").Rect} Rect */
+/** @typedef {import("../../utils/layout").Size} Size */
+
 const STEP = 10;
 
 let ids = 0;
@@ -73,8 +76,14 @@ export default {
     panel: { type: String, required: true },
     title: { type: String, required: true },
     /** Where it is, already kept on screen. */
-    rect: { type: Object, required: true },
-    viewport: { type: Object, required: true },
+    rect: {
+      type: /** @type {import("vue").PropType<Rect>} */ (Object),
+      required: true,
+    },
+    viewport: {
+      type: /** @type {import("vue").PropType<Size>} */ (Object),
+      required: true,
+    },
     zIndex: { type: Number, default: 80 },
   },
   emits: ["move", "dock", "close", "focus"],
