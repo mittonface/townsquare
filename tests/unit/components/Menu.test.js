@@ -162,7 +162,8 @@ describe("Menu: tabs and rows (#240)", () => {
     const disabled = (id) =>
       row(wrapper, id).attributes("disabled") !== undefined;
     await openTab(wrapper, "new-game");
-    // being built elsewhere (#241, #242), and five players needed
+    // being built elsewhere (#241), no characters to reveal yet, and five
+    // players needed
     expect(disabled("gather")).toBe(true);
     expect(disabled("reveal")).toBe(true);
     expect(disabled("characters")).toBe(true);
@@ -207,6 +208,19 @@ describe("Menu: tabs and rows (#240)", () => {
       "Everyone away from the town square was asked to come back.",
     );
     expect(client.view.value.conversations).toEqual(before);
+  });
+
+  it("opens Reveal Grimoire (#242) once there are characters, and Set Timer (#245)", async () => {
+    const state = must(seatedGame(), as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "imp",
+    });
+    const { wrapper, ui } = mountMenu({ state });
+    await click(wrapper, "new-game", "reveal");
+    expect(ui.modals.reveal).toBe(true);
+    await click(wrapper, "during-game", "timer");
+    expect(ui.modals.timer).toBe(true);
   });
 
   it("opens the edition, NPC and character modals", async () => {

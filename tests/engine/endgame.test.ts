@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   apply,
+  exportGame,
+  normalizeState,
   playerResult,
   resolveAlignment,
   view,
@@ -256,5 +258,111 @@ describe("resetGame during a nomination (#162)", () => {
   it("sends no cancel when no vote is open", () => {
     const result = apply(seatedGame(), as("st"), { type: "resetGame" });
     expect(result.ok && result.effects).toEqual([]);
+  });
+});
+
+describe("revealing characters (#242)", () => {
+  /** Characters on s1-s3 (s1 an evil-marked Imp) and the game over. */
+  function ended() {
+    let s = seatedGame();
+    s = must(s, as("st"), {
+      type: "assignRoles",
+      roles: { s1: "imp", s2: "chef", s3: "empath" },
+    });
+    s = must(s, as("st"), { type: "setAlignment", seat: "s1", alignment: 2 });
+    return must(s, as("st"), { type: "endGame", winner: "good" });
+  }
+
+  it("reveals one seat's character, and only it, to everyone", () => {
+    const s = must(ended(), as("st"), { type: "revealSeat", seat: "s1" });
+    for (const viewer of ["p1", "p2", "spec", null]) {
+      const v = view(s, viewer);
+      expect(v.public.revealedRoles).toEqual({
+        s1: { roleId: "imp", alignment: 2 },
+      });
+      expect(v.grimoire).toBeNull();
+    }
+  });
+
+  it("needs the game to have ended, a seat and a character", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "assignRole", seat: "s1", roleId: "imp" });
+    expect(apply(s, as("st"), { type: "revealSeat", seat: "s1" })).toEqual({
+      ok: false,
+      error: "end the game first",
+    });
+    const over = ended();
+    expect(apply(over, as("st"), { type: "revealSeat", seat: "s4" })).toEqual({
+      ok: false,
+      error: "that seat has no character",
+    });
+    expect(apply(over, as("st"), { type: "revealSeat", seat: "s9" })).toEqual({
+      ok: false,
+      error: "unknown seat s9",
+    });
+    expect(apply(over, as("p1"), { type: "revealSeat", seat: "s1" }).ok).toBe(
+      false,
+    );
+  });
+
+  it("reveals every character with the whole grimoire", () => {
+    let s = must(ended(), as("st"), { type: "revealSeat", seat: "s2" });
+    s = must(s, as("st"), { type: "revealGrimoire" });
+    expect(view(s, "p2").public.revealedRoles).toEqual({
+      s1: { roleId: "imp", alignment: 2 },
+      s2: { roleId: "chef", alignment: 0 },
+      s3: { roleId: "empath", alignment: 0 },
+    });
+    expect(view(s, "p2").grimoire?.roles).toEqual(s.grimoire.roles);
+  });
+
+  it("follows the grimoire: a changed character, a removed seat", () => {
+    let s = must(ended(), as("st"), { type: "revealSeat", seat: "s1" });
+    s = must(s, as("st"), { type: "revealSeat", seat: "s3" });
+    s = must(s, as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "poisoner",
+    });
+    expect(s.public.revealedRoles.s1).toEqual(s.grimoire.roles.s1);
+    expect(s.public.revealedRoles.s1.roleId).toBe("poisoner");
+    s = must(s, as("st"), { type: "removeSeat", seat: "s3", unseat: true });
+    expect(Object.keys(s.public.revealedRoles)).toEqual(["s1"]);
+    s = must(s, as("st"), { type: "clearRoles" });
+    expect(s.public.revealedRoles).toEqual({});
+  });
+
+  it("clears every player's notebook when the game ends", () => {
+    let s = seatedGame();
+    for (const p of ["p1", "p2"]) {
+      s = must(s, as(p), {
+        type: "saveNotebook",
+        notebook: { roles: { s3: "imp" }, reminders: {}, notes: "guess" },
+      });
+    }
+    s = must(s, as("st"), { type: "endGame", winner: "evil" });
+    expect(s.notebooks).toEqual({});
+    expect(view(s, "p1").notebook).toBeNull();
+  });
+
+  it("hides them again in a new game, and in an imported one", () => {
+    const revealed = must(ended(), as("st"), {
+      type: "revealSeat",
+      seat: "s1",
+    });
+    const next = must(revealed, as("st"), { type: "resetGame" });
+    expect(next.public.revealedRoles).toEqual({});
+    expect(view(next, "p1").public.revealedRoles).toEqual({});
+    const imported = must(revealed, as("st"), {
+      type: "importGame",
+      ...exportGame(revealed),
+    });
+    expect(imported.public.revealedRoles).toEqual({});
+  });
+
+  it("has none in games saved before reveals", () => {
+    const saved = structuredClone(seatedGame());
+    delete (saved.public as Partial<typeof saved.public>).revealedRoles;
+    expect(normalizeState(saved).public.revealedRoles).toEqual({});
   });
 });

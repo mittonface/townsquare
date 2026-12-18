@@ -839,6 +839,16 @@ const cases: Cases = {
     valid: [{ type: "revealGrimoire" }],
     invalid: [{ type: "revealGrimoire", to: "p1" }],
   },
+  revealSeat: {
+    valid: [{ type: "revealSeat", seat: "s1" }],
+    invalid: [
+      { type: "revealSeat" },
+      { type: "revealSeat", seat: 1 },
+      { type: "revealSeat", seat: "" },
+      { type: "revealSeat", seat: "__proto__ x" },
+      { type: "revealSeat", seat: "s1", all: true },
+    ],
+  },
   endGame: {
     valid: [
       { type: "endGame", winner: "good" },

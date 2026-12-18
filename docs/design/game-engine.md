@@ -149,6 +149,7 @@ interface Notebook {                      // a player's own grimoire; private by
 | `public` | ✔ | ✔ (spectators removed from members) | ✔ |
 | `ballots` | ✔ | ✔ unless `secretVote`; then only X's own vote | ✔ unless `secretVote` |
 | `grimoire` | ✔ | only if `revealed` | only if `revealed` |
+| `public.revealedRoles` (#242: characters revealed one by one at the end) | ✔ | ✔ | ✔ |
 | `told[X]` | ✔ (all players) | ✔ (own only) | ✘ |
 | `notebooks[X]` | ✘ | ✔ (own only) | ✘ |
 | `conversations.byId` (no spectators in it) | ✔ | ✔ by day; at night X's own, and only the storytellers of the others (#164) | ✔ |
@@ -228,8 +229,10 @@ seat and seat index, grimoire character, told character, resolved alignment, dea
 win/loss) and the `votes` (`VoteRecord`s, which hold member ids, the day and display names). It
 holds the grimoire, so hosts never forward it to clients. Alignment 0 resolves from the
 character's team (`engine/result.ts`); Travellers must be set. The game stays playable (the
-grimoire is still revealed separately). `resetGame` clears the result and increments
-`state.gameNumber`.
+grimoire is still revealed separately). It also clears every player's notebook (#242). The
+storyteller then reveals characters one seat at a time (`revealSeat`, copied into the public
+`public.revealedRoles`) or all at once (`revealGrimoire`). `resetGame` clears the result and the
+revealed characters, and increments `state.gameNumber`.
 
 **Time** is never read inside the engine. The vote clock and grace period are driven by a
 `system` actor issuing `tickVote` and similar commands from a timer, so tests can step time

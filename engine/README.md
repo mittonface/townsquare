@@ -104,7 +104,7 @@ sandbox games out of history (`server/README.md`).
 | `phase` | `setPhase`, `setSetting`, `setTimer`, `clearTimer` |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
-| `endgame` | `revealGrimoire`, `endGame`, `resetGame` |
+| `endgame` | `revealGrimoire`, `revealSeat`, `endGame`, `resetGame` (and `settleReveals`, which `apply` runs after every command) |
 | `notebook` | `saveNotebook` |
 | `storytellers` | `requestPromotion`, `respondToPromotion`, `removeStoryteller`, `stepDown`, `openStorytellerClaims`, `closeStorytellerClaims`, `claimStoryteller` |
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
@@ -245,6 +245,27 @@ whatever their own clock says, after a reload too. Nothing clears the timer at z
   only if the vote ran to the end (every seat locked), as in the old app; `record: true` or
   `false` overrides that. `at` is the host's timestamp (the engine never reads the clock) and is
   stored on the `VoteRecord`.
+
+### Revealing the grimoire
+
+The end of the game (#242, `slices/endgame.ts`), driven by the storyteller's Reveal Grimoire
+screen:
+
+1. `endGame { winner }` records who won (public, and the `gameEnded` effect for history) and
+   **clears every player's notebook**: their guessed tokens and notes make way for the real
+   characters. Nothing is revealed yet.
+2. `revealSeat { seat }` (storyteller, only once the game has ended, on a seat with a character)
+   shows that seat's character and alignment to everyone, in `public.revealedRoles`. Nothing else
+   of the grimoire (reminders, bluffs, other seats) leaves it.
+3. `revealGrimoire` (Reveal All) shows the whole grimoire to everyone, as before (never the vote
+   history), and every character in `public.revealedRoles`.
+
+`public.revealedRoles` is a public partition of its own, not a filtered grimoire: `settleReveals`
+keeps it equal to the grimoire's entries for exactly the revealed seats (every seat once the
+grimoire is revealed), so a changed character shows its new value, and a seat that is gone or has
+no character any more drops out. `resetGame` and `importGame` empty it. The leak tests check
+that a non-storyteller's view holds no character outside it (and their own `told`), and that only
+a storyteller's `revealSeat` (that seat) or `revealGrimoire` ever adds a seat to it.
 
 ### Import and export
 
