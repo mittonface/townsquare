@@ -22,6 +22,7 @@ import {
   type ComputedRef,
   type Ref,
 } from "vue";
+import type { GameView } from "../../../engine/index.ts";
 import type { GameClient } from "../client.ts";
 import type { Session } from "../session.ts";
 import {
@@ -91,6 +92,57 @@ export const livekitDeps: Pick<
   },
 };
 
+/**
+ * Night privacy (#303): at night nobody but a storyteller may see anyone
+ * else's microphone status. A player the storyteller pulls into a private
+ * chat stops sending us their microphone, and any mic-off icon or speaking
+ * ring that changed then would say who is with the storyteller; so at
+ * night every other person's mic-off flag and speaking ring is hidden,
+ * whoever and wherever they are. Our own stay (`muted`, and our identity
+ * in `speaking`). Storytellers see where everyone is anyway, so they keep
+ * seeing them. They all come back at dawn.
+ */
+export function hidesOthersMics(
+  view: Pick<GameView, "public" | "me">,
+): boolean {
+  return view.public.phase.time === "night" && view.me?.kind !== "storyteller";
+}
+
+/**
+ * The voice state as the UI may show it to the viewer of `view`: the one
+ * place others' microphone status is hidden at night (`hidesOthersMics`).
+ * Every component reads `useVoice().state` and `.speaking`, which come
+ * from here.
+ */
+export function forViewer(
+  state: VoiceState,
+  view: Pick<GameView, "public" | "me" | "voice">,
+): VoiceState {
+  if (!hidesOthersMics(view)) return state;
+  const me = view.voice?.identity ?? null;
+  const speaking = state.speaking.filter((id) => id === me);
+  if (!state.mutedMics.length && speaking.length === state.speaking.length) {
+    return state;
+  }
+  return { ...state, mutedMics: [], speaking };
+}
+
+/**
+ * `state` and `speaking` for the UI, from the voice client's state and the
+ * game's view (`forViewer`).
+ */
+export function visibleVoice(
+  raw: Readonly<Ref<VoiceState>>,
+  view: Readonly<Ref<Pick<GameView, "public" | "me" | "voice">>>,
+): {
+  state: ComputedRef<VoiceState>;
+  speaking: ComputedRef<ReadonlySet<string>>;
+} {
+  const state = computed(() => forViewer(raw.value, view.value));
+  const speaking = computed(() => new Set(state.value.speaking));
+  return { state, speaking };
+}
+
 /** User gestures, which browsers require before the microphone and audio. */
 export interface Gesture {
   /** The page has had a user gesture (sticky activation). */
@@ -126,8 +178,12 @@ export interface Voice {
   readonly available: ComputedRef<boolean>;
   /** Voice will start by itself on the next click or key press. */
   readonly waiting: ComputedRef<boolean>;
+  /** The voice client's state, as the UI may show it (`forViewer`). */
   readonly state: Readonly<Ref<VoiceState>>;
-  /** Identities speaking now that we may hear (and ourselves). */
+  /**
+   * Identities speaking now that we may hear (and ourselves); at night only
+   * ourselves, unless we are a storyteller (`forViewer`).
+   */
   readonly speaking: ComputedRef<ReadonlySet<string>>;
   /** Join (or rejoin, after voice stopped) now: call it from a click. */
   join(): Promise<void>;
@@ -246,11 +302,12 @@ export function createVoice(
       }
     },
   );
-  const speaking = computed(() => new Set(client.state.value.speaking));
+  // what the UI may show: others' mic status hidden at night (#303)
+  const { state, speaking } = visibleVoice(client.state, game.view);
   const videos = computed(() => client.state.value.videos);
   return {
     available,
-    state: client.state,
+    state,
     waiting,
     speaking,
     join: () => {
