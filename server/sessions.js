@@ -38,6 +38,9 @@
  * @property {number} version
  * @property {number | null} emptySince
  * @property {string} key see SessionRecord
+ * @property {number} updatedAt epoch ms of its last write (create or set):
+ *   for a session stored as connected to (emptySince null), the last sign
+ *   that someone, perhaps on another server task, still is
  */
 
 /**
@@ -89,23 +92,26 @@ function checkRecord(record) {
 
 /**
  * A SessionStore in process memory: fast, and lost on restart.
+ * @param {{now?: () => number}} [options] the clock for `updatedAt`
  * @returns {SessionStore & {size: () => number}}
  */
-function createMemoryStore() {
+function createMemoryStore({ now = Date.now } = {}) {
   /** name -> the stored record, with its key */
   const records = new Map();
   /** name -> when it was ended */
   const ended = new Map();
   return {
     async get(id) {
-      const record = records.get(id);
-      return record ? structuredClone(record) : undefined;
+      if (!records.has(id)) return undefined;
+      const record = structuredClone(records.get(id));
+      delete record.updatedAt; // list() only
+      return record;
     },
     async create(id, record) {
       checkRecord(record);
       if (records.has(id)) return undefined;
       const key = randomUUID();
-      records.set(id, { ...structuredClone(record), key });
+      records.set(id, { ...structuredClone(record), key, updatedAt: now() });
       ended.delete(id);
       return key;
     },
@@ -119,6 +125,7 @@ function createMemoryStore() {
       records.set(id, {
         ...structuredClone(record),
         key: stored?.key ?? randomUUID(),
+        updatedAt: now(),
       });
     },
     async delete(id) {
@@ -126,11 +133,12 @@ function createMemoryStore() {
     },
     async list() {
       return [...records]
-        .map(([id, { version, emptySince, key }]) => ({
+        .map(([id, { version, emptySince, key, updatedAt }]) => ({
           id,
           version,
           emptySince,
           key,
+          updatedAt,
         }))
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     },

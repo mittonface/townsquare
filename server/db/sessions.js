@@ -124,13 +124,15 @@ function createPostgresStore(pool, { now = Date.now } = {}) {
 
     async list() {
       const { rows } = await pool.query(
-        "SELECT name, id, version, empty_since FROM live_sessions ORDER BY name",
+        `SELECT name, id, version, empty_since, updated_at
+         FROM live_sessions ORDER BY name`,
       );
       return rows.map((row) => ({
         id: row.name,
         version: row.version,
         emptySince: toMs(row.empty_since),
         key: row.id,
+        updatedAt: row.updated_at.getTime(),
       }));
     },
 

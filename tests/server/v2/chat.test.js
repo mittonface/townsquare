@@ -119,18 +119,17 @@ describe("chat visibility on the wire", () => {
   });
 
   it("hands every message and removal to history, and no chat effect to a client", () => {
+    // under the session's row id, not its name (#281)
+    const key = recorded[0][1];
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
     expect(
       recorded.map(([kind, session, r]) => [kind, session, r.thread]),
     ).toEqual([
-      ["sent", "chatwire", "spectators"],
-      [
-        "sent",
-        "chatwire",
-        `dm:${[game.a.me.id, game.b.me.id].sort().join(":")}`,
-      ],
-      ["sent", "chatwire", `st:${game.b.me.id}`],
-      ["sent", "chatwire", "public"],
-      ["removed", "chatwire", "spectators"],
+      ["sent", key, "spectators"],
+      ["sent", key, `dm:${[game.a.me.id, game.b.me.id].sort().join(":")}`],
+      ["sent", key, `st:${game.b.me.id}`],
+      ["sent", key, "public"],
+      ["removed", key, "spectators"],
     ]);
     expect(recorded[0][2]).toMatchObject({
       from: game.spec.me.id,

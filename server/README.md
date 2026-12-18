@@ -432,7 +432,10 @@ closes.
   seconds the server checks the sessions it holds and those only in the
   store; a session whose `emptySince` is `SESSION_TTL` or more ago, with no
   socket open, closes. A record stored while someone was connected (a server
-  that stopped without closing its sockets) counts from this server's start.
+  that stopped without closing its sockets, or one held by another server
+  task during a deploy's overlap) counts from this server's start or its
+  last write (`updated_at`), whichever is later, so a game just hosted on
+  the new task isn't closed by the old one's sweep.
 - **Restarts.** Nothing closes in the first 2 minutes after the server starts
   (`startupGrace`), so clients have time to reconnect: a session whose 10
   minutes ran out while the server was down closes at the end of that grace
@@ -466,7 +469,15 @@ closes.
   Writes (`UPDATE ... WHERE id = key`) and ends (`DELETE ... WHERE id =
   key`) name the incarnation, so a sweep that listed the old game, or a
   late write from a task that held it, can't close or overwrite the game
-  hosted since (`session ended elsewhere: not written`).
+  hosted since. Game history and chat are written under the incarnation's
+  id too, never looked up by name.
+- **A game ended under its clients.** If a task holding a game with
+  clients connected finds its row gone (another task ended it), it stores
+  the same game again under a new key (`session ended elsewhere: stored
+  again`), and the clients carry on. If the name was hosted again
+  meanwhile, the name is the new game's: the old one leaves memory
+  unwritten and its clients get `session_ended` (`session ended elsewhere:
+  hosted again`).
 - The log line is `session closed` (with `emptyMs`); `voice room deleted`
   follows when there was one. Closing assumes one server task per session,
   like voice enforcement: `end` refuses a session whose stored version is

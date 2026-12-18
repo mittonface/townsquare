@@ -80,7 +80,7 @@ describe("hosting a name whose session has ended", () => {
     await Promise.all(servers.splice(0).map((s) => s.stop()));
   });
   beforeAll(() => {
-    store = createMemoryStore();
+    store = createMemoryStore({ now: () => clock.t });
     accounts = testAccounts();
   });
 
@@ -289,7 +289,7 @@ describe("hosting an ended name: races between server tasks", () => {
   });
   function setup() {
     clock = { t: T0 };
-    store = createMemoryStore();
+    store = createMemoryStore({ now: () => clock.t });
   }
 
   function fakeSocket() {
@@ -483,8 +483,96 @@ describe("hosting an ended name: races between server tasks", () => {
     expect(Object.keys(stored.state.members)).toEqual(["new"]);
     expect(stored.state.public.seats).toEqual([]);
     expect(warnings.map((w) => w.msg)).toContain(
-      "session ended elsewhere: not written",
+      "session ended elsewhere: hosted again",
     );
+    // the name is the new game's: a's clients are told theirs has ended
+    expect(st.sent.at(-1)).toMatchObject({ code: "session_ended" });
+    expect(st.closedWith).toBe(4007);
+    expect(a.size).toBe(0);
+  });
+
+  describe("a deploy's overlap (old and new task sharing the store)", () => {
+    it("the old task's sweep doesn't end a game just hosted on the new one", async () => {
+      setup();
+      // the old task has been up longer than the TTL and its grace
+      const old = hub();
+      clock.t += TTL + 3 * MINUTE;
+      const warnings = [];
+      const next = hub({ warnings });
+      const st = await join(next, "game", "storyteller", "alice", {
+        host: true,
+      });
+      expect(st.sent[0]).toMatchObject({ t: "welcome" });
+      await next.flush();
+      // stored as connected to: someone is, on the new task
+      expect((await store.get("game")).emptySince).toBeNull();
+
+      await old.sweepSessions();
+      expect(await store.endedAt("game")).toBeUndefined();
+      expect(command(next, st, { type: "addSeats", count: 5 })).toMatchObject({
+        ok: true,
+      });
+      await next.flush();
+      expect((await store.get("game")).state.public.seats).toHaveLength(5);
+      expect(warnings).toEqual([]);
+    });
+
+    it("still ends a game stored as connected to that nobody has written for the TTL", async () => {
+      // a server that died with its clients connected, long ago
+      setup();
+      const key = await store.create("stale", {
+        state: {},
+        emptySince: null,
+        version: 1,
+      });
+      const old = hub();
+      clock.t += TTL - 1;
+      await old.sweepSessions();
+      expect(await store.endedAt("stale")).toBeUndefined();
+      clock.t += 1;
+      await old.sweepSessions();
+      expect(await store.endedAt("stale")).toBe(clock.t);
+      expect(await store.get("stale")).toBeUndefined();
+      expect(key).toEqual(expect.any(String));
+    });
+
+    it("a game ended under the task holding it is stored again, with its clients kept", async () => {
+      setup();
+      const warnings = [];
+      const a = hub({ warnings });
+      const st = await join(a, "kept", "storyteller", "alice", { host: true });
+      await a.flush();
+      const { key, version } = await store.get("kept");
+      // another task (an old version, say) ends it under a's clients
+      await store.end("kept", { version, at: clock.t, key });
+
+      // a's next write finds it gone: it stores the game again
+      expect(command(a, st, { type: "addSeats", count: 3 })).toMatchObject({
+        ok: true,
+      });
+      await until(() => store.get("kept"), "the game to be stored again");
+      await a.flush();
+      const stored = await store.get("kept");
+      expect(stored.key).not.toBe(key);
+      expect(stored.state.public.seats).toHaveLength(3);
+      expect(Object.keys(stored.state.members)).toEqual(["alice"]);
+      expect(await store.endedAt("kept")).toBeUndefined();
+      expect(warnings.map((w) => w.msg)).toContain(
+        "session ended elsewhere: stored again",
+      );
+      // and it carries on under the new key, players joining it too
+      expect(command(a, st, { type: "addSeats", count: 1 })).toMatchObject({
+        ok: true,
+      });
+      const bob = await join(a, "kept", "player", "bob");
+      expect(bob.sent[0]).toMatchObject({ t: "welcome" });
+      await a.flush();
+      const after = await store.get("kept");
+      expect(after.key).toBe(stored.key);
+      expect(after.state.public.seats).toHaveLength(4);
+      expect(Object.keys(after.state.members).sort()).toEqual(["alice", "bob"]);
+      expect(st.closedWith).toBeUndefined();
+    });
   });
 });
 
@@ -563,7 +651,9 @@ describeDb("hosting an ended name on Postgres", () => {
       "SELECT id, version FROM live_sessions WHERE name = 'hist'",
     );
     expect(live.id).not.toBe(old);
-    expect(await rows("SELECT * FROM ended_sessions")).toEqual([]);
+    expect(
+      await rows("SELECT * FROM ended_sessions WHERE name = 'hist'"),
+    ).toEqual([]);
     expect(
       await rows("SELECT live_session_id, winner FROM games ORDER BY ended_at"),
     ).toEqual([{ live_session_id: old, winner: "good" }]);
@@ -585,6 +675,71 @@ describeDb("hosting an ended name on Postgres", () => {
     ).toEqual([{ game_number: 1, winner: "good" }]);
   });
 
+  it("a task still holding the old game records its history under the old id", async () => {
+    clock.t = T0;
+    const a = await start();
+    const b = await start();
+    const oldSt = await a.join("leak", "storyteller", { host: true });
+    await a.server.idle();
+    const [{ id: oldKey }] = await rows(
+      "SELECT id FROM live_sessions WHERE name = 'leak'",
+    );
+    // ended elsewhere (another task's sweep) while a still holds it, and
+    // hosted again on b
+    await rows(
+      `WITH gone AS (DELETE FROM live_sessions WHERE name = 'leak'
+                     RETURNING name, id)
+       INSERT INTO ended_sessions (name, live_session_id, ended_at)
+       SELECT name, id, now() FROM gone`,
+    );
+    const newSt = await b.join("leak", "storyteller", { host: true });
+    await b.server.idle();
+    const [{ id: newKey }] = await rows(
+      "SELECT id FROM live_sessions WHERE name = 'leak'",
+    );
+    expect(newKey).not.toBe(oldKey);
+
+    // both finish a game, and say something first
+    for (const [srv, st] of [
+      [a, oldSt],
+      [b, newSt],
+    ]) {
+      await st.must({ type: "sendMessage", channel: "public", text: "gg" });
+      await st.must({
+        type: "endGame",
+        winner: st === oldSt ? "evil" : "good",
+      });
+      await srv.server.idle();
+    }
+    expect(
+      await rows(
+        `SELECT live_session_id, game_number, winner FROM games
+          WHERE live_session_id IN ($1, $2) ORDER BY winner`,
+        [oldKey, newKey],
+      ),
+    ).toEqual([
+      { live_session_id: oldKey, game_number: 1, winner: "evil" },
+      { live_session_id: newKey, game_number: 1, winner: "good" },
+    ]);
+    expect(
+      await rows(
+        `SELECT live_session_id, ordinal FROM game_messages
+          WHERE live_session_id IN ($1, $2) ORDER BY live_session_id`,
+        [oldKey, newKey],
+      ),
+    ).toEqual(
+      [
+        { live_session_id: oldKey, ordinal: 1 },
+        { live_session_id: newKey, ordinal: 1 },
+      ].sort((x, y) => (x.live_session_id < y.live_session_id ? -1 : 1)),
+    );
+    // the name is the new game's: a's storyteller is told theirs has ended
+    expect((await oldSt.closed).code).toBe(4007);
+    expect(
+      await rows("SELECT id FROM live_sessions WHERE name = 'leak'"),
+    ).toEqual([{ id: newKey }]);
+  });
+
   it("two server tasks hosting it at once make one game", async () => {
     clock.t = T0;
     const one = await start();
@@ -603,6 +758,8 @@ describeDb("hosting an ended name on Postgres", () => {
         ["twice"],
       ),
     ).toEqual([{ n: 1 }]);
-    expect(await rows("SELECT * FROM ended_sessions")).toEqual([]);
+    expect(
+      await rows("SELECT * FROM ended_sessions WHERE name = 'twice'"),
+    ).toEqual([]);
   });
 });

@@ -194,7 +194,7 @@ async function createServer(options = {}) {
   logger.info("session store", {
     store: options.store ? "custom" : pool ? "postgres" : "memory",
   });
-  store = store || createMemoryStore();
+  store = store || createMemoryStore({ now });
   // the URL only: never the key or secret
   logger.info(
     "voice",

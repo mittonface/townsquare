@@ -31,7 +31,7 @@ const SESSION_ERRORS: Record<string, { join: string; left?: string }> = {
     join: "There is no live game with that id. Check it, or ask the storyteller for the link: the game may not have started, or it may have ended.",
   },
   session_ended: {
-    join: "That game has ended. Its storyteller can host a new game under the same id.",
+    join: "That game has ended. Its id can be used to host a new game.",
     left: "This session has ended: nobody was connected to it for a while. Host it again to play again.",
   },
   signed_out: {

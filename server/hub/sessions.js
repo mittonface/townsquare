@@ -44,6 +44,9 @@ const SYSTEM = { kind: "system" };
  *   stop its timers
  * @param {(id: string) => void} options.onEnded session `id` has ended in
  *   the store
+ * @param {(session: object) => void} [options.onReplaced] `session`, held
+ *   here with clients connected, was ended elsewhere and its name hosted
+ *   again (#281): it is out of memory, and its clients are to leave
  */
 function createSessions({
   store,
@@ -60,6 +63,7 @@ function createSessions({
   onLoad,
   onClose,
   onEnded,
+  onReplaced = () => {},
 }) {
   /**
    * session id -> { id, state, version, sockets, voteTimer, graceTimer,
@@ -316,12 +320,8 @@ function createSessions({
   async function adopt(session) {
     const stored = await store.get(session.id);
     if (!holding(session)) return;
-    if (!stored || stored.key !== session.key) {
-      logger.warn("session ended elsewhere: not written", {
-        session: session.id,
-      });
-      return;
-    }
+    if (!stored) return restore(session);
+    if (stored.key !== session.key) return replaced(session);
     logger.warn("session written elsewhere: keeping ours", {
       session: session.id,
       ours: session.version,
@@ -329,6 +329,52 @@ function createSessions({
     });
     session.version = Math.max(session.version, stored.version);
     write(session);
+  }
+
+  /**
+   * `session`'s row is gone while its clients are connected here: another
+   * server task ended it (a sweep during a deploy's overlap). Ours is the
+   * game they are in, so store it again, as a new row (#281): the same
+   * game, under a new key. Unless its name was hosted again meanwhile:
+   * then that game is the name's, and ours has ended.
+   */
+  async function restore(session) {
+    const record = {
+      state: session.state,
+      emptySince: session.emptySince,
+      version: session.version,
+    };
+    let key;
+    try {
+      key = await store.create(session.id, record);
+    } catch (error) {
+      count.sessionWriteFailed?.();
+      logWriteFailure(session, error);
+      return;
+    }
+    if (!holding(session)) return;
+    if (key === undefined) return replaced(session);
+    logger.warn("session ended elsewhere: stored again", {
+      session: session.id,
+    });
+    session.key = key;
+    // changed since `record`: write those changes under the new key
+    if (session.version > record.version) write(session);
+  }
+
+  /**
+   * `session`, held here, was ended elsewhere and its name hosted again
+   * (#281): the name is the new game's. Ours leaves memory unwritten, and
+   * its clients are told it has ended.
+   */
+  function replaced(session) {
+    if (!writable(session)) return;
+    logger.warn("session ended elsewhere: hosted again", {
+      session: session.id,
+    });
+    live.delete(session.id);
+    onClose(session);
+    onReplaced(session);
   }
 
   // ------------------------------------------------------ closing (#145)
@@ -420,7 +466,7 @@ function createSessions({
     } catch (error) {
       logger.error("listing sessions failed", { error });
     }
-    for (const { id, key, version, emptySince } of stored) {
+    for (const { id, key, version, emptySince, updatedAt } of stored) {
       if (
         isClosed() ||
         live.has(id) ||
@@ -430,7 +476,11 @@ function createSessions({
       ) {
         continue;
       }
-      const since = emptySince ?? startedAt;
+      // stored as connected to: by a crashed server (counted from this
+      // one's start), or by another server task that holds it now (a
+      // deploy's overlap, or a game just hosted there): counted from its
+      // last write too, so a game held elsewhere isn't ended under it
+      const since = emptySince ?? Math.max(startedAt, updatedAt ?? -Infinity);
       if (due(id, since)) end(id, key, version, since);
     }
     await Promise.all(ending.values());

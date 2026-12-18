@@ -27,12 +27,17 @@
 //
 // Participants, votes and ballots go in one multi-row INSERT each (#157),
 // not one statement per row: a 20-player game with 15 votes was ~200 round
-// trips holding a pooled connection, now it is 7. Participant ids are made
+// trips holding a pooled connection, now it is 6. Participant ids are made
 // here, so votes and ballots can refer to them without reading them back.
 //
 // Chat messages (#112) are not part of the finished game's record: each is
 // written to game_messages as it is sent (chatMessage), and a storyteller's
 // removal marks it (chatMessageRemoved). See migration 0003.
+//
+// Every write names the live session by its row id (live_sessions.id, the
+// session store's `key`), never by its name: a name can be hosted again
+// once its game has ended (#281), and a task still finishing the old game
+// must not record it under the new one.
 const crypto = require("crypto");
 const { MAX_NAME } = require("../../engine/core.ts");
 
@@ -44,28 +49,22 @@ const clip = (text, max) => [...text].slice(0, max).join("") || "?";
 /**
  * @param {import("pg").Pool} pool
  * @param {{now?: () => number}} [options]
- * @returns {{write: (liveSession: string, record: object) => Promise<{written: boolean, gameId?: string}>,
- *   chatMessage: (liveSession: string, record: object) => Promise<{written: boolean}>,
- *   chatMessageRemoved: (liveSession: string, record: object) => Promise<{written: boolean}>}}
+ * @returns {{write: (liveSessionId: string, record: object) => Promise<{written: boolean, gameId?: string}>,
+ *   chatMessage: (liveSessionId: string, record: object) => Promise<{written: boolean}>,
+ *   chatMessageRemoved: (liveSessionId: string, record: object) => Promise<{written: boolean}>}}
  */
 function createHistoryWriter(pool, { now = Date.now } = {}) {
   return {
     /**
-     * Write one finished game. `liveSession` is the /v2 session name and
+     * Write one finished game. `liveSessionId` is the live session's row
+     * id (it may have ended since: history has no foreign key to it) and
      * `record` the `gameEnded` effect. Resolves `{ written: false }` if the
      * game was already recorded.
      */
-    async write(liveSession, record) {
+    async write(liveSessionId, record) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const { rows: sessions } = await client.query(
-          "SELECT id FROM live_sessions WHERE name = $1",
-          [liveSession],
-        );
-        if (!sessions.length) {
-          throw new Error(`no stored live session "${liveSession}"`);
-        }
         const { edition } = record.script;
         const custom = edition.id === "custom";
         const { rows: games } = await client.query(
@@ -75,7 +74,7 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
            ON CONFLICT (live_session_id, game_number) DO NOTHING
            RETURNING id`,
           [
-            sessions[0].id,
+            liveSessionId,
             record.gameNumber,
             new Date(now()),
             record.winner,
@@ -195,20 +194,19 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
 
     /**
      * Record one chat message as it is sent (#112): `record` is the
-     * engine's `chatMessage` effect. Resolves `{ written: false }` if the
-     * live session isn't stored. A message number seen before (the server
+     * engine's `chatMessage` effect, in live session `liveSessionId` (its
+     * row id). A message number seen before (the server
      * lost a write and reused it) replaces the old row: migration 0003.
      */
-    async chatMessage(liveSession, record) {
+    async chatMessage(liveSessionId, record) {
       const { rowCount } = await pool.query(
         `INSERT INTO game_messages
            (live_session_id, game_number, thread, ordinal, channel,
             sender_account_id, sender_name, sender_kind, text, phase_time,
             phase_number, sent_at)
-         SELECT s.id, $2, $3, $4, $5,
-                (SELECT id FROM accounts WHERE id = $6::uuid),
-                $7, $8, $9, $10, $11, $12
-         FROM live_sessions s WHERE s.name = $1
+         VALUES ($1, $2, $3, $4, $5,
+                 (SELECT id FROM accounts WHERE id = $6::uuid),
+                 $7, $8, $9, $10, $11, $12)
          ON CONFLICT ON CONSTRAINT game_messages_message_key DO UPDATE SET
            channel = EXCLUDED.channel,
            sender_account_id = EXCLUDED.sender_account_id,
@@ -221,7 +219,7 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
            removed_at = NULL,
            removed_by_account_id = NULL`,
         [
-          liveSession,
+          liveSessionId,
           record.gameNumber,
           record.thread,
           record.n,
@@ -239,17 +237,16 @@ function createHistoryWriter(pool, { now = Date.now } = {}) {
     },
 
     /** Mark a message removed by a storyteller (the `chatMessageRemoved` effect). */
-    async chatMessageRemoved(liveSession, record) {
+    async chatMessageRemoved(liveSessionId, record) {
       const { rowCount } = await pool.query(
         `UPDATE game_messages m
          SET removed_at = $5,
              removed_by_account_id = (SELECT id FROM accounts WHERE id = $6::uuid)
-         FROM live_sessions s
-         WHERE s.name = $1 AND m.live_session_id = s.id
+         WHERE m.live_session_id = $1
            AND m.game_number = $2 AND m.thread = $3 AND m.ordinal = $4
            AND m.removed_at IS NULL`,
         [
-          liveSession,
+          liveSessionId,
           record.gameNumber,
           record.thread,
           record.n,

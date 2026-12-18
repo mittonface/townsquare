@@ -92,7 +92,7 @@ function createEffects({ logger, count, history, send, clocks }) {
     const record = { ...effect };
     delete record.type;
     session.recording = session.recording
-      .then(() => write.call(history, session.id, record))
+      .then(() => write.call(history, session.key, record))
       .catch((error) => {
         count.chatFailed?.();
         logger.error("recording a chat message failed", {
@@ -119,7 +119,7 @@ function createEffects({ logger, count, history, send, clocks }) {
     const record = { ...effect };
     delete record.type;
     session.recording = session.recording
-      .then(() => history.write(session.id, record))
+      .then(() => history.write(session.key, record))
       .then(
         ({ written }) => {
           if (written) count.historyWritten?.();

@@ -115,25 +115,42 @@ function contract(name, setup) {
       clock.t += 365 * 24 * 60 * MINUTE;
       expect(await store.get("game")).toEqual(keyed(record));
       expect(await store.list()).toEqual([
-        keyed({ id: "game", version: 1, emptySince: record.emptySince }),
+        keyed({
+          id: "game",
+          version: 1,
+          emptySince: record.emptySince,
+          // when it was written: a year ago
+          updatedAt: record.emptySince,
+        }),
       ]);
     });
 
-    it("lists every session, by id", async () => {
+    it("lists every session, by id, with when it was last written", async () => {
       expect(await store.list()).toEqual([]);
       await store.set("bravo", {
         state: state(),
         emptySince: null,
         version: 3,
       });
+      clock.t += MINUTE;
       await store.set("alpha", {
         state: state(),
         emptySince: clock.t - 5 * MINUTE,
         version: 1,
       });
       expect(await store.list()).toEqual([
-        keyed({ id: "alpha", version: 1, emptySince: clock.t - 5 * MINUTE }),
-        keyed({ id: "bravo", version: 3, emptySince: null }),
+        keyed({
+          id: "alpha",
+          version: 1,
+          emptySince: clock.t - 5 * MINUTE,
+          updatedAt: clock.t,
+        }),
+        keyed({
+          id: "bravo",
+          version: 3,
+          emptySince: null,
+          updatedAt: clock.t - MINUTE,
+        }),
       ]);
     });
 
@@ -211,7 +228,7 @@ function contract(name, setup) {
         expect(key).toEqual(expect.any(String));
         expect(await store.get("game")).toEqual({ ...record(), key });
         expect(await store.list()).toEqual([
-          { id: "game", version: 1, emptySince: null, key },
+          { id: "game", version: 1, emptySince: null, key, updatedAt: clock.t },
         ]);
         // written by that key
         await store.set("game", { ...record(2, "night"), key });
@@ -289,7 +306,7 @@ function contract(name, setup) {
   });
 }
 
-contract("memory", async () => createMemoryStore());
+contract("memory", async (now) => createMemoryStore({ now }));
 
 describeDb("Postgres", () => {
   let db;
