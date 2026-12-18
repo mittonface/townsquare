@@ -32,18 +32,19 @@
   </div>
 </template>
 
-<script>
+<script lang="ts">
 // One person's camera (#129): their LiveKit video track, attached to a muted
 // <video> (the sound plays through voice), with a caption bar (name, and a
 // muted-microphone sign). Without a camera it shows a placeholder, or
 // nothing when the parent hides empty tiles. The voice client picks the
 // layer: low for cards, high in the focus view (VoiceClient.setFocused).
-import { useVoice } from "../game/voice";
+import { defineComponent } from "vue";
+import { useVoice, type MediaTrackLike } from "../game/voice";
 
-export default {
+export default defineComponent({
   props: {
     /** Whose camera: their voice identity (a member id). */
-    identity: { type: String, default: null },
+    identity: { type: [String, null], default: null },
     name: { type: String, default: "" },
     speaking: { type: Boolean, default: false },
     micMuted: { type: Boolean, default: false },
@@ -55,7 +56,8 @@ export default {
   setup() {
     // the attached track stays a plain object: LiveKit's tracks don't
     // survive Vue's reactive proxies
-    return { videos: useVoice().videos, held: { track: null } };
+    const held: { track: MediaTrackLike | null } = { track: null };
+    return { videos: useVoice().videos, held };
   },
   computed: {
     track() {
@@ -77,18 +79,21 @@ export default {
     attach() {
       if (this.held.track === this.track) return;
       this.detach();
-      const el = this.$refs.video;
+      const el = this.videoElement();
       if (!this.track || !el) return;
       this.track.attach(el);
       this.held.track = this.track;
     },
     detach() {
-      const el = this.$refs.video;
+      const el = this.videoElement();
       if (this.held.track && el) this.held.track.detach(el);
       this.held.track = null;
     },
+    videoElement() {
+      return this.$refs.video as HTMLVideoElement | undefined;
+    },
   },
-};
+});
 </script>
 
 <style scoped lang="scss">

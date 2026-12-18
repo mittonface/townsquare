@@ -30,7 +30,7 @@
 <script>
 import cssUrl from "../../utils/cssUrl";
 import { getImage } from "../../utils/roleImage";
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 import {
   availableReminders,
   isStoryteller,
@@ -54,7 +54,7 @@ export default {
   },
   props: {
     /** The seat to add a reminder to. */
-    seat: { type: String, default: null },
+    seat: { type: [String, null], default: null },
   },
   computed: {
     isStoryteller() {
@@ -89,6 +89,7 @@ export default {
     getImage,
     async addReminder({ reminder }) {
       const seat = this.seat;
+      if (!seat) return;
       if (reminder.roleId === "custom") {
         const text = await this.$dialog.prompt("Add a custom reminder note");
         if (!text) return;
@@ -131,7 +132,12 @@ export default {
   watch: {
     isDisplayed(shown) {
       this.query = "";
-      if (shown) this.$nextTick(() => this.$refs.searchInput?.focus());
+      if (!shown) return;
+      this.$nextTick(() =>
+        /** @type {HTMLInputElement | undefined} */ (
+          this.$refs.searchInput
+        )?.focus(),
+      );
     },
   },
 };

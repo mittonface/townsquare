@@ -76,8 +76,9 @@ export default {
   data: function () {
     return {
       isMaximized: false,
-      titleId: null,
-      previousFocus: null,
+      titleId: /** @type {string | null} */ (null),
+      // an element, or SVG element, with focus()
+      previousFocus: /** @type {HTMLElement | null} */ (null),
     };
   },
   watch: {
@@ -100,9 +101,12 @@ export default {
     },
     opened() {
       this.previousFocus =
-        typeof document === "undefined" ? null : document.activeElement;
+        typeof document === "undefined"
+          ? null
+          : /** @type {HTMLElement | null} */ (document.activeElement);
       this.$nextTick(() => {
-        const heading = this.$refs.slot?.querySelector("h1, h2, h3, h4");
+        const slot = /** @type {HTMLElement | undefined} */ (this.$refs.slot);
+        const heading = slot?.querySelector("h1, h2, h3, h4");
         if (heading) {
           heading.id ||= `modal-title-${nextId++}`;
           this.titleId = heading.id;
@@ -110,7 +114,7 @@ export default {
           this.titleId = null;
         }
         // into the dialog, unless something in it already has focus
-        const dialog = this.$refs.dialog;
+        const dialog = this.dialogElement();
         if (dialog && !dialog.contains(document.activeElement)) {
           dialog.focus();
         }
@@ -121,18 +125,24 @@ export default {
       this.previousFocus = null;
       if (focus?.focus && document.contains(focus)) focus.focus();
     },
+    dialogElement() {
+      return /** @type {HTMLElement | undefined} */ (this.$refs.dialog);
+    },
     /** Tab and Shift+Tab cycle within the dialog. */
     trapTab(event) {
       if (event.key !== "Tab") return;
-      const all = [...this.$refs.dialog.querySelectorAll(FOCUSABLE)];
+      const dialog = this.dialogElement();
+      if (!dialog) return;
+      const all = [
+        .../** @type {NodeListOf<HTMLElement>} */ (
+          dialog.querySelectorAll(FOCUSABLE)
+        ),
+      ];
       if (!all.length) return;
       const first = all[0];
       const last = all[all.length - 1];
       const active = document.activeElement;
-      if (
-        event.shiftKey &&
-        (active === first || active === this.$refs.dialog)
-      ) {
+      if (event.shiftKey && (active === first || active === dialog)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && active === last) {

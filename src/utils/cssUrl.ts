@@ -3,7 +3,7 @@
  * always quoted, and quotes, backslashes and newlines are escaped so it cannot
  * break out of url() and inject other CSS.
  */
-export default function cssUrl(url) {
+export default function cssUrl(url: unknown): string {
   if (!url) return "none";
   const escaped = String(url)
     .replace(/\\/g, "\\\\")

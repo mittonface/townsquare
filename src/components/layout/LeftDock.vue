@@ -276,14 +276,19 @@ export default {
           else this.windowRefs[panel]?.$el?.querySelector?.("header")?.focus();
           return;
         }
-        const content = this.$refs.content;
+        // the panel's component, which may have a focus() method
+        const content = /** @type {{ focus?: () => void } | undefined} */ (
+          this.$refs.content
+        );
+        const frame = /** @type {HTMLElement | undefined} */ (this.$refs.frame);
         if (typeof content?.focus === "function") content.focus();
-        else this.$refs.frame?.focus({ preventScroll: true });
+        else frame?.focus({ preventScroll: true });
       });
     },
     close() {
       const panel = this.docked;
       this.layout.closeLeft();
+      if (!panel) return;
       this.$nextTick(() =>
         this.tabRefs[panel]?.focus?.({ preventScroll: true }),
       );

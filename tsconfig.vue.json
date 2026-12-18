@@ -1,0 +1,20 @@
+{
+  // Type-checks the components with vue-tsc (`npm run typecheck`), so a
+  // renamed engine or view field fails here instead of at runtime (#169).
+  //
+  // Most components are still plain JavaScript (`<script>` without
+  // lang="ts"). checkJs checks them, and their templates, against the typed
+  // game client, stores and engine; noImplicitAny is off because their
+  // untyped parameters would otherwise be thousands of errors. Where
+  // inference can't know a type (a template ref, a data() field that starts
+  // as null), the component says it with a JSDoc cast.
+  //
+  // The .ts files are checked again here with noImplicitAny off, but
+  // tsconfig.json checks them with it on.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "noImplicitAny": false
+  },
+  "include": ["src/**/*.vue", "src/**/*.ts"]
+}

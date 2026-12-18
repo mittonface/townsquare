@@ -1,6 +1,6 @@
 import { inject, type App, type InjectionKey } from "vue";
 import type { Command } from "../../engine/index.ts";
-import { dialog } from "../utils/dialog.js";
+import { dialog } from "../utils/dialog.ts";
 import type { GameClient } from "./client.ts";
 
 export const GAME_KEY: InjectionKey<GameClient> = Symbol("game");

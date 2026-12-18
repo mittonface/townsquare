@@ -119,7 +119,7 @@
 <script>
 import formatNightReminder from "../../utils/formatNightReminder";
 import cssUrl from "../../utils/cssUrl";
-import Modal from "./Modal";
+import Modal from "./Modal.vue";
 import { nightMarkerUrl } from "../../utils/assets";
 import { getImage } from "../../utils/roleImage";
 import { isStoryteller, nightSheet, sendOrToast, useGame } from "../../game";
