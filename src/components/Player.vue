@@ -8,7 +8,7 @@
     data-test="seat"
     :data-mine="isMine ? 'true' : 'false'"
     :data-speaking="isSpeaking ? 'true' : 'false'"
-    :data-hand="seatState.handRaised ? 'up' : 'down'"
+    :data-hand="handRaised ? 'up' : 'down'"
   >
     <div
       ref="player"
@@ -20,7 +20,7 @@
           marked:
             (isStoryteller || !view.public.settings.secretVote) &&
             view.public.markedSeat === seat,
-          'hand-raised': seatState.handRaised,
+          'hand-raised': handRaised,
           'no-vote': seatState.ghostVoteUsed,
           'two-votes': seatState.hasTwoVotes,
           you: isMine,
@@ -304,7 +304,7 @@
           v-if="isMenuOpen"
           @keydown.esc.stop="closeMenu()"
         >
-          <li v-if="isMine && !view.public.nomination">
+          <li v-if="isMine">
             <button type="button" class="raise-hand" @click="raiseHand">
               <font-awesome-icon icon="hand" />
               Raise Hand
@@ -509,6 +509,7 @@ import {
   reminderToken,
   seatDisplayName,
   seatName,
+  seatHandRaised,
   seatReminders,
   seatToken,
   sendOrToast,
@@ -563,6 +564,10 @@ export default {
     },
     seatState() {
       return this.view.public.seatsById[this.seat];
+    },
+    /** The hand as this viewer sees it: its vote during a nomination (#291). */
+    handRaised() {
+      return seatHandRaised(this.view, this.seat);
     },
     isNight() {
       return this.view.public.phase.time === "night";
@@ -797,7 +802,7 @@ export default {
       await this.send({
         type: "raiseHand",
         seat: this.seat,
-        raised: !this.seatState.handRaised,
+        raised: !this.handRaised,
       });
     },
     async changeAlignment() {

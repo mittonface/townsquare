@@ -334,6 +334,22 @@ describe("Menu: tabs and rows (#240)", () => {
     expect(row(wrapper, "raise-hand").attributes("aria-pressed")).toBe("true");
   });
 
+  it("votes with Raise Hand during a nomination (#291)", async () => {
+    const state = must(seatedGame(), as("st"), {
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s3",
+    });
+    const { wrapper, client } = mountMenu({ me: "p2", state });
+    await click(wrapper, "during-game", "raise-hand");
+    expect(client.view.value.ballots.votes).toEqual({ s2: 1 });
+    expect(pub(client).seatsById.s2.handRaised).toBe(false);
+    expect(row(wrapper, "raise-hand").attributes("aria-pressed")).toBe("true");
+    await click(wrapper, "during-game", "raise-hand");
+    expect(client.view.value.ballots.votes).toEqual({ s2: 0 });
+    expect(row(wrapper, "raise-hand").text()).toContain("Raise Hand");
+  });
+
   it("raises and lowers a storyteller's own hand (#277)", async () => {
     const { wrapper, client } = mountMenu();
     await openTab(wrapper, "during-game");

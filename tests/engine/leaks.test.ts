@@ -201,6 +201,13 @@ function checkView(state: GameState, viewer: string) {
     );
     expect(Object.keys(v.ballots.votes).every((s) => s === mySeat)).toBe(true);
   }
+  // during a nomination a hand is a ballot (#291): it never shows on the
+  // public seat, where a secret vote would leak
+  if (state.public.nomination) {
+    expect(
+      Object.values(v.public.seatsById).some((seat) => seat.handRaised),
+    ).toBe(false);
+  }
 }
 
 /**
@@ -448,6 +455,25 @@ describe("views never leak", () => {
     ]);
     expect(Object.keys(view(state, "p1").ballots.votes)).toEqual(["s1"]);
     expect(view(state, "spec").ballots.votes).toEqual({});
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("keeps a hand raised in a secret vote to the ballot (#291)", () => {
+    const state = run([
+      [as("p3"), { type: "raiseHand", seat: "s3", raised: true }],
+      [as("st"), { type: "setSetting", key: "secretVote", value: true }],
+      [as("st"), { type: "nominate", nominator: "s1", nominee: "s2" }],
+      [as("p1"), { type: "raiseHand", seat: "s1", raised: true }],
+    ]);
+    expect(state.ballots.votes).toEqual({ s1: 1 });
+    expect(view(state, "p1").ballots.votes).toEqual({ s1: 1 });
+    for (const viewer of ["p2", "p3", "spec"]) {
+      const v = view(state, viewer);
+      expect(v.ballots.votes).toEqual({});
+      expect(v.public.seatsById.s1.handRaised).toBe(false);
+      // the hand p3 raised before the nomination was lowered, not counted
+      expect(v.public.seatsById.s3.handRaised).toBe(false);
+    }
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 

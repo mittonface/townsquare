@@ -21,6 +21,7 @@ import {
 import type { GameState } from "../types.ts";
 import type { SeatId } from "../types.ts";
 import { array, boolean, integer, nullable, optional } from "../validate.ts";
+import { castVote } from "./voting.ts";
 
 export { MAX_SEATS };
 
@@ -218,8 +219,18 @@ export const seatSlice: Slice<SeatCommand> = {
     validate: command("raiseHand", { seat: validId, raised: boolean }),
     allowed: (state, actor, { seat }) =>
       isStoryteller(state, actor) || occupies(state, actor, seat),
-    apply({ draft, command: { seat, raised } }) {
+    // While a nomination is open a seat's hand is its vote (#291): up votes
+    // (keeping a two-vote seat's 2), down votes 0, by the rules of `vote`.
+    // The ballot is the only record, so `handRaised` stays down and a secret
+    // vote isn't leaked through the public seat; clients show the hand from
+    // the ballots they can see. Otherwise a hand is just a public signal.
+    apply({ draft, actor, command: { seat, raised } }) {
       requireSeat(draft, seat);
+      if (draft.public.nomination) {
+        const current = draft.ballots.votes[seat];
+        castVote(draft, actor, seat, raised ? (current === 2 ? 2 : 1) : 0);
+        return;
+      }
       draft.public.seatsById[seat].handRaised = raised;
     },
   },

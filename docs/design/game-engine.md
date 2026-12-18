@@ -184,7 +184,7 @@ acting on their own seat.
 | Names | `setMemberName` | system (the host applies an account's new display name, even mid-game); nobody in the game can rename anyone |
 | Membership | `removeMember` | system (account deletion, or taking someone out of a live game): vacates the seat, removes their told info, notebook and requests |
 | Seat status | `setDead`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` | ST |
-| Hand | `raiseHand` | ST; self |
+| Hand | `raiseHand` (during a nomination it is the seat's vote, by the rules of `vote`, #291) | ST; self |
 | Hand | `raiseStorytellerHand` (their own, shown on their tile, #277; lowered by `lowerHands` and when they stop being a storyteller) | ST (self only) |
 | Membership | `claimSeat`, `leaveSeat` | player (self) |
 | Grimoire | `assignRole`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `addNpc`, `removeNpc`, `setNightResponded`, `clearRoles`, `mockAssign` | ST |

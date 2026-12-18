@@ -167,6 +167,11 @@ export function checkInvariants(state: GameState): string[] {
         nomination.speedMs <= MAX_SPEED_MS,
       "speedMs out of range",
     );
+    // during a nomination a hand is the ballot, never the public flag (#291)
+    check(
+      Object.values(seatsById).every((seat) => !seat?.handRaised),
+      "a public hand raised during a nomination",
+    );
   } else {
     check(
       Object.keys(ballots.votes).length === 0,

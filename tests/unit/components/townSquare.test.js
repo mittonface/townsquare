@@ -344,6 +344,23 @@ describe("TownSquare: a player's view", () => {
     expect(client.view.value.public.seatsById.s1.pronouns).toBe("they/them");
   });
 
+  it("votes with the seat menu's Raise Hand during a nomination (#291)", async () => {
+    const state = must(seatedGame(), st, {
+      type: "nominate",
+      nominator: "s2",
+      nominee: "s3",
+    });
+    const { wrapper, client } = mountWithGame(TownSquare, { state, me: "p1" });
+    const item = await menuItem(wrapper, "s1", "raise-hand");
+    expect(item.exists()).toBe(true);
+    await item.trigger("click");
+    await flush();
+    expect(client.view.value.ballots.votes).toEqual({ s1: 1 });
+    expect(client.view.value.public.seatsById.s1.handRaised).toBe(false);
+    expect(seatEl(wrapper, "s1").classes()).toContain("hand-raised");
+    expect(seatEl(wrapper, "s1").classes()).toContain("vote-yes");
+  });
+
   it("offers no rename for a seat with a player: names come from accounts", async () => {
     const mine = mountWithGame(TownSquare, { state: seatedGame(), me: "p1" });
     expect((await menuItem(mine.wrapper, "s1", "rename")).exists()).toBe(false);
