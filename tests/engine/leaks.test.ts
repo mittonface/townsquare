@@ -676,7 +676,7 @@ describe("views never leak", () => {
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
-      { numRuns: 1000, seed: 2 },
+      { numRuns: 1500, seed: 2 },
     );
     for (const steps of samples) {
       const state = run(steps);
@@ -721,7 +721,7 @@ describe("views never leak", () => {
     for (const [what, count] of Object.entries(seen)) {
       expect(count, what).toBeGreaterThan(10);
     }
-  }, 30_000); // 1000 long runs: several seconds on CI with coverage
+  }, 30_000); // 1500 long runs: several seconds on CI with coverage
 
   it("the random search reaches every chat channel, and removals", () => {
     const seen = { dm: 0, st: 0, spectators: 0, public: 0, removed: 0 };
