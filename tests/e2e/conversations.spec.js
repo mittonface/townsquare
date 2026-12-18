@@ -296,3 +296,42 @@ test("Recall to Town Square (#244): those away are asked back, nobody else hears
   await answerDialog(alice, true);
   await expect(away).toHaveCount(0);
 });
+
+test("a card dims while its player is away (#246), but not at night with the storyteller", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice");
+  const bob = await joinByLink(browser, link, "Bob");
+  await claimSeat(alice, "Alice");
+  await claimSeat(bob, "Bob");
+  const card = (page, name) => seat(page, name).locator("[data-seat-card]");
+  const picture = (page, name) =>
+    card(page, name).locator(".placeholder").first();
+
+  // by day Alice walks into the Tower: her card dims for Bob, not for herself
+  await expect(card(bob, "Alice")).toHaveAttribute("data-away", "false");
+  const alicePanel = await openPlaces(alice);
+  await alicePanel
+    .locator('[data-place="tower"] [data-test="room-enter"]')
+    .click();
+  await expect(card(bob, "Alice")).toHaveAttribute("data-away", "true");
+  await expect(card(st, "Alice")).toHaveAttribute("data-away", "true");
+  await expect(card(alice, "Alice")).toHaveAttribute("data-away", "false");
+  await expect(picture(bob, "Alice")).toHaveCSS("opacity", "0.45");
+  await expect(picture(bob, "Bob")).toHaveCSS("opacity", "1");
+  // and comes back
+  await alicePanel.locator('[data-test="chat-leave"]').click();
+  await expect(card(bob, "Alice")).toHaveAttribute("data-away", "false");
+  await expect(picture(bob, "Alice")).toHaveCSS("opacity", "1");
+
+  // night: the storyteller talks with Alice; to Bob she's in the town square
+  await shortcut(st, "n");
+  await startChat(st, ["Alice"]);
+  await answerChatInvite(alice);
+  await expect(card(st, "Alice")).toHaveAttribute("data-away", "true");
+  await expect(card(bob, "Alice")).toHaveAttribute("data-away", "false");
+  await expect(picture(bob, "Alice")).toHaveCSS("opacity", "1");
+});

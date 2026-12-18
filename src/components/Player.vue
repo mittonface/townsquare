@@ -42,6 +42,8 @@
         :speaking="isSpeaking"
         :mirror="isMine"
         :data-seat-card="seatState.occupant ? 'taken' : 'empty'"
+        :dimmed="awayFromSquare"
+        :data-away="awayFromSquare ? 'true' : 'false'"
       >
         <template #placeholder>
           <!-- an empty seat: the chair, which a player clicks to sit -->
@@ -494,6 +496,7 @@ import {
   chatOf,
   dmThreadWith,
   invitable,
+  isAway,
   isStoryteller,
   myLocation,
   myNotebook,
@@ -654,6 +657,15 @@ export default {
     },
     myChat() {
       return myLocation(this.view);
+    },
+    /**
+     * Someone else's card dims while the view places them in a private chat
+     * or a public room (#246). Only from this viewer's view: at night a
+     * player with the storyteller is, to other players, in the town square
+     * (#164), so their card doesn't dim for them.
+     */
+    awayFromSquare() {
+      return !this.isMine && isAway(this.view, this.seatState.occupant);
     },
     chatTitle() {
       if (!this.chat) return "";
