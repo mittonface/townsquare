@@ -128,3 +128,63 @@ describe("seat cards", () => {
     expect(wrapper.find(".player .menu").exists()).toBe(true);
   });
 });
+
+// #246: a card dims while the viewer's view places its player away from the
+// town square, in a private chat or a public room; never from raw state, so
+// a player with the storyteller at night doesn't dim for other players.
+describe("seat cards away from the town square (#246)", () => {
+  const run = (state, ...steps) =>
+    steps.reduce((s, [who, command]) => must(s, as(who), command), state);
+  const away = (state, me, seat) =>
+    card(mountWithGame(TownSquare, { state, me }).wrapper, seat).attributes(
+      "data-away",
+    );
+
+  it("dims a player in a public room or a private chat by day, until they come back", () => {
+    const inRoom = run(seatedGame(), [
+      "p1",
+      { type: "enterRoom", room: "tower" },
+    ]);
+    expect(away(inRoom, "p2", "s1")).toBe("true");
+    expect(away(inRoom, "st", "s1")).toBe("true");
+    // not your own card, nor anyone still in the square
+    expect(away(inRoom, "p1", "s1")).toBe("false");
+    expect(away(inRoom, "p1", "s2")).toBe("false");
+    const back = run(inRoom, ["p1", { type: "leaveConversation" }]);
+    expect(away(back, "p2", "s1")).toBe("false");
+
+    const chatting = run(
+      seatedGame(),
+      ["p1", { type: "startConversation", with: ["p2"] }],
+      ["p2", { type: "respondToInvite", invite: "i6", accept: true }],
+    );
+    expect(away(chatting, "p3", "s1")).toBe("true");
+    expect(away(chatting, "p3", "s2")).toBe("true");
+    expect(away(chatting, "p3", "s3")).toBe("false");
+  });
+
+  it("doesn't dim a player with the storyteller at night for other players", () => {
+    const night = run(
+      seatedGame(),
+      ["st", { type: "setPhase", time: "night" }],
+      ["st", { type: "startConversation", with: ["p1"] }],
+      ["p1", { type: "respondToInvite", invite: "i6", accept: true }],
+    );
+    expect(away(night, "p2", "s1")).toBe("false");
+    expect(away(night, "p3", "s1")).toBe("false");
+    // the storyteller, and a spectator (who may listen in on any chat, and
+    // whom no player sees), are shown where they are
+    expect(away(night, "st", "s1")).toBe("true");
+    expect(away(night, "spec", "s1")).toBe("true");
+  });
+
+  it("marks the away card with a class that dims its picture", () => {
+    const inRoom = run(seatedGame(), [
+      "p1",
+      { type: "enterRoom", room: "tower" },
+    ]);
+    const { wrapper } = mountWithGame(TownSquare, { state: inRoom, me: "p2" });
+    expect(card(wrapper, "s1").classes()).toContain("dimmed");
+    expect(card(wrapper, "s2").classes()).not.toContain("dimmed");
+  });
+});

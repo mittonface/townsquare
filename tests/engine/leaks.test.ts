@@ -514,6 +514,33 @@ describe("views never leak", () => {
     expect(none.ok).toBe(false);
   });
 
+  it("a player with the storyteller at night is, to other players, in the town square (#246)", () => {
+    // the same night, the storyteller talking with p1 or with p2: what p3
+    // sees can't tell which (so their seat cards dim for neither)
+    const withPlayer = (p: string) =>
+      run([
+        [as("st"), { type: "setPhase", time: "night" }],
+        [as("st"), { type: "startConversation", with: [p] }],
+        [as(p), { type: "respondToInvite", invite: "i6", accept: true }],
+      ]);
+    const one = withPlayer("p1");
+    const two = withPlayer("p2");
+    expect(locationOf(one, "p1")).toBe("c5");
+    expect(locationOf(two, "p2")).toBe("c5");
+    const seen = view(one, "p3");
+    // the storyteller is busy, with nobody that p3 can see
+    expect(seen.conversations.byId).toEqual({
+      c5: { id: "c5", members: ["st"], createdBy: "st" },
+    });
+    expect(seen.roomOccupants).toEqual({});
+    expect({ ...seen, version: 0 }).toEqual({
+      ...view(two, "p3"),
+      version: 0,
+    });
+    checkView(one, "p3");
+    checkView(two, "p3");
+  });
+
   it("keeps the spectator room and other players' DMs out of players' views", () => {
     const send = (
       from: string,
