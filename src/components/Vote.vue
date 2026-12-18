@@ -158,7 +158,7 @@
             :class="{ disabled: currentVote === 2 }"
             :aria-pressed="currentVote === 2 ? 'true' : 'false'"
             @click="vote(2)"
-            v-if="player.hasTwoVotes"
+            v-if="player?.hasTwoVotes"
           >
             x2
           </button>
@@ -214,8 +214,11 @@ export default {
     };
   },
   computed: {
+    // App.vue shows this component only while there is a nomination
     nomination() {
-      return this.view.public.nomination;
+      return /** @type {import("../../engine/index.ts").Nomination} */ (
+        this.view.public.nomination
+      );
     },
     isStoryteller() {
       return isStoryteller(this.view);
@@ -227,7 +230,10 @@ export default {
       return seatName(this.view, this.nomination.nominee);
     },
     tally() {
-      return viewVoteTally(this.view);
+      // null only without a nomination
+      return /** @type {import("../game").VoteTally} */ (
+        viewVoteTally(this.view)
+      );
     },
     showTally() {
       return canSeeTally(this.view, this.isStoryteller);

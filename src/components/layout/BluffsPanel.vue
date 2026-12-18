@@ -21,10 +21,12 @@
   </div>
 </template>
 
-<script>
+<script lang="ts">
 // The BLUFFS tab (#148): the storyteller's three demon bluffs, or a
 // player's own "other characters" notes (from their notebook). Clicking a
 // token chooses it in the role modal (TownSquare.vue renders it).
+import { defineComponent } from "vue";
+import type { RoleDefinition } from "../../../engine/index.ts";
 import Token from "../Token.vue";
 import {
   grimoireBluffs,
@@ -34,7 +36,7 @@ import {
 } from "../../game";
 import { useUiStore } from "../../stores/ui";
 
-export default {
+export default defineComponent({
   components: { Token },
   setup() {
     return { view: useGame().view, ui: useUiStore() };
@@ -46,16 +48,16 @@ export default {
     /** Demon bluffs for the storyteller; a player's own "other characters". */
     bluffs() {
       const bluffs = grimoireBluffs(this.view) ?? notebookBluffs(this.view);
-      return bluffs.map((role) => role || {});
+      return bluffs.map((role): Partial<RoleDefinition> => role || {});
     },
   },
   methods: {
-    openBluffModal(index) {
+    openBluffModal(index: number) {
       this.ui.selectedBluff = index;
       this.ui.toggleModal("role");
     },
   },
-};
+});
 </script>
 
 <style scoped lang="scss">

@@ -146,7 +146,7 @@
       <section>
         <h4>{{ isStoryteller ? "Hosting" : "Playing" }}</h4>
         <ul>
-          <li v-if="account.signedIn" class="account">
+          <li v-if="account.account" class="account">
             <button
               type="button"
               class="item"

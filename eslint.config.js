@@ -33,6 +33,14 @@ module.exports = defineConfig([
       "@typescript-eslint/no-non-null-assertion": "off",
     },
   },
+  {
+    // `<script lang="ts">` in components: vue-eslint-parser hands the script
+    // to the TypeScript parser (plain `<script>` parses as before)
+    files: ["**/*.vue"],
+    languageOptions: {
+      parserOptions: { parser: tseslint.parser },
+    },
+  },
   // last, so it turns off the rules that would fight Prettier
   prettier,
 ]);

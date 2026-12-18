@@ -61,12 +61,16 @@
               ref="ok"
               type="button"
               class="button"
-              :class="current.danger ? 'demon' : 'townsfolk'"
+              :class="
+                current.type === 'form' && current.danger
+                  ? 'demon'
+                  : 'townsfolk'
+              "
               :disabled="!ready"
               data-test="dialog-ok"
               @click="ok"
             >
-              {{ current.okLabel || "OK" }}
+              {{ (current.type === "form" && current.okLabel) || "OK" }}
             </button>
           </div>
         </div>
@@ -99,7 +103,7 @@ export default {
       // keyup only counts if its keydown happened while this dialog was open,
       // so the key that opened the dialog can't also answer it
       keysDown: {},
-      previousFocus: null,
+      previousFocus: /** @type {HTMLElement | null} */ (null),
     };
   },
   computed: {
@@ -130,7 +134,9 @@ export default {
       handler(current, previous) {
         this.keysDown = {};
         if (current && !previous) {
-          this.previousFocus = document.activeElement;
+          this.previousFocus = /** @type {HTMLElement | null} */ (
+            document.activeElement
+          );
           window.addEventListener("keydown", this.keydown, true);
           window.addEventListener("keyup", this.keyup, true);
         } else if (!current && previous) {
