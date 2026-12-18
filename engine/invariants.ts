@@ -61,6 +61,22 @@ export function checkInvariants(state: GameState): string[] {
     pub.result === null || ["good", "evil"].includes(pub.result.winner),
     "result",
   );
+  // revealed characters (#242): exactly the grimoire's, for revealed seats
+  for (const [seat, entry] of Object.entries(pub.revealedRoles)) {
+    check(
+      Object.hasOwn(grimoire.roles, seat) &&
+        grimoire.roles[seat].roleId === entry.roleId &&
+        grimoire.roles[seat].alignment === entry.alignment,
+      `revealed role of ${seat} is not the grimoire's`,
+    );
+  }
+  if (grimoire.revealed) {
+    check(
+      Object.keys(pub.revealedRoles).length ===
+        Object.keys(grimoire.roles).length,
+      "a revealed grimoire reveals every character",
+    );
+  }
   check(
     pub.timer === null ||
       (Number.isInteger(pub.timer.startedAt) &&

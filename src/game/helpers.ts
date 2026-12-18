@@ -65,11 +65,15 @@ export interface SeatRole {
 
 /**
  * The character this viewer sees on a seat: the grimoire's (storytellers, or
- * everyone once revealed), else a public Traveller, else, on the viewer's own
- * seat, what they were told. Null if they see nothing there.
+ * everyone once revealed), else one a storyteller revealed at the end of the
+ * game (#242), else a public Traveller, else, on the viewer's own seat, what
+ * they were told. Null if they see nothing there.
  */
 export function seatRole(view: GameView, seat: SeatId): SeatRole | null {
-  const fromGrimoire = view.grimoire?.roles[seat];
+  const revealed = view.public.revealedRoles ?? {};
+  const fromGrimoire =
+    view.grimoire?.roles[seat] ??
+    (Object.hasOwn(revealed, seat) ? revealed[seat] : undefined);
   if (fromGrimoire) {
     const role = roleById(view, fromGrimoire.roleId);
     return role ? { role, alignment: fromGrimoire.alignment } : null;

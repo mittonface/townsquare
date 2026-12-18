@@ -21,6 +21,7 @@ import {
   MEMBERS,
   PLAYERS,
   avatarOf,
+  seatArb,
 } from "./arbitraries/shared.ts";
 
 /**
@@ -86,9 +87,19 @@ function stringsIn(value: unknown, out = new Set<string>()): Set<string> {
   return out;
 }
 
-/** Everything in a view except the parts this viewer may legitimately hold. */
+/**
+ * Everything in a view except the parts this viewer may legitimately hold:
+ * their told character, their notebook, the grimoire once revealed, and the
+ * characters a storyteller revealed (#242; checked on their own below).
+ */
 const outsideOwnPartitions = (v: GameView) =>
-  JSON.stringify({ ...v, told: {}, notebook: null, grimoire: null });
+  JSON.stringify({
+    ...v,
+    public: { ...v.public, revealedRoles: {} },
+    told: {},
+    notebook: null,
+    grimoire: null,
+  });
 
 function checkView(state: GameState, viewer: string) {
   const v = view(state, viewer);
@@ -106,6 +117,17 @@ function checkView(state: GameState, viewer: string) {
     expect(v.grimoire?.voteHistory).toEqual([]);
   } else {
     expect(v.grimoire).toBeNull();
+  }
+  // revealed characters (#242): the state's, which the invariants keep equal
+  // to the grimoire for the revealed seats, and which only a storyteller's
+  // reveal adds to (the "only when revealed" property below)
+  expect(v.public.revealedRoles).toEqual(state.public.revealedRoles);
+  if (!state.grimoire.revealed) {
+    for (const seat of Object.keys(v.public.revealedRoles)) {
+      expect(state.public.result, `${seat} revealed before the end`).not.toBe(
+        null,
+      );
+    }
   }
   // grimoire markers appear nowhere else (told roles are checked below)
   expect(outsideOwnPartitions(v)).not.toMatch(/GRIM-|REM-/);
@@ -618,6 +640,97 @@ describe("views never leak", () => {
       { numRuns: 200 },
     );
   }, 60_000);
+
+  // #242: a character becomes public only when a storyteller reveals that
+  // seat (revealSeat) or the whole grimoire (revealGrimoire); nothing else
+  // anyone sends adds a seat to public.revealedRoles
+  it("for any command sequence, characters become public only when a storyteller reveals them", () => {
+    let reveals = 0;
+    // the end of the game and reveals, often enough to be found: by anyone,
+    // at any point, mixed with everything else
+    const endingArb: fc.Arbitrary<Step> = fc.tuple(
+      actorArb,
+      fc.oneof(
+        fc.constant<Command>({ type: "endGame", winner: "evil" }),
+        fc.constant<Command>({ type: "revealGrimoire" }),
+        seatArb.map((seat): Command => ({ type: "revealSeat", seat })),
+      ),
+    );
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.oneof(
+            { arbitrary: stepArb, weight: 4 },
+            { arbitrary: endingArb, weight: 1 },
+          ),
+          { maxLength: 40, size: "max" },
+        ),
+        (steps) => {
+          // characters on three seats to reveal
+          let state = run([
+            [as("st"), { type: "assignRole", seat: "s1", roleId: "GRIM-a" }],
+            [as("st"), { type: "assignRole", seat: "s2", roleId: "GRIM-b" }],
+            [as("st"), { type: "assignRole", seat: "s3", roleId: "GRIM-c" }],
+          ]);
+          for (const step of steps) {
+            const resolved = typeof step === "function" ? step(state) : step;
+            if (!resolved) continue;
+            const [actor, command] = resolved;
+            const result = apply(state, actor, command);
+            if (!result.ok) continue;
+            const before = Object.keys(state.public.revealedRoles);
+            const added = Object.keys(result.state.public.revealedRoles).filter(
+              (seat) => !before.includes(seat),
+            );
+            // (once the whole grimoire is public, a character the
+            // storytellers add is public too)
+            if (added.length && !state.grimoire.revealed) {
+              reveals++;
+              expect(actor.kind).toBe("member");
+              const by = actor.kind === "member" ? actor.id : "";
+              expect(state.members[by]?.kind).toBe("storyteller");
+              if (command.type === "revealSeat") {
+                expect(added).toEqual([command.seat]);
+              } else {
+                expect(command.type).toBe("revealGrimoire");
+              }
+            }
+            state = result.state;
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+    // the search really reveals characters, one by one and all at once
+    expect(reveals).toBeGreaterThan(10);
+  }, 60_000);
+
+  it("shows players and spectators a revealed seat's character, and no other", () => {
+    const state = run([
+      [as("st"), { type: "assignRole", seat: "s1", roleId: "GRIM-imp" }],
+      [as("st"), { type: "assignRole", seat: "s2", roleId: "GRIM-chef" }],
+      [as("st"), { type: "setAlignment", seat: "s1", alignment: 2 }],
+      [
+        as("st"),
+        {
+          type: "addReminder",
+          seat: "s1",
+          reminder: { roleId: "imp", text: "REM-x" },
+        },
+      ],
+      [as("st"), { type: "endGame", winner: "good" }],
+      [as("st"), { type: "revealSeat", seat: "s1" }],
+    ]);
+    for (const viewer of ["p1", "p2", "p3", "spec", "nobody"]) {
+      const v = view(state, viewer);
+      expect(v.public.revealedRoles).toEqual({
+        s1: { roleId: "GRIM-imp", alignment: 2 },
+      });
+      expect(v.grimoire).toBeNull();
+      expect(JSON.stringify(v)).not.toMatch(/GRIM-chef|REM-x/);
+      checkView(state, viewer);
+    }
+  });
 
   it("the random search reaches conversations, with spectators and at night, and public rooms", () => {
     const seen = {

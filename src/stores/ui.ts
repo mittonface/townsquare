@@ -15,6 +15,7 @@ export const MODALS = [
   "nightOrder",
   "reference",
   "reminder",
+  "reveal",
   "role",
   "roles",
   "timer",
@@ -157,6 +158,13 @@ export const useUiStore = defineStore("ui", () => {
     isMockAssignmentsAllowed,
     modals,
     toggleModal,
+    /**
+     * The storyteller's Reveal Grimoire screen (#242; the menu's "Reveal
+     * Grimoire", G): who won, then each seat's character. Shows nothing to
+     * anyone else.
+     */
+    openReveal: () => openModal("reveal"),
+    closeReveal: () => (modals.reveal = false),
     /**
      * The storyteller's Set Timer dialog (#245; the menu's "Set Timer", Z).
      * Only storytellers can set a timer: the dialog shows nothing to others.

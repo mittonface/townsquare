@@ -126,6 +126,8 @@ test("a storyteller's timer counts down for everyone and rings at zero", async (
   await expect(alice.locator('[data-test="game-timer-time"]')).toHaveText(
     /^[45]:\d\d$/,
   );
+  // (the open menu can cover the countdown at the bottom right)
+  await closeMenu(st);
   await st.locator('[data-test="game-timer-cancel"]').click();
   for (const page of [st, alice, bob]) {
     await expect(page.locator('[data-test="game-timer"]')).toHaveCount(0);
