@@ -1,0 +1,1 @@
+- Clicking a seat's token now opens a small token menu beside it: Change Character, Change Alignment and, for the storyteller, Nominate Self. With a token's menu open, the storyteller clicks another seat's token to have the first seat nominate the second; players just switch menus. Same token, Escape or a click elsewhere closes it, and it works by keyboard (#290)

@@ -161,16 +161,31 @@ test("a seat works by keyboard: its menu, renaming, the shroud, Escape", async (
   await st.keyboard.press("Enter");
   await expect(shroud).toHaveAccessibleName(/Alicia is alive/);
 
-  // the token opens the role modal
+  // the token opens its menu (#290); Escape closes it, focus on the token
   const token = alicia.locator('[data-test="seat-token"]');
+  const tokenMenu = alicia.locator('[data-test="token-menu"]');
   await token.focus();
+  await st.keyboard.press("Enter");
+  await expect(tokenMenu).toBeVisible();
+  await expect(token).toHaveAttribute("aria-expanded", "true");
+  await st.keyboard.press("Tab");
+  await expect(tokenMenu.getByRole("button").first()).toBeFocused();
+  await st.keyboard.press("Escape");
+  await expect(tokenMenu).toHaveCount(0);
+  await expectFocused(token);
+  // its Change Character opens the role modal
+  await st.keyboard.press("Enter");
+  await tabTo(st, tokenMenu.getByRole("button", { name: "Change Character" }));
   await st.keyboard.press("Enter");
   const roleModal = st.getByRole("dialog");
   await expect(roleModal).toBeVisible();
+  await expect(tokenMenu).toHaveCount(0);
   // focus is in its search field; Tab reaches its Close button
   await tabTo(st, roleModal.getByRole("button", { name: "Close" }));
   await st.keyboard.press("Enter");
   await expect(st.getByRole("dialog")).toHaveCount(0);
+  // and focus is back on the token
+  await expectFocused(token);
 });
 
 test("a nomination and vote work by keyboard", async ({ browser }) => {
@@ -307,8 +322,17 @@ test("the role and reminder modals work by keyboard (#247)", async ({
 
   // the role modal: Escape closes it even from its search field
   const token = alice.locator('[data-test="seat-token"]');
-  await token.focus();
-  await st.keyboard.press("Enter");
+  // the token's menu (#290), then its Change Character
+  const openRoleModal = async () => {
+    await token.focus();
+    await st.keyboard.press("Enter");
+    await st.keyboard.press("Tab");
+    await expect(
+      alice.getByRole("button", { name: "Change Character" }),
+    ).toBeFocused();
+    await st.keyboard.press("Enter");
+  };
+  await openRoleModal();
   await expect(modal).toBeVisible();
   const search = modal.locator('[data-test="role-search"]');
   await expect(search).toBeFocused();
@@ -317,8 +341,7 @@ test("the role and reminder modals work by keyboard (#247)", async ({
   await expect(modal).toHaveCount(0);
 
   // reopened: Tab from the search to a character, Enter picks it
-  await token.focus();
-  await st.keyboard.press("Enter");
+  await openRoleModal();
   const option = modal.locator('[data-test="role-option"]').nth(1);
   await expect(option).toHaveAttribute("role", "button");
   await tabTo(st, option);

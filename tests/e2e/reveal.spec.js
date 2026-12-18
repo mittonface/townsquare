@@ -17,6 +17,7 @@ const {
   receivedViews,
   roleName,
   seat,
+  tokenMenu,
   uniqueSessionId,
 } = require("./helpers");
 
@@ -67,7 +68,7 @@ test("the storyteller declares the winner and reveals the characters one by one,
   for (const name of NAMES) expect(roles[name]).not.toBe("");
 
   // Alice notes a guess on Cara's seat, in her own grimoire
-  await seat(alice, "Cara").locator('[data-test="seat-token"]').click();
+  await tokenMenu(alice, "Cara", "Change Character");
   await alice.locator('[data-test="role-option"].townsfolk').first().click();
   await expect.poll(() => roleName(seat(alice, "Cara"))).not.toBe("");
   // and sees only her own character otherwise

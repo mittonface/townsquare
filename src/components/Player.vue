@@ -142,16 +142,65 @@
           </span>
         </div>
 
+        <!-- a click opens the token menu (#290); with another token's menu
+             open, the storyteller's click nominates instead (TownSquare) -->
         <Token
+          ref="token"
           data-test="seat-token"
-          v-press="canSetRole"
-          :aria-label="canSetRole ? roleLabel : undefined"
+          data-token-menu-keep
+          v-press="canOpenTokenMenu"
+          :aria-label="canOpenTokenMenu ? tokenLabel : undefined"
+          :aria-expanded="
+            canOpenTokenMenu ? (isTokenMenuOpen ? 'true' : 'false') : undefined
+          "
+          :aria-controls="isTokenMenuOpen ? tokenMenuId : undefined"
           :role="role"
           :alignmentIndex="
             role.team === 'traveller' && ui.isPublic ? 0 : token.alignment
           "
-          @set-role="$emit('trigger', ['openRoleModal'])"
+          @set-role="$emit('trigger', ['tokenClick'])"
         />
+
+        <transition name="fold">
+          <ul
+            v-if="isTokenMenuOpen"
+            :id="tokenMenuId"
+            class="token-menu"
+            data-test="token-menu"
+            data-token-menu-keep
+          >
+            <li v-if="tokenItems.character">
+              <button
+                type="button"
+                data-test="token-menu-character"
+                @click="changeCharacter"
+              >
+                <font-awesome-icon icon="masks-theater" />
+                Change Character
+              </button>
+            </li>
+            <li v-if="tokenItems.alignment">
+              <button
+                type="button"
+                data-test="token-menu-alignment"
+                @click="changeAlignment"
+              >
+                <font-awesome-icon icon="yin-yang" />
+                Change Alignment
+              </button>
+            </li>
+            <li v-if="tokenItems.nominateSelf">
+              <button
+                type="button"
+                data-test="token-menu-nominate-self"
+                @click="nominateSelf"
+              >
+                <font-awesome-icon icon="hand-point-right" />
+                Nominate Self
+              </button>
+            </li>
+          </ul>
+        </transition>
 
         <!-- Claimed seat icon -->
         <font-awesome-icon
@@ -310,7 +359,7 @@
               Raise Hand
             </button>
           </li>
-          <li v-if="isStoryteller ? grimoireRole : token.fromNotebook">
+          <li v-if="canChangeAlignment">
             <button
               type="button"
               class="change-alignment"
@@ -492,7 +541,6 @@ import VideoTile from "./VideoTile.vue";
 import AvatarImage from "./AvatarImage.vue";
 import { press } from "../utils/press.ts";
 import {
-  canChooseSeatRole,
   chatOf,
   dmThreadWith,
   invitable,
@@ -500,6 +548,9 @@ import {
   isStoryteller,
   myLocation,
   myNotebook,
+  canChangeSeatAlignment,
+  hasTokenMenu,
+  tokenMenuItems,
   placeName,
   voiceInviteCommand,
   mySeat,
@@ -556,6 +607,11 @@ export default {
     isFrom: {
       type: Boolean,
     },
+    /** The seat whose token menu (#290) is open, if any: one at a time. */
+    tokenMenuSeat: {
+      type: [String, null],
+      default: null,
+    },
   },
   computed: {
     isStoryteller() {
@@ -581,14 +637,32 @@ export default {
       }
       return `${name} is dead: mark them alive`;
     },
-    /** The token opens the role modal (a player's own guesses included). */
-    canSetRole() {
-      return !this.ui.isPublic && canChooseSeatRole(this.view, this.seat);
+    /** What this seat's token menu (#290) offers the viewer. */
+    tokenItems() {
+      return tokenMenuItems(this.view, this.seat);
     },
-    roleLabel() {
+    /**
+     * The token opens its menu (#290): not in the town square view, where
+     * the token is face down, nor while choosing a seat to swap, move or
+     * nominate, whose icons take the click.
+     */
+    canOpenTokenMenu() {
+      return (
+        !this.ui.isPublic &&
+        !this.choosing &&
+        hasTokenMenu(this.view, this.seat)
+      );
+    },
+    isTokenMenuOpen() {
+      return this.tokenMenuSeat === this.seat;
+    },
+    tokenMenuId() {
+      return `token-menu-${this.seat}`;
+    },
+    tokenLabel() {
       return this.role.name
-        ? `${this.label}: ${this.role.name}. Change character`
-        : `Choose a character for ${this.label}`;
+        ? `${this.label}: ${this.role.name}. Token menu`
+        : `${this.label}: no character. Token menu`;
     },
     /** The storyteller can change a locked-in vote on this seat. */
     canOverrideVote() {
@@ -699,6 +773,9 @@ export default {
         /** @type {Partial<import("../../engine/index.ts").RoleDefinition>} */ ({})
       );
     },
+    canChangeAlignment() {
+      return canChangeSeatAlignment(this.view, this.seat);
+    },
     /** The storyteller's grimoire entry, which setAlignment needs. */
     grimoireRole() {
       return this.view.grimoire?.roles[this.seat];
@@ -776,7 +853,13 @@ export default {
     // an entry that closes the menu takes the focused button with it: focus
     // goes back to the name rather than to the page
     isMenuOpen(open) {
-      if (open) return;
+      // never with a token menu open (#290)
+      if (open) {
+        if (this.tokenMenuSeat !== null) {
+          this.$emit("trigger", ["closeTokenMenu"]);
+        }
+        return;
+      }
       const menu = this.$el?.querySelector?.(".menu");
       if (!menu?.contains(document.activeElement)) return;
       const name = /** @type {HTMLButtonElement | undefined} */ (
@@ -784,10 +867,36 @@ export default {
       );
       this.$nextTick(() => name?.focus());
     },
+    // a token menu opening closes the seat menus (#290); closing this
+    // seat's gives focus back to its token, when it was in the menu
+    tokenMenuSeat(seat) {
+      if (seat !== null) this.isMenuOpen = false;
+      if (seat !== this.seat) this.focusToken();
+    },
   },
   methods: {
     closeMenu() {
       this.isMenuOpen = false;
+    },
+    /** Focus the token, if focus is in its menu (which is about to go). */
+    focusToken() {
+      const menu = this.$el?.querySelector?.(".token-menu");
+      if (!menu?.contains(document.activeElement)) return;
+      /** @type {{ $el?: HTMLElement } | undefined} */ (
+        this.$refs.token
+      )?.$el?.focus?.();
+    },
+    /** Token menu: Change Character, the role modal (as the token was). */
+    changeCharacter() {
+      // focus first, so the modal gives it back to the token when it closes
+      this.focusToken();
+      this.$emit("trigger", ["closeTokenMenu"]);
+      this.$emit("trigger", ["openRoleModal"]);
+    },
+    /** Token menu: this seat nominates itself. */
+    nominateSelf() {
+      this.focusToken();
+      this.$emit("trigger", ["nominateSelf"]);
     },
     formatNightReminder,
     cssUrl,
@@ -1632,8 +1741,9 @@ li.move:not(.from) .player .overlay svg.move {
   opacity: 0.7;
 }
 
-/***** Player menu *****/
-.player > .menu {
+/***** Player menu, and the token menu (#290) *****/
+.player > .menu,
+.token-spot > .token-menu {
   position: absolute;
   left: 110%;
   bottom: -5px;
@@ -1704,6 +1814,28 @@ li.move:not(.from) .player .overlay svg.move {
 
   .two-votes-icon {
     transform: rotate(60deg);
+  }
+}
+
+// beside the token, its arrow at the token's middle; a little larger than
+// the seat menu's text, as the token sits over the card
+.token-spot > .token-menu {
+  left: 100%;
+  bottom: auto;
+  top: 50%;
+  translate: 0 -50%;
+  margin: 0 0 0 10px;
+  z-index: 4;
+
+  &:before {
+    bottom: auto;
+    top: 50%;
+    translate: 0 -50%;
+  }
+
+  svg {
+    width: 1.1em;
+    margin-right: 6px;
   }
 }
 

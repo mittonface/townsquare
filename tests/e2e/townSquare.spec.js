@@ -15,6 +15,7 @@ const {
   roleName,
   seat,
   shortcut,
+  tokenMenu,
   uniqueSessionId,
 } = require("./helpers");
 
@@ -86,7 +87,7 @@ test("T shows the town square with its counts, for the storyteller and a player"
   await st.keyboard.press(" ");
   await expect(shroud).toHaveAccessibleName(/Hal is dead/);
   // Alice notes a guess on Cara's seat, in her own grimoire
-  await seat(alice, "Cara").locator('[data-test="seat-token"]').click();
+  await tokenMenu(alice, "Cara", "Change Character");
   await alice.locator('[data-test="role-option"].townsfolk').first().click();
   await expect.poll(() => roleName(seat(alice, "Cara"))).not.toBe("");
 
