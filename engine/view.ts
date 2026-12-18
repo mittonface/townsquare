@@ -1,8 +1,10 @@
 import { mayReadThread } from "./slices/chat.ts";
 import { seatOf } from "./state.ts";
 import { voiceFor } from "./voice.ts";
+import { secretVoteToday, todaysBlock } from "./votes.ts";
 import type {
   Ballots,
+  Block,
   ChatThread,
   ChatThreadId,
   ConversationId,
@@ -85,6 +87,7 @@ function buildView(
     voice: voiceFor(seen, viewer),
     // whole threads, only those the viewer may read: no ids or counts of others
     chat: chatFor(state, me, copy),
+    block: blockFor(state, isST),
   };
 }
 
@@ -204,6 +207,19 @@ function ballotsFor(
     votes[mySeat] = state.ballots.votes[mySeat];
   }
   return { votes };
+}
+
+/**
+ * Who is on the block today (#297): computed for each view from the vote
+ * history, which players never see, so they get the totals and nothing
+ * else (no ballots, voters or earlier days). Computed rather than stored, so
+ * it can't drift from the history (cleared, imported, a new day). Players
+ * never see a secret vote's total, so after a secret vote today they don't
+ * see the block either.
+ */
+function blockFor(state: GameState, isST: boolean): Block | null {
+  if (!isST && secretVoteToday(state)) return null;
+  return todaysBlock(state);
 }
 
 function grimoireFor(
