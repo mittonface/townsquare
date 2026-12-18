@@ -25,6 +25,17 @@ export const MODALS = [
 ] as const;
 export type ModalName = (typeof MODALS)[number];
 
+/** App Settings' tabs (#309), in the order of the tab strip. */
+export const SETTINGS_TABS = [
+  "general",
+  "user",
+  "chat",
+  "game",
+  "shortcuts",
+  "advanced",
+] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
 /** Boolean preferences and the localStorage key each is saved under ("1" or absent). */
 const FLAGS = {
   isMuted: "muted",
@@ -132,6 +143,8 @@ export const useUiStore = defineStore("ui", () => {
   );
   /** "Show App Tutorial Steps" unticked (#241): the panels' hints hide. */
   const isTutorialHidden = ref(read(FLAGS.isTutorialHidden) !== null);
+  /** The tab App Settings shows (#309): kept while the page is open. */
+  const settingsTab = ref<SettingsTab>("general");
   const modals = reactive(
     Object.fromEntries(MODALS.map((name) => [name, false])) as Record<
       ModalName,
@@ -199,7 +212,16 @@ export const useUiStore = defineStore("ui", () => {
     isMockAssignmentsAllowed,
     isTutorialHidden,
     modals,
+    settingsTab,
     toggleModal,
+    /**
+     * Open App Settings (closing every other modal), on `tab` if given, or
+     * on the tab it showed last.
+     */
+    openSettings(tab?: SettingsTab) {
+      if (tab) settingsTab.value = tab;
+      openModal("settings");
+    },
     /**
      * The storyteller's Reveal Grimoire screen (#242; the menu's "Reveal
      * Grimoire", G): who won, then each seat's character. Shows nothing to

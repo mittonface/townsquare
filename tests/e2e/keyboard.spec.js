@@ -115,6 +115,55 @@ test("the menu's keys (#240): Q opens Settings, N turns night, 2 the editions", 
   );
 });
 
+test("App Settings (#309): Q opens it, the arrows move along its tabs, Escape closes it", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const settings = st.locator('[data-test="settings"]');
+  await st.locator("#app").press("q");
+  await expect(settings).toBeVisible();
+  await expect(st.getByRole("dialog")).toHaveAccessibleName("App Settings");
+  const tabs = settings.getByRole("tab");
+  await expect(tabs).toHaveText([
+    "General",
+    "User",
+    "Chat",
+    "Game",
+    "Shortcuts",
+    "Advanced",
+  ]);
+  const general = settings.getByRole("tab", { name: "General" });
+  await expect(general).toHaveAttribute("aria-selected", "true");
+  await expect(settings.locator('[data-test="camera-size"]')).toBeVisible();
+
+  await general.focus();
+  await st.keyboard.press("ArrowRight");
+  const user = settings.getByRole("tab", { name: "User" });
+  await expect(user).toBeFocused();
+  await expect(user).toHaveAttribute("aria-selected", "true");
+  await expect(settings.locator('[data-test="account-menu"]')).toBeVisible();
+  await st.keyboard.press("End");
+  await expect(settings.getByRole("tab", { name: "Advanced" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(settings.getByText("Reference Sheet")).toBeVisible();
+  await st.keyboard.press("ArrowLeft");
+  await expect(
+    settings.locator('[data-test="settings-shortcuts"]'),
+  ).toContainText("Gather Your Players");
+
+  await st.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  // it opens again on the tab it showed last
+  await st.locator("#app").press("q");
+  await expect(
+    settings.getByRole("tab", { name: "Shortcuts" }),
+  ).toHaveAttribute("aria-selected", "true");
+});
+
 test("a seat works by keyboard: its menu, renaming, the shroud, Escape", async ({
   browser,
 }) => {

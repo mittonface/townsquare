@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { CAMERA_SIZE, MODALS, TOKEN_SIZE, useUiStore } from "@/stores/ui";
+import {
+  CAMERA_SIZE,
+  MODALS,
+  SETTINGS_TABS,
+  TOKEN_SIZE,
+  useUiStore,
+} from "@/stores/ui";
 
 const fresh = () => {
   setActivePinia(createPinia());
@@ -168,6 +174,28 @@ describe("useUiStore", () => {
     ui.toggleTownSquare(false);
     expect(ui.isPublic).toBe(false);
     expect(localStorage.length).toBe(0);
+  });
+
+  it("opens App Settings on a tab, or on the last one shown (#309)", () => {
+    const ui = fresh();
+    expect(ui.settingsTab).toBe("general");
+    ui.toggleModal("gather");
+    ui.openSettings("game");
+    expect(ui.modals.settings).toBe(true);
+    expect(ui.modals.gather).toBe(false);
+    expect(ui.settingsTab).toBe("game");
+    // opening again keeps it open, and with no tab keeps the last one
+    ui.openSettings();
+    expect(ui.modals.settings).toBe(true);
+    expect(ui.settingsTab).toBe("game");
+    expect(SETTINGS_TABS).toEqual([
+      "general",
+      "user",
+      "chat",
+      "game",
+      "shortcuts",
+      "advanced",
+    ]);
   });
 
   it("survives a localStorage that throws", () => {
