@@ -119,7 +119,9 @@ describeDb("admin.js reset-password", () => {
       cookie: `__Host-ts_session=${token}`,
     });
     socket.send({ t: "ping" });
-    expect(await socket.next((m) => m.t === "pong")).toEqual({ t: "pong" });
+    expect(await socket.next((m) => m.t === "pong")).toMatchObject({
+      t: "pong",
+    });
 
     const result = await admin(["reset-password", email, "--password-stdin"], {
       stdin: NEW_PASSWORD,

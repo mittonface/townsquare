@@ -26,6 +26,7 @@ const state = (over: Partial<SessionState> = {}): SessionState => ({
   connected: false,
   reconnecting: false,
   ping: null,
+  clockOffset: 0,
   error: null,
   voice: false,
   ...over,

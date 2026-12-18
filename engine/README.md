@@ -92,7 +92,7 @@ motion (`src/components/AvatarImage.vue`).
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters`, `tellPlayer`, `clearTold` |
 | `cameras` | `setCamerasOff`, `setCameraBlocked` (and `settleCameras`, which `apply` runs after every command) |
-| `phase` | `setPhase`, `setSetting` |
+| `phase` | `setPhase`, `setSetting`, `setTimer`, `clearTimer` |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
 | `endgame` | `revealGrimoire`, `endGame`, `resetGame` |
@@ -211,6 +211,17 @@ passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to su
 - A player's lists name only people their view already lists, plus the listener ids of
   spectators in the same place: a player can tell an unnamed listener is there, never who
   (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.
+
+### Timer
+
+The storytellers' countdown (#245, `slices/phase.ts`): `setTimer { durationMs, at }`
+(1 second to an hour) stores `public.timer` (`startedAt`, `durationMs`, `endsAt`), which everyone
+sees; a new one replaces it, `clearTimer` cancels it, and `resetGame` clears it. The engine has no
+clock, so `at` is the start time on the host's: the server overwrites whatever a client sent with
+its own (`server/hub/protocol.js`), and answers every `ping` with its clock (`{ t: "pong", now }`),
+from which clients work out their offset to it. Everyone then counts down to the same `endsAt`,
+whatever their own clock says, after a reload too. Nothing clears the timer at zero: clients show
+"Time's up" for a few seconds after `endsAt` (`src/game/timer.ts`), then nothing.
 
 ### Voting rules
 

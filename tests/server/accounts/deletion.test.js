@@ -543,7 +543,9 @@ describeDb("DELETE /api/me", () => {
       );
       // with its storyteller gone, Bob's game is still there for him
       bob4.send({ t: "ping" });
-      expect(await bob4.next((m) => m.t === "pong")).toEqual({ t: "pong" });
+      expect(await bob4.next((m) => m.t === "pong")).toMatchObject({
+        t: "pong",
+      });
     });
   });
 });

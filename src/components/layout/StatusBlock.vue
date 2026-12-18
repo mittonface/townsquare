@@ -4,6 +4,7 @@
     data-test="status-block"
     aria-label="Game status"
   >
+    <TimerDisplay />
     <VoiceControls />
     <div class="status-card">
       <span class="phase" data-test="status-phase">
@@ -30,13 +31,15 @@
 <script>
 // The bottom-right status block (#148): the phase ("In between games", day
 // or night N), how many players are alive, and the connection to the live
-// game, with the voice status (VoiceControls.vue) above it.
+// game, with the voice status (VoiceControls.vue) above it, and above that
+// the storytellers' timer when one is set (TimerDisplay.vue, #245).
 import { townStats, useGame, useSession } from "../../game";
 import VoiceControls from "../VoiceControls.vue";
+import TimerDisplay from "../TimerDisplay.vue";
 import { gamePhase } from "../../utils/layout";
 
 export default {
-  components: { VoiceControls },
+  components: { VoiceControls, TimerDisplay },
   setup() {
     return { view: useGame().view, live: useSession().state };
   },

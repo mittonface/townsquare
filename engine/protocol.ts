@@ -83,7 +83,12 @@ export type ServerMessage =
   | { t: "result"; id: CommandId; ok: false; error: string }
   /** Something the receiver should be told about (e.g. a character sent). */
   | { t: "effect"; effect: NotifyEffect | AnalyticsEffect }
-  | { t: "pong" }
+  /**
+   * `now`: the server's clock (ms since the epoch) when it answered, so
+   * clients can work out their offset to it and count down timers (#245)
+   * the same as everyone else.
+   */
+  | { t: "pong"; now: number }
   /**
    * The answer to a `voiceToken` request, to the requester only: where to
    * connect, the token, and the identity it names (view.voice.identity).

@@ -43,6 +43,7 @@ export function createGame(editionId = "tb"): GameState {
       nomination: null,
       markedSeat: null,
       result: null,
+      timer: null,
       claimsOpen: false,
       storytellerNotice: null,
       settings: {

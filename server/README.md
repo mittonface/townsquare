@@ -150,7 +150,7 @@ Client to server:
 | --- | --- |
 | `{ t: "join", as }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
 | `{ t: "command", id, command }` | Apply an engine `Command` as the joined member. `id` is a client-chosen string (up to 64 characters) or number. |
-| `{ t: "ping" }` | Answered with `{ t: "pong" }`. |
+| `{ t: "ping" }` | Answered with `{ t: "pong", now }`: `now` is the server's clock (ms since the epoch), from which clients work out their offset to it for the storytellers' timer (#245). |
 | `{ t: "voiceToken", id }` | Ask for a token to join the session's voice room as the joined member. Answered with a `voiceToken`. See [Voice](#voice). |
 
 Server to client:

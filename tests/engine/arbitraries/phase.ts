@@ -18,4 +18,13 @@ export const arbitraries: Weighted<PhaseCommand>[] = [
     }),
     weight: 3,
   },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setTimer" as const),
+      durationMs: fc.integer({ min: 1_000, max: 3_600_000 }),
+      at: fc.integer({ min: 0, max: 2_000_000_000_000 }),
+    }),
+    weight: 1,
+  },
+  { arbitrary: fc.constant({ type: "clearTimer" as const }), weight: 1 },
 ];

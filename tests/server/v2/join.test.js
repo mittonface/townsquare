@@ -123,7 +123,7 @@ describe("joining", () => {
     });
     expect(await client.next()).toMatchObject({ code: "not_joined" });
     client.send({ t: "ping" });
-    expect(await client.next()).toEqual({ t: "pong" });
+    expect(await client.next()).toMatchObject({ t: "pong" });
 
     const st = await srv.join("game1", "storyteller");
     st.send({ t: "join", as: "storyteller" });
