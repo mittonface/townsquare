@@ -161,6 +161,7 @@ interface Notebook {                      // a player's own grimoire; private by
 | `chat` threads (#112): `public` | ✔ | ✔ | ✔ |
 | `chat`: `st:X`, `dm:X:Y` | ✔ (all) | own only (a DM while the other player is still a player or storyteller) | ✘ |
 | `chat`: `spectators` | ✔ | ✘ (never learns it exists) | ✔ |
+| `block` (derived from the vote history, #297: who is on the block today, their count, the highest count, tied) | ✔ | ✔ totals only; `null` after a secret execution vote today | as player |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
 partition with its own tests. **Vote history is storyteller-only** (it lives in the grimoire).

@@ -5,7 +5,7 @@
  * counts), 1 means voting has just begun, and `seatCount + 1` means every
  * seat is locked and the vote is finished.
  */
-import type { GameData, SeatId, VoteRecord } from "./types.ts";
+import type { Block, GameData, SeatId, VoteRecord } from "./types.ts";
 
 /** Position of `seatIndex` in voting order (0 = votes first). */
 export const votingPosition = (
@@ -105,14 +105,44 @@ export function dayBlocks(
   return days;
 }
 
+/**
+ * Today's block from the vote history (`grimoire.voteHistory`). Takes a
+ * `GameState`, or a storyteller's `GameView`; anyone else's view has no
+ * history and carries the answer as `GameView.block` instead.
+ */
+export function todaysBlock(
+  state: Pick<GameData, "public" | "grimoire">,
+): Block {
+  const records = state.grimoire?.voteHistory ?? [];
+  const today = dayBlocks(records).get(state.public.phase.number);
+  const record = today?.index != null ? records[today.index] : null;
+  return {
+    onBlock: record && {
+      seat: record.nominee,
+      name: record.nomineeName,
+      votes: record.count,
+    },
+    highest: today?.highest ?? null,
+    tied: today?.tied ?? false,
+  };
+}
+
+/**
+ * Whether there was a secret vote today that could move the block (an
+ * execution: exiles never do). Players never see a secret vote's total, so
+ * they don't see the block either.
+ */
+export function secretVoteToday(
+  state: Pick<GameData, "public" | "grimoire">,
+): boolean {
+  const day = state.public.phase.number;
+  return (state.grimoire?.voteHistory ?? []).some(
+    (r) => r.day === day && r.secret && r.kind === "execution",
+  );
+}
+
 /** Today's block, and what the next execution nomination needs. */
-export interface BlockStatus {
-  /** Who is on the block today, with their count, or nobody. */
-  onBlock: { seat: SeatId; name: string; votes: number } | null;
-  /** The highest count today that reached its majority, or null. */
-  highest: number | null;
-  /** Whether `highest` is tied: nobody is on the block. */
-  tied: boolean;
+export interface BlockStatus extends Block {
   /** Half the living now, rounded up. */
   threshold: number;
   /** Votes that tie the highest (taking everyone off the block), or null. */
@@ -121,34 +151,26 @@ export interface BlockStatus {
   toBlock: number;
 }
 
-/**
- * Today's block from the vote history (`grimoire.voteHistory`, which only
- * storytellers' views hold) and the living count now. Takes a `GameState` or
- * a `GameView`; without a grimoire (a player's view) there is no history,
- * so it reports nobody on the block: callers show it to storytellers only.
- */
-export function blockStatus(
-  state: Pick<GameData, "public" | "grimoire">,
+/** What a nominee needs against `block`, with the living count now. */
+export function blockNeeds(
+  state: Pick<GameData, "public">,
+  block: Block,
 ): BlockStatus {
-  const records = state.grimoire?.voteHistory ?? [];
-  const today = dayBlocks(records).get(state.public.phase.number);
-  const record = today?.index != null ? records[today.index] : null;
-  const highest = today?.highest ?? null;
+  const { highest } = block;
   const threshold = majority(state, false);
   return {
-    onBlock: record && {
-      seat: record.nominee,
-      name: record.nomineeName,
-      votes: record.count,
-    },
-    highest,
-    tied: today?.tied ?? false,
+    ...block,
     threshold,
     // a tie needs the majority too; the living only grow by a rare revival
     toTie: highest !== null && highest >= threshold ? highest : null,
     toBlock: Math.max(threshold, (highest ?? 0) + 1),
   };
 }
+
+/** Today's block and what a nominee needs, from the vote history. */
+export const blockStatus = (
+  state: Pick<GameData, "public" | "grimoire">,
+): BlockStatus => blockNeeds(state, todaysBlock(state));
 
 /** What a nomination's count would do to the block if it were recorded. */
 export type BlockOutcome = "block" | "tie" | "none" | "exile";

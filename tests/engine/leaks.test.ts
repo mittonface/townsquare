@@ -3,6 +3,8 @@ import fc from "fast-check";
 import {
   apply,
   checkInvariants,
+  secretVoteToday,
+  todaysBlock,
   view,
   viewToSend,
 } from "../../engine/index.ts";
@@ -107,6 +109,25 @@ function checkView(state: GameState, viewer: string) {
     expect(v.grimoire?.voteHistory).toEqual([]);
   } else {
     expect(v.grimoire).toBeNull();
+  }
+  // the block (#297): today's totals only (no ballots, voters or history),
+  // and nothing at all after a secret vote today
+  if (secretVoteToday(state)) {
+    expect(v.block).toBeNull();
+  } else {
+    expect(v.block).toEqual(todaysBlock(state));
+    expect(Object.keys(v.block!).sort()).toEqual([
+      "highest",
+      "onBlock",
+      "tied",
+    ]);
+    if (v.block!.onBlock) {
+      expect(Object.keys(v.block!.onBlock).sort()).toEqual([
+        "name",
+        "seat",
+        "votes",
+      ]);
+    }
   }
   // revealed characters (#242): the state's, which the invariants keep equal
   // to the grimoire for the revealed seats, and which only a storyteller's
@@ -443,6 +464,52 @@ describe("views never leak", () => {
       [as("st"), { type: "revealGrimoire" }],
     ]);
     expect(state.grimoire.voteHistory).toHaveLength(1);
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("shows everyone who is on the block, but no ballots or vote history (#297)", () => {
+    const state = run([
+      [as("st"), { type: "nominate", nominator: "s1", nominee: "s2" }],
+      [as("p1"), { type: "vote", seat: "s1", value: 1 }],
+      [as("p3"), { type: "vote", seat: "s3", value: 1 }],
+      [as("st"), { type: "endNomination", record: true }],
+      [as("st"), { type: "setPhase", time: "night" }],
+    ]);
+    // night starts a new day: nobody on the block yet
+    expect(view(state, "p2").block).toEqual({
+      onBlock: null,
+      highest: null,
+      tied: false,
+    });
+    const earlier = structuredClone(state);
+    earlier.public.phase = { time: "day", number: 0 };
+    for (const viewer of ["p2", "spec", "nobody"]) {
+      const v = view(earlier, viewer);
+      expect(v.block).toEqual({
+        onBlock: { seat: "s2", name: "Bob", votes: 2 },
+        highest: 2,
+        tied: false,
+      });
+      // the voters' names reach no one through it
+      expect(v.grimoire).toBeNull();
+      expect(v.ballots.votes).toEqual({});
+    }
+    for (const viewer of MEMBERS) checkView(state, viewer);
+    for (const viewer of MEMBERS) checkView(earlier, viewer);
+  });
+
+  it("keeps the block from players after a secret vote today (#297)", () => {
+    const state = run([
+      [as("st"), { type: "setSetting", key: "secretVote", value: true }],
+      [as("st"), { type: "nominate", nominator: "s1", nominee: "s2" }],
+      [as("p1"), { type: "vote", seat: "s1", value: 1 }],
+      [as("p3"), { type: "vote", seat: "s3", value: 1 }],
+      [as("st"), { type: "endNomination", record: true }],
+    ]);
+    for (const viewer of ["p1", "p2", "spec", "nobody"]) {
+      expect(view(state, viewer).block).toBeNull();
+    }
+    expect(view(state, "st").block?.onBlock?.votes).toBe(2);
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 

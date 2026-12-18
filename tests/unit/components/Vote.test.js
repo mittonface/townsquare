@@ -154,12 +154,10 @@ describe("Vote (storyteller)", () => {
   it("marks and clears the nominee for execution", async () => {
     const state = nominated();
     const { wrapper, client } = mountWithGame(Vote, { state });
-    await click(wrapper, "Mark for execution");
+    await click(wrapper, "Mark");
     expect(client.view.value.public.markedSeat).toBe(state.public.seats[1]);
     await nextTick();
-    expect(button(wrapper, "Mark for execution").classes()).toContain(
-      "disabled",
-    );
+    expect(button(wrapper, "Mark").classes()).toContain("disabled");
     await click(wrapper, "Clear mark");
     expect(client.view.value.public.markedSeat).toBeNull();
   });
@@ -323,50 +321,57 @@ describe("Vote: the block (#297)", () => {
     return state;
   };
 
-  const lines = (wrapper) => {
-    const outcome = wrapper.find('[data-test="vote-block-outcome"]');
-    return {
-      status: wrapper.find('[data-test="vote-block-status"]').text(),
-      needs: wrapper.find('[data-test="vote-block-needs"]').text(),
-      outcome: outcome.exists() ? outcome.text() : null,
-    };
+  const text = (wrapper, test) => {
+    const el = wrapper.find(`[data-test="${test}"]`);
+    return el.exists() ? el.text().replace(/\s+/g, " ") : null;
   };
-
-  it("needs the majority of the living with nobody on the block", () => {
-    const { wrapper } = mountWithGame(Vote, { state: nominated() });
-    // 4 alive: 2
-    expect(lines(wrapper)).toEqual({
-      status: "Nobody on the block",
-      needs: "2 to go on the block",
-      outcome: null,
-    });
+  const lines = (wrapper) => ({
+    needs: text(wrapper, "vote-block-needs"),
+    status: text(wrapper, "vote-block-status"),
+    outcome: text(wrapper, "vote-block-outcome"),
   });
 
-  it("names who is on the block, and what ties and beats them", () => {
-    let state = recorded(seatedGame(), "s2", ["s1", "s2", "s3"]);
-    state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
-    const { wrapper } = mountWithGame(Vote, { state });
-    expect(lines(wrapper)).toEqual({
-      status: "On the block: Bob (3)",
-      needs: "3 to tie · 4 to put Cara on the block",
-      outcome: null,
+  for (const me of ["st", "p1", "spec"]) {
+    it(`needs the majority of the living with nobody on the block (${me})`, () => {
+      const { wrapper } = mountWithGame(Vote, { state: nominated(), me });
+      // 4 alive: 2
+      expect(lines(wrapper)).toEqual({
+        needs: "2 votes to execute",
+        status: "Nobody on the block",
+        outcome: null,
+      });
     });
-  });
+
+    it(`names who is on the block, and what ties and beats them (${me})`, () => {
+      let state = recorded(seatedGame(), "s2", ["s1", "s2", "s3"]);
+      state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
+      const { wrapper } = mountWithGame(Vote, { state, me });
+      expect(lines(wrapper)).toEqual({
+        needs: "3 votes to tie, 4 to execute",
+        status: "On the block: Bob (3)",
+        outcome: null,
+      });
+      // the gold numbers
+      expect(wrapper.findAll(".headline em.gold").map((e) => e.text())).toEqual(
+        ["3", "4"],
+      );
+    });
+  }
 
   it("shows a tie, with nobody on the block", () => {
     let state = recorded(seatedGame(), "s2", ["s1", "s2"]);
     state = recorded(state, "s3", ["s1", "s2"]);
     state = st(state, { type: "nominate", nominator: "s1", nominee: "s4" });
-    const { wrapper } = mountWithGame(Vote, { state });
+    const { wrapper } = mountWithGame(Vote, { state, me: "p1" });
     expect(lines(wrapper)).toMatchObject({
+      needs: "2 votes to tie, 3 to execute",
       status: "Tied at 2: nobody on the block",
-      needs: "2 to tie · 3 to put Dan on the block",
     });
   });
 
-  it("shows the outcome once every seat is locked", () => {
+  it("shows the outcome once every seat is locked, to storytellers and players", () => {
     const base = recorded(seatedGame(), "s2", ["s1", "s2"]);
-    const outcome = (yes) => {
+    const outcome = (yes, me = "st") => {
       let state = st(base, {
         type: "nominate",
         nominator: "s1",
@@ -375,7 +380,7 @@ describe("Vote: the block (#297)", () => {
       for (const seat of yes) {
         state = st(state, { type: "vote", seat, value: 1 });
       }
-      return lines(mountWithGame(Vote, { state: finish(state) }).wrapper)
+      return lines(mountWithGame(Vote, { state: finish(state), me }).wrapper)
         .outcome;
     };
     expect(outcome(["s1"])).toBe("Result: Not enough: Bob stays on the block");
@@ -385,6 +390,34 @@ describe("Vote: the block (#297)", () => {
     expect(outcome(["s1", "s2", "s3"])).toBe(
       "Result: Cara goes on the block (3)",
     );
+    expect(outcome(["s1", "s2", "s3"], "p1")).toBe(
+      "Result: Cara goes on the block (3)",
+    );
+  });
+
+  it("keeps a secret vote's total, and so the block, from players", () => {
+    let state = st(seatedGame(), {
+      type: "setSetting",
+      key: "secretVote",
+      value: true,
+    });
+    state = recorded(state, "s2", ["s1", "s2", "s3"]);
+    state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
+    state = st(state, { type: "vote", seat: "s1", value: 1 });
+    state = finish(state);
+    const player = mountWithGame(Vote, { state, me: "p1" }).wrapper;
+    expect(lines(player)).toEqual({
+      needs: null,
+      status: "Today's votes are secret",
+      outcome: null,
+    });
+    // the storyteller sees it all
+    const storyteller = mountWithGame(Vote, { state }).wrapper;
+    expect(lines(storyteller)).toEqual({
+      needs: "3 votes to tie, 4 to execute",
+      status: "On the block: Bob (3)",
+      outcome: "Result: Not enough: Bob stays on the block",
+    });
   });
 
   it("starts over on a new day", () => {
@@ -394,15 +427,5 @@ describe("Vote: the block (#297)", () => {
     state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
     const { wrapper } = mountWithGame(Vote, { state });
     expect(lines(wrapper).status).toBe("Nobody on the block");
-  });
-
-  it("is for the storyteller only, like the vote history", () => {
-    let state = recorded(seatedGame(), "s2", ["s1", "s2", "s3"]);
-    state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
-    for (const me of ["p1", "spec"]) {
-      const { wrapper } = mountWithGame(Vote, { state, me });
-      expect(wrapper.find('[data-test="vote-block"]').exists()).toBe(false);
-      expect(wrapper.text()).not.toContain("block");
-    }
   });
 });

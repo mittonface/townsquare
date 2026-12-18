@@ -253,14 +253,17 @@ whatever their own clock says, after a reload too. Nothing clears the timer at z
   only if the vote ran to the end (every seat locked), as in the old app; `record: true` or
   `false` overrides that. `at` is the host's timestamp (the engine never reads the clock) and is
   stored on the `VoteRecord`.
-- **The block (#297):** derived, not stored. `dayBlocks(records)` and `blockStatus(state)` in
+- **The block (#297):** derived, not stored. `dayBlocks(records)` and `todaysBlock(state)` in
   `votes.ts` replay a day's records (`VoteRecord.day` is the phase number, so each night starts a
   new day): a nominee goes on the block with at least the record's `majority` (half the living,
   rounded up, when the vote ended) and strictly more votes than anyone else that day; tying the
   highest count takes everyone off; exiles and records without a `day` (saved before #67) don't
-  count. `blockStatus` adds what the next nominee needs to tie or go on the block, from the
-  living now. It reads the vote history, so only storytellers' views can answer it: players see
-  none of it, as they see no vote history.
+  count. `blockNeeds(state, block)` adds what the next nominee needs to tie or go on the block,
+  from the living now (`blockStatus` does both from the history). Players have no vote history,
+  so every view carries `GameView.block` (`{ onBlock, highest, tied }`), computed by `view()` for
+  each viewer: totals only, never ballots or voters, and `null` for a player or spectator after
+  a secret execution vote today, whose total they never see. Computed per view rather than
+  stored, so it can't drift from the history (cleared, imported, a new day).
 
 ### Revealing the grimoire
 

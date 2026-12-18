@@ -6,6 +6,21 @@
     </div>
     <div class="overlay">
       <audio src="../assets/sounds/countdown.mp3" preload="auto"></audio>
+      <div v-if="needs" class="headline" data-test="vote-block-needs">
+        <template v-if="needs.exile">
+          <em class="gold">{{ needs.toExecute }}</em>
+          {{ plural(needs.toExecute) }} to exile
+        </template>
+        <template v-else-if="needs.toTie !== null">
+          <em class="gold">{{ needs.toTie }}</em>
+          {{ plural(needs.toTie) }} to tie,
+          <em class="gold">{{ needs.toExecute }}</em> to execute
+        </template>
+        <template v-else>
+          <em class="gold">{{ needs.toExecute }}</em>
+          {{ plural(needs.toExecute) }} to execute
+        </template>
+      </div>
       <em class="blue">{{ nominatorName }}</em> nominated
       <em>{{ nomineeName }}</em
       >!
@@ -18,9 +33,8 @@
       </template>
       <template v-else> The vote is secret </template>
       <em>(majority is {{ tally.majority }})</em>
-      <div v-if="block" class="block" data-test="vote-block">
+      <div v-if="block" class="block">
         <div data-test="vote-block-status">{{ block.status }}</div>
-        <div data-test="vote-block-needs">{{ block.needs }}</div>
         <div
           v-if="block.outcome"
           class="outcome"
@@ -64,26 +78,34 @@
             <font-awesome-icon icon="triangle-exclamation" />
           </em>
         </div>
-        <div class="button-group">
-          <button
-            type="button"
-            class="button townsfolk"
-            data-test="vote-countdown"
-            v-if="!nomination.inProgress"
-            @click="countdown"
-          >
-            Countdown
-          </button>
-          <button
-            type="button"
-            class="button"
-            data-test="vote-start"
-            v-if="!nomination.inProgress"
-            @click="start"
-          >
-            <template v-if="nomination.lockedUpTo"> Restart </template>
-            <template v-else> Start </template>
-          </button>
+        <!-- two rows of paired controls: the clock, then mark and close -->
+        <div class="button-group controls">
+          <template v-if="!nomination.inProgress">
+            <button
+              type="button"
+              class="button townsfolk"
+              data-test="vote-countdown"
+              @click="countdown"
+            >
+              <font-awesome-icon icon="stopwatch" />
+              Countdown
+            </button>
+            <button
+              type="button"
+              class="button"
+              data-test="vote-start"
+              @click="start"
+            >
+              <template v-if="nomination.lockedUpTo">
+                <font-awesome-icon icon="rotate-right" />
+                Restart
+              </template>
+              <template v-else>
+                <font-awesome-icon icon="circle-play" />
+                Start
+              </template>
+            </button>
+          </template>
           <template v-else>
             <button
               type="button"
@@ -93,8 +115,14 @@
               :aria-disabled="disabled(!nomination.lockedUpTo)"
               @click="pause"
             >
-              <template v-if="!nomination.paused"> Pause </template>
-              <template v-else> Resume </template>
+              <template v-if="!nomination.paused">
+                <font-awesome-icon icon="circle-pause" />
+                Pause
+              </template>
+              <template v-else>
+                <font-awesome-icon icon="circle-play" />
+                Resume
+              </template>
             </button>
             <button
               type="button"
@@ -102,7 +130,36 @@
               data-test="vote-reset"
               @click="stop"
             >
+              <font-awesome-icon icon="arrow-rotate-left" />
               Reset
+            </button>
+          </template>
+        </div>
+        <div class="button-group controls">
+          <template v-if="!isTraveller">
+            <button
+              type="button"
+              class="button"
+              data-test="vote-mark"
+              title="Mark for execution"
+              :class="{
+                disabled: nomination.nominee === view.public.markedSeat,
+              }"
+              :aria-disabled="
+                disabled(nomination.nominee === view.public.markedSeat)
+              "
+              @click="setMarked"
+            >
+              <font-awesome-icon icon="skull" />
+              Mark
+            </button>
+            <button
+              type="button"
+              class="button"
+              data-test="vote-clear-mark"
+              @click="removeMarked"
+            >
+              Clear mark
             </button>
           </template>
           <button
@@ -111,29 +168,8 @@
             data-test="vote-close"
             @click="finish"
           >
+            <font-awesome-icon icon="circle-xmark" />
             Close
-          </button>
-        </div>
-        <div class="button-group mark" v-if="!isTraveller">
-          <button
-            type="button"
-            class="button"
-            data-test="vote-mark"
-            :class="{ disabled: nomination.nominee === view.public.markedSeat }"
-            :aria-disabled="
-              disabled(nomination.nominee === view.public.markedSeat)
-            "
-            @click="setMarked"
-          >
-            Mark for execution
-          </button>
-          <button
-            type="button"
-            class="button"
-            data-test="vote-clear-mark"
-            @click="removeMarked"
-          >
-            Clear mark
           </button>
         </div>
       </template>
@@ -250,9 +286,13 @@ export default {
     showTally() {
       return canSeeTally(this.view, this.isStoryteller);
     },
-    /** Today's block (#297): storytellers only, like the vote history. */
+    /** Today's block (#297), for everyone: totals only (engine view.ts). */
     block() {
       return viewBlock(this.view);
+    },
+    /** The headline's numbers: votes to tie and to execute. */
+    needs() {
+      return this.block?.needs ?? null;
     },
     isTraveller() {
       return isNomineeTraveller(this.view);
@@ -324,6 +364,10 @@ export default {
       if (ballot === this.currentVote) return false;
       return this.send({ type: "vote", seat: this.seat, value: ballot });
     },
+    /** "vote" or "votes", after a count. */
+    plural(n) {
+      return n === 1 ? "vote" : "votes";
+    },
     /** aria-disabled for a button that looks disabled. */
     disabled(flag) {
       return flag ? "true" : "false";
@@ -362,16 +406,42 @@ export default {
     1px 0 2px #000000,
     -1px 0 2px #000000;
 
-  .mark .button {
-    font-size: 75%;
-    margin: 0;
+  // a compact dark panel over the circle (#297)
+  .overlay {
+    background: rgba(0, 0, 0, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 12px;
+    box-shadow: 0 0 10px #000;
+    padding: 0.4em 0.8em;
+    font-size: 90%;
+    // as wide as its longest line, not the vote's box: no wrapping mid-line
+    width: max-content;
+    flex-shrink: 0;
+  }
+
+  .headline {
+    font-size: 115%;
+    margin-bottom: 0.2em;
+    white-space: nowrap;
   }
 
   .block {
     font-size: 85%;
-    margin-top: 0.3em;
+    margin-top: 0.2em;
     .outcome {
       font-weight: bold;
+    }
+  }
+
+  // each row is a pair (or three) of equal buttons
+  .controls {
+    .button {
+      flex: 1 1 0;
+      margin: 3px 0;
+      padding: 0 0.6em;
+    }
+    svg {
+      margin-right: 0.2em;
     }
   }
 
@@ -387,6 +457,9 @@ export default {
     font-weight: bold;
     &.blue {
       color: $townsfolk;
+    }
+    &.gold {
+      color: $fabled;
     }
   }
 

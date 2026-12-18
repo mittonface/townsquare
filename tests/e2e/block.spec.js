@@ -1,7 +1,8 @@
-// Who's on the block (#297): in a sandbox game of 8 bots, the storyteller's
-// vote panel shows who is on the block and what each nominee needs. Bot 2
-// goes on the block with 4, Bot 3 ties him (nobody on the block), and Bot 4
-// beats them both; the vote history marks Bot 4.
+// Who's on the block (#297): in a sandbox game of 8 bots, the vote panel
+// shows who is on the block and what each nominee needs, to the storyteller
+// and (viewing as a bot) to a player. Bot 2 goes on the block with 4, Bot 3
+// ties him (nobody on the block), and Bot 4 beats them both; the vote
+// history marks Bot 4.
 const path = require("path");
 const { test, expect } = require("@playwright/test");
 const {
@@ -70,6 +71,22 @@ test("the vote panel tracks the block through a tie and a higher vote", async ({
     );
   }
 
+  /** With BLOCK_SHOTS: the vote panel, and the whole town square. */
+  async function shot(name) {
+    if (!SHOTS) return;
+    const box = await vote.locator(".overlay").boundingBox();
+    await st.screenshot({
+      path: path.join(SHOTS, `vote-panel-${name}.png`),
+      clip: {
+        x: box.x - 20,
+        y: box.y - 20,
+        width: box.width + 40,
+        height: box.height + 40,
+      },
+    });
+    await st.screenshot({ path: path.join(SHOTS, `town-square-${name}.png`) });
+  }
+
   async function close() {
     await vote.locator('[data-test="vote-close"]').click();
     await expect(vote).toHaveCount(0);
@@ -78,7 +95,7 @@ test("the vote panel tracks the block through a tie and a higher vote", async ({
   // Bot 2: nobody on the block yet; 4 of 8 puts him there
   await nominate("2. Bot 2", "half");
   await expect(status).toHaveText("Nobody on the block");
-  await expect(needs).toHaveText("4 to go on the block");
+  await expect(needs).toHaveText("4 votes to execute");
   await expect(outcome).toHaveCount(0);
   await runVote();
   await expect(outcome).toHaveText("Result: Bot 2 goes on the block (4)");
@@ -87,7 +104,7 @@ test("the vote panel tracks the block through a tie and a higher vote", async ({
   // Bot 3 ties him with 4: nobody on the block
   await nominate("3. Bot 3", "half");
   await expect(status).toHaveText("On the block: Bot 2 (4)");
-  await expect(needs).toHaveText("4 to tie · 5 to put Bot 3 on the block");
+  await expect(needs).toHaveText("4 votes to tie, 5 to execute");
   await runVote();
   await expect(outcome).toHaveText("Result: Tied at 4: nobody on the block");
   await close();
@@ -95,23 +112,26 @@ test("the vote panel tracks the block through a tie and a higher vote", async ({
   // Bot 4 beats the tie with 8
   await nominate("4. Bot 4", "all-yes");
   await expect(status).toHaveText("Tied at 4: nobody on the block");
-  await expect(needs).toHaveText("4 to tie · 5 to put Bot 4 on the block");
+  await expect(needs).toHaveText("4 votes to tie, 5 to execute");
   await runVote();
   await expect(outcome).toHaveText("Result: Bot 4 goes on the block (8)");
-  if (SHOTS) {
-    // the panel's text overflows its box: clip around the text instead
-    const box = await vote.locator(".overlay").boundingBox();
-    await st.screenshot({
-      path: path.join(SHOTS, "vote-panel-block.png"),
-      clip: {
-        x: box.x - 20,
-        y: box.y - 20,
-        width: box.width + 40,
-        height: box.height + 40,
-      },
-    });
-    await st.screenshot({ path: path.join(SHOTS, "town-square-block.png") });
-  }
+  await shot("storyteller");
+
+  // a player (seen as Bot 5) sees the same lines, from their own view
+  const banner = st.locator('[data-test="view-as-banner"]');
+  await panel
+    .locator('[data-test="bot"][data-name="Bot 5"]')
+    .locator('[data-test="bot-view-as"]')
+    .click();
+  await expect(banner).toBeVisible();
+  await expect(needs).toHaveText("4 votes to tie, 5 to execute");
+  await expect(status).toHaveText("Tied at 4: nobody on the block");
+  await expect(outcome).toHaveText("Result: Bot 4 goes on the block (8)");
+  // the player has no vote controls
+  await expect(vote.locator('[data-test="vote-close"]')).toHaveCount(0);
+  await shot("player");
+  await banner.locator('[data-test="view-as-back"]').click();
+  await expect(banner).toHaveCount(0);
   await close();
 
   // the vote history marks Bot 4, on the block at the end of the day

@@ -2,9 +2,12 @@
 // `blockOutcome`, from the vote history and the living count.
 import { describe, it, expect } from "vitest";
 import {
+  blockNeeds,
   blockOutcome,
   blockStatus,
   dayBlocks,
+  secretVoteToday,
+  todaysBlock,
   view,
 } from "../../engine/index.ts";
 import type { GameState, VoteRecord } from "../../engine/index.ts";
@@ -178,10 +181,23 @@ describe("blockStatus", () => {
     expect(blockStatus(s).onBlock).toBeNull();
   });
 
-  it("is empty in a player's view, which has no vote history", () => {
+  it("reaches players as the view's block, as they have no vote history", () => {
     const s = withHistory([record("s2", 3, { majority: 2 })]);
-    expect(blockStatus(view(s, "p1")).onBlock).toBeNull();
-    expect(blockStatus(view(s, "st")).onBlock).toMatchObject({ seat: "s2" });
+    const player = view(s, "p1");
+    expect(player.grimoire).toBeNull();
+    expect(player.block).toEqual(todaysBlock(s));
+    expect(blockNeeds(player, player.block!)).toEqual(blockStatus(s));
+  });
+
+  it("is hidden from players after a secret execution vote today, not an exile", () => {
+    const secret = record("s2", 3, { majority: 2, secret: true });
+    const exile = { ...secret, kind: "exile" as const };
+    expect(secretVoteToday(withHistory([exile]))).toBe(false);
+    expect(secretVoteToday(withHistory([secret], 2))).toBe(false);
+    const s = withHistory([secret]);
+    expect(secretVoteToday(s)).toBe(true);
+    expect(view(s, "p1").block).toBeNull();
+    expect(view(s, "st").block).toEqual(todaysBlock(s));
   });
 });
 

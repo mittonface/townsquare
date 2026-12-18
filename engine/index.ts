@@ -22,7 +22,14 @@ export { permissions, isAllowed } from "./permissions.ts";
 export { createGame, seatDisplayName } from "./state.ts";
 export { gameRecord, playerResult, resolveAlignment } from "./result.ts";
 export { exportGame } from "./slices/game.ts";
-export { blockOutcome, blockStatus, dayBlocks } from "./votes.ts";
+export {
+  blockNeeds,
+  blockOutcome,
+  blockStatus,
+  dayBlocks,
+  secretVoteToday,
+  todaysBlock,
+} from "./votes.ts";
 export type { BlockOutcome, BlockStatus, DayBlock } from "./votes.ts";
 export { PUBLIC_ROOMS, isRoom } from "./slices/conversations.ts";
 export {

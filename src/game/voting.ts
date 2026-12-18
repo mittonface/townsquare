@@ -5,9 +5,10 @@
 import type { GameView, SeatId } from "../../engine/index.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "../../engine/slices/voting.ts";
 import {
+  blockNeeds,
   blockOutcome,
-  blockStatus,
   isExile,
+  majority,
   voteCount,
   type BlockOutcome,
 } from "../../engine/votes.ts";
@@ -99,26 +100,39 @@ export function isAnySeatEmpty(view: GameView): boolean {
 
 /** The vote panel's lines about the block (#297); see `viewBlock`. */
 export interface BlockLines {
+  /**
+   * The headline's numbers: votes to tie (null: nothing to tie) and to
+   * execute ("8 votes to tie, 9 to execute"); for an exile, the votes to
+   * exile. Null when the viewer can't know them (a secret vote today).
+   */
+  needs: { toTie: number | null; toExecute: number; exile: boolean } | null;
   /** Who is on the block today: "On the block: Bob (5)". */
   status: string;
-  /** What this nominee needs: "5 to tie · 6 to put Carol on the block". */
-  needs: string;
-  /** Once every seat is locked: what this vote does to the block. */
+  /** Once every seat is locked, to whoever sees the count: what it does to the block. */
   outcome: string | null;
 }
 
 /**
- * Today's block and what the open nomination needs, for the vote panel.
- * Storytellers only, as it comes from the vote history, which only they
- * see (engine `blockStatus`); null for anyone else or without a nomination.
+ * Today's block and what the open nomination needs, for the vote panel,
+ * from the view's `block` (engine view.ts: totals only, for everyone; null
+ * for a player or spectator after a secret vote today). Null without a
+ * nomination.
  */
 export function viewBlock(view: GameView): BlockLines | null {
   const nomination = view.public.nomination;
-  if (!nomination || !isStoryteller(view) || !view.grimoire) return null;
-  const status = blockStatus(view);
+  if (!nomination) return null;
+  const exile = isExile(view, nomination.nominee);
+  const toExile = { toTie: null, toExecute: majority(view, true), exile };
+  if (!view.block) {
+    return {
+      needs: exile ? toExile : null,
+      status: "Today's votes are secret",
+      outcome: null,
+    };
+  }
+  const status = blockNeeds(view, view.block);
   const { onBlock, highest, tied, toTie, toBlock } = status;
   const nominee = seatName(view, nomination.nominee);
-  const exile = isExile(view, nomination.nominee);
   const finished = nomination.lockedUpTo > view.public.seats.length;
   const count = voteCount(view);
   const outcomes: Record<BlockOutcome, string> = {
@@ -130,18 +144,15 @@ export function viewBlock(view: GameView): BlockLines | null {
     exile: "An exile doesn't change the block",
   };
   return {
+    needs: exile ? toExile : { toTie, toExecute: toBlock, exile },
     status: onBlock
       ? `On the block: ${onBlock.name} (${onBlock.votes})`
       : tied
         ? `Tied at ${highest}: nobody on the block`
         : "Nobody on the block",
-    needs: exile
-      ? "Exile votes don't count toward the block"
-      : toTie === null
-        ? `${toBlock} to go on the block`
-        : `${toTie} to tie · ${toBlock} to put ${nominee} on the block`,
-    outcome: finished
-      ? `Result: ${outcomes[blockOutcome(status, count, exile)]}`
-      : null,
+    outcome:
+      finished && canSeeTally(view, isStoryteller(view))
+        ? `Result: ${outcomes[blockOutcome(status, count, exile)]}`
+        : null,
   };
 }
