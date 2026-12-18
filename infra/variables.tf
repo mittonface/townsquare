@@ -163,6 +163,14 @@ variable "cloudflare_api_token" {
   sensitive   = true
 }
 
+variable "sandbox_accounts" {
+  description = "Account ids (comma- or space-separated) that may host sandbox games with bots (#248): the game server's SANDBOX_ACCOUNTS. From the SANDBOX_ACCOUNTS GitHub secret, never committed; empty: nobody."
+  type        = string
+  default     = ""
+  sensitive   = true
+  nullable    = false
+}
+
 variable "permissions_boundary_name" {
   description = "Managed policy the bootstrap stack makes; every IAM role this stack creates must carry it."
   type        = string

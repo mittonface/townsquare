@@ -5,7 +5,7 @@
  * needs one and works whatever this store says.
  */
 import { defineStore } from "pinia";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import {
   ApiError,
   createAccountApi,
@@ -50,6 +50,25 @@ export const useAccountStore = defineStore("account", () => {
   const request = shallowRef<SignInRequest | null>(null);
 
   const signedIn = computed(() => account.value !== null);
+
+  /**
+   * Whether this account may host sandbox games with bots (#248): asked
+   * whenever the signed-in account changes. The server checks again.
+   */
+  const sandboxAllowed = ref(false);
+  watch(
+    () => account.value?.id ?? null,
+    async (id) => {
+      sandboxAllowed.value = false;
+      if (!id || !api.sandbox) return;
+      try {
+        const { allowed } = await api.sandbox();
+        if (account.value?.id === id) sandboxAllowed.value = allowed === true;
+      } catch {
+        // not allowed, as far as we know
+      }
+    },
+  );
 
   function noteUnavailable(error: unknown) {
     if (error instanceof ApiError && error.code === "accounts_unavailable") {
@@ -242,6 +261,7 @@ export const useAccountStore = defineStore("account", () => {
     available,
     offline,
     signedIn,
+    sandboxAllowed,
     /** Why the form is open, or null when it is closed. */
     signInReason: computed(() => request.value?.reason ?? null),
     /** The open form is the landing page's own, not a window. */

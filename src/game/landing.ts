@@ -55,6 +55,9 @@ const SESSION_ERRORS: Record<string, { join: string; left?: string }> = {
   session_full: {
     join: "That game has as many spectators as it can take. Try again later, or ask the storyteller to seat you as a player.",
   },
+  sandbox_not_allowed: {
+    join: "This account can't host sandbox games.",
+  },
 };
 
 /**
@@ -176,8 +179,14 @@ export async function joinFromLanding(input: string): Promise<void> {
   }
 }
 
-/** Host a new game under `input` (an id the storyteller chose). */
-export async function hostFromLanding(input: string): Promise<boolean> {
+/**
+ * Host a new game under `input` (an id the storyteller chose); `sandbox`
+ * (#248): as a sandbox game with bots, for an allow-listed account.
+ */
+export async function hostFromLanding(
+  input: string,
+  { sandbox = false }: { sandbox?: boolean } = {},
+): Promise<boolean> {
   landing.error = null;
   const id = parseSessionId(input);
   if (!id) {
@@ -187,7 +196,7 @@ export async function hostFromLanding(input: string): Promise<boolean> {
   const session = useSession();
   landing.busy = true;
   try {
-    await session.host(id);
+    await (sandbox ? session.host(id, { sandbox }) : session.host(id));
     return await leaveIfUnjoinable(session);
   } catch (error) {
     landing.error = error instanceof Error ? error.message : String(error);

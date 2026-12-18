@@ -254,6 +254,8 @@ function createUnavailableApi() {
  *   avatarImage.js LIMITS
  * @param {number} [options.avatarReadTimeout] **tests only**: overrides
  *   AVATAR_READ_TIMEOUT
+ * @param {(accountId: string) => boolean} [options.sandboxAllowed] may this
+ *   account host sandbox games (#248)? Nobody by default
  */
 function createAccountsApi({
   pool,
@@ -271,6 +273,7 @@ function createAccountsApi({
   origin,
   avatarLimits,
   avatarReadTimeout = AVATAR_READ_TIMEOUT,
+  sandboxAllowed = () => false,
 }) {
   events = { ...NO_EVENTS, ...events };
   trustProxy = Math.max(0, Math.floor(trustProxy));
@@ -508,6 +511,15 @@ function createAccountsApi({
         await startSession(req, res, account, { knownDevice });
         logger.info("logged in");
         send(res, 200, account);
+      },
+    },
+
+    // whether this account may host sandbox games (#248): the app shows
+    // "Host a sandbox game" only then; the server checks again on joining
+    "/api/sandbox": {
+      async GET(req, res) {
+        const { account } = await requireAccount(req, res);
+        send(res, 200, { allowed: sandboxAllowed(account.id) });
       },
     },
 

@@ -98,6 +98,9 @@ jobs:
       # token is a production environment secret, for the apply only.
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
+      # the bot sandbox's allow-list (#248), so the plan matches the apply's;
+      # sensitive: the plan shows only that its version changes
+      TF_VAR_sandbox_accounts: ${{ secrets.SANDBOX_ACCOUNTS }}
     steps:
       - uses: actions/checkout@v7
 
