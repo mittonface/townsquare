@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import type { Actor, Command } from "../../../engine/index.ts";
-import { SYSTEM, as } from "../fixtures.ts";
+import { SYSTEM, as, type Step } from "../fixtures.ts";
 import { PLAYERS, type Weighted } from "./shared.ts";
 import * as cameras from "./cameras.ts";
 import * as chat from "./chat.ts";
@@ -53,7 +53,7 @@ const weightedCommands: Weighted<Command>[] = [
 export const commandArb: fc.Arbitrary<Command> = fc.oneof(...weightedCommands);
 
 /** A command from someone, or a guided step that picks its target from the state. */
-export type Step = [Actor, Command] | conversations.GuidedStep;
+export type { Step };
 
 export const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: fc.tuple(actorArb, commandArb), weight: 8 },
