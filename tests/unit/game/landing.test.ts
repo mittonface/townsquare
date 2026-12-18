@@ -28,6 +28,7 @@ const state = (over: Partial<SessionState> = {}): SessionState => ({
   ping: null,
   error: null,
   voice: false,
+  viewingAs: null,
   ...over,
 });
 

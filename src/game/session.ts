@@ -13,7 +13,13 @@
  * its display name. Components ask the account store to sign in first.
  */
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
-import { type GameView } from "../../engine/index.ts";
+import {
+  type Command,
+  type GameView,
+  type MemberId,
+} from "../../engine/index.ts";
+import type { SandboxAction } from "../../engine/protocol.ts";
+import type { SendResult } from "./client.ts";
 import type { GameClient } from "./client.ts";
 import {
   RemoteGameClient,
@@ -54,12 +60,20 @@ export interface SessionState {
   error: string | null;
   /** The live game's server has voice chat (LiveKit configured). */
   voice: boolean;
+  /**
+   * In a sandbox game (#248), the bot whose view we are seeing (and acting
+   * as); null otherwise. `role` stays our own.
+   */
+  viewingAs: MemberId | null;
 }
 
 export interface Session {
   readonly state: Readonly<Ref<SessionState>>;
-  /** Host a new live game as storyteller (or resume hosting it). */
-  host(sessionId: string): Promise<void>;
+  /**
+   * Host a new live game as storyteller (or resume hosting it). `sandbox`
+   * (#248): create it as a sandbox game, for an allow-listed account.
+   */
+  host(sessionId: string, options?: { sandbox?: boolean }): Promise<void>;
   /** Join an existing live game as a player (or spectator). */
   join(
     sessionId: string,
@@ -74,6 +88,16 @@ export interface Session {
   shareUrl(): string | null;
   /** A token for the live game's voice room (src/game/voice/). */
   voiceToken(): Promise<VoiceTokenResult>;
+  /**
+   * A sandbox game's storyteller drives its bots, or views as one (#248).
+   * Refused by the server anywhere else.
+   */
+  sandbox(action: SandboxAction): Promise<SendResult>;
+  /**
+   * Apply a command as ourselves, even while viewing as a bot (the Bots
+   * panel's storyteller commands, #248).
+   */
+  sendAsSelf(command: Command): Promise<SendResult>;
   /**
    * Join the session in the page's `#<session>` hash, if any (on load). As
    * storyteller if this browser was hosting it, else as a player.
@@ -138,6 +162,7 @@ const LOCAL_STATE: SessionState = Object.freeze({
   ping: null,
   error: null,
   voice: false,
+  viewingAs: null,
 });
 
 const defaultStorage = (): StorageLike | null => {
@@ -205,6 +230,7 @@ export function createSession(options: SessionOptions): Session {
       ping: c.ping,
       error: c.error ?? base.value.error,
       voice: c.voice,
+      viewingAs: client.viewingAs.value,
     };
   });
 
@@ -245,7 +271,11 @@ export function createSession(options: SessionOptions): Session {
     setHash("");
   }
 
-  async function start(raw: string, as: SessionRole) {
+  async function start(
+    raw: string,
+    as: SessionRole,
+    { sandbox = false }: { sandbox?: boolean } = {},
+  ) {
     const id = parseSessionId(raw);
     if (id === null) {
       if (remote.value) close(null);
@@ -258,6 +288,7 @@ export function createSession(options: SessionOptions): Session {
       url: options.url,
       session: id,
       as,
+      ...(sandbox ? { sandbox } : {}),
     });
     remote.value = client;
     base.value = { sessionId: id, role: as, error: null };
@@ -274,6 +305,8 @@ export function createSession(options: SessionOptions): Session {
     const stopRole = watch(
       () => client.view.value.me?.kind,
       (kind) => {
+        // a bot's view (#248) says nothing about our own role
+        if (client.viewingAs.value) return;
         if (kind && remote.value === client) save({ id, role: kind });
       },
     );
@@ -295,7 +328,7 @@ export function createSession(options: SessionOptions): Session {
 
   return {
     state,
-    host: (sessionId) => start(sessionId, "storyteller"),
+    host: (sessionId, options) => start(sessionId, "storyteller", options),
     join: (sessionId, as = "player") => start(sessionId, as),
     async leave(error) {
       if (!remote.value) {
@@ -314,6 +347,18 @@ export function createSession(options: SessionOptions): Session {
       return (
         remote.value?.voiceToken() ??
         Promise.resolve({ ok: false, error: "not_connected" })
+      );
+    },
+    sandbox(action) {
+      return (
+        remote.value?.sandbox(action) ??
+        Promise.resolve({ ok: false, error: "not in a live game" })
+      );
+    },
+    sendAsSelf(command) {
+      return (
+        remote.value?.sendAsSelf(command) ??
+        Promise.resolve({ ok: false, error: "not in a live game" })
       );
     },
     async resumeFromUrl() {
@@ -352,6 +397,12 @@ const appSession: Session = {
   voiceToken: () =>
     current.value?.voiceToken() ??
     Promise.resolve({ ok: false, error: "not_connected" }),
+  sandbox: (action) =>
+    current.value?.sandbox(action) ??
+    Promise.resolve({ ok: false, error: "not in a live game" }),
+  sendAsSelf: (command) =>
+    current.value?.sendAsSelf(command) ??
+    Promise.resolve({ ok: false, error: "not in a live game" }),
   resumeFromUrl: () => current.value?.resumeFromUrl() ?? Promise.resolve(),
   pendingFromUrl: () => current.value?.pendingFromUrl() ?? null,
 };

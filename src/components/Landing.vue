@@ -55,6 +55,17 @@
         >
           Host a new game
         </button>
+        <button
+          v-if="account.sandboxAllowed"
+          type="button"
+          class="button sandbox"
+          :disabled="busy"
+          data-test="host-sandbox-button"
+          title="A game for testing, with bots you drive (only for allow-listed accounts; kept out of game history)"
+          @click="hostSandbox"
+        >
+          Host a sandbox game
+        </button>
         <p v-if="error" class="error" role="alert" data-test="landing-error">
           {{ error }}
         </p>
@@ -121,14 +132,25 @@ export default {
     join() {
       return joinFromLanding(this.sessionInput);
     },
-    async host() {
+    host() {
+      return this.startHosting(false);
+    },
+    /** A sandbox game with bots (#248), for an allow-listed account. */
+    hostSandbox() {
+      return this.startHosting(true);
+    },
+    async startHosting(sandbox) {
       this.landing.error = null;
       const id = await this.$dialog.prompt(
-        "Enter a channel number / name for your session",
+        sandbox
+          ? "Enter a channel number / name for your sandbox game"
+          : "Enter a channel number / name for your session",
         generateSessionId(),
       );
       if (!id) return;
-      if (!(await hostFromLanding(id))) return;
+      if (!(await hostFromLanding(id, sandbox ? { sandbox } : undefined))) {
+        return;
+      }
       const link = this.session.shareUrl();
       // the storyteller shares this link; a refused clipboard is no matter
       if (link) navigator.clipboard?.writeText(link).catch(() => {});
@@ -252,6 +274,15 @@ export default {
     }
     &.host {
       min-width: 220px;
+    }
+    // for allow-listed accounts only (#248): a quieter, dashed outline
+    &.sandbox {
+      display: block;
+      margin: 10px auto 0;
+      min-width: 220px;
+      background: transparent;
+      border: 2px dashed rgba(255, 255, 255, 0.55);
+      color: #fff;
     }
   }
 

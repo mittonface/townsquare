@@ -93,6 +93,11 @@ export interface AccountApi {
   exportData(): Promise<unknown>;
   /** Delete the account for good; needs the current password. */
   deleteAccount(password: string): Promise<void>;
+  /**
+   * Whether the account may host sandbox games with bots (#248, GET
+   * /api/sandbox). Optional: test fakes may leave it out (then never).
+   */
+  sandbox?(): Promise<{ allowed: boolean }>;
 }
 
 /**
@@ -175,6 +180,7 @@ export function createAccountApi(
     removeAvatar: () => call<Account>("DELETE", "/me/avatar", {}),
     exportData: () => call<unknown>("GET", "/me/export"),
     deleteAccount: (password) => call<void>("DELETE", "/me", { password }),
+    sandbox: () => call<{ allowed: boolean }>("GET", "/sandbox"),
   };
 }
 
