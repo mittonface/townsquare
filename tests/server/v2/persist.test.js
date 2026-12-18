@@ -216,6 +216,78 @@ describe("session writes (#157)", () => {
     expect(messages.map((m) => m.text)).toEqual(["lost for now", "back"]);
   });
 
+  it("logs the first failed write, then one summary per interval (#258)", async () => {
+    let t = 1_000_000;
+    const records = [];
+    const logger = {
+      ...silentLogger,
+      info: (message, fields) => records.push(["info", message, fields]),
+      error: (message, fields) => records.push(["error", message, fields]),
+    };
+    start({ persistDelay: 0, now: () => t, logger, failureLogMs: 60_000 });
+    const st = await join("outage", "storyteller", "st");
+    await hub.flush();
+    store.fail = new Error("connection refused");
+    const fail = async (n) => {
+      for (let i = 0; i < n; i++) {
+        say(st, `lost ${i}`);
+        await hub.flush();
+      }
+    };
+    await fail(50);
+    // every failure is counted, but one line is logged
+    expect(counted.failed).toBe(50);
+    expect(records.filter((r) => r[0] === "error")).toHaveLength(1);
+    t += 59_000;
+    await fail(5);
+    expect(records.filter((r) => r[0] === "error")).toHaveLength(1);
+    t += 2_000;
+    await fail(1);
+    const errors = records.filter((r) => r[0] === "error");
+    expect(counted.failed).toBe(56);
+    expect(errors).toHaveLength(2);
+    expect(errors[1][2].suppressed).toBe(54);
+    // the database is back: the failures since the last line are reported
+    await fail(3);
+    store.fail = null;
+    say(st, "back");
+    await hub.flush();
+    expect(records.at(-1)).toEqual([
+      "info",
+      "saving sessions works again",
+      { suppressed: 3 },
+    ]);
+  });
+
+  it("measures the bytes sent by message type (#257)", async () => {
+    const sent = {};
+    start({ persistDelay: 0 });
+    hub.close();
+    hub = createHub({
+      store,
+      sessionTtl: 10 * MINUTE,
+      startupGrace: 0,
+      logger: silentLogger,
+      count: {
+        outgoing() {},
+        applied() {},
+        rejected() {},
+        sentBytes: (type, text) =>
+          (sent[type] = (sent[type] ?? 0) + Buffer.byteLength(text)),
+      },
+      chatRateLimit: { burst: 1000, perSecond: 1000 },
+    });
+    const st = await join("bytes", "storyteller", "st");
+    await hub.flush();
+    const total = (type) =>
+      st.sent
+        .filter((m) => m.t === type)
+        .reduce((n, m) => n + Buffer.byteLength(JSON.stringify(m)), 0);
+    expect(sent.view).toBeGreaterThan(0);
+    // equal to what the socket received (no whitespace in either)
+    expect(sent.view).toBe(total("view"));
+  });
+
   it("a closing session is ended with the version of its last write", async () => {
     let t = 1_000_000;
     start({ persistDelay: 60_000, now: () => t });

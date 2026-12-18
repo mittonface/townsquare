@@ -12,6 +12,7 @@ import {
   scriptRoles,
   seatName,
   seatRole,
+  townSquareCounts,
   townStats,
 } from "@/game/helpers";
 import {
@@ -169,6 +170,38 @@ describe("townStats", () => {
       townsfolk: 5,
       outsider: 1,
       minion: 1,
+      demon: 1,
+    });
+  });
+});
+
+describe("townSquareCounts (#243)", () => {
+  it("counts players and the living without Travellers", () => {
+    let s = game(); // 4 seats, s3 a Traveller
+    s = must(s, as("st"), { type: "setDead", seat: "s1", isDead: true });
+    s = must(s, as("st"), { type: "setDead", seat: "s3", isDead: true });
+    const counts = townSquareCounts(view(s, "st"));
+    expect(counts).toEqual({ players: 3, alive: 2, setup: undefined });
+  });
+
+  it("gives the setup table's numbers from 5 players", () => {
+    // 8 seats: 5 Townsfolk, 1 Outsider, 1 Minion, 1 Demon
+    const s = must(seatedGame(), as("st"), { type: "addSeats", count: 4 });
+    expect(townSquareCounts(view(s, "p1"))).toEqual({
+      players: 8,
+      alive: 8,
+      setup: { townsfolk: 5, outsider: 1, minion: 1, demon: 1 },
+    });
+  });
+
+  it("uses the 15-player setup above 15, and counts every player", () => {
+    const s = must(seatedGame(), as("st"), { type: "addSeats", count: 14 });
+    const counts = townSquareCounts(view(s, "st"));
+    expect(counts.players).toBe(18);
+    expect(counts.setup).toEqual({
+      townsfolk: 9,
+      outsider: 2,
+      minion: 3,
       demon: 1,
     });
   });

@@ -168,14 +168,39 @@ describe("Menu: tabs and rows (#240)", () => {
     expect(disabled("characters")).toBe(true);
     expect(disabled("edition")).toBe(false);
     await openTab(wrapper, "during-game");
-    for (const id of ["town-square", "recall", "vote-history"]) {
+    for (const id of ["recall", "vote-history"]) {
       expect(disabled(id), id).toBe(true);
     }
+    // Show Town Square has landed (#243)
+    expect(disabled("town-square")).toBe(false);
     // the storyteller has no seat: no hand to raise
     expect(disabled("raise-hand")).toBe(true);
     expect(disabled("phase")).toBe(false);
     // Set Timer has landed (#245)
     expect(disabled("timer")).toBe(false);
+  });
+
+  it("Show Town Square (#243) toggles the town square view, for anyone", async () => {
+    for (const me of ["st", "p1"]) {
+      const { wrapper, ui, client } = mountMenu({ me });
+      const before = JSON.stringify(client.view.value);
+      await click(wrapper, "during-game", "town-square");
+      expect(ui.isPublic, me).toBe(true);
+      expect(row(wrapper, "town-square").attributes("aria-pressed")).toBe(
+        "true",
+      );
+      await click(wrapper, "during-game", "town-square");
+      expect(ui.isPublic, me).toBe(false);
+      // this browser's view only: the game is untouched
+      expect(JSON.stringify(client.view.value)).toBe(before);
+      wrapper.unmount();
+    }
+  });
+
+  it("greys Show Town Square with no seats", async () => {
+    const { wrapper } = mountMenu({ state: undefined });
+    await openTab(wrapper, "during-game");
+    expect(row(wrapper, "town-square").attributes("disabled")).toBeDefined();
   });
 
   it("enables Vote History once there is a vote", async () => {
@@ -396,7 +421,11 @@ describe("Menu: the controls beside the cog", () => {
 
   it("hides the vote history summary from a player", () => {
     const { wrapper } = mountMenu({ me: "p1" });
-    expect(wrapper.find(".nomlog-summary").isVisible()).toBe(false);
+    // v-show's inline style: the wrapper isn't attached to the document, and
+    // jsdom (like a browser) gives a detached element no computed style
+    expect(wrapper.find(".nomlog-summary").attributes("style")).toContain(
+      "display: none",
+    );
   });
 });
 
@@ -417,5 +446,31 @@ describe("App: shortcuts in a live game (#166)", () => {
     expect(dialogs.queue).toEqual([]);
     expect(live.leave).not.toHaveBeenCalled();
     expect(live.host).not.toHaveBeenCalled();
+  });
+
+  it("[T] toggles the town square view (#243); Escape returns too", async () => {
+    fakeAccountApi({ signedIn: ALICE });
+    const { wrapper, ui } = mountWithGame(App, {
+      state: seatedGame(),
+      me: "p1",
+      mount: {
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    signIn();
+    const app = wrapper.find("#app");
+    await app.trigger("keyup", { key: "t" });
+    expect(ui.isPublic).toBe(true);
+    await app.trigger("keyup", { key: "T" });
+    expect(ui.isPublic).toBe(false);
+    await app.trigger("keyup", { key: "t" });
+    await app.trigger("keyup", { key: "Escape" });
+    expect(ui.isPublic).toBe(false);
+    // Escape with a modal open only closes the modal
+    await app.trigger("keyup", { key: "t" });
+    ui.toggleModal("settings");
+    await app.trigger("keyup", { key: "Escape" });
+    expect(ui.modals.settings).toBe(false);
+    expect(ui.isPublic).toBe(true);
   });
 });

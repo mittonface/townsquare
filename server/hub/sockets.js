@@ -46,8 +46,10 @@ function createSockets({ logger, count, now, maxBacklog, socketsPerAccount }) {
 
   function send(ws, message) {
     if (!writable(ws)) return;
-    ws.send(JSON.stringify(message));
+    const text = JSON.stringify(message);
+    ws.send(text);
     count.outgoing();
+    count.sentBytes?.(message.t, text);
   }
 
   /**

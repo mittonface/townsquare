@@ -473,7 +473,8 @@ first waits up to 250 ms (`PERSIST_DELAY` in `hub/sessions.js`) for more
 changes: at most 4 writes a second per session. A new session's first write (its row)
 doesn't wait, and neither do shutdown, closing a session and `flush()`, so
 a deploy loses nothing; a crash loses at most the last 250 ms. A failed
-write is logged and counted (`session_write_failures`); the next change
+write is counted (`session_write_failures`) and logged at most once a
+minute, with how many were not logged since (#258); the next change
 writes again. Chat and game history wait only for the session's row to
 exist, not for its latest state. A store rejects a write whose version isn't newer
 than the stored one (`VersionConflictError`), so a late write never
@@ -865,7 +866,8 @@ over a channel you trust, and ask them to change it.
 - `GET /metrics`: Prometheus metrics, only when `METRICS_TOKEN` is set, and
   only with `Authorization: Bearer <METRICS_TOKEN>` (401 otherwise):
   `players_concurrent` (open sockets), `sessions_concurrent`,
-  `messages_incoming`, `messages_outgoing`, `commands_applied`,
+  `messages_incoming`, `messages_outgoing`, `bytes_outgoing` (bytes sent
+  over game sockets, labelled `type`, the message's `t`, #257), `commands_applied`,
   `commands_rejected`, `session_writes` and `session_write_failures`
   (coalesced session writes, #157), `connection_terminated_spam`,
   `connection_terminated_timeout`, `internal_errors` (bugs caught

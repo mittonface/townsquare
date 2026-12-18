@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import FloatingWindow from "@/components/layout/FloatingWindow.vue";
 import LeftDock from "@/components/layout/LeftDock.vue";
@@ -28,6 +28,17 @@ const pointer = (type, x, y) => {
 };
 
 describe("FloatingWindow", () => {
+  // jsdom's simulated mouse has no pressed buttons, so setPointerCapture()
+  // throws NotFoundError for these synthetic pointers ("no active pointer"),
+  // where a browser's real pointerdown would capture.
+  let capture;
+  beforeEach(() => {
+    capture = vi
+      .spyOn(Element.prototype, "setPointerCapture")
+      .mockImplementation(() => {});
+  });
+  afterEach(() => capture.mockRestore());
+
   const mountWindow = (rect = { x: 100, y: 100, w: 300, h: 300 }) =>
     mount(FloatingWindow, {
       props: { panel: "text", title: "Text chat", rect, viewport },
@@ -48,6 +59,7 @@ describe("FloatingWindow", () => {
     await settle();
     const bar = wrapper.find('[data-test="floating-titlebar"]').element;
     bar.dispatchEvent(pointer("pointerdown", 150, 110));
+    expect(capture).toHaveBeenCalledOnce();
     bar.dispatchEvent(pointer("pointermove", 250, 160));
     await flush();
     expect(wrapper.attributes("style")).toContain("left: 200px");

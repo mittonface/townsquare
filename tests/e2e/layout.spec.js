@@ -4,6 +4,8 @@ const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
   claimSeat,
+  closeMenu,
+  openMenu,
   hostSession,
   joinByLink,
   openSettings,
@@ -205,4 +207,53 @@ test("on a phone the tabs open bottom sheets, one at a time, and nothing floats"
   await rightTab(bob, "characters").click();
   await expect(bob.locator('[data-test="right-panel"]')).toBeVisible();
   await expect(sheet).toHaveCount(0);
+});
+
+// #273: once the menu is closed its panel is not drawn, and the page has not
+// been scrolled sideways by the turned-away panel's box off the right edge.
+test("the closed cog menu leaves nothing drawn at the right edge", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  await st.setViewportSize({ width: 1280, height: 720 });
+  const panel = st.locator("#menu-items");
+  const expectClosed = async () => {
+    await expect(panel).toBeHidden();
+    const scrolled = await st.evaluate(() =>
+      [document.scrollingElement, document.body, document.getElementById("app")]
+        .map((el) => (el ? el.scrollLeft : 0))
+        .some((x) => x !== 0),
+    );
+    expect(scrolled, "the page is not scrolled sideways").toBe(false);
+    await expect(st.locator('[data-test="menu-toggle"]')).toBeVisible();
+  };
+  await expectClosed();
+
+  // closed with the cog, on each tab
+  for (const tab of ["new-game", "during-game", "app"]) {
+    await openMenu(st, tab);
+    await expect(panel).toBeVisible();
+    await closeMenu(st);
+    await expectClosed();
+  }
+
+  // closed after a row opened another window (Town Square, Settings)
+  await openMenu(st, "during-game");
+  await st.locator('[data-test="menu-item-town-square"]').click();
+  await expect(st.locator('[data-test="town-square-card"]')).toBeVisible();
+  await closeMenu(st);
+  await expectClosed();
+  await openMenu(st, "app");
+  await st.locator('[data-test="menu-item-settings"]').click();
+  await expect(st.locator('[data-test="settings"]')).toBeVisible();
+  await closeSettings(st);
+  await closeMenu(st);
+  await expectClosed();
+
+  // Escape and a click elsewhere leave it closed
+  await st.keyboard.press("Escape");
+  await st.mouse.click(300, 600);
+  await expectClosed();
 });

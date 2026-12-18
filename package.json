@@ -30,7 +30,7 @@
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/vue-fontawesome": "^3.3.3",
     "livekit-client": "^2.26.3",
-    "pinia": "^3.0.4",
+    "pinia": "^4.1.0",
     "sass": "^1.69.5",
     "vue": "^3.5.47"
   },
@@ -50,7 +50,7 @@
     "eslint-plugin-vue": "^10.13.0",
     "fast-check": "^4.11.0",
     "globals": "^17.15.0",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.3.0",
     "livekit-server-sdk": "^2.20.2",
     "pg": "^8.23.1",
     "prettier": "~3.2.5",
