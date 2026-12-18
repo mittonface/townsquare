@@ -129,7 +129,12 @@ export function useMenuRows(): {
             key: "G",
             shortcut: "g",
             shown: st,
-            available: !UPCOMING.reveal,
+            // the reveal declares the winner first (if nobody has), then
+            // shows the characters: greyed with none to show
+            available:
+              seats > 0 &&
+              (v.public.result !== null ||
+                Object.keys(v.grimoire?.roles ?? {}).length > 0),
             run: () => ui.openReveal(),
           },
           {
@@ -249,7 +254,7 @@ export function useMenuRows(): {
             key: "Z",
             shortcut: "z",
             shown: st,
-            available: !UPCOMING.timer,
+            available: true,
             run: () => ui.openTimer(),
           },
         ],

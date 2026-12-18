@@ -15,6 +15,7 @@ export const MODALS = [
   "nightOrder",
   "reference",
   "reminder",
+  "reveal",
   "role",
   "roles",
   "settings",
@@ -67,18 +68,12 @@ const pageTitle = (isPublic: boolean) =>
   `Blood on the Clocktower ${isPublic ? "Town Square" : "Grimoire"}`;
 
 /**
- * Menu rows whose windows other work builds (#240): Reveal Grimoire (#242)
- * and Show Town Square (#243). While a flag is true its row is greyed and its
- * shortcut does nothing; the work that builds the window sets it false and
- * fills in the matching action below (`openReveal`, `openTownSquareCounts`).
- * Set Timer (#245) has landed.
+ * Menu rows whose windows other work builds (#240): Show Town Square (#243).
+ * While its flag is true its row is greyed and its shortcut does nothing;
+ * that work sets it false and fills in `openTownSquareCounts` below.
  */
-export const UPCOMING: Readonly<
-  Record<"reveal" | "townSquareCounts" | "timer", boolean>
-> = {
-  reveal: true,
+export const UPCOMING: Readonly<Record<"townSquareCounts", boolean>> = {
   townSquareCounts: true,
-  timer: false,
 };
 
 export const useUiStore = defineStore("ui", () => {
@@ -174,6 +169,13 @@ export const useUiStore = defineStore("ui", () => {
     modals,
     toggleModal,
     /**
+     * The storyteller's Reveal Grimoire screen (#242; the menu's "Reveal
+     * Grimoire", G): who won, then each seat's character. Shows nothing to
+     * anyone else.
+     */
+    openReveal: () => openModal("reveal"),
+    closeReveal: () => (modals.reveal = false),
+    /**
      * The storyteller's Set Timer dialog (#245; the menu's "Set Timer", Z).
      * Only storytellers can set a timer: the dialog shows nothing to others.
      */
@@ -193,8 +195,6 @@ export const useUiStore = defineStore("ui", () => {
       chatThread.value = thread;
       useLayoutStore().openLeft("text");
     },
-    /** Reveal Grimoire [G], storytellers (#242): not built yet (UPCOMING). */
-    openReveal() {},
     /** Show Town Square [T], anyone (#243): not built yet (UPCOMING). */
     openTownSquareCounts() {},
     toggleMuted: toggler(isMuted),

@@ -2,6 +2,7 @@ import { Rejected, type Handler } from "./core.ts";
 import { isAllowed } from "./permissions.ts";
 import { settleCameras } from "./slices/cameras.ts";
 import { settleChat } from "./slices/chat.ts";
+import { settleReveals } from "./slices/endgame.ts";
 import { registry } from "./slices/index.ts";
 import { locations } from "./state.ts";
 import { syncListeners } from "./voice.ts";
@@ -79,6 +80,8 @@ export function apply(
   if (membershipChanged(state, draft)) settleChat(draft);
   // a camera switch names only current players
   settleCameras(draft);
+  // revealed characters follow the grimoire (#242)
+  settleReveals(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {
