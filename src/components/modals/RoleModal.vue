@@ -3,16 +3,20 @@
     <ul class="heading">
       <li>
         <div class="button-group alignment">
-          <span
+          <button
             v-if="hasSeat"
+            type="button"
             class="button alignment"
+            data-test="role-alignment"
             :class="{
               townsfolk: alignment === 'Good',
               demon: alignment === 'Evil',
             }"
+            :aria-label="'Alignment: ' + alignment"
             @click="toggleAlignment"
-            >{{ alignment }}</span
           >
+            {{ alignment }}
+          </button>
         </div>
       </li>
       <li>
@@ -25,7 +29,9 @@
     <ul class="tokens">
       <li
         v-for="role in displayedRoles"
+        v-press
         data-test="role-option"
+        :aria-label="role.name || 'No character'"
         :class="[role.team, { match: queryMatches(role.name) }]"
         :key="role.id || ''"
         @click="setRole(role, getAlignmentIndex(role))"
@@ -37,24 +43,32 @@
       class="button-group"
       v-if="hasSeat && otherTravellers.length && isStoryteller"
     >
-      <span
+      <button
+        type="button"
         class="button"
+        data-test="role-tab-edition"
         :class="{ townsfolk: tab === 'editionRoles' }"
+        :aria-pressed="tab === 'editionRoles' ? 'true' : 'false'"
         @click="tab = 'editionRoles'"
       >
         Edition Roles
-      </span>
-      <span
+      </button>
+      <button
+        type="button"
         class="button"
+        data-test="role-tab-travellers"
         :class="{ townsfolk: tab === 'otherTravellers' }"
+        :aria-pressed="tab === 'otherTravellers' ? 'true' : 'false'"
         @click="tab = 'otherTravellers'"
       >
         Other Travellers
-      </span>
+      </button>
     </div>
     <input
       ref="searchInput"
       class="role-search"
+      data-test="role-search"
+      aria-label="Search characters"
       placeholder="Search"
       v-model="query"
       @keyup="keyup"
@@ -79,9 +93,11 @@ import {
   useGame,
 } from "../../game";
 import { useUiStore } from "../../stores/ui";
+import { press } from "../../utils/press.ts";
 
 export default {
   components: { Token, Modal },
+  directives: { press },
   setup() {
     const game = useGame();
     return {
@@ -189,8 +205,13 @@ export default {
       return simplify(name || "").startsWith(simplify(this.query));
     },
     keyup(event) {
-      // Allow Escape for modal dialog dismissal.
-      if (event.key === "Esc" || event.key === "Escape") return;
+      // Escape closes the modal even from here: the app's own shortcut
+      // ignores keys while typing.
+      if (event.key === "Esc" || event.key === "Escape") {
+        event.stopPropagation();
+        this.ui.toggleModal("role");
+        return;
+      }
       if (event.key === "Control") this.toggleAlignment();
 
       event.stopPropagation();
@@ -277,9 +298,14 @@ ul.tokens li {
       0 0 10px $traveller,
       0 0 10px $traveller;
   }
-  &:hover {
+  &:hover,
+  &:focus-visible {
     transform: scale(1.2);
     z-index: 10;
+  }
+  &:focus-visible {
+    outline: 2px solid #008cf7;
+    outline-offset: 2px;
   }
   &:not(.match) {
     opacity: 0.4;

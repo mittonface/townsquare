@@ -313,7 +313,7 @@ describe("RolesModal", () => {
     });
     // 6 non-travellers now; the selection follows
     expect(wrapper.text()).toContain("for 6 players");
-    await wrapper.findAll("ul.tokens li.selected")[0].trigger("click");
+    await wrapper.findAll("ul.tokens li.selected .token")[0].trigger("click");
     expect(wrapper.find(".button.assign").classes()).toContain("disabled");
     await wrapper.find(".button.assign").trigger("click");
     await flush();
@@ -414,5 +414,93 @@ describe("ReferenceModal", () => {
     await open(ui, "reference");
     expect(wrapper.text()).toContain("Washerwoman");
     expect(wrapper.find(".player").exists()).toBe(false);
+  });
+});
+
+// Keyboard access (#247): real buttons, or `v-press` (Enter, Space) on the
+// rest, in the Edition and Roles modals.
+describe("keyboard access in the Edition modal (#247)", () => {
+  const mountModal = () => {
+    const mounted = mountWithGame(EditionModal, { state: seatedGame() });
+    vi.spyOn(dialog, "alert").mockResolvedValue();
+    return mounted;
+  };
+
+  it("picks an edition with Enter", async () => {
+    const { wrapper, client, ui } = mountModal();
+    await open(ui, "edition");
+    const option = wrapper.find('[data-test="edition-option"].edition-bmr');
+    expect(option.attributes("role")).toBe("button");
+    expect(option.attributes("tabindex")).toBe("0");
+    await option.trigger("keydown", { key: "Enter" });
+    await flush();
+    expect(client.view.value.public.script.edition.id).toBe("bmr");
+    expect(ui.modals.edition).toBe(false);
+  });
+
+  it("has real buttons on the custom page, and a pressable list", async () => {
+    const { wrapper, ui } = mountModal();
+    await open(ui, "edition");
+    const custom = wrapper.find('[data-test="edition-custom"]');
+    await custom.trigger("keyup", { key: " " });
+    expect(wrapper.find("h3").text()).toContain("custom script");
+    for (const name of ["upload", "url", "clipboard", "back"]) {
+      const button = wrapper.find(`[data-test="custom-${name}"]`);
+      expect(button.element.tagName).toBe("BUTTON");
+      expect(button.attributes("type")).toBe("button");
+    }
+    expect(
+      wrapper.find('[data-test="custom-script"]').attributes("tabindex"),
+    ).toBe("0");
+    await wrapper.find('[data-test="custom-back"]').trigger("click");
+    expect(wrapper.find('[data-test="edition-option"]').exists()).toBe(true);
+  });
+});
+
+describe("keyboard access in the Roles modal (#247)", () => {
+  const mountRoles = async () => {
+    const mounted = mountWithGame(RolesModal, {
+      state: must(gameWithSeats(7), as("st"), {
+        type: "setEdition",
+        editionId: "tb",
+      }),
+    });
+    await open(mounted.ui, "roles");
+    return mounted;
+  };
+
+  it("toggles a character with Enter and names it for assistive technology", async () => {
+    const { wrapper } = await mountRoles();
+    const token = wrapper.find('[data-test="roles-option"] .token');
+    expect(token.attributes("role")).toBe("button");
+    expect(token.attributes("aria-label")).toBeTruthy();
+    const was = token.attributes("aria-pressed");
+    await token.trigger("keydown", { key: "Enter" });
+    const now = wrapper
+      .find('[data-test="roles-option"] .token')
+      .attributes("aria-pressed");
+    expect(now).not.toBe(was);
+  });
+
+  it("steps a character's count with the keyboard when duplicates are allowed", async () => {
+    const { wrapper } = await mountRoles();
+    await wrapper.find('[data-test="roles-multiple"]').setValue(true);
+    const selected = wrapper.find('[data-test="roles-option"].selected');
+    const plus = selected.find('[data-test="roles-plus"]');
+    expect(plus.attributes("role")).toBe("button");
+    expect(plus.attributes("aria-label")).toMatch(/^More /);
+    await plus.trigger("keyup", { key: " " });
+    expect(
+      wrapper.find('[data-test="roles-option"].selected').text(),
+    ).toContain("x2");
+  });
+
+  it("has real buttons for shuffle and pass out", async () => {
+    const { wrapper } = await mountRoles();
+    for (const name of ["shuffle", "assign-send"]) {
+      expect(wrapper.find(`[data-test="roles-${name}"]`).element.tagName).toBe(
+        "BUTTON",
+      );
+    }
   });
 });
