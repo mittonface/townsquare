@@ -87,6 +87,10 @@ describe("App", () => {
     expect(layout.state.right).toBe("characters");
     await key(wrapper, "o");
     expect(layout.state.right).toBe("firstNight");
+    expect(layout.state.expanded.firstNight).toBe(false);
+    await key(wrapper, "o");
+    expect(layout.state.right).toBe("firstNight");
+    expect(layout.state.expanded.firstNight).toBe(true);
     await key(wrapper, "o");
     expect(layout.state.right).toBeNull();
     // four seats: too few to choose characters for, so [5] is greyed

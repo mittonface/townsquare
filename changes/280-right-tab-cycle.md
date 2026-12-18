@@ -1,0 +1,1 @@
+- The right-edge tabs (Characters, First Night, Other Nights) and the C and O keys cycle through closed, names only, full text and closed again; a tab always opens names only, and its tooltip says what the next click does (#280)

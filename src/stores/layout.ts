@@ -128,10 +128,21 @@ export const useLayoutStore = defineStore("layout", () => {
     state.rects[panel] = clampRect(rect, viewport.value);
   }
 
-  /** A right tab: open its panel, or close it if it is open. */
-  function toggleRight(panel: RightPanel) {
-    state.right = state.right === panel ? null : panel;
-    if (state.right && narrow.value) state.left = null;
+  /**
+   * A right tab, or its key (#280): the same panel goes closed, compact
+   * (names only), detailed (full text), closed. Another tab, or none open,
+   * opens compact whatever was remembered.
+   */
+  function cycleRight(panel: RightPanel) {
+    if (state.right !== panel) {
+      state.right = panel;
+      state.expanded[panel] = false;
+      if (narrow.value) state.left = null;
+    } else if (!state.expanded[panel]) {
+      state.expanded[panel] = true;
+    } else {
+      state.right = null;
+    }
   }
 
   function closeRight() {
@@ -165,7 +176,7 @@ export const useLayoutStore = defineStore("layout", () => {
     closeFloating,
     bringToFront,
     placeWindow,
-    toggleRight,
+    cycleRight,
     closeRight,
     toggleExpanded,
     toggleNightOrders,

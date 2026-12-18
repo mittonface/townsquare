@@ -280,6 +280,50 @@ describe("RightDock", () => {
     ).toBeGreaterThan(10);
   });
 
+  it("cycles a tab closed, compact, detailed, closed, and says what the next click does (#280)", async () => {
+    const { wrapper, layout } = mountWithGame(RightDock, {
+      state: seatedGame(),
+      me: "p1",
+      layout: { expanded: { characters: true } },
+    });
+    const tab = () =>
+      wrapper.find('[data-test="right-tab"][data-panel="characters"]');
+    expect(tab().attributes("aria-label")).toBe("Characters");
+    await tab().trigger("click");
+    // opens compact even though detailed was remembered
+    expect(wrapper.find('[data-test="character-ability"]').exists()).toBe(
+      false,
+    );
+    expect(tab().attributes("aria-label")).toBe(
+      "Show the full text of Characters",
+    );
+    await tab().trigger("click");
+    expect(wrapper.find('[data-test="character-ability"]').exists()).toBe(true);
+    expect(tab().attributes("aria-label")).toBe("Hide Characters");
+    expect(tab().attributes("title")).toBe("Hide Characters");
+    await tab().trigger("click");
+    expect(wrapper.find('[data-test="right-panel"]').exists()).toBe(false);
+    expect(layout.state.right).toBeNull();
+  });
+
+  it("opens another tab compact, and the header buttons still work (#280)", async () => {
+    const { wrapper, layout } = mountWithGame(RightDock, {
+      state: seatedGame(),
+      me: "st",
+    });
+    const tab = (p) =>
+      wrapper.find(`[data-test="right-tab"][data-panel="${p}"]`);
+    await tab("characters").trigger("click");
+    await tab("characters").trigger("click");
+    await tab("firstNight").trigger("click");
+    expect(layout.state.right).toBe("firstNight");
+    expect(wrapper.find('[data-test="night-reminder"]').exists()).toBe(false);
+    await wrapper.find('[data-test="panel-mode"]').trigger("click");
+    expect(wrapper.find('[data-test="night-reminder"]').exists()).toBe(true);
+    await wrapper.find('[data-test="right-panel-close"]').trigger("click");
+    expect(layout.state.right).toBeNull();
+  });
+
   it("shows the night order with reminders when expanded", async () => {
     const { wrapper, layout } = mountWithGame(RightDock, {
       state: seatedGame(),

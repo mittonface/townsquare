@@ -71,11 +71,40 @@ describe("the layout store", () => {
     expect(layout.state.rects.npcs).toEqual({ x: 700, y: 0, w: 300, h: 300 });
   });
 
+  it("cycles a right tab: closed, compact, detailed, closed (#280)", () => {
+    const layout = fresh();
+    layout.cycleRight("characters");
+    expect([layout.state.right, layout.state.expanded.characters]).toEqual([
+      "characters",
+      false,
+    ]);
+    layout.cycleRight("characters");
+    expect([layout.state.right, layout.state.expanded.characters]).toEqual([
+      "characters",
+      true,
+    ]);
+    layout.cycleRight("characters");
+    expect(layout.state.right).toBeNull();
+    // the remembered detailed view doesn't decide how a tab opens
+    layout.cycleRight("characters");
+    expect([layout.state.right, layout.state.expanded.characters]).toEqual([
+      "characters",
+      false,
+    ]);
+    // another tab opens compact, and the first one's state is not carried over
+    layout.cycleRight("characters");
+    layout.cycleRight("firstNight");
+    expect([layout.state.right, layout.state.expanded.firstNight]).toEqual([
+      "firstNight",
+      false,
+    ]);
+  });
+
   it("saves to localStorage and restores on the next load", () => {
     const layout = fresh();
     layout.popOut("text");
     layout.placeWindow("text", { x: 123, y: 77, w: 333, h: 444 });
-    layout.toggleRight("characters");
+    layout.cycleRight("characters");
     layout.toggleExpanded("characters");
     layout.toggleNightOrders();
     expect(localStorage.getItem(LAYOUT_KEY)).toContain('"v":1');
@@ -93,7 +122,7 @@ describe("the layout store", () => {
     expect(layout.narrow).toBe(true);
     layout.popOut("text");
     expect(layout.state.floating).toEqual([]);
-    layout.toggleRight("characters");
+    layout.cycleRight("characters");
     expect(layout.state.right).toBe("characters");
     expect(layout.state.left).toBe(null);
     layout.toggleLeft("voice");
@@ -105,7 +134,7 @@ describe("the layout store", () => {
     const layout = fresh();
     layout.toggleNightOrders(true);
     layout.popOut("text");
-    layout.toggleRight("firstNight");
+    layout.cycleRight("firstNight");
     layout.reset();
     expect(layout.state.left).toBe("text");
     expect(layout.state.floating).toEqual([]);
