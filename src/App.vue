@@ -475,6 +475,14 @@ ul {
     }
   }
 }
+// a real <button> looks as the div it replaces did, with a visible focus ring
+button.button {
+  font: inherit;
+  font-weight: bold;
+  &:focus-visible {
+    outline: 2px solid #008cf7;
+  }
+}
 .button {
   padding: 0;
   border: solid 0.125em transparent;

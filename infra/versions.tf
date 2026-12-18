@@ -1,7 +1,7 @@
 terraform {
   # 1.10: S3 native state locking (use_lockfile). 1.11: write-only arguments,
   # which keep secrets out of the state (site/database.tf). The workflows pin
-  # 1.17.3.
+  # the version in .github/production.env.
   required_version = ">= 1.11"
 
   required_providers {

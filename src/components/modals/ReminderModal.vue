@@ -4,8 +4,10 @@
     <ul class="reminders">
       <li
         v-for="reminder in availableReminders"
+        v-press
         class="reminder"
         data-test="reminder-option"
+        :aria-label="reminder.name"
         :class="[reminder.id, { match: queryMatches(reminder.name) }]"
         :key="reminder.id + ' ' + reminder.name"
         @click="addReminder(reminder)"
@@ -20,6 +22,8 @@
     <input
       ref="searchInput"
       class="reminder-search"
+      data-test="reminder-search"
+      aria-label="Search reminders"
       placeholder="Search"
       v-model="query"
       @keyup="keyup"
@@ -41,9 +45,11 @@ import {
   useGame,
 } from "../../game";
 import { useUiStore } from "../../stores/ui";
+import { press } from "../../utils/press.ts";
 
 export default {
   components: { Modal },
+  directives: { press },
   setup() {
     const game = useGame();
     return {
@@ -109,8 +115,13 @@ export default {
       this.ui.toggleModal("reminder");
     },
     keyup(event) {
-      // Allow Escape for modal dialog dismissal.
-      if (event.key === "Esc" || event.key === "Escape") return;
+      // Escape closes the modal even from here: the app's own shortcut
+      // ignores keys while typing.
+      if (event.key === "Esc" || event.key === "Escape") {
+        event.stopPropagation();
+        this.ui.toggleModal("reminder");
+        return;
+      }
       event.stopPropagation();
       // If there's a unique match and the user presses Enter, select that reminder.
       if (event.key === "Enter") {
@@ -186,8 +197,13 @@ ul.reminders .reminder {
     }
   }
 
-  &:hover {
+  &:hover,
+  &:focus-visible {
     transform: scale(1.2);
+  }
+  &:focus-visible {
+    outline: 2px solid #008cf7;
+    outline-offset: 2px;
   }
 
   &:not(.match) {

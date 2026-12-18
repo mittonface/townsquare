@@ -8,7 +8,7 @@ import {
 } from "../../engine/index.ts";
 import type { Command, GameState, GameView } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { as, seatedGame, SYSTEM } from "./fixtures.ts";
+import { as, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
@@ -61,17 +61,7 @@ function run(steps: Step[], each?: (state: GameState) => void): GameState {
     const r = apply(state, as(id), notebookCommand(id));
     if (r.ok) state = r.state;
   }
-  for (const step of steps) {
-    const resolved = typeof step === "function" ? step(state) : step;
-    if (!resolved) continue;
-    const [actor, command] = resolved;
-    const result = apply(state, actor, command);
-    if (!result.ok) continue;
-    state = result.state;
-    expect(checkInvariants(state), command.type).toEqual([]);
-    each?.(state);
-  }
-  return state;
+  return play(state, steps, each);
 }
 
 /** Every object key and string value in a JSON value. */
@@ -514,6 +504,33 @@ describe("views never leak", () => {
     expect(none.ok).toBe(false);
   });
 
+  it("a player with the storyteller at night is, to other players, in the town square (#246)", () => {
+    // the same night, the storyteller talking with p1 or with p2: what p3
+    // sees can't tell which (so their seat cards dim for neither)
+    const withPlayer = (p: string) =>
+      run([
+        [as("st"), { type: "setPhase", time: "night" }],
+        [as("st"), { type: "startConversation", with: [p] }],
+        [as(p), { type: "respondToInvite", invite: "i6", accept: true }],
+      ]);
+    const one = withPlayer("p1");
+    const two = withPlayer("p2");
+    expect(locationOf(one, "p1")).toBe("c5");
+    expect(locationOf(two, "p2")).toBe("c5");
+    const seen = view(one, "p3");
+    // the storyteller is busy, with nobody that p3 can see
+    expect(seen.conversations.byId).toEqual({
+      c5: { id: "c5", members: ["st"], createdBy: "st" },
+    });
+    expect(seen.roomOccupants).toEqual({});
+    expect({ ...seen, version: 0 }).toEqual({
+      ...view(two, "p3"),
+      version: 0,
+    });
+    checkView(one, "p3");
+    checkView(two, "p3");
+  });
+
   it("keeps the spectator room and other players' DMs out of players' views", () => {
     const send = (
       from: string,
@@ -704,19 +721,14 @@ describe("views never leak", () => {
         ),
         (steps) => {
           // characters on three seats to reveal
-          let state = run([
+          const start = run([
             [as("st"), { type: "assignRole", seat: "s1", roleId: "GRIM-a" }],
             [as("st"), { type: "assignRole", seat: "s2", roleId: "GRIM-b" }],
             [as("st"), { type: "assignRole", seat: "s3", roleId: "GRIM-c" }],
           ]);
-          for (const step of steps) {
-            const resolved = typeof step === "function" ? step(state) : step;
-            if (!resolved) continue;
-            const [actor, command] = resolved;
-            const result = apply(state, actor, command);
-            if (!result.ok) continue;
+          play(start, steps, (next, state, [actor, command]) => {
             const before = Object.keys(state.public.revealedRoles);
-            const added = Object.keys(result.state.public.revealedRoles).filter(
+            const added = Object.keys(next.public.revealedRoles).filter(
               (seat) => !before.includes(seat),
             );
             // (once the whole grimoire is public, a character the
@@ -732,8 +744,7 @@ describe("views never leak", () => {
                 expect(command.type).toBe("revealGrimoire");
               }
             }
-            state = result.state;
-          }
+          });
         },
       ),
       { numRuns: 300 },

@@ -2,21 +2,13 @@ import { describe, it, expect } from "vitest";
 import { apply, checkInvariants, view } from "../../engine/index.ts";
 import type { Actor, Command, GameState } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { SYSTEM, as, must, seatedGame } from "./fixtures.ts";
+import { SYSTEM, as, must, refused, run, seatedGame } from "./fixtures.ts";
 
 /**
  * Conversations (ADR 0001, "Conversation rules"). The fixture: storyteller
  * "st", players p1..p3, spectator "spec"; ids start at 5, so the first
  * conversation is c5 and its invites follow.
  */
-
-const run = (state: GameState, ...steps: [Actor, Command][]) =>
-  steps.reduce((s, [actor, command]) => must(s, actor, command), state);
-
-const refused = (state: GameState, actor: Actor, command: Command) => {
-  const result = apply(state, actor, command);
-  expect(result.ok, `${command.type} should be refused`).toBe(false);
-};
 
 const start = (who: string, ...others: string[]): [Actor, Command] => [
   as(who),

@@ -109,9 +109,7 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     apply({ draft, command: { seat, index } }) {
       requireSeat(draft, seat);
       const reminders = draft.grimoire.reminders[seat] ?? [];
-      if (!(index >= 0 && index < reminders.length)) {
-        reject("no such reminder");
-      }
+      if (index >= reminders.length) reject("no such reminder");
       reminders.splice(index, 1);
     },
   },
@@ -121,9 +119,8 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat, alignment } }) {
       requireSeat(draft, seat);
-      if (![0, 1, 2].includes(alignment)) reject("no such alignment");
-      const entry = draft.grimoire.roles[seat];
-      if (!entry) reject("that seat has no role");
+      const entry =
+        draft.grimoire.roles[seat] ?? reject("that seat has no role");
       entry.alignment = alignment;
     },
   },
@@ -135,7 +132,6 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     }),
     allowed: storyteller,
     apply({ draft, command: { index, roleId } }) {
-      if (![0, 1, 2].includes(index)) reject("no such bluff");
       draft.grimoire.bluffs[index] = roleId;
     },
   },
@@ -174,13 +170,8 @@ export const grimoireSlice: Slice<GrimoireCommand> = {
     allowed: storyteller,
     apply({ draft, command: { roles } }) {
       const entries = Object.entries(roles);
-      for (const [seat, roleId] of entries) {
-        requireSeat(draft, seat);
-        if (typeof roleId !== "string" || !roleId) reject("invalid role");
-      }
-      for (const [seat, roleId] of entries) {
-        setRole(draft, seat, roleId);
-      }
+      for (const [seat] of entries) requireSeat(draft, seat);
+      for (const [seat, roleId] of entries) setRole(draft, seat, roleId);
     },
   },
 

@@ -16,7 +16,7 @@ import type {
   VoiceView,
 } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { as, must, seatedGame, SYSTEM } from "./fixtures.ts";
+import { as, must, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
@@ -466,17 +466,8 @@ const voiceSteps: fc.Arbitrary<Step> = fc.oneof(
 
 /** Every state along the way (accepted commands only). */
 function states(steps: Step[]): GameState[] {
-  let state = seatedGame();
-  const out = [state];
-  for (const step of steps) {
-    const resolved = typeof step === "function" ? step(state) : step;
-    if (!resolved) continue;
-    const result = apply(state, resolved[0], resolved[1]);
-    if (!result.ok) continue;
-    state = result.state;
-    expect(checkInvariants(state), resolved[1].type).toEqual([]);
-    out.push(state);
-  }
+  const out = [seatedGame()];
+  play(out[0], steps, (next) => out.push(next));
   return out;
 }
 

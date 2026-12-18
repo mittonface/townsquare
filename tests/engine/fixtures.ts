@@ -1,4 +1,4 @@
-import { apply, createGame } from "../../engine/index.ts";
+import { apply, checkInvariants, createGame } from "../../engine/index.ts";
 import type { Actor, Command, GameState } from "../../engine/index.ts";
 
 export const SYSTEM: Actor = { kind: "system" };
@@ -9,6 +9,55 @@ export function must(state: GameState, actor: Actor, command: Command) {
   const result = apply(state, actor, command);
   if (!result.ok) throw new Error(`${command.type}: ${result.error}`);
   return result.state;
+}
+
+/** Apply each step or fail the test, checking the invariants after every one. */
+export function run(state: GameState, ...steps: [Actor, Command][]) {
+  return steps.reduce((s, [actor, command]) => {
+    const next = must(s, actor, command);
+    const problems = checkInvariants(next);
+    if (problems.length) {
+      throw new Error(`${command.type}: ${problems.join("; ")}`);
+    }
+    return next;
+  }, state);
+}
+
+/** Apply a command that must be refused, failing the test if it isn't. Returns the error. */
+export function refused(state: GameState, actor: Actor, command: Command) {
+  const result = apply(state, actor, command);
+  if (result.ok) throw new Error(`${command.type} should be refused`);
+  return result.error;
+}
+
+/** A command from someone, or a guided step that picks its target from the state (or skips). */
+export type Step =
+  | [Actor, Command]
+  | ((state: GameState) => [Actor, Command] | null);
+
+/**
+ * Play random steps from `start`, skipping refused ones. Every accepted state must satisfy
+ * the invariants; `each` sees it with the state before and the step that made it.
+ */
+export function play(
+  start: GameState,
+  steps: Step[],
+  each?: (next: GameState, prev: GameState, step: [Actor, Command]) => void,
+): GameState {
+  let state = start;
+  for (const step of steps) {
+    const resolved = typeof step === "function" ? step(state) : step;
+    if (!resolved) continue;
+    const result = apply(state, resolved[0], resolved[1]);
+    if (!result.ok) continue;
+    const problems = checkInvariants(result.state);
+    if (problems.length) {
+      throw new Error(`${resolved[1].type}: ${problems.join("; ")}`);
+    }
+    each?.(result.state, state, resolved);
+    state = result.state;
+  }
+  return state;
 }
 
 /**

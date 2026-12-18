@@ -12,6 +12,7 @@
       </li>
       <li
         v-for="role in teamRoles"
+        data-test="roles-option"
         :class="[
           {
             selected: count(role),
@@ -20,21 +21,32 @@
           role.team,
         ]"
         :key="role.id"
-        @click="selection[role.id] = count(role) ? 0 : 1"
       >
-        <Token :role="role" />
+        <Token
+          v-press
+          :role="role"
+          :aria-label="role.name"
+          :aria-pressed="count(role) ? 'true' : 'false'"
+          @click="selection[role.id] = count(role) ? 0 : 1"
+        />
         <font-awesome-icon
           icon="triangle-exclamation"
           v-if="role.setup || isDisabled(role)"
         />
         <div class="buttons" v-if="allowMultiple">
           <font-awesome-icon
+            v-press
             icon="circle-minus"
+            :aria-label="'Fewer ' + role.name"
+            data-test="roles-minus"
             @click.stop="selection[role.id] = Math.max(0, count(role) - 1)"
           />
           <span>{{ count(role) > 1 ? "x" + count(role) : "" }}</span>
           <font-awesome-icon
+            v-press
             icon="circle-plus"
+            :aria-label="'More ' + role.name"
+            data-test="roles-plus"
             @click.stop="selection[role.id] = count(role) + 1"
           />
         </div>
@@ -42,16 +54,24 @@
     </ul>
     <label class="multiple" :class="{ checked: allowMultiple }">
       <font-awesome-icon :icon="allowMultiple ? 'square-check' : 'square'" />
-      <input type="checkbox" name="allow-multiple" v-model="allowMultiple" />
+      <input
+        type="checkbox"
+        name="allow-multiple"
+        data-test="roles-multiple"
+        v-model="allowMultiple"
+      />
       Allow duplicate characters
     </label>
     <div class="bottom">
       <div class="button-group">
-        <div
+        <button
+          type="button"
           class="button assign"
+          data-test="roles-assign"
           v-if="isGardenerOrTorActive || ui.isMockAssignmentsAllowed"
           @click="assignRoles"
           :class="{ disabled: !canAssign }"
+          :aria-disabled="canAssign ? undefined : 'true'"
         >
           <font-awesome-icon
             :icon="isGardenerOrTorActive ? 'masks-theater' : 'magnifying-glass'"
@@ -60,20 +80,28 @@
             Assign {{ selectedRoles }} characters randomly
           </template>
           <template v-else> Mock assignment </template>
-        </div>
-        <div
+        </button>
+        <button
+          type="button"
           class="button assign-send"
+          data-test="roles-assign-send"
           v-if="!isGardenerOrTorActive"
           @click="assignAndSendRoles"
           :class="{ disabled: !canAssign }"
+          :aria-disabled="canAssign ? undefined : 'true'"
         >
           <font-awesome-icon icon="people-arrows" />
           Pass out {{ selectedRoles }} characters randomly
-        </div>
-        <div class="button shuffle" @click="selectRandomRoles">
+        </button>
+        <button
+          type="button"
+          class="button shuffle"
+          data-test="roles-shuffle"
+          @click="selectRandomRoles"
+        >
           <font-awesome-icon icon="shuffle" />
           Shuffle characters
-        </div>
+        </button>
       </div>
       <div
         class="illegal warning"
@@ -112,6 +140,7 @@ import {
   useGame,
 } from "../../game";
 import { useUiStore } from "../../stores/ui";
+import { press } from "../../utils/press.ts";
 
 const randomElement = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
@@ -120,6 +149,7 @@ export default {
     Token,
     Modal,
   },
+  directives: { press },
   setup() {
     const game = useGame();
     return {
@@ -324,9 +354,19 @@ ul.tokens {
         0 0 10px $traveller,
         0 0 10px $traveller;
     }
-    &:hover {
+    &:hover,
+    &:focus-within {
       transform: scale(1.2);
       z-index: 10;
+    }
+    &:focus-within {
+      filter: none;
+    }
+    .token[data-press]:focus-visible,
+    svg[data-press]:focus-visible {
+      outline: 2px solid #008cf7;
+      outline-offset: 2px;
+      border-radius: 50%;
     }
     .fa-triangle-exclamation {
       position: absolute;
@@ -400,7 +440,8 @@ ul.tokens {
     text-align: center;
     cursor: pointer;
     &.checked,
-    &:hover {
+    &:hover,
+    &:focus-within {
       color: red;
     }
     &.checked {
@@ -409,8 +450,17 @@ ul.tokens {
     svg {
       margin-right: 5px;
     }
+    // out of sight, but still in the tab order
     input {
-      display: none;
+      position: absolute;
+      opacity: 0;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+    }
+    &:focus-within {
+      outline: 2px solid #008cf7;
+      outline-offset: 2px;
     }
   }
 

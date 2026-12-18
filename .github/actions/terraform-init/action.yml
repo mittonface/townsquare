@@ -1,0 +1,20 @@
+name: terraform init
+description: >-
+  terraform init in infra/, against the production state (TF_STATE_BUCKET and
+  AWS_REGION from the job's environment, AWS credentials already set), or with
+  no backend and no credentials (validation). The same command as the stage
+  the Deploy and plan workflows run (.github/scripts/tf-stage.sh).
+inputs:
+  backend:
+    description: '"false" for -backend=false'
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: infra
+      env:
+        BACKEND: ${{ inputs.backend }}
+      run: |
+        . ../.github/scripts/tf-stage.sh
+        if [ "$BACKEND" = false ]; then tf_init --no-backend; else tf_init; fi

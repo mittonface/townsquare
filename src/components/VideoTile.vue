@@ -1,7 +1,7 @@
 <template>
   <div
     class="video-tile"
-    :class="{ speaking, empty: !track, mirror }"
+    :class="{ speaking, empty: !track, mirror, dimmed }"
     data-test="video-tile"
     :data-identity="identity || ''"
     :data-live="track ? 'true' : 'false'"
@@ -52,6 +52,8 @@ export default defineComponent({
     caption: { type: Boolean, default: true },
     /** Our own camera: shown mirrored, as in a mirror. */
     mirror: { type: Boolean, default: false },
+    /** Dim the picture (camera or placeholder): its person is away (#246). */
+    dimmed: { type: Boolean, default: false },
   },
   setup() {
     // the attached track stays a plain object: LiveKit's tracks don't
@@ -112,6 +114,21 @@ export default defineComponent({
   &.speaking {
     border-color: #6dd36d;
     box-shadow: 0 0 10px #6dd36d;
+  }
+
+  // away from the town square (#246): the picture dims a little; slotted
+  // overlays (the invite buttons) don't
+  > video,
+  > .placeholder {
+    transition: opacity 300ms ease;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+  &.dimmed > video,
+  &.dimmed > .placeholder {
+    opacity: 0.45;
   }
 
   &.mirror video {

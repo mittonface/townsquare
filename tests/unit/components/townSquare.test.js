@@ -790,3 +790,72 @@ describe("a player's notebook on the town square", () => {
     expect(ui.modals.role).toBe(true);
   });
 });
+
+// Keyboard access (#247) in the role and reminder modals.
+describe("keyboard access in the role and reminder modals (#247)", () => {
+  const mountRole = async () => {
+    const mounted = mountWithGame(RoleModal, {
+      state: grimoireGame(),
+      props: { seat: "s3" },
+    });
+    mounted.ui.toggleModal("role");
+    await mounted.wrapper.vm.$nextTick();
+    return mounted;
+  };
+
+  it("picks a character with Enter", async () => {
+    const { wrapper, client, ui } = await mountRole();
+    const options = wrapper.findAll('[data-test="role-option"]');
+    expect(options.every((o) => o.attributes("role") === "button")).toBe(true);
+    expect(options.every((o) => o.attributes("aria-label"))).toBe(true);
+    const empath = wrapper.find(
+      '[data-test="role-option"][aria-label="Empath"]',
+    );
+    await empath.trigger("keydown", { key: "Enter" });
+    await flush();
+    expect(client.view.value.grimoire.roles.s3.roleId).toBe("empath");
+    expect(ui.modals.role).toBe(false);
+  });
+
+  it("uses a real button for the alignment toggle", async () => {
+    const { wrapper } = await mountRole();
+    const button = wrapper.find('[data-test="role-alignment"]');
+    expect(button.element.tagName).toBe("BUTTON");
+    await button.trigger("click");
+    expect(button.attributes("aria-label")).toBe("Alignment: Good");
+  });
+
+  it("closes with Escape typed in the search field", async () => {
+    const { wrapper, ui } = await mountRole();
+    const search = wrapper.find('[data-test="role-search"]');
+    await search.setValue("emp");
+    expect(ui.modals.role).toBe(true);
+    await search.trigger("keyup", { key: "Escape" });
+    expect(ui.modals.role).toBe(false);
+  });
+
+  it("adds a reminder with Space, and closes with Escape in the search", async () => {
+    const { wrapper, client, ui } = mountWithGame(ReminderModal, {
+      state: grimoireGame(),
+      props: { seat: "s2" },
+    });
+    ui.toggleModal("reminder");
+    await wrapper.vm.$nextTick();
+    const option = wrapper.find('[data-test="reminder-option"].washerwoman');
+    expect(option.attributes("role")).toBe("button");
+    expect(option.attributes("aria-label")).toBe("Townsfolk");
+    await option.trigger("keyup", { key: " " });
+    await flush();
+    expect(client.view.value.grimoire.reminders.s2).toEqual([
+      { roleId: "washerwoman", text: "Townsfolk" },
+    ]);
+    expect(ui.modals.reminder).toBe(false);
+
+    ui.toggleModal("reminder");
+    await wrapper.vm.$nextTick();
+    await wrapper
+      .find('[data-test="reminder-search"]')
+      .trigger("keyup", { key: "Escape" });
+    expect(ui.modals.reminder).toBe(false);
+  });
+});

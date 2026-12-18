@@ -9,22 +9,13 @@ import type {
 } from "../../engine/index.ts";
 import { PUBLIC_ROOMS } from "../../engine/slices/conversations.ts";
 import { locationOf } from "../../engine/state.ts";
-import { SYSTEM, as, must, seatedGame } from "./fixtures.ts";
+import { SYSTEM, as, refused, run, seatedGame } from "./fixtures.ts";
 
 /**
  * Public rooms (#125): five fixed places anyone walks into by day. The
  * fixture: storyteller "st", players p1..p3, spectator "spec"; the first
  * conversation is c5.
  */
-
-const run = (state: GameState, ...steps: [Actor, Command][]) =>
-  steps.reduce((s, [actor, command]) => must(s, actor, command), state);
-
-const refused = (state: GameState, actor: Actor, command: Command) => {
-  const result = apply(state, actor, command);
-  expect(result.ok, `${command.type} should be refused`).toBe(false);
-  return result.ok ? "" : result.error;
-};
 
 const room = (who: string, id: RoomId): [Actor, Command] => [
   as(who),

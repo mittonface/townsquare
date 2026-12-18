@@ -248,3 +248,98 @@ test("Space on a focused button presses it, without raising your hand", async ({
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(raised(st)).toHaveAttribute("data-hand", "up");
 });
+
+test("the edition and roles modals work by keyboard (#247)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Ann", "Ben", "Cal", "Dee", "Eve"]);
+  const app = st.locator("#app");
+  const modal = st.getByRole("dialog");
+
+  // editions: the custom entry, its buttons and Back, all without a click
+  await app.press("2");
+  await expect(modal).toBeVisible();
+  await tabTo(st, modal.locator('[data-test="edition-custom"]'));
+  await st.keyboard.press("Enter");
+  await expect(modal.getByRole("heading").first()).toContainText("custom");
+  const back = modal.getByRole("button", { name: "Back" });
+  await tabTo(st, modal.getByRole("button", { name: "Upload JSON" }));
+  await tabTo(st, modal.locator('[data-test="custom-script"]').first());
+  await tabTo(st, back);
+  await st.keyboard.press(" ");
+  await expect(modal.getByRole("heading").first()).toContainText(
+    "Select an edition",
+  );
+  // Space picks an edition and closes the modal
+  const bmr = modal.locator('[data-test="edition-option"].edition-bmr');
+  await tabTo(st, bmr);
+  await st.keyboard.press(" ");
+  await expect(modal).toHaveCount(0);
+
+  // roles: tokens toggle, the buttons work, Escape closes
+  await app.press("5");
+  await expect(modal).toContainText("Select the characters for 5 players");
+  const token = modal.locator('[data-test="roles-option"] .token').first();
+  await expect(token).toHaveAttribute("role", "button");
+  await expect(token).toHaveAccessibleName(/\S/);
+  await tabTo(st, token);
+  const pressed = await token.getAttribute("aria-pressed");
+  await st.keyboard.press("Enter");
+  await expect(token).not.toHaveAttribute("aria-pressed", pressed);
+  const shuffle = modal.locator('[data-test="roles-shuffle"]');
+  await tabTo(st, shuffle);
+  await st.keyboard.press("Enter");
+  await expect(modal).toBeVisible();
+  await st.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+});
+
+test("the role and reminder modals work by keyboard (#247)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = seat(st, "Alice");
+  const modal = st.getByRole("dialog");
+
+  // the role modal: Escape closes it even from its search field
+  const token = alice.locator('[data-test="seat-token"]');
+  await token.focus();
+  await st.keyboard.press("Enter");
+  await expect(modal).toBeVisible();
+  const search = modal.locator('[data-test="role-search"]');
+  await expect(search).toBeFocused();
+  await st.keyboard.type("wash");
+  await st.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+
+  // reopened: Tab from the search to a character, Enter picks it
+  await token.focus();
+  await st.keyboard.press("Enter");
+  const option = modal.locator('[data-test="role-option"]').nth(1);
+  await expect(option).toHaveAttribute("role", "button");
+  await tabTo(st, option);
+  const name = await option.getAttribute("aria-label");
+  await st.keyboard.press("Enter");
+  await expect(modal).toHaveCount(0);
+  await expect(token).toHaveAccessibleName(new RegExp(name));
+
+  // the reminder modal: Escape from its search, then Space picks one
+  const add = alice.locator('[data-test="reminder-add"]');
+  await add.focus();
+  await st.keyboard.press("Enter");
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('[data-test="reminder-search"]')).toBeFocused();
+  await st.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await add.focus();
+  await st.keyboard.press("Enter");
+  const reminder = modal.locator('[data-test="reminder-option"]').first();
+  await tabTo(st, reminder);
+  await st.keyboard.press(" ");
+  await expect(modal).toHaveCount(0);
+  await expect(alice.locator('[data-test="reminder"]')).toHaveCount(1);
+});

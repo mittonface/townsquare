@@ -96,6 +96,21 @@ function placeOf(view: GameView, m: Member): PlaceId | null {
 }
 
 /**
+ * Whether the view places `member` away from the town square (#246): in a
+ * private chat or a public room, as this viewer may know it. At night a
+ * player in a storyteller's chat is, to other players, in the town square
+ * (the engine's view hides it, #164), so this is false for them there.
+ */
+export function isAway(
+  view: GameView,
+  member: MemberId | null | undefined,
+): boolean {
+  if (!member) return false;
+  const m = memberById(view, member);
+  return !!m && placeOf(view, m) !== null;
+}
+
+/**
  * The town square, every private chat and the five public rooms, with who
  * is where. Answered once per view (#168); don't change the answer.
  */
