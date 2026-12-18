@@ -43,7 +43,8 @@ describe("VoteHistoryModal", () => {
     const cells = wrapper.findAll("tbody tr td").map((td) => td.text());
     expect(cells[0]).toBe("09:05");
     expect(cells[1]).toBe("Alice");
-    expect(cells[2]).toBe("Bob");
+    // 2 of 4 alive: Bob ended the day on the block (#297)
+    expect(cells[2]).toMatch(/^Bob\s+on the block$/);
     expect(cells[3]).toBe("execution");
     expect(cells[4]).toBe("2");
     expect(cells[5]).toBe("2");
@@ -62,6 +63,31 @@ describe("VoteHistoryModal", () => {
     ui.toggleModal("voteHistory");
     await nextTick();
     expect(wrapper.find("tbody").text()).toContain("(secret)");
+  });
+
+  it("marks who was on the block at the end of each day (#297)", async () => {
+    const recorded = (state, nominee, yes) => {
+      state = st(state, { type: "nominate", nominator: "s1", nominee });
+      for (const seat of yes) {
+        state = st(state, { type: "vote", seat, value: 1 });
+      }
+      return st(state, { type: "endNomination", record: true });
+    };
+    // day 0: Bob on the block, then Cara ties him: nobody
+    let state = recorded(seatedGame(), "s2", ["s1", "s2"]);
+    state = recorded(state, "s3", ["s1", "s3"]);
+    // day 1: Alice short of the majority, then Bob
+    state = st(state, { type: "setPhase", time: "night" });
+    state = st(state, { type: "setPhase", time: "day" });
+    state = recorded(state, "s1", ["s1"]);
+    state = recorded(state, "s2", ["s1", "s2", "s3"]);
+    const { wrapper, ui } = mountWithGame(VoteHistoryModal, { state });
+    ui.toggleModal("voteHistory");
+    await nextTick();
+    const marked = wrapper
+      .findAll('[data-test="vote-record"]')
+      .map((row) => row.find('[data-test="vote-record-block"]').exists());
+    expect(marked).toEqual([false, false, false, true]);
   });
 
   it("is for the storyteller only", async () => {

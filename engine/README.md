@@ -30,7 +30,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `state.ts` | `createGame()`, `emptyGrimoire()`, `emptyBallots()`, `resetSeatTokens(state)`, and small read-only queries shared by the slices (`kindOf`, `actorKind`, `isStorytellerMember`, `anyStoryteller`, `isNight`, `travellerRoleFor`), including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
-| `votes.ts` | Vote order maths; takes any `GameData` (a `GameState` or a `GameView`) |
+| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`) |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
@@ -253,6 +253,14 @@ whatever their own clock says, after a reload too. Nothing clears the timer at z
   only if the vote ran to the end (every seat locked), as in the old app; `record: true` or
   `false` overrides that. `at` is the host's timestamp (the engine never reads the clock) and is
   stored on the `VoteRecord`.
+- **The block (#297):** derived, not stored. `dayBlocks(records)` and `blockStatus(state)` in
+  `votes.ts` replay a day's records (`VoteRecord.day` is the phase number, so each night starts a
+  new day): a nominee goes on the block with at least the record's `majority` (half the living,
+  rounded up, when the vote ended) and strictly more votes than anyone else that day; tying the
+  highest count takes everyone off; exiles and records without a `day` (saved before #67) don't
+  count. `blockStatus` adds what the next nominee needs to tie or go on the block, from the
+  living now. It reads the vote history, so only storytellers' views can answer it: players see
+  none of it, as they see no vote history.
 
 ### Revealing the grimoire
 

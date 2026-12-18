@@ -303,3 +303,106 @@ describe("Vote (player)", () => {
     expect(wrapper.text()).toContain("in favor");
   });
 });
+
+describe("Vote: the block (#297)", () => {
+  const st = (state, command) => must(state, as("st"), command);
+
+  /** A recorded nomination of `nominee` by Alice, with `yes` voting 1. */
+  const recorded = (state, nominee, yes) => {
+    state = st(state, { type: "nominate", nominator: "s1", nominee });
+    for (const seat of yes) state = st(state, { type: "vote", seat, value: 1 });
+    return st(state, { type: "endNomination", record: true });
+  };
+
+  /** Runs the open nomination's clock past every seat. */
+  const finish = (state) => {
+    state = st(state, { type: "startVote", countdown: false });
+    for (let i = 0; i < 5; i++) {
+      state = must(state, { kind: "system" }, { type: "tickVote" });
+    }
+    return state;
+  };
+
+  const lines = (wrapper) => {
+    const outcome = wrapper.find('[data-test="vote-block-outcome"]');
+    return {
+      status: wrapper.find('[data-test="vote-block-status"]').text(),
+      needs: wrapper.find('[data-test="vote-block-needs"]').text(),
+      outcome: outcome.exists() ? outcome.text() : null,
+    };
+  };
+
+  it("needs the majority of the living with nobody on the block", () => {
+    const { wrapper } = mountWithGame(Vote, { state: nominated() });
+    // 4 alive: 2
+    expect(lines(wrapper)).toEqual({
+      status: "Nobody on the block",
+      needs: "2 to go on the block",
+      outcome: null,
+    });
+  });
+
+  it("names who is on the block, and what ties and beats them", () => {
+    let state = recorded(seatedGame(), "s2", ["s1", "s2", "s3"]);
+    state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
+    const { wrapper } = mountWithGame(Vote, { state });
+    expect(lines(wrapper)).toEqual({
+      status: "On the block: Bob (3)",
+      needs: "3 to tie · 4 to put Cara on the block",
+      outcome: null,
+    });
+  });
+
+  it("shows a tie, with nobody on the block", () => {
+    let state = recorded(seatedGame(), "s2", ["s1", "s2"]);
+    state = recorded(state, "s3", ["s1", "s2"]);
+    state = st(state, { type: "nominate", nominator: "s1", nominee: "s4" });
+    const { wrapper } = mountWithGame(Vote, { state });
+    expect(lines(wrapper)).toMatchObject({
+      status: "Tied at 2: nobody on the block",
+      needs: "2 to tie · 3 to put Dan on the block",
+    });
+  });
+
+  it("shows the outcome once every seat is locked", () => {
+    const base = recorded(seatedGame(), "s2", ["s1", "s2"]);
+    const outcome = (yes) => {
+      let state = st(base, {
+        type: "nominate",
+        nominator: "s1",
+        nominee: "s3",
+      });
+      for (const seat of yes) {
+        state = st(state, { type: "vote", seat, value: 1 });
+      }
+      return lines(mountWithGame(Vote, { state: finish(state) }).wrapper)
+        .outcome;
+    };
+    expect(outcome(["s1"])).toBe("Result: Not enough: Bob stays on the block");
+    expect(outcome(["s1", "s2"])).toBe(
+      "Result: Tied at 2: nobody on the block",
+    );
+    expect(outcome(["s1", "s2", "s3"])).toBe(
+      "Result: Cara goes on the block (3)",
+    );
+  });
+
+  it("starts over on a new day", () => {
+    let state = recorded(seatedGame(), "s2", ["s1", "s2", "s3"]);
+    state = st(state, { type: "setPhase", time: "night" });
+    state = st(state, { type: "setPhase", time: "day" });
+    state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
+    const { wrapper } = mountWithGame(Vote, { state });
+    expect(lines(wrapper).status).toBe("Nobody on the block");
+  });
+
+  it("is for the storyteller only, like the vote history", () => {
+    let state = recorded(seatedGame(), "s2", ["s1", "s2", "s3"]);
+    state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
+    for (const me of ["p1", "spec"]) {
+      const { wrapper } = mountWithGame(Vote, { state, me });
+      expect(wrapper.find('[data-test="vote-block"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain("block");
+    }
+  });
+});

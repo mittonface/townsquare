@@ -18,6 +18,17 @@
       </template>
       <template v-else> The vote is secret </template>
       <em>(majority is {{ tally.majority }})</em>
+      <div v-if="block" class="block" data-test="vote-block">
+        <div data-test="vote-block-status">{{ block.status }}</div>
+        <div data-test="vote-block-needs">{{ block.needs }}</div>
+        <div
+          v-if="block.outcome"
+          class="outcome"
+          data-test="vote-block-outcome"
+        >
+          {{ block.outcome }}
+        </div>
+      </div>
 
       <template v-if="isStoryteller">
         <div v-if="!started" class="buttons">
@@ -197,6 +208,7 @@ import {
   seatName,
   steppedSpeed,
   useGame,
+  viewBlock,
   viewVoteTally,
   voteArrows,
 } from "../game";
@@ -237,6 +249,10 @@ export default {
     },
     showTally() {
       return canSeeTally(this.view, this.isStoryteller);
+    },
+    /** Today's block (#297): storytellers only, like the vote history. */
+    block() {
+      return viewBlock(this.view);
     },
     isTraveller() {
       return isNomineeTraveller(this.view);
@@ -349,6 +365,14 @@ export default {
   .mark .button {
     font-size: 75%;
     margin: 0;
+  }
+
+  .block {
+    font-size: 85%;
+    margin-top: 0.3em;
+    .outcome {
+      font-weight: bold;
+    }
   }
 
   &:after {

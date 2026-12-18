@@ -1,0 +1,1 @@
+- The storyteller's vote panel shows who is on the block today (or a tie), how many votes the nominee needs to tie or to go on the block, and after the vote what it did to the block; the vote history marks who was on the block at the end of each day (#297)
