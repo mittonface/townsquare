@@ -1,0 +1,1 @@
+- Cameras work in production: the site's Permissions-Policy header now allows the camera for this origin when voice is enabled, as it already did for the microphone; before, browsers refused the camera (#310)
