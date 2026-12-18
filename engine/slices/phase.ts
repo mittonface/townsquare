@@ -1,13 +1,21 @@
 import { command, storyteller, type Slice } from "../core.ts";
-import { boolean, literal } from "../validate.ts";
+import { boolean, integer, literal } from "../validate.ts";
 import type { Settings } from "../types.ts";
 import { settleConversations } from "./conversations.ts";
 import { dropSecondVote } from "./seats.ts";
 
-/** Day and night, and game settings. */
+/** The shortest and longest timer a storyteller may set (#245). */
+export const MIN_TIMER_MS = 1_000;
+export const MAX_TIMER_MS = 60 * 60_000;
+/** The latest accepted `at` (ms since the epoch, about the year 2286): a sanity bound. */
+export const MAX_TIME_MS = 10_000_000_000_000;
+
+/** Day and night, game settings, and the storytellers' countdown timer. */
 export type PhaseCommand =
   | { type: "setPhase"; time: "day" | "night" }
-  | { type: "setSetting"; key: keyof Settings; value: boolean };
+  | { type: "setSetting"; key: keyof Settings; value: boolean }
+  | { type: "setTimer"; durationMs: number; at: number }
+  | { type: "clearTimer" };
 
 export const phaseSlice: Slice<PhaseCommand> = {
   // Nightfall takes the nominee off the block and ends conversations without
@@ -67,6 +75,36 @@ export const phaseSlice: Slice<PhaseCommand> = {
           dropSecondVote(draft, seat.id);
         }
       }
+    },
+  },
+
+  // A countdown everyone sees (#245). The engine has no clock: `at` is when
+  // it starts, in ms since the epoch. The server overwrites whatever a client
+  // sent with its own clock (server/hub/protocol.js), so every client counts
+  // down to the same `endsAt` from its offset to the server's clock. A new
+  // timer replaces the running one.
+  setTimer: {
+    validate: command("setTimer", {
+      durationMs: integer({ min: MIN_TIMER_MS, max: MAX_TIMER_MS }),
+      at: integer({ min: 0, max: MAX_TIME_MS }),
+    }),
+    allowed: storyteller,
+    apply({ draft, command: { durationMs, at } }) {
+      draft.public.timer = {
+        startedAt: at,
+        durationMs,
+        endsAt: at + durationMs,
+      };
+    },
+  },
+
+  // Cancels the countdown. Clients stop showing an expired one on their own,
+  // so nothing needs to clear it at zero.
+  clearTimer: {
+    validate: command("clearTimer", {}),
+    allowed: storyteller,
+    apply({ draft }) {
+      draft.public.timer = null;
     },
   },
 };

@@ -88,6 +88,17 @@
               <em>[S]</em>
             </button>
           </li>
+          <li v-if="isStoryteller">
+            <button
+              type="button"
+              class="item"
+              data-test="menu-set-timer"
+              @click="ui.openTimer()"
+            >
+              Set Timer
+              <em><font-awesome-icon icon="stopwatch" /></em>
+            </button>
+          </li>
           <li v-if="seats.length && isStoryteller">
             <button
               type="button"

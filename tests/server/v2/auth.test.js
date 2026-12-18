@@ -277,7 +277,7 @@ describeDb("authenticated /v2", () => {
       expect(elsewhere.isOpen).toBe(true);
       expect(st.isOpen).toBe(true);
       elsewhere.send({ t: "ping" });
-      expect(await elsewhere.next((m) => m.t === "pong")).toEqual({
+      expect(await elsewhere.next((m) => m.t === "pong")).toMatchObject({
         t: "pong",
       });
       const view = await viewWhere(st, (v) =>
@@ -359,7 +359,7 @@ describeDb("the periodic auth session check", () => {
       code: 4002,
       reason: "Signed out",
     });
-    expect(await pong(keptSocket)).toEqual({ t: "pong" });
+    expect(await pong(keptSocket)).toMatchObject({ t: "pong" });
     await keptSocket.close();
   });
 
@@ -390,7 +390,7 @@ describeDb("the periodic auth session check", () => {
     // this tab's socket moved to the new auth session: the periodic check
     // keeps it, and a logout with the new token closes it
     await checkAuthSessions();
-    expect(await pong(socket)).toEqual({ t: "pong" });
+    expect(await pong(socket)).toMatchObject({ t: "pong" });
     await server.api("POST", "/api/logout", { cookie: fresh });
     expect((await socket.closed).code).toBe(4002);
   });
@@ -399,7 +399,7 @@ describeDb("the periodic auth session check", () => {
     const { token } = await register(server);
     const socket = await server.connect("chk2", { cookie: cookie(token) });
     await checkAuthSessions();
-    expect(await pong(socket)).toEqual({ t: "pong" });
+    expect(await pong(socket)).toMatchObject({ t: "pong" });
     server.clock.advance(31 * DAY);
     expect(await socket.closed).toEqual({ code: 4002, reason: "Signed out" });
   });
