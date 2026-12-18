@@ -1,1 +1,0 @@
-- The landing page loads faster: the game screens and dialogs download only when a game opens (the first load drops from 648 kB to 459 kB of JavaScript and from 246 kB to 9 kB of CSS), and the fonts ship as small woff2 files only (#169)
