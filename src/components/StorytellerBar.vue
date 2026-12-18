@@ -12,6 +12,7 @@
       data-test="storyteller-tile"
       :identity="st.id"
       :name="st.name || 'Storyteller'"
+      :pronouns="st.pronouns ?? ''"
       :speaking="speaking.has(st.id)"
       :mic-muted="isMicMuted(st.id)"
       :mirror="st.id === view.me?.id"

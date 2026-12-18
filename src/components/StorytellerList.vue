@@ -9,6 +9,9 @@
     >
       <span>
         {{ member.name }}
+        <small v-if="member.pronouns" class="pronouns" data-test="pronouns">{{
+          member.pronouns
+        }}</small>
         <small v-if="member.id === me">(you)</small>
       </span>
       <button
@@ -45,6 +48,12 @@
         >
           <span>
             {{ member.name }}
+            <small
+              v-if="member.pronouns"
+              class="pronouns"
+              data-test="pronouns"
+              >{{ member.pronouns }}</small
+            >
             <small v-if="member.kind === 'spectator'">(spectator)</small>
           </span>
           <em v-if="invited(member)"><small>Invited</small></em>
@@ -115,6 +124,11 @@ export default {
 </script>
 
 <style scoped lang="scss">
+// a member's pronouns (#307), subdued after the name
+.pronouns {
+  opacity: 0.7;
+}
+
 @import "../vars.scss";
 
 // Menu.vue's item styles (scoped there, so they don't reach a component

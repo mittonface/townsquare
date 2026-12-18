@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import StorytellerBar from "@/components/StorytellerBar.vue";
-import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
+import {
+  as,
+  must,
+  mountWithGame,
+  seatedGame,
+  SYSTEM,
+} from "../../helpers/game.ts";
 
 // The storytellers' camera tiles (#129) and, in invite mode, the bubble that
 // invites a storyteller to a private chat, day or night (#132).
@@ -31,6 +37,24 @@ const mountBar = (options) =>
   });
 
 describe("the storyteller bar", () => {
+  it("shows a storyteller's pronouns after their name, as text (#307)", () => {
+    const pronouns = '<b onclick="x()">she</b>/her';
+    const state = must(seatedGame(), SYSTEM, {
+      type: "setMemberPronouns",
+      member: "st",
+      pronouns,
+    });
+    const { wrapper } = mountBar({ state, me: "p1" });
+    const tile = wrapper.find('[data-test="storyteller-tile"]');
+    const shown = tile.find('[data-test="tile-pronouns"]');
+    expect(shown.text()).toBe(pronouns);
+    expect(shown.find("b").exists()).toBe(false);
+    expect(tile.find(".name").text()).toBe("Storyteller");
+    // none: nothing shown
+    const { wrapper: plain } = mountBar({ state: seatedGame(), me: "p1" });
+    expect(plain.find('[data-test="tile-pronouns"]').exists()).toBe(false);
+  });
+
   it("shows a storyteller's raised hand (#277) on their tile to everyone, day and night", async () => {
     const twoStorytellers = () => {
       const s = run(seatedGame(), [

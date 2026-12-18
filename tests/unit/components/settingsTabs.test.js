@@ -163,6 +163,31 @@ describe("App Settings: the tabs", () => {
     expect(ui.modals.settings).toBe(false);
   });
 
+  it("User: shows the pronouns and opens the form on them (#307)", async () => {
+    const { wrapper, ui } = await mountSettings({ tab: "user" });
+    const account = signIn({ ...ALICE, pronouns: "she/her" });
+    await nextTick();
+    expect(wrapper.find('[data-test="settings-pronouns"]').text()).toBe(
+      "she/her",
+    );
+    const row = wrapper.find('[data-test="change-pronouns"]');
+    expect(row.text()).toContain("she/her");
+    await row.trigger("click");
+    expect(ui.modals.settings).toBe(false);
+    expect(account.signInReason).toBe("account");
+    expect(account.accountFocus).toBe("pronouns");
+  });
+
+  it("User: says none without pronouns (#307)", async () => {
+    const { wrapper } = await mountSettings({ tab: "user" });
+    expect(wrapper.find('[data-test="settings-pronouns"]').exists()).toBe(
+      false,
+    );
+    expect(wrapper.find('[data-test="change-pronouns"]').text()).toContain(
+      "none",
+    );
+  });
+
   it("Chat: says so without voice", async () => {
     const { wrapper } = await mountSettings({ tab: "chat" });
     expect(

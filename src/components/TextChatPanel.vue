@@ -50,6 +50,12 @@
             sender(message)
           }}</span>
           <span
+            v-if="senderPronouns(message)"
+            class="sender-pronouns"
+            data-test="chat-message-pronouns"
+            >{{ senderPronouns(message) }}</span
+          >
+          <span
             v-if="message.kind === 'storyteller'"
             class="kind"
             title="Storyteller"
@@ -269,6 +275,16 @@ export default {
       if (message.name) return message.name;
       return message.from === null ? "Deleted player" : "Someone";
     },
+    /**
+     * The sender's pronouns now (#307), as the view has them; none for
+     * someone who left or was deleted.
+     */
+    senderPronouns(message) {
+      if (message.from === null) return "";
+      return (
+        this.view.members.find((m) => m.id === message.from)?.pronouns ?? ""
+      );
+    },
     phaseShort(message) {
       return (
         (message.phase.time === "night" ? "N" : "D") + message.phase.number
@@ -446,6 +462,12 @@ export default {
 
   .from {
     font-weight: bold;
+    margin-right: 4px;
+  }
+  // the sender's pronouns (#307): subdued, after the name
+  .sender-pronouns {
+    font-size: 75%;
+    opacity: 0.7;
     margin-right: 4px;
   }
   &.mine .from {

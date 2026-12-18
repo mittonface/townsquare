@@ -50,6 +50,11 @@ export const useAccountStore = defineStore("account", () => {
   const request = shallowRef<SignInRequest | null>(null);
 
   const signedIn = computed(() => account.value !== null);
+  /**
+   * The field the account window should focus when it opens (#307: the
+   * seat menu's Change Pronouns opens it on the pronouns), or null.
+   */
+  const accountFocus = ref<"pronouns" | null>(null);
 
   /**
    * Whether this account may host sandbox games with bots (#248): asked
@@ -153,8 +158,12 @@ export const useAccountStore = defineStore("account", () => {
     finish(false);
   }
 
-  /** Open the form for signing in or the account settings (menu). */
-  function openAccount() {
+  /**
+   * Open the form for signing in or the account settings (menu); `focus`
+   * names a field of the account settings to focus.
+   */
+  function openAccount(options: { focus?: "pronouns" } = {}) {
+    accountFocus.value = options.focus ?? null;
     if (account.value) {
       request.value = { reason: "account", inline: false, resolve: () => {} };
     } else {
@@ -207,6 +216,12 @@ export const useAccountStore = defineStore("account", () => {
   /** Change the display name; everyone in your live games sees it. */
   async function setDisplayName(displayName: string) {
     account.value = await api.setDisplayName(displayName);
+    return account.value;
+  }
+
+  /** Set your pronouns (#307; "" clears them); your live games see them at once. */
+  async function setPronouns(pronouns: string) {
+    account.value = await api.setPronouns(pronouns);
     return account.value;
   }
 
@@ -271,11 +286,13 @@ export const useAccountStore = defineStore("account", () => {
     ensureSignedIn,
     cancelSignIn,
     openAccount,
+    accountFocus,
     closeAccount: () => finish(account.value !== null),
     register,
     login,
     logout,
     setDisplayName,
+    setPronouns,
     uploadAvatar,
     setBuiltinAvatar,
     removeAvatar,

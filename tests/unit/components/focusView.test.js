@@ -57,6 +57,25 @@ describe("the focus view", () => {
     expect(shown(other.wrapper)).toEqual([]);
   });
 
+  it("shows each person's pronouns on their tile (#307)", () => {
+    let s = run(
+      seatedGame(),
+      ["p2", { type: "startConversation", with: ["p1"] }],
+      ["p1", { type: "respondToInvite", invite: "i6", accept: true }],
+    );
+    s = must(
+      s,
+      { kind: "system" },
+      { type: "setMemberPronouns", member: "p2", pronouns: "xe/xem" },
+    );
+    const { wrapper } = mountWithGame(FocusView, { state: s, me: "p1" });
+    const tile = (id) => wrapper.find(`[data-member="${id}"]`);
+    expect(tile("p2").find('[data-test="tile-pronouns"]').text()).toBe(
+      "xe/xem",
+    );
+    expect(tile("p1").find('[data-test="tile-pronouns"]').exists()).toBe(false);
+  });
+
   it("shows just you while you're alone in a chat or a room (#188)", () => {
     const s = run(seatedGame(), [
       "p2",

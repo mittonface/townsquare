@@ -32,6 +32,34 @@
           </button>
         </form>
 
+        <form @submit.prevent="savePronouns" data-test="pronouns-form">
+          <label>
+            Pronouns
+            <input
+              ref="pronouns"
+              v-model="pronouns"
+              class="input"
+              type="text"
+              maxlength="40"
+              placeholder="e.g. she/her, they/them"
+              autocomplete="off"
+              data-test="pronouns"
+            />
+          </label>
+          <p class="note">
+            Shown under your name in your games. Optional: leave it empty for
+            none.
+          </p>
+          <button
+            type="submit"
+            class="button townsfolk"
+            :disabled="busy"
+            data-test="save-pronouns"
+          >
+            Save pronouns
+          </button>
+        </form>
+
         <section class="avatar-settings" data-test="avatar-settings">
           <h4>Avatar</h4>
           <div class="avatar-row">
@@ -227,6 +255,7 @@ export default {
   data() {
     return {
       displayName: "",
+      pronouns: "",
       currentPassword: "",
       newPassword: "",
       error: "",
@@ -266,6 +295,17 @@ export default {
       this.newPassword = "";
       this.error = "";
       this.displayName = this.account.account?.displayName ?? "";
+      this.pronouns = this.account.account?.pronouns ?? "";
+      // opened to change pronouns (#307, the seat menu)
+      if (this.account.accountFocus === "pronouns") {
+        this.$nextTick(() => {
+          const input = /** @type {HTMLInputElement | undefined} */ (
+            this.$refs.pronouns
+          );
+          input?.focus();
+          input?.select();
+        });
+      }
     },
     close() {
       if (this.account.signedIn) this.account.closeAccount();
@@ -290,6 +330,18 @@ export default {
         () => {
           this.displayName = this.account.account?.displayName ?? "";
           this.$dialog.toast("Display name saved");
+        },
+      );
+    },
+    savePronouns() {
+      return this.run(
+        () => this.account.setPronouns(this.pronouns),
+        "other",
+        () => {
+          this.pronouns = this.account.account?.pronouns ?? "";
+          this.$dialog.toast(
+            this.pronouns ? "Pronouns saved" : "Pronouns removed",
+          );
         },
       );
     },

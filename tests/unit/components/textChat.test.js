@@ -314,6 +314,40 @@ describe("TextChatPanel moderation and safety", () => {
     expect(window.pwned).toBeUndefined();
   });
 
+  it("shows the sender's current pronouns after their name, as text (#307)", async () => {
+    const hostile = '<img src=x onerror="window.pwned=2">';
+    let state = run(
+      seatedGame(),
+      ["p2", say("public", "hello")],
+      ["p3", say("public", "hi")],
+    );
+    state = must(state, SYSTEM, {
+      type: "setMemberPronouns",
+      member: "p2",
+      pronouns: "he/him",
+    });
+    state = must(state, SYSTEM, {
+      type: "setMemberPronouns",
+      member: "p3",
+      pronouns: hostile,
+    });
+    const { wrapper } = await mountPanel(state, "p1");
+    const shown = wrapper
+      .findAll('[data-test="chat-message"]')
+      .map((m) => m.find('[data-test="chat-message-pronouns"]').text());
+    expect(shown).toEqual(["he/him", hostile]);
+    expect(wrapper.find('[data-test="chat-panel"]').find("img").exists()).toBe(
+      false,
+    );
+    expect(window.pwned).toBeUndefined();
+    // a sender who left has none
+    const gone = must(state, SYSTEM, { type: "removeMember", member: "p2" });
+    const after = await mountPanel(gone, "p1");
+    expect(
+      after.wrapper.findAll('[data-test="chat-message-pronouns"]'),
+    ).toHaveLength(1);
+  });
+
   it('shows "Deleted player" for a sender with no id and no name', async () => {
     const state = run(seatedGame(), ["p2", say("public", "old news")]);
     Object.assign(state.chat.public.messages[0], { from: null, name: "" });

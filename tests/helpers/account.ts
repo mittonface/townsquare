@@ -16,6 +16,7 @@ export const ALICE: Account = {
   email: "alice@example.com",
   displayName: "Alice",
   avatar: null,
+  pronouns: "",
 };
 
 /** What a fake upload stores: a made-up key per upload. */
@@ -80,6 +81,7 @@ export function fakeAccountApi(
         email,
         displayName,
         avatar: null,
+        pronouns: "",
       };
       accounts.set(email, account);
       passwords.set(email, password);
@@ -105,6 +107,20 @@ export function fakeAccountApi(
     setDisplayName: vi.fn(async (displayName) => {
       step("setDisplayName");
       api.current = { ...api.current!, displayName };
+      accounts.set(api.current.email, api.current);
+      return api.current;
+    }),
+    setPronouns: vi.fn(async (pronouns: string) => {
+      step("setPronouns");
+      const trimmed = pronouns.trim();
+      if ([...trimmed].length > 40) {
+        throw new ApiError(
+          400,
+          "invalid_pronouns",
+          "Pronouns must be at most 40 characters",
+        );
+      }
+      api.current = { ...api.current!, pronouns: trimmed };
       accounts.set(api.current.email, api.current);
       return api.current;
     }),

@@ -21,6 +21,13 @@
     </div>
     <div v-if="caption" class="caption">
       <span class="name">{{ name }}</span>
+      <span
+        v-if="pronouns"
+        class="pronouns"
+        data-test="tile-pronouns"
+        :title="pronouns"
+        >{{ pronouns }}</span
+      >
       <font-awesome-icon
         v-if="micMuted"
         icon="microphone-slash"
@@ -46,6 +53,8 @@ export default defineComponent({
     /** Whose camera: their voice identity (a member id). */
     identity: { type: [String, null], default: null },
     name: { type: String, default: "" },
+    /** Their pronouns (#307), shown subdued after the name; "" for none. */
+    pronouns: { type: String, default: "" },
     speaking: { type: Boolean, default: false },
     micMuted: { type: Boolean, default: false },
     /** Show the name bar. */
@@ -171,7 +180,20 @@ export default defineComponent({
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
-    flex: 1;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .pronouns {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 0 2 auto;
+    min-width: 0;
+    opacity: 0.75;
+    font-size: 0.9em;
+  }
+  // the muted sign stays at the right edge
+  .mic-off {
+    margin-left: auto;
   }
   .mic-off {
     color: #ff6b6b;

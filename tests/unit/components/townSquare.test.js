@@ -7,7 +7,14 @@ import Player from "@/components/Player.vue";
 import RoleModal from "@/components/modals/RoleModal.vue";
 import ReminderModal from "@/components/modals/ReminderModal.vue";
 import { state as dialogs, settle } from "@/utils/dialog";
-import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
+import {
+  as,
+  must,
+  mountWithGame,
+  seatedGame,
+  SYSTEM,
+} from "../../helpers/game.ts";
+import { signIn } from "../../helpers/account.ts";
 
 // Group A of the engine migration: the town square, its seats and the role
 // and reminder modals read useGame().view and change the game only through
@@ -352,6 +359,55 @@ describe("TownSquare: a player's view", () => {
     expect((await menuItem(wrapper, "s1", "change-pronouns")).exists()).toBe(
       false,
     );
+  });
+
+  it("opens their account's pronouns from their own seat's menu (#307)", async () => {
+    const { wrapper, client } = mountWithGame(TownSquare, {
+      state: seatedGame(),
+      me: "p1",
+    });
+    const account = signIn();
+    await flush();
+    const before = client.view.value.version;
+    await (await menuItem(wrapper, "s1", "change-pronouns")).trigger("click");
+    await flush();
+    expect(account.signInReason).toBe("account");
+    expect(account.accountFocus).toBe("pronouns");
+    // nothing sent to the game: the account carries them
+    expect(client.view.value.version).toBe(before);
+    // nobody else's seat offers it
+    for (const seat of ["s2", "s4"]) {
+      expect((await menuItem(wrapper, seat, "change-pronouns")).exists()).toBe(
+        false,
+      );
+    }
+  });
+
+  it("shows each player's account pronouns under their name, and an empty seat's note (#307)", async () => {
+    let state = must(seatedGame(), SYSTEM, {
+      type: "setMemberPronouns",
+      member: "p2",
+      pronouns: "he/him",
+    });
+    state = must(state, SYSTEM, {
+      type: "setMemberPronouns",
+      member: "p3",
+      pronouns: '<img src=x onerror="alert(1)">',
+    });
+    state = must(state, st, {
+      type: "setPronouns",
+      seat: "s4",
+      pronouns: "they/them",
+    });
+    const { wrapper } = mountWithGame(TownSquare, { state, me: "p1" });
+    const pronouns = (seat) =>
+      seatEl(wrapper, seat).find('[data-test="seat-pronouns"]');
+    expect(pronouns("s1").exists()).toBe(false);
+    expect(pronouns("s2").text()).toBe("he/him");
+    expect(pronouns("s4").text()).toBe("they/them");
+    // untrusted text stays text
+    expect(pronouns("s3").text()).toBe('<img src=x onerror="alert(1)">');
+    expect(pronouns("s3").find("img").exists()).toBe(false);
   });
 
   it("votes with the seat menu's Raise Hand during a nomination (#291)", async () => {

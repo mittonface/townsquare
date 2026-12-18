@@ -8,6 +8,7 @@ import type {
   Alignment,
   Command,
   GameView,
+  MemberId,
   Reminder,
   RoleDefinition,
   RoleId,
@@ -99,6 +100,26 @@ export function seatName(view: GameView, seat: SeatId): string {
     ? view.members.find((m) => m.id === s.occupant)
     : undefined;
   return occupant?.name || s.label || "";
+}
+
+/**
+ * A member's pronouns as the view has them (#307), "" for none or someone
+ * the viewer can't see.
+ */
+export function memberPronouns(view: GameView, id: MemberId | null): string {
+  if (!id) return "";
+  return view.members.find((m) => m.id === id)?.pronouns ?? "";
+}
+
+/**
+ * The pronouns to show for a seat (#307): the occupant's account pronouns,
+ * or the storyteller's note on an empty seat. Same rule as the engine's
+ * seatPronouns.
+ */
+export function seatPronouns(view: GameView, seat: SeatId): string {
+  const s = view.public.seatsById[seat];
+  if (!s) return "";
+  return s.occupant ? memberPronouns(view, s.occupant) : s.pronouns;
 }
 
 export interface SeatRole {

@@ -54,6 +54,26 @@ describe("StorytellerList", () => {
     ]);
   });
 
+  it("shows members' pronouns after their names (#307)", () => {
+    let state = must(seatedGame(), SYSTEM, {
+      type: "setMemberPronouns",
+      member: "spec",
+      pronouns: "they/them",
+    });
+    state = must(state, SYSTEM, {
+      type: "setMemberPronouns",
+      member: "st",
+      pronouns: "he/him",
+    });
+    const { wrapper } = mountWithGame(StorytellerList, { state });
+    expect(texts(wrapper, '[data-test="storyteller"] .pronouns')).toEqual([
+      "he/him",
+    ]);
+    expect(texts(wrapper, '[data-test="invite-candidate"] .pronouns')).toEqual([
+      "they/them",
+    ]);
+  });
+
   it("shows nothing to a player", () => {
     const { wrapper } = mountWithGame(StorytellerList, {
       state: seatedGame(),
