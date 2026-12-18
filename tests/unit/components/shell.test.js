@@ -71,16 +71,18 @@ describe("App", () => {
     const { wrapper, ui, layout } = mountApp({ state: seatedGame() });
     await key(wrapper, "1");
     expect(ui.modals.gather).toBe(true);
+    await key(wrapper, "Escape");
     await key(wrapper, "2");
     expect(ui.modals.edition).toBe(true);
+    await key(wrapper, "Escape");
     await key(wrapper, "4");
     expect(ui.modals.edition).toBe(false);
     expect(ui.modals.npc).toBe(true);
     await key(wrapper, "Escape");
     expect(ui.modals.npc).toBe(false);
-    await key(wrapper, "q");
+    await key(wrapper, "Q");
     expect(ui.modals.settings).toBe(true);
-    await key(wrapper, "q");
+    await key(wrapper, "Escape");
     expect(ui.modals.settings).toBe(false);
     // the right-edge panels: the characters, and the first night's order
     await key(wrapper, "c");
@@ -116,10 +118,44 @@ describe("App", () => {
     expect(dialogs.queue[0].message).toContain("leave the game");
   });
 
-  it("ignores shortcuts with ctrl or meta held", async () => {
+  it("ignores shortcuts with any modifier held", async () => {
     const { wrapper, ui } = mountApp();
-    await wrapper.find("#app").trigger("keyup", { key: "q", ctrlKey: true });
+    for (const modifier of ["ctrlKey", "metaKey", "altKey", "shiftKey"]) {
+      await wrapper
+        .find("#app")
+        .trigger("keyup", { key: "q", [modifier]: true });
+    }
     expect(ui.modals.settings).toBe(false);
+  });
+
+  it("runs no shortcut while a modal is open; Escape still closes it (#309)", async () => {
+    const { wrapper, ui, layout } = mountApp({ state: seatedGame() });
+    await key(wrapper, "q");
+    expect(ui.modals.settings).toBe(true);
+    // neither another modal's key nor its own, nor a panel's
+    for (const k of ["2", "q", "c", "t"]) await key(wrapper, k);
+    expect(ui.modals.settings).toBe(true);
+    expect(ui.modals.edition).toBe(false);
+    expect(layout.state.right).toBeNull();
+    expect(ui.isPublic).toBe(false);
+    await key(wrapper, "Escape");
+    expect(ui.modals.settings).toBe(false);
+  });
+
+  it("runs a rebound key's action, and the old key no longer (#309)", async () => {
+    localStorage.setItem(
+      "townsquare:keymap:v1",
+      JSON.stringify({ settings: "k" }),
+    );
+    try {
+      const { wrapper, ui } = mountApp({ state: seatedGame() });
+      await key(wrapper, "q");
+      expect(ui.modals.settings).toBe(false);
+      await key(wrapper, "k");
+      expect(ui.modals.settings).toBe(true);
+    } finally {
+      localStorage.removeItem("townsquare:keymap:v1");
+    }
   });
 
   it("keeps storyteller shortcuts from players", async () => {

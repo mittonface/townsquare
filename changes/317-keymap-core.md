@@ -1,0 +1,1 @@
+- Keyboard shortcuts come from one keymap shared by the key handler and the cog menu's key badges, ready for customizable keys. Shortcuts no longer fire while a modal is open or with Shift or Alt held: Escape (not Q or V again) closes Settings and Vote History. (#309)
