@@ -19,6 +19,7 @@ export const MODALS = [
   "role",
   "roles",
   "settings",
+  "timer",
   "voteHistory",
 ] as const;
 export type ModalName = (typeof MODALS)[number];
@@ -68,18 +69,18 @@ const pageTitle = (isPublic: boolean) =>
   `Blood on the Clocktower ${isPublic ? "Town Square" : "Grimoire"}`;
 
 /**
- * Menu rows whose windows other work builds (#240): Reveal Grimoire (#242),
- * Show Town Square (#243) and Set Timer (#245). While a flag is true its row
- * is greyed and its shortcut does nothing; the work that builds the window
- * sets it false and fills in the matching action below (`openReveal`,
- * `openTownSquareCounts`, `openTimer`).
+ * Menu rows whose windows other work builds (#240): Reveal Grimoire (#242)
+ * and Show Town Square (#243). While a flag is true its row is greyed and its
+ * shortcut does nothing; the work that builds the window sets it false and
+ * fills in the matching action below (`openReveal`, `openTownSquareCounts`).
+ * Set Timer (#245) has landed.
  */
 export const UPCOMING: Readonly<
   Record<"reveal" | "townSquareCounts" | "timer", boolean>
 > = {
   reveal: true,
   townSquareCounts: true,
-  timer: true,
+  timer: false,
 };
 
 export const useUiStore = defineStore("ui", () => {
@@ -154,6 +155,11 @@ export const useUiStore = defineStore("ui", () => {
     }
   }
 
+  /** Open `name` (closing every other modal); it stays open if it is. */
+  function openModal(name: ModalName) {
+    for (const modal of MODALS) modals[modal] = modal === name;
+  }
+
   return {
     zoom,
     background,
@@ -173,6 +179,12 @@ export const useUiStore = defineStore("ui", () => {
     isTutorialHidden,
     modals,
     toggleModal,
+    /**
+     * The storyteller's Set Timer dialog (#245; the menu's "Set Timer", Z).
+     * Only storytellers can set a timer: the dialog shows nothing to others.
+     */
+    openTimer: () => openModal("timer"),
+    closeTimer: () => (modals.timer = false),
     setZoom: (value: number) => (zoom.value = value),
     setBackground: (value: string) => (background.value = value),
     toggleGrimoire: toggler(isPublic),
@@ -191,8 +203,6 @@ export const useUiStore = defineStore("ui", () => {
     openReveal() {},
     /** Show Town Square [T], anyone (#243): not built yet (UPCOMING). */
     openTownSquareCounts() {},
-    /** Set Timer [Z], storytellers (#245): not built yet (UPCOMING). */
-    openTimer() {},
     toggleMuted: toggler(isMuted),
     toggleStatic: toggler(isStatic),
     toggleUnofficial: toggler(isArtUnofficial),

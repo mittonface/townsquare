@@ -38,6 +38,7 @@
       <GameStateModal />
       <SettingsModal />
       <GatherModal />
+      <TimerModal />
       <StorytellerNotices />
       <ConversationNotices />
       <LeftDock />
@@ -134,6 +135,9 @@ const RightDock = defineAsyncComponent(
 const StatusBlock = defineAsyncComponent(
   () => import("@/components/layout/StatusBlock.vue"),
 );
+const TimerModal = defineAsyncComponent(
+  () => import("@/components/modals/TimerModal.vue"),
+);
 
 export default {
   components: {
@@ -143,6 +147,7 @@ export default {
     LeftDock,
     RightDock,
     StatusBlock,
+    TimerModal,
     AppDialog,
     GameStateModal,
     SettingsModal,

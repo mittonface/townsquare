@@ -168,12 +168,14 @@ describe("Menu: tabs and rows (#240)", () => {
     expect(disabled("characters")).toBe(true);
     expect(disabled("edition")).toBe(false);
     await openTab(wrapper, "during-game");
-    for (const id of ["town-square", "recall", "timer", "vote-history"]) {
+    for (const id of ["town-square", "recall", "vote-history"]) {
       expect(disabled(id), id).toBe(true);
     }
     // the storyteller has no seat: no hand to raise
     expect(disabled("raise-hand")).toBe(true);
     expect(disabled("phase")).toBe(false);
+    // Set Timer has landed (#245)
+    expect(disabled("timer")).toBe(false);
   });
 
   it("enables Vote History once there is a vote", async () => {

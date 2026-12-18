@@ -34,6 +34,7 @@ export function normalizeState(saved: GameState): GameState {
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;
+    pub.timer ??= null; // #245
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
     // camera switches (#129): cameras on, nobody's turned off
