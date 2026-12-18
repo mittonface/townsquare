@@ -1,1 +1,0 @@
-- Storytellers can raise their hand too: Space or the menu's Raise Hand shows a hand on their camera tile for everyone, and Lower All Hands lowers it (#277)

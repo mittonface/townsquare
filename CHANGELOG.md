@@ -1,6 +1,10 @@
 # Release Notes
 
 ### Unreleased
+- A session id can be used again once its game has ended: hosting it starts a fresh game under the same id (nothing carried over; the old game's history stays its own), while a stale link or a reconnect to the ended game still says it has ended, and a live id can never be taken over. (#281)
+- The right-edge tabs (Characters, First Night, Other Nights) and the C and O keys cycle through closed, names only, full text and closed again; a tab always opens names only, and its tooltip says what the next click does (#280)
+- Settings has Camera Size and Token Size steppers next to Zoom, so each player can scale the seat cards and the character tokens on their own (remembered per browser), and the night-order numbers on the tokens are now small badges on the token's upper edge that scale with it (#279)
+- Storytellers can raise their hand too: Space or the menu's Raise Hand shows a hand on their camera tile for everyone, and Lower All Hands lowers it (#277)
 - The cog menu's panel is no longer left drawn sideways at the right edge after it is closed: it is hidden once turned away, and the page can no longer be scrolled sideways by it. (#273)
 - Game websocket traffic is measured and a database outage no longer floods the logs: a new `bytes_outgoing` metric counts the bytes the server sends over game sockets by message type, and a failed session save is logged once a minute with the number of failures since, instead of once per change; `session_write_failures` still counts every failure. (#257, #258)
 - Show Town Square (T, or the menu's During Game row) works for everyone: it hides the storyteller's grimoire, or a player's own guesses and notes, and shows a card with the players, the living and the setup's Townsfolk, Outsiders, Minions and Demons; T again, the card's button or Escape returns. Only your own view changes (#243)
