@@ -89,10 +89,29 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     // uploaded avatars (#150): AVATAR_BUCKET (S3, production), else
     // AVATAR_DIR, else a temporary directory in development; off otherwise
     avatars: avatarConfig(env, development),
+    // who may host sandbox games with bots (#248)
+    sandboxAccounts: sandboxConfig(env, development),
     // LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: all or none
     voice: voiceConfig(env) ?? undefined,
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
+}
+
+/**
+ * The accounts that may host sandbox games with bots (#248):
+ * SANDBOX_ACCOUNTS, account ids separated by commas or spaces. Unset, it is
+ * everyone in development ("*") and nobody otherwise; "none" is nobody.
+ * "*" is refused in production: the allow-list there names accounts.
+ */
+function sandboxConfig(env, development) {
+  const value = env.SANDBOX_ACCOUNTS;
+  if (value === undefined) return development ? "*" : undefined;
+  // what infra/site/sandbox.tf stores for an empty list
+  if (value.trim() === "none") return undefined;
+  if (value.trim() === "*" && env.NODE_ENV === "production") {
+    throw new Error("SANDBOX_ACCOUNTS=* is for development only");
+  }
+  return value.trim() === "*" ? "*" : value;
 }
 
 /** Where uploaded avatars go: an S3 bucket, a directory, or nowhere. */
@@ -112,4 +131,4 @@ function avatarConfig(env, development) {
   return undefined;
 }
 
-module.exports = { avatarConfig, loadConfig };
+module.exports = { avatarConfig, loadConfig, sandboxConfig };

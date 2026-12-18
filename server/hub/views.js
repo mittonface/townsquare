@@ -1,10 +1,12 @@
 // Sending views: each connected socket gets its own member's view, and
 // nobody else's (ADR 0001). A member whose view didn't change gets none,
 // and a socket that is behind gets only the latest once it has caught up
-// (#158).
+// (#158). A sandbox game's storyteller may be viewing as a bot instead
+// (#248, sandbox.js viewerOf): checked again for every view.
 const WebSocket = require("ws");
 // every view here is serialised at once and dropped: no copies (#158)
 const { viewToSend: view } = require("../../engine/index.ts");
+const { viewerOf } = require("./sandbox");
 
 /**
  * @param {object} options
@@ -24,10 +26,11 @@ function createViews({ count, sockets, current, guarded, viewBacklog }) {
     const bodies = new Map();
     for (const ws of session.sockets) {
       if (ws.readyState !== WebSocket.OPEN) continue;
-      let body = bodies.get(ws.memberId);
+      const viewer = viewerOf(session, ws);
+      let body = bodies.get(viewer);
       if (body === undefined) {
-        body = viewBody(session, ws.memberId);
-        bodies.set(ws.memberId, body);
+        body = viewBody(session, viewer);
+        bodies.set(viewer, body);
       }
       if (body !== ws.sentView) sendView(ws, session, body);
     }
@@ -45,7 +48,11 @@ function createViews({ count, sockets, current, guarded, viewBacklog }) {
    * send, hold it back: the socket gets the latest view once it has caught
    * up (`caughtUp`), not every one in between (#158).
    */
-  function sendView(ws, session, body = viewBody(session, ws.memberId)) {
+  function sendView(
+    ws,
+    session,
+    body = viewBody(session, viewerOf(session, ws)),
+  ) {
     if (!sockets.writable(ws)) return;
     if (ws.bufferedAmount > viewBacklog) {
       ws.viewBehind = true;
@@ -54,8 +61,11 @@ function createViews({ count, sockets, current, guarded, viewBacklog }) {
     ws.viewBehind = false;
     ws.sentView = body;
     const version = session.state.version;
-    ws.send(`{"t":"view","view":{"version":${version},${body.slice(1)}}`, () =>
-      caughtUp(ws, session),
+    // a bot's view (#248) says so; viewerOf has just checked it is allowed
+    const as = ws.viewAs ? `"viewingAs":${JSON.stringify(ws.viewAs)},` : "";
+    ws.send(
+      `{"t":"view",${as}"view":{"version":${version},${body.slice(1)}}`,
+      () => caughtUp(ws, session),
     );
     count.outgoing();
   }

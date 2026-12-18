@@ -186,9 +186,13 @@ export function createVoice(
     const s = session.state.value;
     return s.mode === "remote" && s.connected && s.voice;
   });
+  // while a sandbox game's storyteller views it as a bot (#248), the view's
+  // voice is the bot's, which has no voice of its own: ours stays as it was
   const stopView = watch(
-    () => game.view.value.voice,
-    (voice) => client.update(voice),
+    () => [game.view.value.voice, session.state.value.viewingAs] as const,
+    ([voice, viewingAs]) => {
+      if (!viewingAs) client.update(voice);
+    },
     { immediate: true },
   );
 

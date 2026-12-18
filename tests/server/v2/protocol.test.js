@@ -94,3 +94,57 @@ describe("parseV2Url", () => {
     expect(parseV2Url("/v2/ga%6De?x=1")).toEqual({ session: "game" });
   });
 });
+
+describe("sandbox messages (#248)", () => {
+  it("accepts a join asking for a sandbox, and nothing else in it", () => {
+    expect(parse({ t: "join", as: "storyteller", sandbox: true })).toEqual({
+      t: "join",
+      as: "storyteller",
+      sandbox: true,
+    });
+    for (const sandbox of [false, 1, "yes", null]) {
+      expect(parse({ t: "join", as: "storyteller", sandbox })).toBeNull();
+    }
+  });
+
+  it("accepts the sandbox actions", () => {
+    for (const action of [
+      { kind: "addBots", count: 1 },
+      { kind: "addBots", count: 20 },
+      { kind: "command", bot: "bot-x", command: { type: "claimSeat" } },
+      { kind: "connect", bot: "bot-x", connected: false },
+      { kind: "remove", bot: "bot-x" },
+      { kind: "viewAs", bot: "bot-x" },
+      { kind: "viewAs", bot: null },
+    ]) {
+      expect(parse({ t: "sandbox", id: 1, action })).toEqual({
+        t: "sandbox",
+        id: 1,
+        action,
+      });
+    }
+  });
+
+  it("refuses malformed sandbox actions", () => {
+    for (const action of [
+      undefined,
+      "addBots",
+      { kind: "addBots", count: 0 },
+      { kind: "addBots", count: 21 },
+      { kind: "addBots", count: 1.5 },
+      { kind: "command", bot: "bot-x" },
+      { kind: "command", bot: "bot-x", command: { kind: "x" } },
+      { kind: "command", bot: "", command: { type: "x" } },
+      { kind: "connect", bot: "bot-x" },
+      { kind: "remove", bot: 7 },
+      { kind: "viewAs" },
+      { kind: "viewAs", bot: "x".repeat(65) },
+      { kind: "promote", bot: "bot-x" },
+    ]) {
+      expect(parse({ t: "sandbox", id: 1, action })).toBeNull();
+    }
+    expect(
+      parse({ t: "sandbox", action: { kind: "remove", bot: "b" } }),
+    ).toBeNull();
+  });
+});

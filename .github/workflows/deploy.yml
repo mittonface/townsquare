@@ -92,6 +92,9 @@ jobs:
       # the production environment, so only this job can read it
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # the bot sandbox's allow-list (#248; infra/README.md, Secrets): every
+      # apply writes it, so every workflow that applies passes it
+      TF_VAR_sandbox_accounts: ${{ secrets.SANDBOX_ACCOUNTS }}
     outputs:
       power: ${{ steps.power.outputs.mode }}
       site_enabled: ${{ steps.outputs.outputs.site_enabled }}

@@ -18,6 +18,7 @@ const { sameAvatar } = require("../../engine/avatars.ts");
 const { createTokenBucket } = require("../tokenBucket");
 const { memberName } = require("./accounts");
 const { SYSTEM } = require("./sessions");
+const { createSandbox } = require("./sandbox");
 
 /** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
 const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
@@ -43,6 +44,8 @@ const CHAT_RATE_LIMITED = "slow down: too many chat messages";
  * @param {() => boolean} options.isClosed has the hub closed?
  * @param {number} options.maxSpectators spectators one session may have
  * @param {{burst: number, perSecond: number}} [options.chatRateLimit]
+ * @param {(accountId: string) => boolean} options.sandboxAllowed may this
+ *   account host sandbox games and drive their bots (#248)?
  */
 function createProtocol({
   store,
@@ -62,10 +65,23 @@ function createProtocol({
   isClosed,
   maxSpectators,
   chatRateLimit = CHAT_RATE_LIMIT,
+  sandboxAllowed,
 }) {
   const { send, fail } = sockets;
+  const sandbox = createSandbox({
+    logger,
+    count,
+    sessions,
+    sockets,
+    views,
+    change,
+    publish,
+    changeAndPublish,
+    chatAllowed,
+    allowed: sandboxAllowed,
+  });
 
-  async function join(ws, { as }) {
+  async function join(ws, { as, sandbox: asSandbox }) {
     if (ws.memberId || ws.joining) {
       return fail(ws, ERROR_CODES.ALREADY_JOINED, "Already joined");
     }
@@ -112,9 +128,26 @@ function createProtocol({
           CLOSE_CODES.NO_SESSION,
         );
       }
-      session = sessions.newSession(ws.session, createGame());
+      // a sandbox game (#248): only for an allow-listed account, and only
+      // now, when the session is created
+      if (asSandbox && !sandboxAllowed(id)) {
+        logger.info("rejected sandbox: not allowed", { session: ws.session });
+        return fail(
+          ws,
+          ERROR_CODES.SANDBOX_NOT_ALLOWED,
+          "This account can't host sandbox games.",
+          CLOSE_CODES.SANDBOX_NOT_ALLOWED,
+        );
+      }
+      session = sessions.newSession(
+        ws.session,
+        createGame("tb", { sandbox: !!asSandbox }),
+      );
       created = true;
-      logger.info("session created", { session: ws.session });
+      logger.info("session created", {
+        session: ws.session,
+        ...(asSandbox ? { sandbox: true } : {}),
+      });
     }
 
     const existing = session.state.members[id];
@@ -327,6 +360,11 @@ function createProtocol({
         return send(ws, { t: "pong", now: now() });
       case "voiceToken":
         return voiceToken(ws, message);
+      case "sandbox":
+        if (!ws.memberId) {
+          return fail(ws, ERROR_CODES.NOT_JOINED, "Join first");
+        }
+        return sandbox.handle(ws, message);
     }
   }
 

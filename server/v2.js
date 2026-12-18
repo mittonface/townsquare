@@ -24,6 +24,7 @@
 // - effects.js: a change's effects, history included
 // - protocol.js: the client's messages (join, command, voiceToken)
 // - accounts.js: account changes reaching live games
+// - sandbox.js: sandbox games' bots and "view as" (#248)
 // - guards.js: bugs caught, logged and counted (#154)
 //
 // and owns the one way a session's state changes: change(), and
@@ -96,6 +97,9 @@ const MAX_SPECTATORS = 50;
  *   listener ids are dropped (hub/clocks.js schedulePrune)
  * @param {number} [options.persistDelay] ms a change waits for others to be
  *   written with it (hub/sessions.js write); flush() and closing don't wait
+ * @param {(accountId: string) => boolean} [options.sandboxAllowed] may this
+ *   account host sandbox games and drive their bots (#248)? Nobody by
+ *   default (hub/sandbox.js sandboxAllowList)
  */
 function createHub({
   store,
@@ -115,6 +119,7 @@ function createHub({
   chatRateLimit,
   listenerPruneMs = 60 * 1000,
   persistDelay,
+  sandboxAllowed = () => false,
 }) {
   const startedAt = now();
   let closed = false;
@@ -204,6 +209,7 @@ function createHub({
     isClosed,
     maxSpectators: limits.spectators ?? MAX_SPECTATORS,
     chatRateLimit,
+    sandboxAllowed,
   });
   const accounts = createAccountEvents({
     logger,
@@ -275,7 +281,8 @@ function createHub({
   /** A stored session was just loaded: nobody is connected to it. */
   function loaded(session) {
     for (const member of Object.values(session.state.members)) {
-      if (member.connected) {
+      // bots (#248) have no socket: they stay as the storyteller left them
+      if (member.connected && !member.bot) {
         change(session, SYSTEM, {
           type: "setConnected",
           member: member.id,

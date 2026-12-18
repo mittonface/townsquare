@@ -21,9 +21,12 @@ function createEffects({ logger, count, history, send, clocks }) {
     for (const effect of effects) {
       switch (effect.type) {
         case "notify":
-          // only the member concerned hears about it
+          // only the member concerned hears about it (and, in a sandbox, a
+          // storyteller viewing as that bot, #248)
           for (const ws of session.sockets) {
-            if (ws.memberId === effect.to) send(ws, { t: "effect", effect });
+            if (ws.memberId === effect.to || ws.viewAs === effect.to) {
+              send(ws, { t: "effect", effect });
+            }
           }
           break;
         case "voteClock":
@@ -35,8 +38,14 @@ function createEffects({ logger, count, history, send, clocks }) {
           break;
         case "gameEnded":
           // the whole game, every character included: it goes to history and
-          // to no client, ever
-          recordHistory(session, effect);
+          // to no client, ever. Sandbox games (#248) stay out of history
+          if (session.state.public.sandbox) {
+            logger.info("game history not recorded: sandbox", {
+              session: session.id,
+            });
+          } else {
+            recordHistory(session, effect);
+          }
           break;
         case "storytellerChanged":
           // everyone sees it in the view (public.storytellerNotice)
@@ -46,8 +55,11 @@ function createEffects({ logger, count, history, send, clocks }) {
           });
           break;
         case "analytics":
-          // the browser that acted reports it, timing phases on its own clock
-          if (origin) send(origin, { t: "effect", effect });
+          // the browser that acted reports it, timing phases on its own
+          // clock; sandbox games (#248) aren't counted
+          if (origin && !session.state.public.sandbox) {
+            send(origin, { t: "effect", effect });
+          }
           break;
         case "conversationsChanged":
           // where everyone is, spectators included: for the voice layer to
@@ -56,8 +68,9 @@ function createEffects({ logger, count, history, send, clocks }) {
         case "chatMessage":
         case "chatMessageRemoved":
           // private threads and spectators' messages: history only (clients
-          // get messages through their views), never forwarded
-          recordChat(session, effect);
+          // get messages through their views), never forwarded. Sandbox
+          // games (#248) stay out of history
+          if (!session.state.public.sandbox) recordChat(session, effect);
           break;
         default:
           break;
