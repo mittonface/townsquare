@@ -107,6 +107,20 @@ describe("useUiStore", () => {
     expect(document.title).toBe("Blood on the Clocktower Town Square");
   });
 
+  it("Show Town Square (#243) toggles the town square view, in memory", () => {
+    const ui = fresh();
+    ui.toggleTownSquare();
+    expect(ui.isPublic).toBe(true);
+    ui.toggleTownSquare();
+    expect(ui.isPublic).toBe(false);
+    ui.toggleTownSquare(true);
+    ui.toggleTownSquare(true);
+    expect(ui.isPublic).toBe(true);
+    ui.toggleTownSquare(false);
+    expect(ui.isPublic).toBe(false);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("survives a localStorage that throws", () => {
     const original = Object.getOwnPropertyDescriptor(
       globalThis,

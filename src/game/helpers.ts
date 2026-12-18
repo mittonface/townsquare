@@ -140,6 +140,32 @@ export interface TownStats {
   setup?: Record<"townsfolk" | "outsider" | "minion" | "demon", number>;
 }
 
+/** What the Show Town Square card (#243) counts: nothing secret. */
+export interface TownSquareCounts {
+  /** Seats that aren't Travellers. */
+  players: number;
+  /** Of those, the living. */
+  alive: number;
+  /** The setup table's team counts for `players`, or undefined below 5. */
+  setup?: TownStats["setup"];
+}
+
+/**
+ * The Show Town Square card's counts (#243): players and the living, both
+ * without Travellers, and the standard setup for that many players (the
+ * same table the town info and the roles modal use, capped at 15).
+ */
+export function townSquareCounts(view: GameView): TownSquareCounts {
+  const players = view.public.seats.filter(
+    (id) => seatRole(view, id)?.role.team !== "traveller",
+  );
+  return {
+    players: players.length,
+    alive: players.filter((id) => !view.public.seatsById[id].isDead).length,
+    setup: townStats(view).setup,
+  };
+}
+
 /** Player, life and vote counts for the town info panel. */
 export function townStats(view: GameView): TownStats {
   const seats = view.public.seats.map((id) => view.public.seatsById[id]);

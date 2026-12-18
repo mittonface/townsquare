@@ -67,7 +67,12 @@ import {
   useSession,
 } from "./game";
 import { dialog } from "./utils/dialog";
-import { isTyping, pressesItself, shortcutBlocked } from "./utils/shortcuts";
+import {
+  isModalOpen,
+  isTyping,
+  pressesItself,
+  shortcutBlocked,
+} from "./utils/shortcuts";
 import { shortcutRow, useMenuRows } from "./components/menu/menuRows.ts";
 import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
@@ -263,6 +268,16 @@ export default {
           if (!shortcutBlocked(event, this.ui.modals)) this.leavePlace();
           break;
         case "escape":
+          // with nothing else to close and focus on nothing in particular,
+          // Escape leaves the town square view (#243; the card's own button
+          // handles it when focused)
+          if (
+            this.ui.isPublic &&
+            !isModalOpen(this.ui.modals) &&
+            (event.target === this.$el || event.target === document.body)
+          ) {
+            this.ui.toggleTownSquare(false);
+          }
           this.ui.isInviting = false;
           this.ui.toggleModal();
           break;

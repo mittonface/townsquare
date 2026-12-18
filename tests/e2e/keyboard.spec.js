@@ -76,7 +76,7 @@ test("the menu works by keyboard: open, change tab, run a row, close", async ({
   await expect(phase).toContainText("Go to Night Phase");
   // greyed rows are out of the tab order
   await expect(
-    menu.locator('[data-test="menu-item-town-square"]'),
+    menu.locator('[data-test="menu-item-vote-history"]'),
   ).toBeDisabled();
 
   // the cog closes it again

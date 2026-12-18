@@ -21,7 +21,7 @@ import { dialog } from "../../utils/dialog.ts";
 import { describeError } from "../../account/api.ts";
 import { useAccountStore } from "../../stores/account.ts";
 import { useLayoutStore } from "../../stores/layout.ts";
-import { UPCOMING, useUiStore } from "../../stores/ui.ts";
+import { useUiStore } from "../../stores/ui.ts";
 import { usePanelTabs } from "../layout/tabs.ts";
 import { someoneAway } from "../../game/recall.ts";
 import type { RightPanel } from "../../utils/layout.ts";
@@ -198,8 +198,10 @@ export function useMenuRows(): {
             key: "T",
             shortcut: "t",
             shown: true,
-            available: !UPCOMING.townSquareCounts,
-            run: () => ui.openTownSquareCounts(),
+            // a town square needs seats to show
+            available: seats > 0,
+            pressed: ui.isPublic,
+            run: () => ui.toggleTownSquare(),
           },
           {
             id: "phase",

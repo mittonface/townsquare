@@ -33,6 +33,9 @@
       ></Player>
     </ul>
 
+    <!-- Show Town Square (#243): the counts card over the circle -->
+    <TownSquareCard />
+
     <ReminderModal :seat="selectedSeat"></ReminderModal>
     <RoleModal :seat="selectedSeat" :bluff="ui.selectedBluff"></RoleModal>
   </div>
@@ -42,6 +45,7 @@
 import Player from "./Player.vue";
 import ReminderModal from "./modals/ReminderModal.vue";
 import RoleModal from "./modals/RoleModal.vue";
+import TownSquareCard from "./TownSquareCard.vue";
 import {
   canChooseSeatRole,
   isStoryteller,
@@ -57,6 +61,7 @@ export default {
     Player,
     RoleModal,
     ReminderModal,
+    TownSquareCard,
   },
   setup() {
     const game = useGame();
