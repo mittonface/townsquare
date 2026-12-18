@@ -69,6 +69,8 @@ describe("App", () => {
 
   it("runs the menu's shortcuts (#240)", async () => {
     const { wrapper, ui, layout } = mountApp({ state: seatedGame() });
+    await key(wrapper, "1");
+    expect(ui.modals.gather).toBe(true);
     await key(wrapper, "2");
     expect(ui.modals.edition).toBe(true);
     await key(wrapper, "4");

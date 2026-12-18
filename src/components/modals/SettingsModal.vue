@@ -273,56 +273,13 @@
         </ul>
       </section>
 
-      <section v-if="isStoryteller">
+      <section v-if="isStoryteller && seats.length">
         <h4>Players</h4>
         <ul>
-          <!-- the quick seat count: empty seats, no names to type -->
-          <li class="stepper" data-test="seat-count">
-            Seats
-            <em>
-              <button
-                type="button"
-                class="icon"
-                data-test="remove-seat"
-                title="Remove an empty seat"
-                aria-label="Remove an empty seat"
-                :class="{ disabled: !hasEmptySeat }"
-                :aria-disabled="hasEmptySeat ? 'false' : 'true'"
-                @click.stop="removeEmptySeat"
-              >
-                <font-awesome-icon icon="circle-minus" />
-              </button>
-              <span class="count">{{ seats.length }}</span>
-              <button
-                type="button"
-                class="icon"
-                data-test="add-seat"
-                title="Add an empty seat"
-                aria-label="Add an empty seat"
-                :class="{ disabled: seats.length >= maxSeats }"
-                :aria-disabled="seats.length >= maxSeats ? 'true' : 'false'"
-                @click.stop="addEmptySeat"
-              >
-                <font-awesome-icon icon="circle-plus" />
-              </button>
-            </em>
-          </li>
           <li v-if="seats.length">
             <button type="button" class="item" @click="lowerHands">
               Lower All Hands
               <em><font-awesome-icon icon="hands" /></em>
-            </button>
-          </li>
-          <li v-if="seats.length > 2">
-            <button type="button" class="item" @click="randomizeSeatings">
-              Randomize Seats
-              <em><font-awesome-icon icon="dice" /></em>
-            </button>
-          </li>
-          <li v-if="seats.length">
-            <button type="button" class="item" @click="clearPlayers">
-              Remove All Seats
-              <em><font-awesome-icon icon="trash-can" /></em>
             </button>
           </li>
         </ul>
@@ -396,7 +353,6 @@
 <script>
 import {
   isStoryteller,
-  lastEmptySeat,
   npcsInPlay,
   sendOrToast,
   useGame,
@@ -408,18 +364,6 @@ import { useLayoutStore } from "../../stores/layout";
 import { useVoice } from "../../game/voice";
 import Modal from "./Modal.vue";
 import StorytellerList from "../StorytellerList.vue";
-
-const MAX_SEATS = 20;
-
-/** A shuffled copy (Fisher-Yates), leaving the original untouched. */
-const shuffled = (list) => {
-  const copy = [...list];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-};
 
 export default {
   components: { Modal, StorytellerList },
@@ -443,13 +387,6 @@ export default {
     },
     seats() {
       return this.view.public.seats;
-    },
-    maxSeats() {
-      return MAX_SEATS;
-    },
-    /** Whether "-" has a seat to remove (as the engine's removeEmptySeat). */
-    hasEmptySeat() {
-      return !this.view.public.nomination && lastEmptySeat(this.view) !== null;
     },
     isCustomScript() {
       return this.view.public.script.edition.id === "custom";
@@ -520,44 +457,9 @@ export default {
         this.ui.toggleImageOptIn();
       }
     },
-    /** "+": one more empty, unnamed seat for a player to claim. */
-    async addEmptySeat() {
-      if (!this.isStoryteller) return;
-      if (this.view.public.seats.length >= MAX_SEATS) return;
-      await this.send({ type: "addSeat" });
-    },
-    /** "-": the last empty seat goes; occupied seats stay. */
-    async removeEmptySeat() {
-      if (!this.isStoryteller || !this.hasEmptySeat) return;
-      await this.send({ type: "removeEmptySeat" });
-    },
     async lowerHands() {
       if (!this.isStoryteller) return;
       await this.send({ type: "lowerHands" });
-    },
-    async randomizeSeatings() {
-      if (!this.isStoryteller) return;
-      if (
-        await this.$dialog.confirm(
-          "Are you sure you want to randomize seatings?",
-        )
-      ) {
-        await this.send({
-          type: "randomizeSeats",
-          order: shuffled(this.view.public.seats),
-        });
-      }
-    },
-    async clearPlayers() {
-      if (!this.isStoryteller) return;
-      if (
-        await this.$dialog.confirm(
-          "Are you sure you want to remove all players?",
-        )
-      ) {
-        // also aborts a vote in progress and resets the bluffs
-        await this.send({ type: "clearSeats" });
-      }
     },
     /** Every camera in the game off, or on again (#129). */
     async setCamerasOff() {
@@ -691,10 +593,5 @@ li {
     min-width: 2em;
     text-align: center;
   }
-}
-
-.seat-count .count {
-  min-width: 2em;
-  text-align: center;
 }
 </style>

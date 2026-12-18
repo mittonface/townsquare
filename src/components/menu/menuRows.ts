@@ -91,9 +91,8 @@ export function useMenuRows(): {
             key: "1",
             shortcut: "1",
             shown: st,
-            // the Gather Your Players panel is #241
-            available: false,
-            run: () => {},
+            available: true,
+            run: () => ui.toggleModal("gather"),
           },
           {
             id: "edition",

@@ -162,9 +162,8 @@ describe("Menu: tabs and rows (#240)", () => {
     const disabled = (id) =>
       row(wrapper, id).attributes("disabled") !== undefined;
     await openTab(wrapper, "new-game");
-    // being built elsewhere (#241), no characters to reveal yet, and five
-    // players needed
-    expect(disabled("gather")).toBe(true);
+    // no characters to reveal yet, and five players needed
+    expect(disabled("gather")).toBe(false);
     expect(disabled("reveal")).toBe(true);
     expect(disabled("characters")).toBe(true);
     expect(disabled("edition")).toBe(false);
@@ -207,6 +206,8 @@ describe("Menu: tabs and rows (#240)", () => {
   it("opens the edition, NPC and character modals", async () => {
     const state = must(seatedGame(), as("st"), { type: "addSeats", count: 1 });
     const { wrapper, ui } = mountMenu({ state });
+    await click(wrapper, "new-game", "gather");
+    expect(ui.modals.gather).toBe(true);
     await click(wrapper, "new-game", "edition");
     expect(ui.modals.edition).toBe(true);
     await click(wrapper, "new-game", "npcs");

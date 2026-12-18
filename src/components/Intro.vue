@@ -4,7 +4,7 @@
     <div>
       Welcome to the (unofficial)
       <b>Virtual Town Square and Grimoire</b> for Blood on the Clocktower!
-      Please add more players through the
+      Gather your players (<b>[1]</b>) through the
       <button
         type="button"
         class="button"

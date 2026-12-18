@@ -37,6 +37,7 @@
       <VoteHistoryModal />
       <GameStateModal />
       <SettingsModal />
+      <GatherModal />
       <RevealModal />
       <GameResultBanner />
       <TimerModal />
@@ -109,6 +110,9 @@ const VoteHistoryModal = defineAsyncComponent(
 const GameStateModal = defineAsyncComponent(
   () => import("@/components/modals/GameStateModal.vue"),
 );
+const GatherModal = defineAsyncComponent(
+  () => import("@/components/modals/GatherModal.vue"),
+);
 const SettingsModal = defineAsyncComponent(
   () => import("@/components/modals/SettingsModal.vue"),
 );
@@ -157,6 +161,7 @@ export default {
     AppDialog,
     GameStateModal,
     SettingsModal,
+    GatherModal,
     VoteHistoryModal,
     NpcModal,
     NightOrderModal,

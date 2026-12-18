@@ -11,6 +11,7 @@ export const MODALS = [
   "edition",
   "npc",
   "gameState",
+  "gather",
   "messages",
   "nightOrder",
   "reference",
@@ -31,6 +32,7 @@ const FLAGS = {
   isArtUnofficial: "unofficial",
   isImageOptIn: "imageOptIn",
   isMockAssignmentsAllowed: "mockAssignments",
+  isTutorialHidden: "tutorialHidden",
 } as const;
 
 function storage(): Storage | null {
@@ -110,6 +112,8 @@ export const useUiStore = defineStore("ui", () => {
   const isMockAssignmentsAllowed = ref(
     read(FLAGS.isMockAssignmentsAllowed) !== null,
   );
+  /** "Show App Tutorial Steps" unticked (#241): the panels' hints hide. */
+  const isTutorialHidden = ref(read(FLAGS.isTutorialHidden) !== null);
   const modals = reactive(
     Object.fromEntries(MODALS.map((name) => [name, false])) as Record<
       ModalName,
@@ -125,6 +129,7 @@ export const useUiStore = defineStore("ui", () => {
   persistFlag(isArtUnofficial, FLAGS.isArtUnofficial);
   persistFlag(isImageOptIn, FLAGS.isImageOptIn);
   persistFlag(isMockAssignmentsAllowed, FLAGS.isMockAssignmentsAllowed);
+  persistFlag(isTutorialHidden, FLAGS.isTutorialHidden);
   watch(zoom, (z) => write("zoom", z ? String(z) : null), { flush: "sync" });
   watch(background, (b) => write("background", b || null), { flush: "sync" });
   watch(
@@ -166,6 +171,7 @@ export const useUiStore = defineStore("ui", () => {
     isArtUnofficial,
     isImageOptIn,
     isMockAssignmentsAllowed,
+    isTutorialHidden,
     modals,
     toggleModal,
     /**
@@ -202,6 +208,7 @@ export const useUiStore = defineStore("ui", () => {
     toggleUnofficial: toggler(isArtUnofficial),
     toggleImageOptIn: toggler(isImageOptIn),
     toggleMockAssignments: toggler(isMockAssignmentsAllowed),
+    toggleTutorialHidden: toggler(isTutorialHidden),
   };
 });
 
