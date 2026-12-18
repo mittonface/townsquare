@@ -9,7 +9,7 @@ export const arbitraries: Weighted<EndgameCommand>[] = [
       type: fc.constant("revealSeat" as const),
       seat: seatArb,
     }),
-    weight: 3,
+    weight: 1,
   },
   {
     arbitrary: fc.record({
