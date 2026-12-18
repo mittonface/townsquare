@@ -296,8 +296,8 @@ export const conversationSlice: Slice<ConversationCommand> = {
       ),
     apply({ draft, command: { invite, accept } }) {
       const talk = draft.conversations;
-      const found = talk.invites.find((i) => i.id === invite);
-      if (!found) return reject("no such invite");
+      const found =
+        talk.invites.find((i) => i.id === invite) ?? reject("no such invite");
       talk.invites = talk.invites.filter((i) => i.id !== invite);
       if (accept) moveTo(draft, found.to, found.conversation);
       settleConversations(draft);
@@ -349,8 +349,9 @@ export const conversationSlice: Slice<ConversationCommand> = {
     },
     apply({ draft, command: { request, accept } }) {
       const talk = draft.conversations;
-      const found = talk.joinRequests.find((r) => r.id === request);
-      if (!found) return reject("no such request");
+      const found =
+        talk.joinRequests.find((r) => r.id === request) ??
+        reject("no such request");
       talk.joinRequests = talk.joinRequests.filter((r) => r.id !== request);
       if (accept) moveTo(draft, found.from, found.conversation);
       settleConversations(draft);

@@ -190,9 +190,6 @@ export const votingSlice: Slice<VotingCommand> = {
     allowed: storyteller,
     apply({ draft, command: { ms } }) {
       const nomination = open(draft);
-      if (!Number.isInteger(ms) || ms < MIN_SPEED_MS || ms > MAX_SPEED_MS) {
-        reject(`speed must be ${MIN_SPEED_MS} to ${MAX_SPEED_MS} ms`);
-      }
       // takes effect from the next tick, which schedules itself with this
       nomination.speedMs = ms;
     },
