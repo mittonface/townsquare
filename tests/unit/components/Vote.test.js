@@ -219,6 +219,34 @@ describe("Vote (player)", () => {
     expect(client.view.value.ballots.votes[s1]).toBe(2);
   });
 
+  it("offers x2 to the Ug hat's wearer (#359)", async () => {
+    let state = must(seatedGame(), as("st"), {
+      type: "addNpc",
+      roleId: "godofug",
+    });
+    const [s1] = state.public.seats;
+    state = must(state, as("st"), { type: "setUgHat", seat: s1 });
+    // Voting Twice off again: the hat's vote is its own
+    state = must(state, as("st"), {
+      type: "setSetting",
+      key: "twoVotesEnabled",
+      value: false,
+    });
+    const { wrapper, client } = mountWithGame(Vote, {
+      state: nominated(state),
+      me: "p1",
+    });
+    client.act(as("st"), { type: "startVote", countdown: false });
+    await nextTick();
+    await click(wrapper, "x2");
+    expect(client.view.value.ballots.votes[s1]).toBe(2);
+  });
+
+  it("offers no x2 to a seat with one vote", async () => {
+    const { wrapper } = mountWithGame(Vote, { state: nominated(), me: "p1" });
+    expect(button(wrapper, "x2")).toBeUndefined();
+  });
+
   it("votes with the arrow keys through vote(boolean)", async () => {
     const { wrapper, client, seats } = await playerVote();
     await wrapper.vm.vote(true);

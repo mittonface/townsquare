@@ -39,6 +39,7 @@ export const rows: MatrixRows<SeatCommand> = {
     { type: "setTwoVotes", seat: "s1", hasTwoVotes: true },
     ["storyteller"],
   ],
+  setUgHat: [{ type: "setUgHat", seat: null }, ["storyteller"]],
   markSeat: [{ type: "markSeat", seat: "s1" }, ["storyteller"]],
   unseat: [{ type: "unseat", seat: "s1" }, ["storyteller"]],
   lowerHands: [{ type: "lowerHands" }, ["storyteller"]],

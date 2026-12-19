@@ -120,8 +120,9 @@ export const arbitraries: Weighted<SeatCommand>[] = [
     weight: 1,
   },
   {
+    // the Ug hat (#359) takes a seat or null, as marking one does
     arbitrary: fc.record({
-      type: fc.constant("markSeat" as const),
+      type: fc.constantFrom("markSeat" as const, "setUgHat" as const),
       seat: fc.option(seatArb, { nil: null }),
     }),
     weight: 1,

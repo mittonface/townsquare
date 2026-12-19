@@ -7,7 +7,15 @@ import type { Weighted } from "./shared.ts";
 // leak tests send them between grimoire commands. Custom roles use plain ids:
 // a custom Traveller's id is public by design, so it must not be a GRIM- marker.
 const roleIds = ["washerwoman", "imp", "beggar", "gunslinger", "spy", "damsel"];
-const npcIds = ["sentinel", "djinn", "angel", "bootlegger", "hindu", "custom"];
+const npcIds = [
+  "sentinel",
+  "djinn",
+  "angel",
+  "bootlegger",
+  "hindu",
+  "godofug", // the Ug hat (#359)
+  "custom",
+];
 
 const customRole = fc.record({
   id: fc.constantFrom("custom", "wanderer", "brew"),

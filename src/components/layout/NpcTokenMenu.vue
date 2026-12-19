@@ -31,6 +31,22 @@
         </label>
       </li>
     </template>
+    <li v-if="items.ugHat">
+      <button type="button" data-test="npc-menu-ug-hat" @click="giveUgHat">
+        <font-awesome-icon icon="hat-wizard" />
+        {{ items.ugHat === "pass" ? "Pass Ug hat" : "Give Ug hat" }}
+      </button>
+    </li>
+    <li v-if="items.removeUgHat">
+      <button
+        type="button"
+        data-test="npc-menu-remove-ug-hat"
+        @click="removeUgHat"
+      >
+        <font-awesome-icon icon="hat-wizard" />
+        Take off Ug hat
+      </button>
+    </li>
     <li v-if="items.remove">
       <button type="button" data-test="npc-menu-remove" @click="remove">
         <font-awesome-icon icon="circle-xmark" />
@@ -79,6 +95,23 @@ export default {
     async restoreVotes() {
       this.$emit("close");
       await this.send({ type: "restoreGhostVotes", announce: this.announce });
+    },
+    /**
+     * The God of Ug's hat (#359): the storyteller's next click on a seat's
+     * token gives it the hat (TownSquare, `ui.seatPick`); the tokens take
+     * clicks only in the grimoire.
+     */
+    giveUgHat() {
+      this.ui.isPublic = false;
+      this.ui.seatPick = {
+        action: "ugHat",
+        prompt: "Click a seat to give it the Ug hat",
+      };
+      this.$emit("close");
+    },
+    async removeUgHat() {
+      this.$emit("close");
+      await this.send({ type: "setUgHat", seat: null });
     },
     async remove() {
       this.$emit("close");

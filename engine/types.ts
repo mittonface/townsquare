@@ -208,6 +208,13 @@ export interface PublicState {
   phase: { time: "day" | "night"; number: number };
   nomination: Nomination | null;
   markedSeat: SeatId | null; // on the block
+  /**
+   * The God of Ug's one Ug hat (#359): the seat wearing it, or null. Public
+   * by design; its wearer votes twice (`seatVoteWeight`, engine/votes.ts).
+   * Only while the God of Ug is in play (`npcs`), and only on a seat that
+   * exists: settleUgHat (slices/seats.ts) takes it off otherwise.
+   */
+  ugHat: SeatId | null;
   settings: Settings;
   /** Storyteller camera switches (engine/slices/cameras.ts, #129). */
   cameras: CameraSettings;

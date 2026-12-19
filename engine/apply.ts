@@ -3,6 +3,7 @@ import { isAllowed } from "./permissions.ts";
 import { settleCameras } from "./slices/cameras.ts";
 import { settleChat, settleWhispers } from "./slices/chat.ts";
 import { settleReveals } from "./slices/endgame.ts";
+import { settleUgHat } from "./slices/seats.ts";
 import { registry } from "./slices/index.ts";
 import { settleShownGrimoires } from "./slices/telling.ts";
 import { settlePick } from "./slices/picks.ts";
@@ -101,6 +102,8 @@ export function apply(
   settleShownGrimoires(draft);
   // a roshambo ends by night, in a nomination, or without its players (#352)
   settleRoshambo(draft);
+  // the Ug hat needs the God of Ug and its wearer's seat (#359)
+  settleUgHat(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

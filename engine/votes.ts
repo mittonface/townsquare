@@ -67,6 +67,35 @@ export const isExile = (
   nominee: SeatId,
 ): boolean => state.public.seatsById[nominee]?.travellerRole != null;
 
+// ------------------------------------------------------- votes per seat (#359)
+
+/** The God of Ug (Loric), whose Ug hat makes its wearer vote twice. */
+export const GOD_OF_UG = "godofug";
+
+/**
+ * How many votes `seat` has: 2 or 1. Every rule giving a seat a second vote
+ * adds its source here, tracked on its own so that taking one source away
+ * never clobbers another:
+ *
+ * - `hasTwoVotes`: the storyteller's own Voting Twice toggle (setTwoVotes),
+ *   cleared for every seat when `settings.twoVotesEnabled` is turned off;
+ * - the Ug hat (`public.ugHat`, #359): its wearer votes twice while wearing
+ *   it, whatever `twoVotesEnabled` says (giving the hat turns it on, for the
+ *   storyteller's convenience; turning it off leaves the hat's vote alone).
+ *
+ * `castVote` (a ballot of 2 needs 2 here), the invariants and the clients'
+ * vote buttons all read this, never `hasTwoVotes` alone. Public state only,
+ * so a view answers the same as the state.
+ */
+export function seatVoteWeight(
+  state: Pick<GameData, "public">,
+  seat: SeatId,
+): 1 | 2 {
+  const s = state.public.seatsById[seat];
+  if (!s) return 1;
+  return s.hasTwoVotes || state.public.ugHat === seat ? 2 : 1;
+}
+
 // ------------------------------------------------------------ ghost votes (#361)
 
 /**

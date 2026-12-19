@@ -48,6 +48,7 @@ export function createGame(
       phase: { time: "day", number: 0 },
       nomination: null,
       markedSeat: null,
+      ugHat: null,
       result: null,
       revealedRoles: {},
       timer: null,
@@ -139,9 +140,11 @@ export const travellerRoleFor = (
 
 /**
  * Clear every seat's game marks (character's Traveller, death, ghost vote,
- * second vote, raised hand) for a new game or cleared roles. Seating stays.
+ * second vote, raised hand, the Ug hat) for a new game or cleared roles.
+ * Seating stays.
  */
 export function resetSeatTokens(state: GameState): void {
+  state.public.ugHat = null;
   for (const seat of Object.values(state.public.seatsById)) {
     seat.travellerRole = null;
     seat.isDead = false;

@@ -23,7 +23,7 @@
             view.public.markedSeat === seat,
           'hand-raised': handRaised,
           'no-vote': seatState.ghostVoteUsed,
-          'two-votes': seatState.hasTwoVotes,
+          'two-votes': votes === 2,
           you: isMine,
           'vote-yes': !!ballot,
           'vote-twice': ballot === 2,
@@ -154,8 +154,14 @@
           ref="token"
           data-test="seat-token"
           data-token-menu-keep
-          v-press="canOpenTokenMenu"
-          :aria-label="canOpenTokenMenu ? tokenLabel : undefined"
+          v-press="canOpenTokenMenu || isPickingSeat"
+          :aria-label="
+            isPickingSeat
+              ? `Give ${label} the Ug hat`
+              : canOpenTokenMenu
+                ? tokenLabel
+                : undefined
+          "
           :aria-expanded="
             canOpenTokenMenu ? (isTokenMenuOpen ? 'true' : 'false') : undefined
           "
@@ -194,6 +200,20 @@
               >
                 <font-awesome-icon icon="yin-yang" />
                 Change Alignment
+              </button>
+            </li>
+            <li v-if="tokenItems.ugHat">
+              <button
+                type="button"
+                data-test="token-menu-ug-hat"
+                @click="setUgHat(tokenItems.ugHat === 'give')"
+              >
+                <font-awesome-icon icon="hat-wizard" />
+                {{
+                  tokenItems.ugHat === "give"
+                    ? "Give the Ug hat"
+                    : "Take off the Ug hat"
+                }}
               </button>
             </li>
             <li v-if="tokenItems.nominateSelf">
@@ -298,6 +318,17 @@
           :aria-label="`${displayName} has two votes: take one away`"
           @click="setTwoVotes(false)"
           title="Has two votes"
+        />
+
+        <!-- The God of Ug's hat (#359): public, so everyone sees it -->
+        <font-awesome-icon
+          icon="hat-wizard"
+          class="ug-hat"
+          data-test="seat-ug-hat"
+          v-if="wearsUgHat"
+          role="img"
+          :aria-label="`${displayName} wears the Ug hat: votes twice`"
+          title="Wears the Ug hat: votes twice"
         />
 
         <!-- Overlay icons; only the one in play can be focused -->
@@ -642,7 +673,9 @@ import {
   seatHandRaised,
   seatReminders,
   seatToken,
+  seatVotes,
   sendOrToast,
+  ugHatWearer,
   useGame,
   viewCanStillVote,
   viewNightNumbers,
@@ -754,6 +787,17 @@ export default {
     /** A player sits here: a possible roshambo opponent (#352). */
     isPlayerSeat() {
       return isPlayerSeat(this.view, this.seat);
+    },
+    /** How many votes this seat has: a second vote, or the Ug hat (#359). */
+    votes() {
+      return seatVotes(this.view, this.seat);
+    },
+    wearsUgHat() {
+      return ugHatWearer(this.view) === this.seat;
+    },
+    /** The storyteller is choosing a seat for the Ug hat (#359). */
+    isPickingSeat() {
+      return !!this.ui.seatPick && this.isStoryteller && !this.ui.isPublic;
     },
     tokenMenuId() {
       return `token-menu-${this.seat}`;
@@ -1024,6 +1068,11 @@ export default {
       this.$emit("trigger", ["closeTokenMenu"]);
       this.$emit("trigger", ["openRoleModal"]);
     },
+    /** Token menu: give this seat the Ug hat, or take it off (#359). */
+    setUgHat(wear) {
+      this.focusToken();
+      this.$emit("trigger", ["setUgHat", wear]);
+    },
     /** Token menu: this seat nominates itself. */
     nominateSelf() {
       this.focusToken();
@@ -1249,8 +1298,7 @@ export default {
     async vote() {
       if (!this.isStoryteller || !this.voteLocked) return;
       const count = this.ballot ?? 0;
-      const value =
-        this.seatState.hasTwoVotes && count === 1 ? 2 : count === 0 ? 1 : 0;
+      const value = this.votes === 2 && count === 1 ? 2 : count === 0 ? 1 : 0;
       await this.send({ type: "vote", seat: this.seat, value });
     },
   },
@@ -1613,6 +1661,19 @@ li.move:not(.from) .player .overlay svg.move {
     opacity: 0;
     pointer-events: none;
   }
+}
+
+/****** The Ug hat (#359): public, in every view ********/
+.player .ug-hat {
+  position: absolute;
+  top: -14%;
+  left: -10%;
+  z-index: 4;
+  font-size: 180%;
+  color: #e0b04c;
+  filter: drop-shadow(0 0 3px black);
+  transform: rotate(-20deg);
+  pointer-events: auto;
 }
 
 /****** Session seat glow *****/

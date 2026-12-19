@@ -30,7 +30,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `state.ts` | `createGame()`, `emptyGrimoire()`, `emptyBallots()`, `resetSeatTokens(state)`, and small read-only queries shared by the slices (`kindOf`, `actorKind`, `isStorytellerMember`, `anyStoryteller`, `isNight`, `travellerRoleFor`), including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
-| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState` |
+| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Votes per seat (#359): `seatVoteWeight(state, seat)`. Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState` |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
@@ -124,7 +124,7 @@ game or the player role; `resetGame` and `importGame` clear it.
 | Slice | Commands |
 | --- | --- |
 | `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `setMemberPronouns`, `assignListener`, `pruneListeners` |
-| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `restoreGhostVotes`, `setTwoVotes`, `markSeat` |
+| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `restoreGhostVotes`, `setTwoVotes`, `setUgHat`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters`, `tellPlayer`, `clearTold`, `showGrimoire`, `hideGrimoire`, `closeGrimoire` (and `settleShownGrimoires`, which `apply` runs after every command) |
 | `cameras` | `setCamerasOff`, `setCameraBlocked` (and `settleCameras`, which `apply` runs after every command) |
@@ -341,6 +341,16 @@ differs between the kinds.
   an exempt dead seat neither spends nor is refused for a spent token (e.g. a Banshee, #351; the
   Voudon's rules, #350). It reads the whole state, since an exemption can hang on a hidden
   character, so clients can't evaluate it.
+- **Two votes (#359):** a ballot of 2 needs `seatVoteWeight(state, seat) === 2` (`votes.ts`),
+  which combines every source of a second vote, each tracked on its own so removing one never
+  clobbers another: the storyteller's per-seat `hasTwoVotes` (`setTwoVotes`; turning
+  `settings.twoVotesEnabled` off clears them all) and the God of Ug's **Ug hat**
+  (`public.ugHat`, set with `setUgHat { seat | null }` by a storyteller, public by design). Giving
+  the hat turns `twoVotesEnabled` on; turning it off leaves the hat's vote alone. A seat that
+  loses its last second vote has a ballot of 2 lowered to 1 (`dropSecondVote`). The hat comes off
+  by itself when the God of Ug leaves play or its wearer's seat goes (`settleUgHat`, run after
+  every command), and on `resetGame`/`clearRoles`/`importGame`. New two-vote sources (e.g. a
+  Banshee, #351) add their case to `seatVoteWeight`.
 - **Hands are votes (#291):** while a nomination is open, `raiseHand { seat, raised }` is that
   seat's vote, under the same rules and permissions as `vote`: up is 1 (a two-vote seat that
   already voted 2 keeps 2), down is 0, and a locked or ghost vote can't change. The ballot is the

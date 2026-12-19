@@ -267,6 +267,7 @@ export const gameSlice: Slice<GameCommand> = {
       draft.public.seats = order;
       draft.public.seatsById = seatsById;
       draft.public.markedSeat = null;
+      draft.public.ugHat = null; // an export doesn't carry the Ug hat (#359)
       draft.ballots = { votes: {} };
       draft.grimoire.roles = g.roles;
       draft.grimoire.reminders = g.reminders;

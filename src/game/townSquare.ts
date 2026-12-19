@@ -24,6 +24,7 @@ import {
 } from "./helpers.ts";
 import { canStartBoomdandyVote } from "./picks.ts";
 import { canStartRoshambo } from "./roshambo.ts";
+import { ugHatTokenItem } from "./npcs.ts";
 
 /** Shown instead of a name on a seat with no occupant and no label. */
 export const EMPTY_SEAT_NAME = "Empty seat";
@@ -262,6 +263,8 @@ export interface TokenMenuItems {
   boomdandyVote: boolean;
   /** Start roshambo (#352): the storyteller, on the Psychopath's seat. */
   roshambo: boolean;
+  /** Give the Ug hat (or pass it here), or take it off its wearer (#359). */
+  ugHat: "give" | "remove" | null;
 }
 
 export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
@@ -273,6 +276,7 @@ export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
     showGrimoire: canShowGrimoire(view, seat),
     boomdandyVote: canStartBoomdandyVote(view, seat),
     roshambo: canStartRoshambo(view, seat),
+    ugHat: ugHatTokenItem(view, seat),
   };
 }
 

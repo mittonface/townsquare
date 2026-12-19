@@ -35,3 +35,4 @@ export * from "./nightSheet.ts";
 export * from "./timer.ts";
 export * from "./picks.ts";
 export * from "./roshambo.ts";
+export * from "./npcs.ts";
