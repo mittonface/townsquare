@@ -135,6 +135,12 @@ export const useUiStore = defineStore("ui", () => {
    * the Chats panel's "Request Private Chat"). Seats and the panel share it.
    */
   const isInviting = ref(false);
+  /**
+   * The storyteller choosing the Fiddler's two contenders on the town
+   * square (#358), from the Fiddler's NPC menu; null otherwise. This
+   * browser only, until the vote starts.
+   */
+  const pickSetup = ref<{ kind: "fiddler"; contenders: string[] } | null>(null);
   /** The text chat thread the panel shows (null: the public chat). */
   const chatThread = ref<string | null>(null);
   /**
@@ -213,6 +219,7 @@ export const useUiStore = defineStore("ui", () => {
     isNightOrder,
     selectedBluff,
     isInviting,
+    pickSetup,
     chatThread,
     chatLastRead,
     isMuted,

@@ -92,6 +92,7 @@ function createSessions({
       version,
       sockets: new Set(),
       voteTimer: null,
+      pickTimer: null,
       graceTimer: null,
       /** since when nobody has been connected; null while anyone is */
       emptySince: null,

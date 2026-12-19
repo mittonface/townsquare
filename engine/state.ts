@@ -51,6 +51,8 @@ export function createGame(
       result: null,
       revealedRoles: {},
       timer: null,
+      pick: null,
+      picksRun: [],
       claimsOpen: false,
       storytellerNotice: null,
       whispers: [],

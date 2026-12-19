@@ -821,6 +821,41 @@ const cases: Cases = {
     valid: [{ type: "tickVote" }],
     invalid: [{ type: "tickVote", x: 1 }],
   },
+  startPick: {
+    valid: [
+      { type: "startPick", kind: "boomdandy" },
+      { type: "startPick", kind: "fiddler", contenders: ["s1", "s2"] },
+      { type: "startPick", kind: "fiddler", contenders: [] },
+    ],
+    invalid: [
+      { type: "startPick" },
+      { type: "startPick", kind: "roshambo" },
+      { type: "startPick", kind: "fiddler", contenders: ["s1", "s2", "s3"] },
+      { type: "startPick", kind: "fiddler", contenders: ["__proto__"] },
+      { type: "startPick", kind: "fiddler", contenders: "s1" },
+      { type: "startPick", kind: "boomdandy", x: 1 },
+    ],
+  },
+  pick: {
+    valid: [
+      { type: "pick", seat: "s1", target: "s2" },
+      { type: "pick", seat: "s1", target: null },
+    ],
+    invalid: [
+      { type: "pick", seat: "s1" },
+      { type: "pick", seat: "s1", target: 2 },
+      { type: "pick", seat: x(65), target: "s2" },
+      { type: "pick", seat: "s1", target: "__proto__" },
+    ],
+  },
+  tickPick: {
+    valid: [{ type: "tickPick" }],
+    invalid: [{ type: "tickPick", x: 1 }],
+  },
+  endPick: {
+    valid: [{ type: "endPick" }],
+    invalid: [{ type: "endPick", at: 1 }],
+  },
   endNomination: {
     valid: [
       { type: "endNomination" },

@@ -225,7 +225,10 @@ describe("TownSquare: the storyteller's grimoire", () => {
     const { wrapper, client } = mountWithGame(NpcsPanel, {
       state: grimoireGame(),
     });
+    // a click opens the token's menu (#358); Remove removes it
     await wrapper.find('[data-test="npc"] .token-wrap').trigger("click");
+    expect(client.view.value.public.npcs).toEqual(["angel"]);
+    await wrapper.find('[data-test="npc-menu-remove"]').trigger("click");
     await flush();
     expect(client.view.value.public.npcs).toEqual([]);
   });

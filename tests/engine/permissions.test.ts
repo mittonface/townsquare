@@ -13,6 +13,7 @@ import * as grimoire from "./matrix/grimoire.ts";
 import * as membership from "./matrix/membership.ts";
 import * as notebook from "./matrix/notebook.ts";
 import * as phase from "./matrix/phase.ts";
+import * as picks from "./matrix/picks.ts";
 import * as script from "./matrix/script.ts";
 import * as seats from "./matrix/seats.ts";
 import * as storytellers from "./matrix/storytellers.ts";
@@ -32,6 +33,7 @@ const ROWS_BY_SLICE: Record<
   grimoire: grimoire.rows,
   telling: telling.rows,
   phase: phase.rows,
+  picks: picks.rows,
   voting: voting.rows,
   script: script.rows,
   endgame: endgame.rows,

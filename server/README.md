@@ -181,7 +181,9 @@ can't name a different actor (#1). On success it sends each connected socket
 
 - `notify` goes only to its target member's sockets;
 - `voteClock` drives a single-shot timer per session that applies `tickVote`
-  as `system`, so the vote clock runs on the server.
+  as `system`, so the vote clock runs on the server;
+- `pickClock` likewise drives the pick vote's countdown (#355), applying
+  `tickPick` once a second; a session loaded mid-countdown carries on.
 
 A rejected command gets `result` with the engine's error and changes nothing.
 

@@ -41,6 +41,9 @@
     <!-- neighbours' private texts, as everyone notices them (#333) -->
     <WhisperEnvelopes />
 
+    <!-- who points at whom in a pick vote (#355, #358) -->
+    <PickArrows />
+
     <!-- Show Town Square (#243): the counts card over the circle -->
     <TownSquareCard />
 
@@ -55,6 +58,7 @@ import ReminderModal from "./modals/ReminderModal.vue";
 import RoleModal from "./modals/RoleModal.vue";
 import TownSquareCard from "./TownSquareCard.vue";
 import WhisperEnvelopes from "./WhisperEnvelopes.vue";
+import PickArrows from "./PickArrows.vue";
 import {
   canChooseSeatRole,
   hasTokenMenu,
@@ -74,6 +78,7 @@ export default {
     ReminderModal,
     TownSquareCard,
     WhisperEnvelopes,
+    PickArrows,
   },
   setup() {
     const game = useGame();

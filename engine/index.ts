@@ -48,6 +48,13 @@ export {
   whisperSize,
 } from "./slices/chat.ts";
 export type { ChatCommand } from "./slices/chat.ts";
+export {
+  PICK_SECONDS,
+  PICK_TICK_MS,
+  pickLocked,
+  pickTally,
+} from "./slices/picks.ts";
+export type { PickCommand, PickTally } from "./slices/picks.ts";
 export type {
   ExportedGame,
   ExportedGrimoire,

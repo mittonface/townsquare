@@ -105,6 +105,9 @@
         </div>
       </VideoTile>
 
+      <!-- the pick vote on this seat (#355, #358) -->
+      <PickSeat :seat="seat" />
+
       <!-- the character token, overlapping the card on its inner side -->
       <div class="token-spot">
         <!-- the storyteller's alive / dead toggle: the shroud in the
@@ -226,6 +229,16 @@
                 </button>
               </li>
             </template>
+            <li v-if="tokenItems.boomdandyVote">
+              <button
+                type="button"
+                data-test="token-menu-boomdandy-vote"
+                @click="startBoomdandyVote"
+              >
+                <font-awesome-icon icon="bomb" />
+                Start Boomdandy vote
+              </button>
+            </li>
           </ul>
         </transition>
 
@@ -506,7 +519,7 @@
                 Invite as co-storyteller
               </button>
             </li>
-            <li v-if="!view.public.nomination">
+            <li v-if="!view.public.nomination && !view.public.pick">
               <button
                 type="button"
                 class="start-nomination"
@@ -619,6 +632,7 @@ import { useVoice } from "../game/voice";
 import { useVoiceVolumes } from "../game/voice/volumes.ts";
 import { cardFit, cardSize, seatPlacement } from "../utils/seatLayout";
 import VoiceVolumeControl from "./VoiceVolumeControl.vue";
+import PickSeat from "./PickSeat.vue";
 
 export default {
   components: {
@@ -626,6 +640,7 @@ export default {
     Token,
     VideoTile,
     VoiceVolumeControl,
+    PickSeat,
   },
   directives: { press },
   emits: ["trigger"],
@@ -1005,6 +1020,12 @@ export default {
             : `The Grimoire is hidden from ${this.label}`,
         );
       }
+    },
+    /** Token menu: the Boomdandy's pointing vote (#355), for everyone. */
+    async startBoomdandyVote() {
+      this.focusToken();
+      this.$emit("trigger", ["closeTokenMenu"]);
+      await this.send({ type: "startPick", kind: "boomdandy" });
     },
     formatNightReminder,
     cssUrl,

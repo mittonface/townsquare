@@ -40,6 +40,8 @@ export function normalizeState(saved: GameState): GameState {
     // was (settleReveals fills it in on the next command)
     if (!isObject(pub.revealedRoles)) pub.revealedRoles = {};
     pub.timer ??= null; // #245
+    pub.pick ??= null; // #355
+    if (!Array.isArray(pub.picksRun)) pub.picksRun = [];
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
     // neighbour envelopes (#333): none yet
