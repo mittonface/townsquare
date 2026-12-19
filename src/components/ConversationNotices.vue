@@ -4,6 +4,8 @@
 // new invites and join requests, an approved request moving you, and
 // nightfall ending player-only chats and closing the rooms. Renders nothing.
 import {
+  activeRules,
+  CHARACTER_RULE_TEXT,
   endedAtNightfall,
   memberName,
   myInvites,
@@ -42,6 +44,18 @@ export default {
   methods: {
     /** Toasts for what changed between two views. */
     announce(before, after) {
+      // a character rule (#349) turning on or off: players only (it's the
+      // storyteller's switch), and never naming the character
+      if (after.me?.kind === "player") {
+        const was = activeRules(before);
+        const now = activeRules(after);
+        for (const rule of now.filter((r) => !was.includes(r))) {
+          dialog.toast(CHARACTER_RULE_TEXT[rule].turnedOn, TOAST);
+        }
+        for (const rule of was.filter((r) => !now.includes(r))) {
+          dialog.toast(CHARACTER_RULE_TEXT[rule].turnedOff, TOAST);
+        }
+      }
       if (roomClosedAtNightfall(before, after)) {
         dialog.toast(
           "Night falls: the public rooms close, and you're back in the town square.",

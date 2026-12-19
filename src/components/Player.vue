@@ -266,6 +266,7 @@
                 Start roshambo
               </button>
             </li>
+            <CharacterRuleToggle v-if="tokenItems.characterRule" :seat="seat" />
           </ul>
         </transition>
 
@@ -646,6 +647,7 @@ import { getImage } from "../utils/roleImage";
 import Token from "./Token.vue";
 import VideoTile from "./VideoTile.vue";
 import AvatarImage from "./AvatarImage.vue";
+import CharacterRuleToggle from "./CharacterRuleToggle.vue";
 import { press } from "../utils/press.ts";
 import {
   chatOf,
@@ -695,6 +697,7 @@ import PickSeat from "./PickSeat.vue";
 export default {
   components: {
     AvatarImage,
+    CharacterRuleToggle,
     Token,
     VideoTile,
     VoiceVolumeControl,

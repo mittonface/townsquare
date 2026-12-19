@@ -78,11 +78,19 @@ describe("character rules (#349): the Matron", () => {
       started,
       [
         as("p1"),
-        { type: "respondToInvite", invite: inviteTo(started, "p1"), accept: true },
+        {
+          type: "respondToInvite",
+          invite: inviteTo(started, "p1"),
+          accept: true,
+        },
       ],
       [
         as("p2"),
-        { type: "respondToInvite", invite: inviteTo(started, "p2"), accept: true },
+        {
+          type: "respondToInvite",
+          invite: inviteTo(started, "p2"),
+          accept: true,
+        },
       ],
     );
     const c = locationOf(both, "st")!;
@@ -121,6 +129,31 @@ describe("character rules (#349): the Matron", () => {
     expect(after.conversations.invites).toEqual([]);
     // the voice layer hears about it
     expect(result.effects.map((e) => e.type)).toContain("conversationsChanged");
+  });
+
+  it("retires the listener id of a spectator whose chat it ended, in the same update", () => {
+    let state = talk(seatedGame(), "p1", "p2");
+    const c = locationOf(state, "p1")!;
+    state = steps(
+      state,
+      [as("spec"), { type: "enterConversation", conversation: c }],
+      [
+        { kind: "system" },
+        {
+          type: "assignListener",
+          member: "spec",
+          listener: "listener:ABCDEFGH",
+        },
+      ],
+    );
+    expect(state.voiceListeners).toEqual([
+      { id: "listener:ABCDEFGH", member: "spec", at: c },
+    ]);
+    const after = withMatron(state); // run() checks the invariants
+    expect(locationOf(after, "spec")).toBeNull();
+    expect(after.voiceListeners).toEqual([
+      { id: "listener:ABCDEFGH", member: null, at: c },
+    ]);
   });
 
   it("drops invites between players in a storyteller's chat", () => {
@@ -217,7 +250,10 @@ describe("character rules (#349): the Matron", () => {
     const state = withMatron();
     steps(
       state,
-      [as("p1"), { type: "sendMessage", channel: "neighbour", to: "p2", text: "hi" }],
+      [
+        as("p1"),
+        { type: "sendMessage", channel: "neighbour", to: "p2", text: "hi" },
+      ],
       [as("p1"), { type: "sendMessage", channel: "public", text: "hello" }],
       [as("p1"), { type: "sendMessage", channel: "storyteller", text: "psst" }],
     );
@@ -235,7 +271,10 @@ describe("character rules (#349): the Matron", () => {
 
 describe("character rules never reveal who is with the storyteller (#349)", () => {
   it("at night under the Matron, a player can't tell which player the storyteller is with", () => {
-    const night = steps(withMatron(), [st, { type: "setPhase", time: "night" }]);
+    const night = steps(withMatron(), [
+      st,
+      { type: "setPhase", time: "night" },
+    ]);
     const one = talk(night, "st", "p1");
     const two = talk(night, "st", "p2");
     expect({ ...view(one, "p3"), version: 0 }).toEqual({

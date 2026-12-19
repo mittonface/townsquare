@@ -4,6 +4,7 @@
  * (engine/slices/conversations.ts) enforces the rules; the `can*` helpers
  * here only decide which buttons to offer, and the engine has the last word.
  */
+import { ruleActive } from "../../engine/characterRules.ts";
 import { PUBLIC_ROOMS } from "../../engine/index.ts";
 import { memoByView } from "./memo.ts";
 import type {
@@ -42,6 +43,14 @@ interface PlaceCommon {
 export const TOWN_SQUARE = "Town square";
 
 const isNight = (view: GameView) => view.public.phase.time === "night";
+
+/**
+ * Players may talk privately with each other: not at night, nor under the
+ * Matron's rule (#349). They can always talk with a storyteller. The engine
+ * enforces it too (playersMayTalk in engine/slices/conversations.ts).
+ */
+export const playersMayTalk = (view: GameView): boolean =>
+  !isNight(view) && !ruleActive(view, "matron");
 
 const memberById = (view: GameView, id: MemberId): Member | undefined =>
   view.members.find((m) => m.id === id);
@@ -211,7 +220,8 @@ export function myChat(view: GameView): ConversationId | null {
 
 /**
  * Who the invite-mode overlay can offer a voice invite to: nobody for
- * spectators, and at night players only the storytellers (#132; the engine
+ * spectators, and at night (or under the Matron, #349) players only the
+ * storytellers (#132; the engine
  * enforces it too). Answered once per view, as every seat asks (#168);
  * don't change the answer.
  */
@@ -221,7 +231,7 @@ function invitableOf(view: GameView): Member[] {
   const kind = view.me?.kind;
   if (kind !== "storyteller" && kind !== "player") return [];
   const candidates = inviteCandidates(view, myChat(view));
-  if (kind === "player" && isNight(view)) {
+  if (kind === "player" && !playersMayTalk(view)) {
     return candidates.filter((m) => m.kind === "storyteller");
   }
   return candidates;
@@ -269,9 +279,11 @@ export function canInviteMore(view: GameView): boolean {
 
 const isListed = (view: GameView) => !!view.me && view.me.kind !== "spectator";
 
-/** Players ask to join a chat they aren't in, by day. */
+/** Players ask to join a chat they aren't in, by day (not under the Matron, #349). */
 export function canRequestToJoin(view: GameView, c: ConversationId): boolean {
-  return view.me?.kind === "player" && !isNight(view) && myLocation(view) !== c;
+  return (
+    view.me?.kind === "player" && playersMayTalk(view) && myLocation(view) !== c
+  );
 }
 
 /** Storytellers (seen) and spectators (unseen) enter any chat freely. */

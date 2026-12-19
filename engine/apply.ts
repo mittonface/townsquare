@@ -81,6 +81,9 @@ export function apply(
     throw e;
   }
   draft.version += 1;
+  // character rules follow the grimoire (#349), and the game the rules that
+  // are on: first, as the Matron's can end conversations, moving people
+  settleRules(draft);
   // listener ids of spectators who moved or left are retired (engine/voice.ts)
   syncListeners(draft);
   // chat never names someone who left the game, or a spectator to players:
@@ -105,8 +108,6 @@ export function apply(
   settleRoshambo(draft);
   // the Ug hat needs the God of Ug and its wearer's seat (#359)
   settleUgHat(draft);
-  // and so do character rules (#349), and the game follows the rules on
-  settleRules(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

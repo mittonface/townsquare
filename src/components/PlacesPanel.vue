@@ -278,6 +278,14 @@
           end, and the public rooms close, at nightfall.</small
         >
       </p>
+      <p
+        v-for="notice in ruleNotices"
+        :key="notice"
+        class="hint rule-notice"
+        data-test="character-rule-notice"
+      >
+        <small>{{ notice }}</small>
+      </p>
       <p v-if="view.me?.kind === 'spectator'" class="hint">
         <small>Spectators listen without being seen or heard.</small>
       </p>
@@ -295,6 +303,8 @@
 import {
   canEnter,
   canEnterRoom,
+  activeRules,
+  CHARACTER_RULE_TEXT,
   canInviteMore,
   canRequestToJoin,
   canStartChat,
@@ -351,6 +361,11 @@ export default {
     },
     isNight() {
       return this.view.public.phase.time === "night";
+    },
+    /** What the rules on now (#349) mean for players, without naming characters. */
+    ruleNotices() {
+      if (this.view.me?.kind !== "player") return [];
+      return activeRules(this.view).map((r) => CHARACTER_RULE_TEXT[r].notice);
     },
   },
   data() {

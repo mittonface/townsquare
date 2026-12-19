@@ -14,6 +14,7 @@ import type {
   SeatId,
   Team,
 } from "../../engine/index.ts";
+import { seatCharacterRule } from "./characterRules.ts";
 import {
   isStoryteller,
   npcsInPlay,
@@ -265,6 +266,8 @@ export interface TokenMenuItems {
   roshambo: boolean;
   /** Give the Ug hat (or pass it here), or take it off its wearer (#359). */
   ugHat: "give" | "remove" | null;
+  /** The storyteller's switch for the character's rule (#349, CharacterRuleToggle). */
+  characterRule: boolean;
 }
 
 export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
@@ -277,6 +280,7 @@ export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
     boomdandyVote: canStartBoomdandyVote(view, seat),
     roshambo: canStartRoshambo(view, seat),
     ugHat: ugHatTokenItem(view, seat),
+    characterRule: seatCharacterRule(view, seat) !== null,
   };
 }
 

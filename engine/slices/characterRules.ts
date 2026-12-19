@@ -43,7 +43,9 @@ export const characterRuleSlice: Slice<CharacterRuleCommand> = {
     apply({ draft, command: { rule, on } }) {
       if (!ruleInPlay(draft, rule)) {
         const { role } = CHARACTER_RULES[rule];
-        reject(`the ${roleOf(draft.public.script, role)?.name ?? role} isn't in play`);
+        reject(
+          `the ${roleOf(draft.public.script, role)?.name ?? role} isn't in play`,
+        );
       }
       draft.public.characterRules[rule] = on;
     },
