@@ -22,12 +22,14 @@ const {
   answerDialog,
   claimSeat,
   closeMenu,
+  closeSettings,
   expectConnected,
   hostSession,
   joinByLink,
   openMenu,
   openPerson,
   openPlaces,
+  openSettings,
   receivedViews,
   seat,
   seatMenu,
@@ -60,6 +62,36 @@ const voiceOptions = {
   permissions: ["microphone"],
   initScript: fakeMicrophone,
 };
+
+/**
+ * Chromium's own fake microphone (a beep), which applies the browser's
+ * processing switches like a real one, with what the app asks of it
+ * recorded: the getUserMedia constraints, the tracks, the applyConstraints
+ * calls, and every track swapped under LiveKit's sender (#304, #305).
+ */
+function recordMicrophone() {
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    const stream = await real(constraints);
+    if (constraints && constraints.audio) {
+      (window.__micConstraints ||= []).push(
+        JSON.parse(JSON.stringify(constraints.audio)),
+      );
+      (window.__micTracks ||= []).push(stream.getAudioTracks()[0]);
+    }
+    return stream;
+  };
+  const apply = MediaStreamTrack.prototype.applyConstraints;
+  MediaStreamTrack.prototype.applyConstraints = function (constraints) {
+    if (this.kind === "audio") (window.__micApplied ||= []).push(constraints);
+    return apply.call(this, constraints);
+  };
+  const replace = RTCRtpSender.prototype.replaceTrack;
+  RTCRtpSender.prototype.replaceTrack = function (track) {
+    window.__replacedTracks = (window.__replacedTracks || 0) + 1;
+    return replace.call(this, track);
+  };
+}
 
 /** The speakers this page plays: its live <audio> elements. */
 function playing(page) {
@@ -287,4 +319,134 @@ test("players and the storyteller talk in the square; a private conversation is 
   ).toHaveText("Alice, Bob");
 
   for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
+});
+
+test("the microphone's processing changes live, without leaving voice (#304, #305)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: recordMicrophone,
+  });
+  const micWarnings = [];
+  alice.on("console", (message) => {
+    if (message.type() === "warning" && /microphone/i.test(message.text())) {
+      micWarnings.push(message.text());
+    }
+  });
+  await claimSeat(alice, "Alice");
+  for (const page of [st, alice]) await inVoice(page);
+  await expect.poll(() => playing(st)).toBe(1);
+  /** What the browser applies to Alice's live microphone now. */
+  const live = () =>
+    alice.evaluate(() => {
+      const track = window.__micTracks.findLast((t) => t.readyState === "live");
+      // none for a moment while a restart gets the new one
+      if (!track) return null;
+      const s = track.getSettings();
+      return {
+        echoCancellation: s.echoCancellation,
+        noiseSuppression: s.noiseSuppression,
+        autoGainControl: s.autoGainControl,
+      };
+    });
+  // the microphone starts with the browser's processing on
+  expect(await alice.evaluate(() => window.__micConstraints[0])).toMatchObject({
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  });
+  expect(await live()).toEqual({
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  });
+  // mark the storyteller's <audio> for Alice: a republish would replace it
+  await st.evaluate(() =>
+    document.querySelectorAll("audio").forEach((a) => (a.dataset.before = "1")),
+  );
+
+  const settings = await openSettings(alice, "chat");
+  const noise = settings.locator('[data-test="voice-noise"]');
+  await expect(noise).toHaveAttribute("aria-pressed", "true");
+  await noise.click();
+  await expect(noise).toHaveAttribute("aria-pressed", "false");
+  // asked of the live track first: noise suppression and voice isolation off
+  await expect
+    .poll(() => alice.evaluate(() => (window.__micApplied || []).at(-1)))
+    .toMatchObject({ noiseSuppression: false, voiceIsolation: false });
+  // and applied, by a restart where the browser ignored that
+  await expect.poll(live).toEqual({
+    echoCancellation: true,
+    noiseSuppression: false,
+    autoGainControl: true,
+  });
+  const requests = await alice.evaluate(() => window.__micConstraints);
+  if (requests.length > 1) {
+    // a restart keeps every switch, and the same device
+    expect(requests.at(-1)).toMatchObject({
+      noiseSuppression: false,
+      voiceIsolation: false,
+      echoCancellation: true,
+      autoGainControl: true,
+    });
+    expect(requests.at(-1).deviceId).toBeTruthy();
+  }
+  await expect(settings.locator('[data-test="voice-noise-kept"]')).toHaveCount(
+    0,
+  );
+
+  // the gain: a processor on the published track, swapped in under it
+  const replaced = () => alice.evaluate(() => window.__replacedTracks || 0);
+  const before = await replaced();
+  await settings.locator('[data-test="voice-gain-slider"]').fill("150");
+  await expect(settings.locator('[data-test="voice-gain-value"]')).toHaveText(
+    "150%",
+  );
+  await expect.poll(replaced).toBeGreaterThan(before);
+  // and the other switches, still without leaving
+  await settings.locator('[data-test="voice-echo"]').click();
+  await settings.locator('[data-test="voice-agc"]').click();
+  await expect.poll(live).toEqual({
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  });
+  await closeSettings(alice);
+  expect(micWarnings).toEqual([]);
+
+  // still in voice, still heard on the same track: nothing republished
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
+  await expect.poll(() => playing(st)).toBe(1);
+  expect(
+    await st.evaluate(
+      () => document.querySelectorAll("audio:not([data-before])").length,
+    ),
+  ).toBe(0);
+
+  // saved in this browser: a reload keeps them, and the new microphone
+  // starts that way
+  await alice.reload();
+  await inVoice(alice);
+  expect(await alice.evaluate(() => window.__micConstraints[0])).toMatchObject({
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    voiceIsolation: false,
+  });
+  const again = await openSettings(alice, "chat");
+  await expect(again.locator('[data-test="voice-noise"]')).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(again.locator('[data-test="voice-gain-value"]')).toHaveText(
+    "150%",
+  );
+  for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
 });

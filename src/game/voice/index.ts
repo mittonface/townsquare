@@ -16,6 +16,7 @@
  */
 import {
   computed,
+  readonly,
   ref,
   shallowRef,
   watch,
@@ -34,6 +35,14 @@ import {
   type VoiceDeps,
   type VoiceState,
 } from "./voiceClient.ts";
+import {
+  normalise,
+  readMicProcessing,
+  toConstraints,
+  writeMicProcessing,
+  type MicProcessing,
+} from "./audioSettings.ts";
+import { withProcessing, type LiveKitMicLike } from "./micProcessing.ts";
 
 export {
   VoiceClient,
@@ -82,13 +91,13 @@ export const livekitDeps: Pick<
       videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
     };
   },
-  async createMicrophone() {
+  async createMicrophone(processing) {
     const { createLocalAudioTrack } = await livekit();
-    return (await createLocalAudioTrack({
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    })) as unknown as MicrophoneLike;
+    // as they set it (#304, #305); changed live by setProcessing
+    const track = await createLocalAudioTrack(toConstraints(processing));
+    return withProcessing(
+      track as unknown as LiveKitMicLike,
+    ) as unknown as MicrophoneLike;
   },
 };
 
@@ -200,6 +209,25 @@ export interface Voice {
   setFocused(identities: string[]): void;
   /** The cameras to show by identity (yours included while it's on). */
   readonly videos: ComputedRef<Readonly<Record<string, MediaTrackLike>>>;
+  /**
+   * How they want their microphone processed (#304, #305), saved in this
+   * browser. What the browser actually applies is `state.micProcessing`.
+   */
+  readonly micProcessing: Readonly<Ref<Readonly<MicProcessing>>>;
+  /**
+   * Save new processing settings and apply them to the live microphone,
+   * if any, without leaving voice. Works outside a game too.
+   */
+  setMicProcessing(processing: MicProcessing): Promise<void>;
+}
+
+/** The saved microphone processing: one for the app (#304, #305). */
+const processing = ref<MicProcessing>(readMicProcessing());
+
+/** Save the microphone processing; voice clients follow it. */
+function saveMicProcessing(next: MicProcessing): void {
+  processing.value = normalise(next);
+  writeMicProcessing(processing.value);
 }
 
 /** Where the camera choice is kept: this tab only (sessionStorage). */
@@ -235,8 +263,18 @@ export function createVoice(
   const client = new VoiceClient({
     token: () => session.voiceToken(),
     ...livekitDeps,
+    processing: processing.value,
     ...deps,
   });
+  // a change of the saved processing goes to the live microphone
+  let applying = Promise.resolve();
+  const stopProcessing = watch(
+    processing,
+    (next) => {
+      applying = client.setMicProcessing(next);
+    },
+    { flush: "sync" },
+  );
   if (rememberedCamera()) void client.setCamera(true);
   const available = computed(() => {
     const s = session.state.value;
@@ -324,7 +362,13 @@ export function createVoice(
     },
     setFocused: (ids) => client.setFocused(ids),
     videos,
+    micProcessing: readonly(processing),
+    setMicProcessing: (next) => {
+      saveMicProcessing(next);
+      return applying;
+    },
     stop() {
+      stopProcessing();
       stopView();
       stopAuto();
       unwait();
@@ -356,6 +400,8 @@ const OFF_STATE = computed<VoiceState>(() => ({
   cameraError: null,
   videos: {},
   mutedMics: [],
+  micProcessing: null,
+  micProcessingBusy: false,
 }));
 
 const appVoice: Voice = {
@@ -370,6 +416,10 @@ const appVoice: Voice = {
   setCamera: (on) => current.value?.setCamera(on) ?? Promise.resolve(),
   setFocused: (ids) => current.value?.setFocused(ids),
   videos: computed(() => current.value?.videos.value ?? {}),
+  micProcessing: readonly(processing),
+  setMicProcessing: (next) =>
+    current.value?.setMicProcessing(next) ??
+    Promise.resolve(saveMicProcessing(next)),
 };
 
 /** The app's voice chat. Safe anywhere; off until `configureVoice()`. */
