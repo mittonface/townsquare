@@ -53,6 +53,7 @@ export function createGame(
       timer: null,
       claimsOpen: false,
       storytellerNotice: null,
+      whispers: [],
       settings: {
         secretVote: false,
         twoVotesEnabled: false,

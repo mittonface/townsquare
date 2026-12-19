@@ -20,9 +20,11 @@ import {
   cleanChatText,
   MAX_CHAT_TEXT,
   MAX_THREAD_MESSAGES,
+  MAX_WHISPERS,
   neighbourThreadId,
   storytellerThreadId,
   THREAD_PATTERN,
+  WHISPER_SIZES,
 } from "./slices/chat.ts";
 import { isRoom } from "./slices/conversations.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
@@ -271,6 +273,32 @@ export function checkInvariants(state: GameState): string[] {
       has(members, notice.member) &&
         members[notice.member].kind === "storyteller",
       "storytellerNotice names someone who isn't a storyteller",
+    );
+  }
+
+  // whispers (#333, slices/chat.ts): seats that exist, a bucket and an id,
+  // nothing else, newest last
+  check(Array.isArray(pub.whispers), "whispers");
+  check(pub.whispers.length <= MAX_WHISPERS, "too many whispers");
+  let lastWhisper = 0;
+  for (const w of pub.whispers) {
+    check(
+      JSON.stringify(Object.keys(w).sort()) === '["from","id","size","to"]',
+      "a whisper carries something besides its seats, size and id",
+    );
+    check(
+      Number.isInteger(w.id) && w.id > lastWhisper && w.id <= state.version,
+      `whisper id ${w.id}`,
+    );
+    lastWhisper = w.id;
+    check(
+      has(pub.seatsById, w.from) && has(pub.seatsById, w.to),
+      `whisper ${w.id} names a seat that doesn't exist`,
+    );
+    check(w.from !== w.to, `whisper ${w.id} from a seat to itself`);
+    check(
+      WHISPER_SIZES.some((b) => b.size === w.size),
+      `whisper ${w.id} size ${w.size}`,
     );
   }
 

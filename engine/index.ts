@@ -41,6 +41,9 @@ export {
   storytellerThreadId,
   MAX_CHAT_TEXT,
   MAX_THREAD_MESSAGES,
+  MAX_WHISPERS,
+  WHISPER_SIZES,
+  whisperSize,
 } from "./slices/chat.ts";
 export type { ChatCommand } from "./slices/chat.ts";
 export type {

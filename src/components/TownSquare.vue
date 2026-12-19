@@ -38,6 +38,9 @@
       ></Player>
     </ul>
 
+    <!-- neighbours' private texts, as everyone notices them (#333) -->
+    <WhisperEnvelopes />
+
     <!-- Show Town Square (#243): the counts card over the circle -->
     <TownSquareCard />
 
@@ -51,6 +54,7 @@ import Player from "./Player.vue";
 import ReminderModal from "./modals/ReminderModal.vue";
 import RoleModal from "./modals/RoleModal.vue";
 import TownSquareCard from "./TownSquareCard.vue";
+import WhisperEnvelopes from "./WhisperEnvelopes.vue";
 import {
   canChooseSeatRole,
   hasTokenMenu,
@@ -69,6 +73,7 @@ export default {
     RoleModal,
     ReminderModal,
     TownSquareCard,
+    WhisperEnvelopes,
   },
   setup() {
     const game = useGame();

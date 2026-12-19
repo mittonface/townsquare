@@ -6,6 +6,7 @@
       placement.labelAbove ? 'label-above' : 'label-below',
     ]"
     data-test="seat"
+    :data-seat="seat"
     :data-mine="isMine ? 'true' : 'false'"
     :data-speaking="isSpeaking ? 'true' : 'false'"
     :data-hand="handRaised ? 'up' : 'down'"
