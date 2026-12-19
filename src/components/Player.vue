@@ -635,6 +635,7 @@
         :style="reminderStyle(index)"
         v-press="canEditReminders"
         :aria-label="`Remove reminder: ${reminder.name}`"
+        :title="reminder.name"
         @click="removeReminder(index)"
       >
         <span
@@ -2260,22 +2261,38 @@ li.from .player .night-order em {
   transition: all 200ms;
   cursor: pointer;
 
+  // The label scales with the reminder (cqw: a share of its width), is
+  // clamped to two lines inside the token and hidden when the token is too
+  // small to read it; the full name stays in the title and aria-label (#383).
+  container-type: size;
+
   .text {
-    line-height: 90%;
+    line-height: 1.05;
     color: black;
-    font-size: 50%;
+    font-size: 19cqw;
     font-weight: bold;
     text-align: center;
-    margin-top: 50%;
-    height: 100%;
-    width: 100%;
     position: absolute;
-    top: 15%;
+    left: 10%;
+    right: 10%;
+    top: 52%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
     text-shadow:
       0 1px 1px #f6dfbd,
       0 -1px 1px #f6dfbd,
       1px 0 1px #f6dfbd,
       -1px 0 1px #f6dfbd;
+  }
+
+  @container (max-width: 33px) {
+    .text {
+      display: none;
+    }
   }
 
   .icon,
@@ -2318,15 +2335,11 @@ li.from .player .night-order em {
     }
 
     .text {
-      font-size: 70%;
-      word-break: break-word;
-      margin-top: 0;
-      display: flex;
-      align-items: center;
-      align-content: center;
-      justify-content: center;
-      border-radius: 50%;
-      top: 0;
+      font-size: 20cqw;
+      line-clamp: 3;
+      -webkit-line-clamp: 3;
+      top: 50%;
+      transform: translateY(-50%);
     }
   }
 

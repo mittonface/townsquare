@@ -1,0 +1,1 @@
+- Reminder labels no longer spill outside their tokens: the text scales with the token, is clamped to two lines, and is hidden on tokens too small to read (the full name stays in a tooltip and the accessible label). (#383)
