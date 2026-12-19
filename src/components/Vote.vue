@@ -33,7 +33,11 @@
       </template>
       <template v-else> The vote is secret </template>
       <!-- no thresholds while votes are secret to this viewer (#356) -->
-      <em v-if="needs">(majority is {{ tally.majority }})</em>
+      <em v-if="voudon">(no majority needed)</em>
+      <em v-else-if="needs">(majority is {{ tally.majority }})</em>
+      <div v-if="voudon" class="rule-notice" data-test="vote-rule-notice">
+        {{ voudonNotice }}
+      </div>
       <div v-if="isStoryteller && secretToPlayers" data-test="vote-secret-note">
         <small
           >Secret to players: their own vote only, no tally, block or
@@ -241,6 +245,9 @@
           </button>
         </div>
       </template>
+      <div v-else-if="barred" data-test="vote-barred">
+        Only the dead and the Voudon vote.
+      </div>
       <div v-else-if="!player">Please claim a seat to vote.</div>
       <div v-else-if="!seatPresent">Please reclaim your seat to vote.</div>
     </div>
@@ -262,7 +269,9 @@
 
 <script>
 import {
+  amIBarredByVoudon,
   canIVote,
+  CHARACTER_RULE_TEXT,
   canSeeTally,
   isAnySeatEmpty,
   isNomineeTraveller,
@@ -280,6 +289,7 @@ import {
   viewVoteTally,
   voteArrows,
   votesSecret,
+  voudonVoting,
 } from "../game";
 import { useUiStore } from "../stores/ui";
 
@@ -374,6 +384,17 @@ export default {
     },
     canVote() {
       return canIVote(this.view);
+    },
+    /** The Voudon's rules (#350) apply to this vote: an execution. */
+    voudon() {
+      return voudonVoting(this.view);
+    },
+    voudonNotice() {
+      return CHARACTER_RULE_TEXT.voudon.notice;
+    },
+    /** A living player who isn't the Voudon, under its rules. */
+    barred() {
+      return amIBarredByVoudon(this.view);
     },
     /** A dead player's vote spends their ghost vote (#361): warn them. */
     spendsGhostVote() {
@@ -522,7 +543,8 @@ export default {
   }
 
   // a dead player's reminder that voting spends their ghost vote (#361)
-  .ghost-vote {
+  .ghost-vote,
+  .rule-notice {
     font-size: 85%;
     font-style: italic;
     opacity: 0.85;

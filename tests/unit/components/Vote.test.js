@@ -577,3 +577,76 @@ describe("Vote: the block (#297)", () => {
     expect(lines(wrapper).status).toBe("Nobody on the block");
   });
 });
+
+describe("Vote: the Voudon's rules (#350)", () => {
+  const st = (state, command) => must(state, as("st"), command);
+
+  /** seatedGame with the Voudon on p3's seat s3, and s2 dead. */
+  const voudon = () => {
+    const state = st(seatedGame(), {
+      type: "assignRole",
+      seat: "s3",
+      roleId: "voudon",
+    });
+    return st(state, { type: "setDead", seat: "s2", isDead: true });
+  };
+  const nominate = (state, nominee) =>
+    st(state, { type: "nominate", nominator: "s1", nominee });
+  const text = (wrapper, test) => {
+    const el = wrapper.find(`[data-test="${test}"]`);
+    return el.exists() ? el.text().replace(/\s+/g, " ") : null;
+  };
+
+  it("tells everyone only the dead and the Voudon vote, with no majority", () => {
+    const state = nominate(voudon(), "s4");
+    for (const me of ["st", "p1", "spec"]) {
+      const { wrapper } = mountWithGame(Vote, { state, me });
+      expect(text(wrapper, "vote-rule-notice")).toBe(
+        "Voudon: only the dead and the Voudon vote; no majority needed",
+      );
+      expect(wrapper.text()).toContain("(no majority needed)");
+      expect(wrapper.text()).not.toContain("majority is");
+      expect(text(wrapper, "vote-block-needs")).toBe("1 vote to execute");
+    }
+  });
+
+  it("shows a living player who isn't the Voudon they can't vote", () => {
+    const state = nominate(voudon(), "s4");
+    const { wrapper } = mountWithGame(Vote, { state, me: "p1" });
+    expect(wrapper.text()).not.toContain("Hand UP");
+    expect(text(wrapper, "vote-barred")).toBe(
+      "Only the dead and the Voudon vote.",
+    );
+  });
+
+  it("lets the Voudon and the dead vote, without a ghost vote warning", () => {
+    const state = nominate(voudon(), "s4");
+    for (const me of ["p2", "p3"]) {
+      const { wrapper } = mountWithGame(Vote, { state, me });
+      expect(wrapper.text()).toContain("Hand UP");
+      expect(wrapper.find("[data-test=ghost-vote]").exists()).toBe(false);
+      expect(wrapper.find("[data-test=vote-barred]").exists()).toBe(false);
+    }
+  });
+
+  it("leaves an exile as usual", () => {
+    // the Voudon is a Traveller: nominating it is an exile
+    const state = nominate(voudon(), "s3");
+    const { wrapper } = mountWithGame(Vote, { state, me: "p1" });
+    expect(wrapper.text()).toContain("Hand UP");
+    expect(wrapper.find("[data-test=vote-rule-notice]").exists()).toBe(false);
+    expect(wrapper.text()).toContain("majority is 2");
+  });
+
+  it("needs only to beat or tie today's leader", () => {
+    let state = nominate(voudon(), "s4");
+    state = st(state, { type: "vote", seat: "s2", value: 1 });
+    state = st(state, { type: "endNomination", record: true });
+    state = nominate(state, "s1");
+    const { wrapper } = mountWithGame(Vote, { state });
+    expect(text(wrapper, "vote-block-needs")).toBe(
+      "1 vote to tie, 2 to execute",
+    );
+    expect(text(wrapper, "vote-block-status")).toBe("On the block: Dan (1)");
+  });
+});

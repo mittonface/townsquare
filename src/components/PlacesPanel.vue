@@ -303,8 +303,7 @@
 import {
   canEnter,
   canEnterRoom,
-  activeRules,
-  CHARACTER_RULE_TEXT,
+  ruleNoticesFor,
   canInviteMore,
   canRequestToJoin,
   canStartChat,
@@ -365,9 +364,7 @@ export default {
     /** What the rules on now (#349) mean for players, without naming characters. */
     ruleNotices() {
       if (this.view.me?.kind !== "player") return [];
-      return activeRules(this.view).flatMap(
-        (r) => CHARACTER_RULE_TEXT[r].notice ?? [],
-      );
+      return ruleNoticesFor(this.view, "chats");
     },
   },
   data() {

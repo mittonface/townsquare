@@ -34,6 +34,15 @@ export const arbitraries: Weighted<GrimoireCommand>[] = [
     weight: 3,
   },
   {
+    // the Voudon (#350), whose rule changes who votes and the block
+    arbitrary: fc.record({
+      type: fc.constant("assignRole" as const),
+      seat: seatArb,
+      roleId: fc.constant("voudon"),
+    }),
+    weight: 2,
+  },
+  {
     arbitrary: fc.record({
       type: fc.constant("addReminder" as const),
       seat: seatArb,

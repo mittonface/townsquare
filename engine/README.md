@@ -30,8 +30,8 @@ const myView = view(state, "p1"); // only what p1 may see
 | `state.ts` | `createGame()`, `emptyGrimoire()`, `emptyBallots()`, `resetSeatTokens(state)`, and small read-only queries shared by the slices (`kindOf`, `actorKind`, `isStorytellerMember`, `anyStoryteller`, `isNight`, `travellerRoleFor`), including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
-| `characterRules.ts` | Character rules (#349): a character in play turns a rule on by default (`CHARACTER_RULES`); `public.characterRules` says which public rules are in play and on, `grimoire.characterRules` the hidden ones (`hidden: true`, #356: players see only their effect), `ruleActive(state or view, rule)` reads either, `settleCharacterRules` keeps them in step with the grimoire. The Matron's rule ends players' private chats; the Organ Grinder's (hidden) makes votes secret (`votesSecret` in votes.ts) |
-| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Votes per seat (#359): `seatVoteWeight(state, seat)`. Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState`. Secret votes (#356): `votesSecret` (the Secret Vote setting or the Organ Grinder's hidden rule; the same answer on a player's view) and `blockHidden` |
+| `characterRules.ts` | Character rules (#349): a character in play turns a rule on by default (`CHARACTER_RULES`); `public.characterRules` says which public rules are in play and on, `grimoire.characterRules` the hidden ones (`hidden: true`, #356: players see only their effect), `ruleActive(state or view, rule)` reads either, `settleCharacterRules` keeps them in step with the grimoire. A rule with `endsOnDeath` switches off when its character dies and on when it lives again (storytellers can still switch it). The Matron's rule ends players' private chats; the Organ Grinder's (hidden) makes votes secret (`votesSecret` in votes.ts); the Voudon's (#350) changes who votes and the block |
+| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Votes per seat (#359): `seatVoteWeight(state, seat)`. Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState`. Secret votes (#356): `votesSecret` (the Secret Vote setting or the Organ Grinder's hidden rule; the same answer on a player's view) and `blockHidden`. The Voudon's rules (#350): `voudonRulesOn`, `voudonVoting(state)`, `barredByVoudon(state, seat)` |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
@@ -346,6 +346,13 @@ differs between the kinds.
   Demon, #351; the Voudon's rules, #350). It reads the whole state, since an exemption can hang
   on a hidden character, so clients can't evaluate it in general; public exemptions are also in
   `ghostVoteExempt(state, seat)`, which views answer too.
+- **The Voudon's rules (#350):** while the `voudon` character rule is on (on by default while a
+  living Voudon is in play; it switches off when the Voudon dies, and the storytellers switch it
+  from the Voudon's token), an execution vote is the Voudon's and the dead's alone: a ballot of 1
+  or 2 for any other living seat is refused, storytellers included (`barredByVoudon`), and
+  `settleRules` lowers such ballots to 0 when the rules start mid-vote or a voter comes back to
+  life. The dead don't spend ghost votes (`spendsGhostVote`), and `majority` is 1, so the record
+  needs just one vote and the most votes today takes the block. Exiles are unaffected.
 - **Two votes (#359):** a ballot of 2 needs `seatVoteWeight(state, seat) === 2` (`votes.ts`),
   which combines every source of a second vote, each tracked on its own so removing one never
   clobbers another: the storyteller's per-seat `hasTwoVotes` (`setTwoVotes`; turning
@@ -382,7 +389,7 @@ differs between the kinds.
 - **The block (#297):** derived, not stored. `dayBlocks(records)` and `todaysBlock(state)` in
   `votes.ts` replay a day's records (`VoteRecord.day` is the phase number, so each night starts a
   new day): a nominee goes on the block with at least the record's `majority` (half the living,
-  rounded up, when the vote ended) and strictly more votes than anyone else that day; tying the
+  rounded up, when the vote ended; 1 under the Voudon's rules; never less than 1 vote) and strictly more votes than anyone else that day; tying the
   highest count takes everyone off; exiles and records without a `day` (saved before #67) don't
   count. `blockNeeds(state, block)` adds what the next nominee needs to tie or go on the block,
   from the living now (`blockStatus` does both from the history). Players have no vote history,

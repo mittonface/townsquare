@@ -85,7 +85,7 @@ export function apply(
   draft.version += 1;
   // character rules follow the grimoire (#349), and the game the rules that
   // are on: first, as the Matron's can end conversations, moving people
-  settleRules(draft);
+  settleRules(draft, state);
   // listener ids of spectators who moved or left are retired (engine/voice.ts)
   syncListeners(draft);
   // chat never names someone who left the game, or a spectator to players:

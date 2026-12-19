@@ -52,14 +52,27 @@ export const voteCount = (
 ): number =>
   countedSeats(state).reduce((n, s) => n + (state.ballots.votes[s] ?? 0), 0);
 
-/** Votes needed to pass: half the living (everyone, for an exile) rounded up. */
+/**
+ * Whether the Voudon's rules (#350) are on. A public rule (the Voudon is a
+ * Traveller), so this needs public state only and a view answers the same.
+ */
+export const voudonRulesOn = (state: Pick<GameData, "public">): boolean =>
+  state.public.characterRules?.voudon === true;
+
+/**
+ * Votes needed to pass: half the living (everyone, for an exile) rounded up,
+ * and never less than 1 (#350: going on the block always takes a vote, even
+ * with nobody left alive). Under the Voudon's rules (#350) an execution
+ * needs no majority, just that one vote.
+ */
 export const majority = (
   state: Pick<GameData, "public">,
   exile: boolean,
 ): number => {
+  if (!exile && voudonRulesOn(state)) return 1;
   const { seats, seatsById } = state.public;
   const voters = seats.filter((s) => exile || !seatsById[s].isDead).length;
-  return Math.ceil(voters / 2);
+  return Math.max(1, Math.ceil(voters / 2));
 };
 
 /** Exiles are for Travellers, who are public. */
@@ -67,6 +80,37 @@ export const isExile = (
   state: Pick<GameData, "public">,
   nominee: SeatId,
 ): boolean => state.public.seatsById[nominee]?.travellerRole != null;
+
+// ------------------------------------------------------ the Voudon's rules (#350)
+
+/**
+ * Whether the open nomination is voted under the Voudon's rules: the rule
+ * is on (engine/characterRules.ts) and it's an execution (exiles are as
+ * usual). Public state only (the Voudon is a Traveller), so a view answers
+ * the same as the state.
+ */
+export function voudonVoting(state: Pick<GameData, "public">): boolean {
+  const nomination = state.public.nomination;
+  return (
+    !!nomination && !isExile(state, nomination.nominee) && voudonRulesOn(state)
+  );
+}
+
+/**
+ * Whether `seat` may not vote in the open nomination because of the
+ * Voudon's rules: only the Voudon and the dead vote. Nobody, storytellers
+ * included, can give such a seat a vote (slices/voting.ts `castVote`), and a
+ * ballot it had is dropped when the rules start (`settleRules`).
+ */
+export function barredByVoudon(
+  state: Pick<GameData, "public">,
+  seat: SeatId,
+): boolean {
+  const s = state.public.seatsById[seat];
+  return (
+    !!s && voudonVoting(state) && !s.isDead && s.travellerRole !== "voudon"
+  );
+}
 
 // ------------------------------------------------------- votes per seat (#359)
 
@@ -137,14 +181,15 @@ export const ghostVoteExempt = (
  * (`cannotVote` in slices/voting.ts) except on an exile.
  *
  * The exemption hook: rules that let the dead vote without spending a
- * token add their case here, e.g. a Banshee killed by the Demon (#351,
- * `ghostVoteExempt`, public) or the Voudon's rules (#350). It takes the
- * whole state, grimoire included, because an exemption can hang on a
- * hidden character; so it is the engine's call alone, never a view's.
+ * token add their case here: a Banshee killed by the Demon (#351,
+ * `ghostVoteExempt`, public) and the Voudon's rules (#350: while they're on,
+ * the dead vote freely). It takes the whole state, grimoire included,
+ * because an exemption can hang on a hidden character; so it is the
+ * engine's call alone, never a view's.
  */
 export function spendsGhostVote(state: GameState, seat: SeatId): boolean {
   const s = state.public.seatsById[seat];
-  return !!s?.isDead && !ghostVoteExempt(state, seat);
+  return !!s?.isDead && !ghostVoteExempt(state, seat) && !voudonRulesOn(state);
 }
 
 /**
@@ -169,8 +214,9 @@ export function ghostVotesSpent(state: GameState): SeatId[] {
 /**
  * Who a day's nominations put on the block, by the standard execution rules:
  * a nominee goes on the block with at least the majority of their vote (half
- * the living, rounded up: `VoteRecord.majority`, taken when the vote ended)
- * and strictly more votes than anyone else that day. Tying the highest count
+ * the living, rounded up: `VoteRecord.majority`, taken when the vote ended;
+ * 1 under the Voudon's rules, #350, so the most votes wins) and strictly
+ * more votes than anyone else that day. Tying the highest count
  * takes everyone off the block. A nomination short of its majority changes
  * nothing, and exiles (Travellers) never count.
  */
@@ -198,7 +244,8 @@ export function dayBlocks(
     if (!Number.isInteger(r.day) || r.kind === "exile") return;
     const day = days.get(r.day) ?? { index: null, highest: null, tied: false };
     days.set(r.day, day);
-    if (r.count < r.majority) return;
+    // at least 1 vote, even in a record from before that was the rule
+    if (r.count < Math.max(1, r.majority)) return;
     if (day.highest === null || r.count > day.highest) {
       Object.assign(day, { index: i, highest: r.count, tied: false });
     } else if (r.count === day.highest) {
@@ -270,7 +317,7 @@ export const blockHidden = (data: Pick<GameData, "public" | "grimoire">) =>
 
 /** Today's block, and what the next execution nomination needs. */
 export interface BlockStatus extends Block {
-  /** Half the living now, rounded up. */
+  /** Half the living now, rounded up (1 under the Voudon's rules, #350). */
   threshold: number;
   /** Votes that tie the highest (taking everyone off the block), or null. */
   toTie: number | null;

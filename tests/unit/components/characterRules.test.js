@@ -90,3 +90,50 @@ describe("players under the Matron's rule (#349)", () => {
     );
   });
 });
+
+describe("the Voudon's switch on its token (#350)", () => {
+  const withVoudon = () =>
+    must(seatedGame(), st, {
+      type: "assignRole",
+      seat: "s4",
+      roleId: "voudon",
+    });
+
+  it("turns Voudon voting off and on from the token menu, and is off once it's dead", async () => {
+    const { wrapper, client } = mountWithGame(TownSquare, {
+      state: withVoudon(),
+    });
+    await openTokenMenu(wrapper, "s4");
+    expect(ruleSwitch(wrapper, "s4").text()).toBe("Turn off Voudon voting");
+    await ruleSwitch(wrapper, "s4").trigger("click");
+    await flush();
+    expect(client.view.value.public.characterRules).toEqual({ voudon: false });
+    expect(ruleSwitch(wrapper, "s4").text()).toBe("Turn on Voudon voting");
+    // dead, the switch is still there, and off
+    client.act(st, { type: "setCharacterRule", rule: "voudon", on: true });
+    client.act(st, { type: "setDead", seat: "s4", isDead: true });
+    await flush();
+    expect(client.view.value.public.characterRules).toEqual({ voudon: false });
+    expect(ruleSwitch(wrapper, "s4").text()).toBe("Turn on Voudon voting");
+  });
+
+  it("keeps its notice out of the chats panel, and toasts players", async () => {
+    const { wrapper } = mountWithGame(PlacesPanel, {
+      state: withVoudon(),
+      me: "p1",
+    });
+    expect(wrapper.find('[data-test="character-rule-notice"]').exists()).toBe(
+      false,
+    );
+    const { client } = mountWithGame(ConversationNotices, {
+      state: seatedGame(),
+      me: "p1",
+    });
+    client.act(st, { type: "assignRole", seat: "s4", roleId: "voudon" });
+    await flush();
+    const messages = () => dialogs.toasts.map((t) => t.message).join("\n");
+    expect(messages()).toContain(
+      "Voudon voting: only the dead and the Voudon vote",
+    );
+  });
+});

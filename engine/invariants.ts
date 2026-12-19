@@ -36,6 +36,7 @@ import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
 import {
+  barredByVoudon,
   GOD_OF_UG,
   isExile,
   seatVoteWeight,
@@ -240,6 +241,10 @@ export function checkInvariants(state: GameState): string[] {
     check(isVote(value), `seat ${seat} voted ${String(value)}`);
     if (value === 2) {
       check(seatVoteWeight(state, seat) === 2, `seat ${seat} voted twice`);
+    }
+    // the Voudon's rules (#350): only the Voudon and the dead vote
+    if (value) {
+      check(!barredByVoudon(state, seat), `seat ${seat} voted under Voudon`);
     }
   }
 
@@ -847,6 +852,22 @@ export function checkTransition(
       }
     }
     return problems;
+  }
+  // the Voudon's rules (#350) switch off when the last living Voudon dies
+  if (
+    prev.public.characterRules.voudon === true &&
+    has(next.public.characterRules, "voudon") &&
+    command.type !== "setCharacterRule"
+  ) {
+    const alive = (state: GameState) =>
+      state.public.seats.some(
+        (seat) =>
+          state.grimoire.roles[seat]?.roleId === "voudon" &&
+          !state.public.seatsById[seat].isDead,
+      );
+    if (alive(prev) && !alive(next) && next.public.characterRules.voudon) {
+      problems.push("the Voudon's rules outlived the Voudon");
+    }
   }
   if (command.type !== "endNomination" || !prev.public.nomination) {
     return problems;

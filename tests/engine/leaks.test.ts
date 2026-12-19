@@ -1243,6 +1243,9 @@ describe("views never leak", () => {
       // under it: tests/engine/organGrinder.test.ts)
       organGrinder: 0,
       organGrinderOff: 0,
+      // the Voudon's rules (#350): on, and off (switched, or the Voudon dead)
+      voudon: 0,
+      voudonOff: 0,
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
@@ -1287,6 +1290,9 @@ describe("views never leak", () => {
       const grinder = state.grimoire.characterRules.organGrinder;
       if (grinder === true) seen.organGrinder++;
       if (grinder === false) seen.organGrinderOff++;
+      const voudon = state.public.characterRules.voudon;
+      if (voudon === true) seen.voudon++;
+      if (voudon === false) seen.voudonOff++;
       // invites into a conversation already going on (inviteToConversation)
       if (
         state.conversations.invites.some(

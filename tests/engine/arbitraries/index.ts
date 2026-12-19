@@ -66,7 +66,7 @@ export const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: conversations.guidedStepArb, weight: 4 },
   { arbitrary: chat.guidedChatStepArb, weight: 4 },
   { arbitrary: membership.joinStepArb, weight: 1 },
-  { arbitrary: characterRules.guidedRuleStepArb, weight: 1 },
+  { arbitrary: characterRules.guidedRuleStepArb, weight: 2 },
 );
 
 /**
