@@ -94,15 +94,15 @@ describe("seat cards", () => {
     const lis = wrapper.findAll(".circle > li");
     expect(lis).toHaveLength(4);
     // seat 1 at the top: label above, token below the card
-    expect(lis[0].classes()).toEqual(
-      expect.arrayContaining(["label-above", "inward-bottom"]),
-    );
+    expect(lis[0].classes()).toContain("label-above");
     expect(lis[0].attributes("style")).toContain("--y: -1");
+    expect(lis[0].attributes("style")).toContain("--token-y: 1");
+    // its reminders run straight down, towards the centre (#369)
+    expect(lis[0].attributes("style")).toContain("--in-y: 1");
     // seat 2 on the right: label below, token on the card's left
-    expect(lis[1].classes()).toEqual(
-      expect.arrayContaining(["label-below", "inward-left"]),
-    );
-    expect(lis[2].classes()).toContain("inward-top");
+    expect(lis[1].classes()).toContain("label-below");
+    expect(lis[1].attributes("style")).toContain("--token-x: -1");
+    expect(lis[1].attributes("style")).toContain("--in-x: -1");
   });
 
   it("shows a muted microphone in the label", async () => {
