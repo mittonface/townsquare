@@ -10,7 +10,6 @@ const {
   hostSession,
   joinByLink,
   openPerson,
-  openPlaces,
   seat,
   startChat,
   toast,
