@@ -22,7 +22,7 @@ import {
 import type { GameState } from "../types.ts";
 import type { SeatId } from "../types.ts";
 import { array, boolean, integer, nullable, optional } from "../validate.ts";
-import { GOD_OF_UG, seatVoteWeight } from "../votes.ts";
+import { GOD_OF_UG, ghostVoteExempt, seatVoteWeight } from "../votes.ts";
 import { castVote } from "./voting.ts";
 
 export { MAX_SEATS };
@@ -359,6 +359,10 @@ export const seatSlice: Slice<SeatCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat, used } }) {
       requireSeat(draft, seat);
+      // a Banshee killed by the Demon never spends one (#351)
+      if (used && ghostVoteExempt(draft, seat)) {
+        reject("this seat never spends its ghost vote");
+      }
       draft.public.seatsById[seat].ghostVoteUsed = used;
     },
   },

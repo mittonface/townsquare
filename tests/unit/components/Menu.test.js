@@ -394,6 +394,30 @@ describe("Menu: tabs and rows (#240)", () => {
     expect(row(wrapper, "raise-hand").text()).toContain("Raise Hand");
   });
 
+  it("steps a two-vote seat's Raise Hand through 1, 2 and 0 votes (#351)", async () => {
+    let state = must(seatedGame(), as("st"), {
+      type: "setBansheeKilled",
+      seat: "s2",
+      killed: true,
+    });
+    state = must(state, as("st"), {
+      type: "nominate",
+      nominator: "s1",
+      nominee: "s3",
+    });
+    const { wrapper, client } = mountMenu({ me: "p2", state });
+    await openTab(wrapper, "during-game");
+    expect(row(wrapper, "raise-hand").text()).toContain("Raise Hand (1 vote)");
+    await click(wrapper, "during-game", "raise-hand");
+    expect(client.view.value.ballots.votes).toEqual({ s2: 1 });
+    expect(row(wrapper, "raise-hand").text()).toContain("Raise Hand (2 votes)");
+    await click(wrapper, "during-game", "raise-hand");
+    expect(client.view.value.ballots.votes).toEqual({ s2: 2 });
+    expect(row(wrapper, "raise-hand").text()).toContain("Lower Hand");
+    await click(wrapper, "during-game", "raise-hand");
+    expect(client.view.value.ballots.votes).toEqual({ s2: 0 });
+  });
+
   it("raises and lowers a storyteller's own hand (#277)", async () => {
     const { wrapper, client } = mountMenu();
     await openTab(wrapper, "during-game");

@@ -9,6 +9,7 @@ import { computed, type ComputedRef } from "vue";
 import {
   canMessageSomeone,
   invitable,
+  handLabel,
   isStoryteller,
   myHandRaised,
   myNotebook,
@@ -273,7 +274,7 @@ export function useMenuRows(): {
           },
           {
             id: "raise-hand",
-            label: hand ? "Lower Hand" : "Raise Hand",
+            label: handLabel(v),
             ...bound("raise-hand"),
             shown: true,
             available: toggleHandCommand(v, live) !== null,

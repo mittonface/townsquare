@@ -49,6 +49,8 @@ export function createGame(
       nomination: null,
       markedSeat: null,
       ugHat: null,
+      bansheeKilled: [],
+      bansheeAnnounced: null,
       result: null,
       revealedRoles: {},
       timer: null,
@@ -141,11 +143,13 @@ export const travellerRoleFor = (
 
 /**
  * Clear every seat's game marks (character's Traveller, death, ghost vote,
- * second vote, raised hand, the Ug hat) for a new game or cleared roles.
- * Seating stays.
+ * second vote, raised hand, the Ug hat, a Banshee killed by the Demon) for
+ * a new game or cleared roles. Seating stays.
  */
 export function resetSeatTokens(state: GameState): void {
   state.public.ugHat = null;
+  state.public.bansheeKilled = [];
+  state.public.bansheeAnnounced = null;
   for (const seat of Object.values(state.public.seatsById)) {
     seat.travellerRole = null;
     seat.isDead = false;

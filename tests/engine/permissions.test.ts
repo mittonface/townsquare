@@ -4,6 +4,7 @@ import type { Command } from "../../engine/index.ts";
 import { slices } from "../../engine/slices/index.ts";
 import { as, run, seatedGame } from "./fixtures.ts";
 import { ACTORS, type ActorName } from "./matrix/shared.ts";
+import * as banshee from "./matrix/banshee.ts";
 import * as cameras from "./matrix/cameras.ts";
 import * as characterRules from "./matrix/characterRules.ts";
 import * as chat from "./matrix/chat.ts";
@@ -47,6 +48,7 @@ const ROWS_BY_SLICE: Record<
   cameras: cameras.rows,
   roshambo: roshambo.rows,
   characterRules: characterRules.rows,
+  banshee: banshee.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));

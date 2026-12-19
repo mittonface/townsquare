@@ -268,6 +268,9 @@ export const gameSlice: Slice<GameCommand> = {
       draft.public.seatsById = seatsById;
       draft.public.markedSeat = null;
       draft.public.ugHat = null; // an export doesn't carry the Ug hat (#359)
+      // nor a Banshee killed by the Demon (#351)
+      draft.public.bansheeKilled = [];
+      draft.public.bansheeAnnounced = null;
       draft.ballots = { votes: {} };
       draft.grimoire.roles = g.roles;
       draft.grimoire.reminders = g.reminders;

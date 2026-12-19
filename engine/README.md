@@ -340,9 +340,10 @@ differs between the kinds.
   is public at once, secret vote or not, as a physical token is: it shows that a dead player
   voted, nothing more (the leak tests check this). **Exemptions** go in
   `spendsGhostVote(state, seat)`, the one place that says whether a seat votes with a ghost vote:
-  an exempt dead seat neither spends nor is refused for a spent token (e.g. a Banshee, #351; the
-  Voudon's rules, #350). It reads the whole state, since an exemption can hang on a hidden
-  character, so clients can't evaluate it.
+  an exempt dead seat neither spends nor is refused for a spent token (a Banshee killed by the
+  Demon, #351; the Voudon's rules, #350). It reads the whole state, since an exemption can hang
+  on a hidden character, so clients can't evaluate it in general; public exemptions are also in
+  `ghostVoteExempt(state, seat)`, which views answer too.
 - **Two votes (#359):** a ballot of 2 needs `seatVoteWeight(state, seat) === 2` (`votes.ts`),
   which combines every source of a second vote, each tracked on its own so removing one never
   clobbers another: the storyteller's per-seat `hasTwoVotes` (`setTwoVotes`; turning
@@ -351,11 +352,22 @@ differs between the kinds.
   the hat turns `twoVotesEnabled` on; turning it off leaves the hat's vote alone. A seat that
   loses its last second vote has a ballot of 2 lowered to 1 (`dropSecondVote`). The hat comes off
   by itself when the God of Ug leaves play or its wearer's seat goes (`settleUgHat`, run after
-  every command), and on `resetGame`/`clearRoles`/`importGame`. New two-vote sources (e.g. a
-  Banshee, #351) add their case to `seatVoteWeight`.
+  every command), and on `resetGame`/`clearRoles`/`importGame`. New two-vote sources add their
+  case to `seatVoteWeight`.
+- **The Banshee (#351, `slices/banshee.ts`):** a storyteller says the Demon killed a seat's
+  Banshee with `setBansheeKilled { seat, killed: true, announce? }`: the seat goes into
+  `public.bansheeKilled`, is marked dead with its ghost vote unspent, and `twoVotesEnabled` turns
+  on. Such a seat votes twice (`seatVoteWeight`) and votes dead on every nomination without
+  spending a ghost vote (`ghostVoteExempt`); `setGhostVoteUsed` refuses to spend it, and the
+  invariants check it never is. `announce` sets `public.bansheeAnnounced { version }`, which
+  clients toast. `killed: false` undoes it (second vote, exemption and announcement; the death
+  stays). The seat is public only from that command, which the ability says everyone learns:
+  nothing public is derived from a Banshee in the grimoire (leak tests in `banshee.test.ts`).
+  It goes with its seat (`settleBanshees`) and on `resetGame`/`clearRoles`/`importGame`.
 - **Hands are votes (#291):** while a nomination is open, `raiseHand { seat, raised }` is that
   seat's vote, under the same rules and permissions as `vote`: up is 1 (a two-vote seat that
-  already voted 2 keeps 2), down is 0, and a locked or ghost vote can't change. The ballot is the
+  already voted 2 keeps 2), down is 0, and a locked or ghost vote can't change. (Clients step a
+  two-vote seat's [Space] / Raise Hand through 0, 1, 2 with `vote` instead: `nextHandVote`, #351.) The ballot is the
   only record: the public `handRaised` stays down for the whole nomination (`nominate` lowers
   every seat's hand, so a hand raised before can't vote), and clients show a seat's hand from
   the ballots their view holds (`seatHandRaised` in `src/game/helpers.ts`), so a secret vote

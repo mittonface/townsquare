@@ -78,9 +78,11 @@ test("the Ug hat: given, passed and taken off, seen by all, two votes", async ({
   const panel = (page) => page.locator('[data-test="vote"]');
   await seatMenu(st, "Cara", "Nomination");
   await seat(st, "Alice").locator('[data-test="seat-nominate"]').click();
-  await expect(panel(bob).getByText("x2", { exact: true })).toBeVisible();
-  await expect(panel(alice).getByText("x2", { exact: true })).toHaveCount(0);
-  await panel(bob).getByText("x2", { exact: true }).click();
+  await expect(panel(bob).locator('[data-test="vote-count-2"]')).toBeVisible();
+  await expect(panel(alice).locator('[data-test="vote-count-2"]')).toHaveCount(
+    0,
+  );
+  await panel(bob).locator('[data-test="vote-count-2"]').click();
   await expect(panel(st)).toContainText(/2 votes\s+in favor/);
   await shot(bob, "ug-hat-two-votes");
   await panel(st).getByText("Close", { exact: true }).click();

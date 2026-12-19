@@ -45,6 +45,9 @@ export function normalizeState(saved: GameState): GameState {
     pub.pick ??= null; // #355
     if (!Array.isArray(pub.picksRun)) pub.picksRun = [];
     pub.ugHat ??= null; // the God of Ug's hat (#359): nobody wears it
+    // the Banshee (#351): none killed by the Demon yet
+    if (!Array.isArray(pub.bansheeKilled)) pub.bansheeKilled = [];
+    pub.bansheeAnnounced ??= null;
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
     pub.ghostVotesRestored ??= null; // #357

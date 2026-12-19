@@ -60,7 +60,13 @@
 // is left, and a notice when someone becomes a storyteller. The storyteller
 // list is in the menu (StorytellerList.vue).
 import { storytellerClaimsOpen } from "../../engine/slices/storytellers.ts";
-import { isStoryteller, mySeat, sendOrToast, useGame } from "../game";
+import {
+  BANSHEE_NOTICE,
+  isStoryteller,
+  mySeat,
+  sendOrToast,
+  useGame,
+} from "../game";
 import { dialog } from "../utils/dialog";
 
 /** What everyone is told when the storyteller announces the Ferryman's act. */
@@ -103,6 +109,9 @@ export default {
     ghostVotesRestored() {
       return this.view.public.ghostVotesRestored ?? null;
     },
+    bansheeAnnounced() {
+      return this.view.public.bansheeAnnounced ?? null;
+    },
   },
   watch: {
     // only news: a notice already there when the game is first seen isn't
@@ -116,6 +125,12 @@ export default {
       if (!notice || notice.version === previous?.version) return;
       if (!previous && this.view.version > notice.version) return;
       dialog.toast(FERRYMAN_NOTICE, { duration: 8000 });
+    },
+    // the storyteller announced the Banshee killed by the Demon (#351)
+    bansheeAnnounced(notice, previous) {
+      if (!notice || notice.version === previous?.version) return;
+      if (!previous && this.view.version > notice.version) return;
+      dialog.toast(BANSHEE_NOTICE, { duration: 8000 });
     },
   },
   methods: {

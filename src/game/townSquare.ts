@@ -26,6 +26,7 @@ import {
 import { canStartBoomdandyVote } from "./picks.ts";
 import { canStartRoshambo } from "./roshambo.ts";
 import { ugHatTokenItem } from "./npcs.ts";
+import { bansheeTokenItem } from "./banshee.ts";
 
 /** Shown instead of a name on a seat with no occupant and no label. */
 export const EMPTY_SEAT_NAME = "Empty seat";
@@ -268,6 +269,8 @@ export interface TokenMenuItems {
   ugHat: "give" | "remove" | null;
   /** The storyteller's switch for the character's rule (#349, CharacterRuleToggle). */
   characterRule: boolean;
+  /** The Banshee killed by the Demon, or undo it (#351). */
+  banshee: "kill" | "undo" | null;
 }
 
 export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
@@ -281,6 +284,7 @@ export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
     roshambo: canStartRoshambo(view, seat),
     ugHat: ugHatTokenItem(view, seat),
     characterRule: seatCharacterRule(view, seat) !== null,
+    banshee: bansheeTokenItem(view, seat),
   };
 }
 

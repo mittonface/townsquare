@@ -8,6 +8,7 @@
 
 import type { Avatar } from "./avatars.ts";
 import type { CharacterRules } from "./characterRules.ts";
+import type { BansheeCommand } from "./slices/banshee.ts";
 import type { CameraCommand } from "./slices/cameras.ts";
 import type { CharacterRuleCommand } from "./slices/characterRules.ts";
 import type { ChatCommand } from "./slices/chat.ts";
@@ -217,6 +218,21 @@ export interface PublicState {
    * exists: settleUgHat (slices/seats.ts) takes it off otherwise.
    */
   ugHat: SeatId | null;
+  /**
+   * The seats whose Banshee the Demon killed (#351), in the order the
+   * storyteller said so (setBansheeKilled): each votes twice and never
+   * spends a ghost vote (`seatVoteWeight`, `ghostVoteExempt` in votes.ts).
+   * Public because the ability tells everyone; nothing about a Banshee is
+   * public before the storyteller uses it, so this is never derived from
+   * the grimoire. Only seats that exist (settleBanshees).
+   */
+  bansheeKilled: SeatId[];
+  /**
+   * The storyteller last announced that the Banshee was killed by the Demon
+   * (#351); `version` is the state version it happened at, to tell
+   * announcements apart. Null when not announced, or undone.
+   */
+  bansheeAnnounced: { version: number } | null;
   settings: Settings;
   /**
    * Rules a character in play turns on (#349, engine/characterRules.ts): an
@@ -726,7 +742,8 @@ export type Command =
   | ChatCommand
   | CameraCommand
   | RoshamboCommand
-  | CharacterRuleCommand;
+  | CharacterRuleCommand
+  | BansheeCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;

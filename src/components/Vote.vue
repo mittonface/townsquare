@@ -180,7 +180,38 @@
         <div v-if="spendsGhostVote" class="ghost-vote" data-test="ghost-vote">
           This uses your ghost vote
         </div>
-        <div class="button-group">
+        <!-- two votes (#351): how many, 0 | 1 | 2; [Space] steps through them -->
+        <template v-if="hasTwoVotes">
+          <div class="vote-count-label" id="vote-count-label">
+            Your votes (you have two)
+          </div>
+          <div
+            class="vote-count"
+            role="radiogroup"
+            aria-labelledby="vote-count-label"
+            data-test="vote-count"
+          >
+            <button
+              v-for="n in [0, 1, 2]"
+              :key="n"
+              type="button"
+              role="radio"
+              class="button"
+              :class="[
+                n ? 'demon' : 'townsfolk',
+                { chosen: currentVote === n },
+              ]"
+              :data-test="`vote-count-${n}`"
+              :aria-checked="currentVote === n ? 'true' : 'false'"
+              :title="voteCountTitle(n)"
+              @click="vote(n)"
+            >
+              {{ n }}
+            </button>
+          </div>
+          <div class="vote-count-hint">[Space] steps 0 → 1 → 2</div>
+        </template>
+        <div v-else class="button-group">
           <button
             type="button"
             class="button townsfolk"
@@ -200,17 +231,6 @@
             @click="vote(1)"
           >
             Hand UP
-          </button>
-          <button
-            type="button"
-            class="button demon"
-            data-test="vote-twice"
-            :class="{ disabled: currentVote === 2 }"
-            :aria-pressed="currentVote === 2 ? 'true' : 'false'"
-            @click="vote(2)"
-            v-if="hasTwoVotes"
-          >
-            x2
           </button>
         </div>
       </template>
@@ -377,6 +397,14 @@ export default {
       if (ballot === this.currentVote) return false;
       return this.send({ type: "vote", seat: this.seat, value: ballot });
     },
+    /** What choosing `n` votes means, for the 0 | 1 | 2 control (#351). */
+    voteCountTitle(n) {
+      return n === 0
+        ? "Hand down: no vote"
+        : n === 1
+          ? "Hand up: 1 vote"
+          : "Both hands up: 2 votes";
+    },
     /** "vote" or "votes", after a count. */
     plural(n) {
       return n === 1 ? "vote" : "votes";
@@ -443,6 +471,41 @@ export default {
     margin-top: 0.2em;
     .outcome {
       font-weight: bold;
+    }
+  }
+
+  // a two-vote seat's 0 | 1 | 2 (#351): one segmented control, the choice lit
+  .vote-count-label,
+  .vote-count-hint {
+    font-size: 85%;
+  }
+  .vote-count-hint {
+    opacity: 0.75;
+  }
+  .vote-count {
+    display: flex;
+    justify-content: center;
+    margin: 3px 0;
+
+    .button {
+      flex: 0 0 3em;
+      margin: 0;
+      padding: 0;
+      font-size: 120%;
+      font-weight: bold;
+      opacity: 0.55;
+      border-radius: 0;
+
+      &:first-child {
+        border-radius: 15px 0 0 15px;
+      }
+      &:last-child {
+        border-radius: 0 15px 15px 0;
+      }
+      &.chosen {
+        opacity: 1;
+        box-shadow: inset 0 0 0 2px #fff;
+      }
     }
   }
 
