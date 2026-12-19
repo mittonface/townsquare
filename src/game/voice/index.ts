@@ -9,6 +9,9 @@
  * playback after a user gesture, so voice starts at once if the page has
  * had one (the click that hosted or joined the game), or else on the next
  * one (e.g. the click that claims a seat, after opening a share link).
+ * The first time someone who may speak joins in this browser, the private
+ * microphone and camera setup (#308) shows first, and voice waits for its
+ * Join with mic on / Join muted / Skip.
  * After voice stops for a reason the person must see (a role change, being
  * removed, joining elsewhere) it stays off until they rejoin (`join()`).
  * Leaving the game, or the game ending, leaves voice. livekit-client is
@@ -39,7 +42,6 @@ import {
   normalise,
   readMicProcessing,
   readPushToTalk,
-  toConstraints,
   writeMicProcessing,
   writePushToTalk,
   type MicProcessing,
@@ -47,6 +49,27 @@ import {
 import { withProcessing, type LiveKitMicLike } from "./micProcessing.ts";
 import { hasSharedAudioContext, sharedAudioContext } from "./audioContext.ts";
 import { useVoiceVolumes, type VolumeTable } from "./volumes.ts";
+import {
+  DEVICE_KINDS,
+  browserMediaDevices,
+  deviceConstraint,
+  listDevices,
+  micCapture,
+  readSavedDevices,
+  readSetupDone,
+  resolveDevice,
+  savedDeviceMissing,
+  watchDevices,
+  writeSavedDevices,
+  writeSetupDone,
+  type DeviceKind,
+  type DeviceLists,
+  type InputKind,
+  type MediaDevicesLike,
+  type SavedDevice,
+  type SavedDevices,
+} from "./devices.ts";
+import { toast } from "../../utils/dialog.ts";
 
 export {
   VoiceClient,
@@ -72,6 +95,7 @@ export const livekitDeps: Pick<
   | "createRoom"
   | "createMicrophone"
   | "createCamera"
+  | "cameraCapture"
   | "cameraOptions"
   | "webAudio"
 > = {
@@ -98,12 +122,20 @@ export const livekitDeps: Pick<
     }) as unknown as RoomLike;
   },
   webAudio: hasSharedAudioContext,
-  async createCamera() {
+  async createCamera(deviceId) {
     const { createLocalVideoTrack, VideoPresets } = await livekit();
+    // the chosen camera (#308) if it's there, else the front one
     return (await createLocalVideoTrack({
       resolution: VideoPresets.h540.resolution,
-      facingMode: "user",
+      ...(deviceId ? deviceConstraint(deviceId) : { facingMode: "user" }),
     })) as unknown as CameraLike;
+  },
+  async cameraCapture(deviceId) {
+    const { VideoPresets } = await livekit();
+    return {
+      resolution: VideoPresets.h540.resolution,
+      ...(deviceId ? deviceConstraint(deviceId, true) : { facingMode: "user" }),
+    };
   },
   async cameraOptions() {
     const { VideoPresets } = await livekit();
@@ -116,10 +148,11 @@ export const livekitDeps: Pick<
       videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
     };
   },
-  async createMicrophone(processing) {
+  async createMicrophone(processing, deviceId) {
     const { createLocalAudioTrack } = await livekit();
-    // as they set it (#304, #305); changed live by setProcessing
-    const track = await createLocalAudioTrack(toConstraints(processing));
+    // as they set it (#304, #305); changed live by setProcessing. On their
+    // chosen device (#308), or the default if it's gone.
+    const track = await createLocalAudioTrack(micCapture(processing, deviceId));
     return withProcessing(
       track as unknown as LiveKitMicLike,
     ) as unknown as MicrophoneLike;
@@ -219,8 +252,40 @@ export interface Voice {
    * ourselves, unless we are a storyteller (`forViewer`).
    */
   readonly speaking: ComputedRef<ReadonlySet<string>>;
-  /** Join (or rejoin, after voice stopped) now: call it from a click. */
-  join(): Promise<void>;
+  /**
+   * Join (or rejoin, after voice stopped) now: call it from a click. Someone
+   * who may speak and hasn't done the private setup (#308) gets the setup
+   * first (`setupNeeded`), unless `muted` says how to join.
+   */
+  join(options?: { muted?: boolean }): Promise<void>;
+  /**
+   * The private microphone and camera setup (#308) should show before voice
+   * starts: the first time someone who may speak joins in this browser, or
+   * when the device they chose there is gone. Voice waits for
+   * `finishSetup`.
+   */
+  readonly setupNeeded: ComputedRef<boolean>;
+  /**
+   * The setup is done: remember it, and join voice if it was waiting, with
+   * the microphone on ("on") or muted ("muted", "skip").
+   */
+  finishSetup(choice: "on" | "muted" | "skip"): Promise<void>;
+  /** The devices chosen in this browser (#308); a missing kind: default. */
+  readonly devices: Readonly<Ref<Readonly<SavedDevices>>>;
+  /**
+   * Use another device (null: the system default) and save the choice. A
+   * live microphone or camera switches in place: the same published track,
+   * its mute and push to talk as they were. False if it couldn't be used
+   * (the choice isn't saved).
+   */
+  setDevice(kind: DeviceKind, device: SavedDevice | null): Promise<boolean>;
+  /** Our live microphone or camera track, for the setup to preview (#308). */
+  liveTrack(kind: InputKind): MediaStreamTrack | null;
+  /**
+   * Pause our published camera while the setup previews another (#308,
+   * iOS, where a second camera stops the first), or resume it.
+   */
+  setCameraPaused(paused: boolean): Promise<void>;
   leave(): void;
   setMuted(muted: boolean): Promise<void>;
   /** Silence everyone else for you only (and mute your mic), or undo it. */
@@ -275,6 +340,23 @@ function savePushToTalk(on: boolean): void {
   writePushToTalk(on);
 }
 
+/** The devices chosen in the setup (#308), saved in this browser. */
+const savedDevices = ref<SavedDevices>(readSavedDevices());
+
+function saveDevice(kind: DeviceKind, device: SavedDevice | null): void {
+  const next = { ...savedDevices.value };
+  if (device) next[kind] = { id: device.id, label: device.label };
+  else delete next[kind];
+  savedDevices.value = next;
+  writeSavedDevices(next);
+}
+
+const DEVICE_NAMES: Record<DeviceKind, string> = {
+  audioinput: "microphone",
+  videoinput: "camera",
+  audiooutput: "speakers",
+};
+
 /** Where the camera choice is kept: this tab only (sessionStorage). */
 export const CAMERA_KEY = "townsquare.camera";
 
@@ -305,6 +387,7 @@ export function createVoice(
   deps: Partial<VoiceDeps> = {},
   gesture: Gesture = browserGesture,
   volumes: Readonly<Ref<VolumeTable>> = useVoiceVolumes().volumes,
+  media: MediaDevicesLike | null = browserMediaDevices(),
 ): Voice & { stop(): void } {
   const client = new VoiceClient({
     token: () => session.voiceToken(),
@@ -349,8 +432,69 @@ export function createVoice(
     { immediate: true },
   );
 
-  // joining the game joins voice: once per session, at the first gesture
+  // the devices chosen in the setup (#308), among those plugged in now: one
+  // that is gone falls back to the system default, and comes back when it
+  // does. Listed once before voice first starts, so the first microphone
+  // is already the chosen one.
+  const devicesChecked = ref(false);
+  /** A device chosen in the setup is gone: the setup shows again. */
+  const deviceGone = ref(false);
+  /** Kinds on the default because their device is gone (told once). */
+  const fallenBack = new Set<DeviceKind>();
+  let following: Promise<void> = Promise.resolve();
+  const followDevices = (lists: DeviceLists) => {
+    following = following
+      .then(async () => {
+        for (const kind of DEVICE_KINDS) {
+          const saved = savedDevices.value[kind];
+          const { id, matched } = resolveDevice(saved, lists[kind]);
+          const gone = !!saved && matched === "default";
+          if (
+            gone &&
+            !fallenBack.has(kind) &&
+            client.state.value.status === "on"
+          ) {
+            toast(
+              `Your ${DEVICE_NAMES[kind]} "${saved.label || saved.id}" isn't connected: using the system default.`,
+            );
+          }
+          if (gone) fallenBack.add(kind);
+          else fallenBack.delete(kind);
+          if (client.device(kind) !== id) await client.setDevice(kind, id);
+        }
+      })
+      .catch((e) => console.warn("Couldn't follow the devices", e));
+    return following;
+  };
+  const relist = () => listDevices(media).then(followDevices);
+  void listDevices(media)
+    .then((lists) => {
+      deviceGone.value = savedDeviceMissing(savedDevices.value, lists);
+      return followDevices(lists);
+    })
+    .finally(() => {
+      devicesChecked.value = true;
+    });
+  // a device plugged in or out, and once in voice (the browser lists its
+  // devices fully once the microphone is allowed)
+  const stopDeviceWatch = watchDevices(() => void relist(), media);
+  const stopStatus = watch(
+    () => client.state.value.status === "on",
+    (on) => {
+      if (on) void relist();
+    },
+  );
+
+  // joining the game joins voice: once per session, at the first gesture.
+  // Someone who may speak gets the private setup first (#308), the first
+  // time in this browser or when their device is gone: voice waits for it.
   const armed = ref(true);
+  const setupRequested = ref(false);
+  /** Done here, if storage is blocked (private mode) and can't say so. */
+  let setupDoneHere = false;
+  const needsSetup = () =>
+    !!game.view.value.voice?.canPublish &&
+    (!(setupDoneHere || readSetupDone()) || deviceGone.value);
   let stopWaiting: (() => void) | null = null;
   const unwait = () => {
     stopWaiting?.();
@@ -359,12 +503,14 @@ export function createVoice(
   const ready = () =>
     armed.value &&
     available.value &&
+    devicesChecked.value &&
     game.view.value.voice !== null &&
     client.state.value.status === "off";
   const start = () => {
     armed.value = false;
     unwait();
-    void client.join();
+    if (needsSetup()) setupRequested.value = true;
+    else void client.join();
   };
   const autoJoin = () => {
     if (!ready()) {
@@ -381,11 +527,22 @@ export function createVoice(
     });
   };
   const stopAuto = watch(
-    () => [available.value, game.view.value.voice !== null] as const,
+    () =>
+      [
+        available.value,
+        game.view.value.voice !== null,
+        devicesChecked.value,
+      ] as const,
     autoJoin,
     { immediate: true },
   );
-  const waiting = computed(() => armed.value && available.value);
+  const waiting = computed(
+    () => armed.value && available.value && !setupRequested.value,
+  );
+  const setupNeeded = computed(
+    () =>
+      setupRequested.value && available.value && game.view.value.voice !== null,
+  );
 
   // a different session, or back to the offline grimoire: leave voice, and
   // join again with the next game
@@ -394,6 +551,7 @@ export function createVoice(
     ([mode], [oldMode, oldId]) => {
       if (mode !== oldMode || session.state.value.sessionId !== oldId) {
         client.leave();
+        setupRequested.value = false;
         armed.value = true;
         autoJoin();
       }
@@ -407,11 +565,36 @@ export function createVoice(
     state,
     waiting,
     speaking,
-    join: () => {
+    join: (options) => {
       armed.value = false;
       unwait();
-      return client.join();
+      if (!options && needsSetup()) {
+        setupRequested.value = true;
+        return Promise.resolve();
+      }
+      return client.join(options);
     },
+    setupNeeded,
+    async finishSetup(choice) {
+      const waited = setupRequested.value;
+      setupRequested.value = false;
+      setupDoneHere = true;
+      writeSetupDone(true);
+      deviceGone.value = false;
+      if (!waited || !available.value || !game.view.value.voice) return;
+      await client.join({ muted: choice !== "on" });
+    },
+    devices: readonly(savedDevices),
+    async setDevice(kind, device) {
+      const ok = await client.setDevice(kind, device?.id);
+      if (ok) {
+        saveDevice(kind, device);
+        fallenBack.delete(kind);
+      }
+      return ok;
+    },
+    liveTrack: (kind) => client.liveTrack(kind),
+    setCameraPaused: (paused) => client.setCameraPaused(paused),
     leave: () => client.leave(),
     setMuted: (muted) => client.setMuted(muted),
     setDeafened: (deafened) => client.setDeafened(deafened),
@@ -440,6 +623,8 @@ export function createVoice(
       unwait();
       stopSession();
       stopVolumes();
+      stopDeviceWatch();
+      stopStatus();
       client.dispose();
     },
   };
@@ -479,7 +664,22 @@ const appVoice: Voice = {
   waiting: computed(() => current.value?.waiting.value ?? false),
   state: computed(() => current.value?.state.value ?? OFF_STATE.value),
   speaking: computed(() => current.value?.speaking.value ?? new Set()),
-  join: () => current.value?.join() ?? Promise.resolve(),
+  join: (options) => current.value?.join(options) ?? Promise.resolve(),
+  setupNeeded: computed(() => current.value?.setupNeeded.value ?? false),
+  finishSetup: (choice) => {
+    if (current.value) return current.value.finishSetup(choice);
+    writeSetupDone(true);
+    return Promise.resolve();
+  },
+  devices: readonly(savedDevices),
+  setDevice: (kind, device) => {
+    if (current.value) return current.value.setDevice(kind, device);
+    saveDevice(kind, device);
+    return Promise.resolve(true);
+  },
+  liveTrack: (kind) => current.value?.liveTrack(kind) ?? null,
+  setCameraPaused: (paused) =>
+    current.value?.setCameraPaused(paused) ?? Promise.resolve(),
   leave: () => current.value?.leave(),
   setMuted: (muted) => current.value?.setMuted(muted) ?? Promise.resolve(),
   setDeafened: (d) => current.value?.setDeafened(d) ?? Promise.resolve(),

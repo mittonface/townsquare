@@ -545,7 +545,8 @@ describe("useVoice (index.ts)", () => {
       },
     );
     try {
-      await voice.join();
+      // as after the private setup (#308): join with the mic on
+      await voice.join({ muted: false });
       expect(created).toEqual([switches(noNS)]);
       await voice.setMicProcessing({ ...noNS, echoCancellation: false });
       expect(voice.state.value.micProcessing).toMatchObject({
@@ -604,7 +605,7 @@ describe("useVoice (index.ts)", () => {
       const voice = start();
       try {
         expect(voice.state.value.pushToTalk).toBe(true);
-        await voice.join();
+        await voice.join({ muted: false });
         expect(mics.at(-1)!.isMuted).toBe(true);
         await voice.setTalking(true);
         expect(mics.at(-1)!.isMuted).toBe(false);

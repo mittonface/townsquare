@@ -59,6 +59,19 @@ function uniqueSessionId() {
   return `e2e${random}`;
 }
 
+/** In the page, before the app loads: the setup (#308) was done here. */
+function markMediaSetupDone() {
+  try {
+    const key = "townsquare.voicePrefs";
+    const prefs = JSON.parse(localStorage.getItem(key) || "{}");
+    if (!prefs.setupDone) {
+      localStorage.setItem(key, JSON.stringify({ ...prefs, setupDone: true }));
+    }
+  } catch {
+    // no storage: the setup shows
+  }
+}
+
 /**
  * Open the app in a fresh, isolated browser context (one per person), at
  * `url` (a share link, or "/" by default), signed in to a new account named
@@ -73,7 +86,8 @@ function uniqueSessionId() {
  * before the page's own scripts (e.g. a fake microphone). `viewport` overrides the
  * window size (e.g. a phone's). `csp` is a Content-Security-Policy for the
  * app's pages, like the one CloudFront adds in production (vite preview adds
- * none).
+ * none). `mediaSetupDone: false` leaves the private microphone and camera
+ * setup (#308) to show before voice first starts.
  */
 async function openPerson(
   browser,
@@ -84,6 +98,7 @@ async function openPerson(
     initScript = null,
     viewport = null,
     csp = null,
+    mediaSetupDone = true,
   } = {},
 ) {
   // hosting copies the player link to the clipboard
@@ -105,6 +120,9 @@ async function openPerson(
       });
     }, csp);
   }
+  // the private microphone and camera setup (#308) shows before voice
+  // first starts; tests other than its own have done it already
+  if (mediaSetupDone) await context.addInitScript(markMediaSetupDone);
   if (initScript) await context.addInitScript(initScript);
   const account = name === null ? null : await createAccount(context, name);
   // keep tests hermetic: only talk to localhost (no analytics, web fonts, ...)

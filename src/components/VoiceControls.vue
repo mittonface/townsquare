@@ -11,7 +11,7 @@
       type="button"
       class="voice-button"
       data-test="voice-rejoin"
-      title="Rejoin voice chat"
+      :title="setupNeeded ? 'Set up your microphone' : 'Rejoin voice chat'"
       @click="join"
     >
       <font-awesome-icon :icon="isSpeaker ? 'microphone' : 'headphones'" />
@@ -57,6 +57,7 @@ import { myLocation, placeName, useGame } from "../game";
 import { useVoice } from "../game/voice";
 import { dialog } from "../utils/dialog";
 import { useKeymapStore } from "../stores/keymap.ts";
+import { useUiStore } from "../stores/ui";
 import { keyLabel } from "../utils/keymap.ts";
 
 const ERRORS = {
@@ -81,9 +82,11 @@ export default {
       view: game.view,
       available: voice.available,
       waiting: voice.waiting,
+      setupNeeded: voice.setupNeeded,
       voiceState: voice.state,
       voice,
       keymap: useKeymapStore(),
+      ui: useUiStore(),
     };
   },
   computed: {
@@ -112,6 +115,8 @@ export default {
       switch (this.status) {
         case "off":
           if (this.waiting) return "Voice starts when you click";
+          // the private setup (#308) shows before voice first starts
+          if (this.setupNeeded) return "Set up your microphone to join";
           return this.stopped ? "Voice off" : "";
         case "connecting":
           return "Joining…";
@@ -140,6 +145,7 @@ export default {
   },
   methods: {
     join() {
+      if (this.setupNeeded) return this.ui.openMediaSetup("join");
       return this.voice.join();
     },
   },
