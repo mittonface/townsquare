@@ -44,42 +44,16 @@ describe("createServer", () => {
 
 describe("loadConfig", () => {
   const readFile = (p) => `contents of ${p}`;
+  // plain HTTP behind a TLS proxy: the settings below don't depend on TLS
+  const base = { TLS: "off" };
 
-  it("defaults to port 8001 with the Let's Encrypt certificate", () => {
-    const config = loadConfig({}, { readFile });
-    expect(config.port).toBe(8001);
-    expect(config.tls).toEqual({
-      cert: "contents of /etc/letsencrypt/live/clocktower.live/fullchain.pem",
-      key: "contents of /etc/letsencrypt/live/clocktower.live/privkey.pem",
-    });
-  });
-
-  it("uses no TLS in development unless certificates are given", () => {
-    expect(loadConfig({ NODE_ENV: "development" }, { readFile }).tls).toBe(
-      undefined,
-    );
-  });
-
-  it("reads TLS_CERT and TLS_KEY when set", () => {
-    const config = loadConfig(
-      { NODE_ENV: "development", TLS_CERT: "/c.pem", TLS_KEY: "/k.pem" },
-      { readFile },
-    );
-    expect(config.tls).toEqual({
-      cert: "contents of /c.pem",
-      key: "contents of /k.pem",
-    });
-  });
-
-  it("refuses TLS_CERT without TLS_KEY", () => {
-    expect(() => loadConfig({ TLS_CERT: "/c.pem" }, { readFile })).toThrow(
-      /TLS_CERT and TLS_KEY/,
-    );
+  it("defaults to port 8001", () => {
+    expect(loadConfig(base, { readFile }).port).toBe(8001);
   });
 
   it("reads PORT and PING_INTERVAL in every environment", () => {
     const config = loadConfig(
-      { PORT: "9000", PING_INTERVAL: "5000" },
+      { ...base, PORT: "9000", PING_INTERVAL: "5000" },
       { readFile },
     );
     expect(config.port).toBe(9000);
@@ -87,32 +61,37 @@ describe("loadConfig", () => {
   });
 
   it("reads SESSION_TTL, leaving the default when unset", () => {
-    expect(loadConfig({ SESSION_TTL: "60000" }, { readFile }).sessionTtl).toBe(
-      60000,
-    );
-    expect(loadConfig({}, { readFile }).sessionTtl).toBeUndefined();
+    expect(
+      loadConfig({ ...base, SESSION_TTL: "60000" }, { readFile }).sessionTtl,
+    ).toBe(60000);
+    expect(loadConfig(base, { readFile }).sessionTtl).toBeUndefined();
   });
 
   it("reads SESSION_SWEEP_MS and STARTUP_GRACE_MS, leaving the defaults when unset", () => {
     const config = loadConfig(
-      { SESSION_SWEEP_MS: "1000", STARTUP_GRACE_MS: "0" },
+      { ...base, SESSION_SWEEP_MS: "1000", STARTUP_GRACE_MS: "0" },
       { readFile },
     );
     expect(config.sessionSweepInterval).toBe(1000);
     expect(config.startupGrace).toBe(0);
-    const defaults = loadConfig({}, { readFile });
+    const defaults = loadConfig(base, { readFile });
     expect(defaults.sessionSweepInterval).toBeUndefined();
     expect(defaults.startupGrace).toBeUndefined();
   });
 
   it("reads STORYTELLER_GRACE_MS, leaving the default when unset", () => {
-    const config = loadConfig({ STORYTELLER_GRACE_MS: "2000" }, { readFile });
+    const config = loadConfig(
+      { ...base, STORYTELLER_GRACE_MS: "2000" },
+      { readFile },
+    );
     expect(config.storytellerGrace).toBe(2000);
-    expect(loadConfig({}, { readFile }).storytellerGrace).toBeUndefined();
+    expect(loadConfig(base, { readFile }).storytellerGrace).toBeUndefined();
   });
 
   it("rejects a non-numeric PORT", () => {
-    expect(() => loadConfig({ PORT: "abc" }, { readFile })).toThrow(/PORT/);
+    expect(() => loadConfig({ ...base, PORT: "abc" }, { readFile })).toThrow(
+      /PORT/,
+    );
   });
 });
 

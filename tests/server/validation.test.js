@@ -15,21 +15,21 @@ describe("createOriginCheck", () => {
   it.each([
     "http://localhost",
     "http://localhost:8080",
-    "https://someone.github.io",
-    "https://clocktower.live",
-    "https://CLOCKTOWER.LIVE",
+    "https://LOCALHOST:5173",
   ])("accepts %s by default", (origin) => {
     expect(check(origin)).toBe(true);
   });
 
+  // the default is local development only (#320): no other site's pages
   it.each([
     undefined,
     "",
     "null",
     "not a url",
-    "https://clocktower.live.evil.com",
-    "https://a.b.github.io",
-    "https://github.io",
+    "https://someone.github.io",
+    "https://clocktower.live",
+    "http://localhost.evil.com",
+    "http://evil.localhost",
     "file://localhost",
   ])("rejects %s by default", (origin) => {
     expect(check(origin)).toBe(false);
@@ -37,6 +37,13 @@ describe("createOriginCheck", () => {
 
   it("escapes regex characters in patterns", () => {
     expect(createOriginCheck(["a.b"])("https://axb")).toBe(false);
+  });
+
+  it("matches one DNS label per *", () => {
+    const wildcard = createOriginCheck(["*.example.org"]);
+    expect(wildcard("https://game.example.org")).toBe(true);
+    expect(wildcard("https://a.b.example.org")).toBe(false);
+    expect(wildcard("https://example.org")).toBe(false);
   });
 });
 
@@ -58,7 +65,11 @@ describe("loadConfig input settings", () => {
 
   it("keeps avatars in AVATAR_BUCKET, else AVATAR_DIR, else a temporary directory in development only (#150)", () => {
     const readFile = (file) => `contents of ${file}`;
-    const prod = { NODE_ENV: "production", ALLOWED_ORIGINS: "https://x.y" };
+    const prod = {
+      NODE_ENV: "production",
+      TLS: "off",
+      ALLOWED_ORIGINS: "https://x.y",
+    };
     expect(
       loadConfig(
         { ...prod, AVATAR_BUCKET: "b", AVATAR_BUCKET_REGION: "ca-central-1" },
@@ -73,7 +84,7 @@ describe("loadConfig input settings", () => {
   });
 
   it("refuses to run in production without ALLOWED_ORIGINS", () => {
-    // fail closed: the default accepts any *.github.io page and localhost
+    // fail closed: the default accepts localhost pages
     const readFile = (file) => `contents of ${file}`;
     for (const ALLOWED_ORIGINS of [undefined, "", " , "]) {
       expect(() =>
@@ -82,7 +93,11 @@ describe("loadConfig input settings", () => {
     }
     expect(
       loadConfig(
-        { NODE_ENV: "production", ALLOWED_ORIGINS: "https://play.example" },
+        {
+          NODE_ENV: "production",
+          TLS: "off",
+          ALLOWED_ORIGINS: "https://play.example",
+        },
         { readFile },
       ).allowedOrigins,
     ).toEqual(["https://play.example"]);
