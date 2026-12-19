@@ -558,6 +558,16 @@ const cases: Cases = {
     valid: [{ type: "setGhostVoteUsed", seat: "s1", used: true }],
     invalid: [{ type: "setGhostVoteUsed", seat: "s1", used: null }],
   },
+  restoreGhostVotes: {
+    valid: [
+      { type: "restoreGhostVotes", announce: true },
+      { type: "restoreGhostVotes", announce: false },
+    ],
+    invalid: [
+      { type: "restoreGhostVotes" },
+      { type: "restoreGhostVotes", announce: "yes" },
+    ],
+  },
   setTwoVotes: {
     valid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: true }],
     invalid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: "yes" }],

@@ -221,16 +221,75 @@ describe("TownSquare: the storyteller's grimoire", () => {
     expect(dialogs.toasts.at(-1)).toMatchObject({ type: "error" });
   });
 
-  it("removes an NPC", async () => {
+  it("removes an NPC from its token menu", async () => {
     const { wrapper, client } = mountWithGame(NpcsPanel, {
       state: grimoireGame(),
     });
     // a click opens the token's menu (#358); Remove removes it
     await wrapper.find('[data-test="npc"] .token-wrap').trigger("click");
     expect(client.view.value.public.npcs).toEqual(["angel"]);
+    expect(wrapper.find('[data-test="npc-menu-restore-votes"]').exists()).toBe(
+      false,
+    );
     await wrapper.find('[data-test="npc-menu-remove"]').trigger("click");
     await flush();
     expect(client.view.value.public.npcs).toEqual([]);
+  });
+
+  describe("the Ferryman's token menu (#357)", () => {
+    function ferrymanGame() {
+      let s = must(grimoireGame(), st, { type: "addNpc", roleId: "ferryman" });
+      for (const seat of ["s1", "s2"]) {
+        s = must(s, st, { type: "setDead", seat, isDead: true });
+        s = must(s, st, { type: "setGhostVoteUsed", seat, used: true });
+      }
+      return s;
+    }
+    const openFerryman = async (wrapper) => {
+      await wrapper.find('[data-role="ferryman"] .token-wrap').trigger("click");
+    };
+
+    it("restores every dead seat's vote token and tells everyone", async () => {
+      const { wrapper, client } = mountWithGame(NpcsPanel, {
+        state: ferrymanGame(),
+      });
+      await openFerryman(wrapper);
+      expect(
+        wrapper.find('[data-test="npc-menu-announce"]').element.checked,
+      ).toBe(true);
+      await wrapper
+        .find('[data-test="npc-menu-restore-votes"]')
+        .trigger("click");
+      await flush();
+      const { seatsById, ghostVotesRestored } = client.view.value.public;
+      expect(seatsById.s1.ghostVoteUsed).toBe(false);
+      expect(seatsById.s2.ghostVoteUsed).toBe(false);
+      expect(ghostVotesRestored).not.toBeNull();
+      expect(wrapper.find('[data-test="npc-menu"]').exists()).toBe(false);
+    });
+
+    it("can restore without telling everyone", async () => {
+      const { wrapper, client } = mountWithGame(NpcsPanel, {
+        state: ferrymanGame(),
+      });
+      await openFerryman(wrapper);
+      await wrapper.find('[data-test="npc-menu-announce"]').setValue(false);
+      await wrapper
+        .find('[data-test="npc-menu-restore-votes"]')
+        .trigger("click");
+      await flush();
+      expect(client.view.value.public.seatsById.s1.ghostVoteUsed).toBe(false);
+      expect(client.view.value.public.ghostVotesRestored).toBeNull();
+    });
+
+    it("gives players no menu", async () => {
+      const { wrapper } = mountWithGame(NpcsPanel, {
+        state: ferrymanGame(),
+        me: "p1",
+      });
+      await openFerryman(wrapper);
+      expect(wrapper.find('[data-test="npc-menu"]').exists()).toBe(false);
+    });
   });
 
   it("opens the role modal for a seat and for a bluff slot", async () => {

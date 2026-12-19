@@ -55,6 +55,7 @@ export function createGame(
       picksRun: [],
       claimsOpen: false,
       storytellerNotice: null,
+      ghostVotesRestored: null,
       whispers: [],
       settings: {
         secretVote: false,

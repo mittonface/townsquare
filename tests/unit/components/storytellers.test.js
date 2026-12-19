@@ -152,6 +152,20 @@ describe("StorytellerNotices", () => {
     );
   });
 
+  it("toasts the Ferryman's announcement to whoever is watching (#357)", async () => {
+    const { client } = mountWithGame(StorytellerNotices, {
+      state: seatedGame(),
+    });
+    await client.send({ type: "restoreGhostVotes", announce: false });
+    await flush();
+    expect(dialogs.toasts).toEqual([]);
+    await client.send({ type: "restoreGhostVotes", announce: true });
+    await flush();
+    expect(dialogs.toasts.map((t) => t.message)).toContain(
+      "The Ferryman returns the dead's vote tokens",
+    );
+  });
+
   it("lets the invitee decline", async () => {
     const state = must(seatedGame(), as("st"), {
       type: "requestPromotion",

@@ -190,6 +190,78 @@ describe("spending ghost votes (#361)", () => {
   });
 });
 
+describe("restoreGhostVotes (the Ferryman, #357)", () => {
+  /** s1 and s2 dead and spent; s3 alive. */
+  function spent(): GameState {
+    let s = seatedGame();
+    for (const seat of ["s1", "s2"]) {
+      s = must(s, st, { type: "setDead", seat, isDead: true });
+      s = must(s, st, { type: "setGhostVoteUsed", seat, used: true });
+    }
+    return s;
+  }
+
+  it("restores every dead seat's vote token at once", () => {
+    const s = must(spent(), st, { type: "restoreGhostVotes", announce: false });
+    expect(used(s, "s1")).toBe(false);
+    expect(used(s, "s2")).toBe(false);
+    expect(s.public.ghostVotesRestored).toBeNull();
+  });
+
+  it("leaves the living alone, and works again and again", () => {
+    const s = spent();
+    s.public.seatsById.s3.ghostVoteUsed = true; // can't happen, but untouched
+    const cmd: Command = { type: "restoreGhostVotes", announce: false };
+    const next = must(s, st, cmd);
+    expect(used(next, "s3")).toBe(true);
+    expect(checkTransition(s, next, cmd)).toEqual([]);
+    const again = must(next, st, cmd);
+    expect(again.public.seatsById).toEqual(next.public.seatsById);
+  });
+
+  it("announces to everyone only when asked, as news each time", () => {
+    let s = must(spent(), st, { type: "restoreGhostVotes", announce: true });
+    const first = s.public.ghostVotesRestored;
+    expect(first).toEqual({ version: s.version });
+    for (const viewer of ["st", "p1", "p2", "spec"]) {
+      expect(view(s, viewer).public.ghostVotesRestored).toEqual(first);
+    }
+    s = must(s, st, { type: "restoreGhostVotes", announce: true });
+    expect(s.public.ghostVotesRestored?.version).toBeGreaterThan(
+      first!.version,
+    );
+  });
+
+  it("is the storyteller's alone", () => {
+    for (const who of ["p1", "p3", "spec"]) {
+      expect(
+        apply(spent(), as(who), { type: "restoreGhostVotes", announce: true })
+          .ok,
+      ).toBe(false);
+    }
+  });
+
+  it("lets a restored dead seat vote again", () => {
+    let s = must(spent(), st, { type: "restoreGhostVotes", announce: false });
+    s = must(s, st, { type: "nominate", nominator: "s3", nominee: "s4" });
+    expect(apply(s, as("p1"), { type: "vote", seat: "s1", value: 1 }).ok).toBe(
+      true,
+    );
+  });
+
+  it("the step check catches a dead seat left spent, or a living one changed", () => {
+    const s = spent();
+    const cmd: Command = { type: "restoreGhostVotes", announce: false };
+    const next = must(s, st, cmd);
+    const left = structuredClone(next);
+    left.public.seatsById.s2.ghostVoteUsed = true;
+    expect(checkTransition(s, left, cmd)).toHaveLength(1);
+    const living = structuredClone(next);
+    living.public.seatsById.s3.ghostVoteUsed = true;
+    expect(checkTransition(s, living, cmd)).toHaveLength(1);
+  });
+});
+
 // ------------------------------------------------------------------ property
 
 const SEATS = ["s1", "s2", "s3", "s4"] as const;

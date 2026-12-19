@@ -31,6 +31,10 @@ export const rows: MatrixRows<SeatCommand> = {
     { type: "setGhostVoteUsed", seat: "s1", used: true },
     ["storyteller"],
   ],
+  restoreGhostVotes: [
+    { type: "restoreGhostVotes", announce: true },
+    ["storyteller"],
+  ],
   setTwoVotes: [
     { type: "setTwoVotes", seat: "s1", hasTwoVotes: true },
     ["storyteller"],

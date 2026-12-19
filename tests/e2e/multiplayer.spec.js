@@ -669,3 +669,49 @@ test("the storyteller adds empty seats; a player claims one and shows their name
   await seatMenu(zoe, "Zoe", "Leave Seat");
   await expect(empty(st)).toHaveCount(1);
 });
+
+test("the Ferryman's token restores every dead player's vote token (#357)", async ({
+  browser,
+}) => {
+  const { st, alice, bob } = await setupGame(browser);
+  const everyone = [st, alice, bob];
+  const ghostVote = (page, name) =>
+    seat(page, name).locator('[data-test="seat-ghost-vote"]');
+  const SHOTS = process.env.E2E_SCREENSHOTS;
+
+  // Alice and Carol die, and each spends their ghost vote (a click on it)
+  for (const name of ["Alice", "Carol"]) {
+    const shroud = seat(st, name).locator('[data-test="seat-shroud"]');
+    await shroud.focus();
+    await st.keyboard.press(" ");
+    await expect(shroud).toHaveAccessibleName(new RegExp(`${name} is dead`));
+    await ghostVote(st, name).click();
+    await expect(seat(st, name).locator(".player")).toHaveClass(/no-vote/);
+  }
+  await expect(seat(alice, "Alice").locator(".player")).toHaveClass(/no-vote/);
+
+  // the Ferryman joins the game, and the storyteller clicks its token
+  await st.locator('[data-test="npcs-toggle"]').click();
+  await st.locator('[data-test="npcs-add"]').click();
+  await st.locator(".tokens .token.ferryman").click();
+  await st
+    .locator('[data-test="npc"][data-role="ferryman"] .token-wrap')
+    .click();
+  await expect(st.locator('[data-test="npc-menu"]')).toBeVisible();
+  if (SHOTS) await st.screenshot({ path: `${SHOTS}/ferryman-menu.png` });
+  await st.locator('[data-test="npc-menu-restore-votes"]').click();
+
+  // everyone sees both vote tokens back, and is told
+  for (const page of everyone) {
+    for (const name of ["Alice", "Carol"]) {
+      await expect(seat(page, name).locator(".player")).not.toHaveClass(
+        /no-vote/,
+      );
+      await expect(ghostVote(page, name)).toBeVisible();
+    }
+    await expect(
+      toast(page, "The Ferryman returns the dead's vote tokens"),
+    ).toBeVisible();
+  }
+  if (SHOTS) await alice.screenshot({ path: `${SHOTS}/ferryman-player.png` });
+});

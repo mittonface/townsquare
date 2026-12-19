@@ -9,6 +9,28 @@
         Start Fiddler vote
       </button>
     </li>
+    <template v-if="items.restoreVotes">
+      <li>
+        <button
+          type="button"
+          data-test="npc-menu-restore-votes"
+          @click="restoreVotes"
+        >
+          <font-awesome-icon icon="ghost" />
+          Final day: restore vote tokens
+        </button>
+      </li>
+      <li>
+        <label>
+          <input
+            v-model="announce"
+            type="checkbox"
+            data-test="npc-menu-announce"
+          />
+          Tell everyone
+        </label>
+      </li>
+    </template>
     <li v-if="items.remove">
       <button type="button" data-test="npc-menu-remove" @click="remove">
         <font-awesome-icon icon="circle-xmark" />
@@ -36,6 +58,9 @@ export default {
       send: (command) => sendOrToast(game, command),
     };
   },
+  data() {
+    return { announce: true };
+  },
   computed: {
     items() {
       return npcMenuItems(this.view, this.roleId);
@@ -49,6 +74,11 @@ export default {
     fiddler() {
       this.ui.pickSetup = { kind: "fiddler", contenders: [] };
       this.$emit("close");
+    },
+    /** The Ferryman: on the final day all the dead regain their vote token. */
+    async restoreVotes() {
+      this.$emit("close");
+      await this.send({ type: "restoreGhostVotes", announce: this.announce });
     },
     async remove() {
       this.$emit("close");
@@ -71,6 +101,11 @@ export default {
   border-radius: 10px;
   box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
   font-size: 90%;
+
+  label {
+    font-size: 90%;
+    cursor: pointer;
+  }
 
   button {
     display: block;

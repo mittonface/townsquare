@@ -44,6 +44,7 @@ export function normalizeState(saved: GameState): GameState {
     if (!Array.isArray(pub.picksRun)) pub.picksRun = [];
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
+    pub.ghostVotesRestored ??= null; // #357
     // neighbour envelopes (#333): none yet
     if (!Array.isArray(pub.whispers)) pub.whispers = [];
     pub.sandbox ??= false; // bot sandbox (#248): saved games are normal ones
