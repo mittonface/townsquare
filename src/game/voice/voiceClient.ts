@@ -32,6 +32,13 @@
  *   identity appear in everyone's lists right as the old one vanished,
  *   linking a spectator's listener id to a named member.
  *
+ * Push to talk (#303): the microphone stays published and muted, and is
+ * unmuted only while they hold the key or button (`setTalking`). Muting
+ * a published LiveKit track only disables it (we keep LiveKit's
+ * `stopMicTrackOnMute` off), so talking starts at once: no new device,
+ * no renegotiation, and the same track sid, already in our allow list.
+ * Others just see us muted while idle: the mode is never sent anywhere.
+ *
  * Reconnects: LiveKit resumes dropped connections itself (`Reconnecting` /
  * `Reconnected`); the microphone is muted meanwhile and the allow list sent
  * again before it is unmuted, since a fully re-joined participant starts
@@ -243,6 +250,13 @@ export interface VoiceState {
   micProcessing: AppliedProcessing | null;
   /** A change of the microphone's processing is being applied. */
   micProcessingBusy: boolean;
+  /**
+   * Push to talk (#303): the microphone sends only while held. Local only,
+   * kept across leaving and rejoining.
+   */
+  pushToTalk: boolean;
+  /** In push to talk, held and sending now (local only, never sent). */
+  talking: boolean;
 }
 
 const OFF: VoiceState = Object.freeze({
@@ -260,6 +274,8 @@ const OFF: VoiceState = Object.freeze({
   mutedMics: [],
   micProcessing: null,
   micProcessingBusy: false,
+  pushToTalk: false,
+  talking: false,
 });
 
 /**
@@ -323,6 +339,13 @@ export const CAMERA_RETRY_MS = 1000;
  */
 export const VIDEO_QUALITY = { LOW: 0, HIGH: 2 } as const;
 
+/**
+ * How long push to talk keeps sending after the key or button is let go
+ * (#303), so the last word isn't clipped. A release because the window
+ * lost focus or was hidden is never delayed.
+ */
+export const PTT_RELEASE_MS = 150;
+
 /** How many times we rejoin in a row before giving up. */
 export const MAX_REJOINS = 5;
 
@@ -362,6 +385,16 @@ export class VoiceClient {
   #deafened = false;
   /** Deafening muted a live microphone, which undeafening unmutes again. */
   #mutedByDeafen = false;
+  /** Push to talk (#303): the microphone sends only while `#held`. */
+  #pushToTalk = false;
+  /** The push-to-talk key or button is held (and was accepted). */
+  #held = false;
+  /** The release tail (PTT_RELEASE_MS) under way. */
+  #releaseTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The running #syncMic loop, which later calls share. */
+  #micSync: Promise<void> | null = null;
+  /** A microphone being asked for and published outside a join. */
+  #micPending: Promise<boolean> | null = null;
   /**
    * The microphones we receive, by identity, and the <audio> element each
    * plays through (null until it is first audible: see #playOrHold).
@@ -522,39 +555,89 @@ export class VoiceClient {
     this.#role = null;
     this.#lastIdentity = null;
     this.#joining = false;
+    this.#held = false;
+    this.#clearRelease();
     this.#state.value = {
       ...OFF,
       deafened: this.#deafened,
       cameraWanted: this.#wantCamera,
+      pushToTalk: this.#pushToTalk,
       error: this.#state.value.error,
     };
   }
 
-  /** Mute or unmute; unmuting the first time asks for the microphone. */
+  /**
+   * Mute or unmute (open mic); unmuting the first time asks for the
+   * microphone. In push to talk the microphone follows the key instead,
+   * so this does nothing.
+   */
   async setMuted(muted: boolean): Promise<void> {
-    const room = this.#room;
-    if (!room || !this.#joinedAs?.canPublish) return;
+    if (!this.#room || !this.#joinedAs?.canPublish) return;
+    if (this.#pushToTalk) return;
     this.#wantMuted = muted;
     this.#mutedByDeafen = false;
-    if (muted) {
-      await this.#mic?.mute();
-      this.#set({ muted: true });
+    // while reconnecting nobody may hear us until the allow list is sent
+    // again: Reconnected unmutes (#micShouldSend)
+    if (!muted && !(await this.#ensureMic())) return;
+    if (!muted) this.#set({ error: null });
+    await this.#syncMic();
+  }
+
+  /**
+   * Switch push to talk on or off (#303). On, the microphone is muted until
+   * held (`setTalking`); off, it goes back to their open-mic choice. Kept
+   * across leaving and rejoining.
+   */
+  async setPushToTalk(on: boolean): Promise<void> {
+    if (on === this.#pushToTalk) return;
+    this.#pushToTalk = on;
+    this.#held = false;
+    this.#clearRelease();
+    this.#set({ pushToTalk: on });
+    await this.#syncMic();
+  }
+
+  /**
+   * Push to talk (#303): the key or button is held (true) or let go
+   * (false). A press does nothing unless push to talk is on, we may speak
+   * and we aren't deafened (deafen wins); the first press asks for the
+   * microphone if we haven't one. A release is never refused; it lets the
+   * microphone send for PTT_RELEASE_MS more, unless `immediate` (the
+   * window lost focus or was hidden).
+   */
+  async setTalking(
+    held: boolean,
+    { immediate = false }: { immediate?: boolean } = {},
+  ): Promise<void> {
+    if (!held) {
+      if (!this.#held) {
+        this.#clearRelease();
+        return;
+      }
+      if (immediate) {
+        this.#clearRelease();
+        this.#held = false;
+        await this.#syncMic();
+        return;
+      }
+      this.#releaseTimer ??= setTimeout(() => {
+        this.#releaseTimer = null;
+        this.#held = false;
+        void this.#syncMic();
+      }, PTT_RELEASE_MS);
       return;
     }
-    if (this.#state.value.status === "reconnecting" && this.#mic) {
-      // nobody may hear us until the allow list is sent again: Reconnected
-      // unmutes
-      this.#set({ muted: false, error: null });
-      return;
-    }
+    this.#clearRelease();
+    if (!this.#pushToTalk || this.#deafened) return;
+    if (!this.#room || !this.#joinedAs?.canPublish) return;
+    this.#held = true;
     if (!this.#mic) {
-      const generation = this.#generation;
-      const ok = await this.#publishMicrophone(room);
-      if (!ok || generation !== this.#generation) return;
-      this.#useMic = true;
+      // asked for now: the key may well be let go during the prompt, and
+      // the new microphone goes out muted unless still held
+      if (!(await this.#ensureMic())) return;
+      this.#set({ error: null });
     }
-    await this.#mic?.unmute();
-    this.#set({ muted: false, error: null });
+    await this.#syncMic();
   }
 
   /**
@@ -570,15 +653,22 @@ export class VoiceClient {
     this.#set({ deafened });
     const speaker = this.#joinedAs?.canPublish ?? this.#voice?.canPublish;
     if (!speaker) return;
+    // the open-mic choice is kept the same way in push to talk, for when
+    // it's turned off
     if (deafened) {
       this.#mutedByDeafen = !this.#wantMuted;
       this.#wantMuted = true;
-      if (this.#room) await this.#mic?.mute();
-      this.#set({ muted: true });
+      // deafen wins: a held push to talk is let go, and stays let go
+      this.#held = false;
+      this.#clearRelease();
     } else if (this.#mutedByDeafen) {
       this.#mutedByDeafen = false;
-      await this.setMuted(false);
+      this.#wantMuted = false;
+      if (!this.#pushToTalk && this.#room && !(await this.#ensureMic())) {
+        return;
+      }
     }
+    await this.#syncMic();
   }
 
   /** How they want the microphone processed. */
@@ -634,6 +724,101 @@ export class VoiceClient {
     this.#state.value = { ...current, ...patch };
   }
 
+  /** The person wants the microphone sending (whether or not it may now). */
+  #micWanted(): boolean {
+    return this.#pushToTalk ? this.#held && !this.#deafened : !this.#wantMuted;
+  }
+
+  /**
+   * The one rule for whether our microphone sends: they want it to, it is
+   * there, we may speak, and we're connected (while reconnecting nobody
+   * may hear us until the allow list is sent again).
+   */
+  #micShouldSend(): boolean {
+    return (
+      !!this.#mic &&
+      !!this.#room &&
+      !!this.#joinedAs?.canPublish &&
+      this.#state.value.status === "on" &&
+      this.#micWanted()
+    );
+  }
+
+  /**
+   * `muted` and `talking` for the state: `muted` is their wish while
+   * (re)connecting, as the track is otherwise (#syncMic keeps them equal).
+   */
+  #micState(): Pick<VoiceState, "muted" | "talking"> {
+    return {
+      muted: !this.#mic || !this.#micWanted(),
+      talking: this.#pushToTalk && this.#micShouldSend(),
+    };
+  }
+
+  /**
+   * Mute or unmute the microphone to match #micShouldSend. One loop at a
+   * time, which reads the rule again after each step, so the latest wish
+   * wins however quickly it changes (a quick press and release ends muted).
+   */
+  #syncMic(): Promise<void> {
+    this.#set(this.#micState());
+    this.#micSync ??= this.#syncMicLoop();
+    return this.#micSync;
+  }
+
+  async #syncMicLoop(): Promise<void> {
+    // let #syncMic note this loop before it can end
+    await Promise.resolve();
+    try {
+      // bounded, in case a track ever ignores its mute: the next change
+      // syncs again
+      for (let step = 0; step < 20; step++) {
+        const mic = this.#mic;
+        if (!mic) break;
+        const send = this.#micShouldSend();
+        if (mic.isMuted !== send) break;
+        try {
+          await (send ? mic.unmute() : mic.mute());
+        } catch (e) {
+          console.warn("Couldn't (un)mute the microphone", e);
+          break;
+        }
+        // and again, with whatever microphone we have now (a rejoin may
+        // have replaced it meanwhile)
+      }
+    } finally {
+      this.#micSync = null;
+      this.#set(this.#micState());
+    }
+  }
+
+  /**
+   * A published microphone, asking for it first if we haven't one (one
+   * request at a time). False if refused or we left meanwhile.
+   */
+  #ensureMic(): Promise<boolean> {
+    if (this.#mic) return Promise.resolve(true);
+    const room = this.#room;
+    if (!room) return Promise.resolve(false);
+    this.#micPending ??= (async () => {
+      const generation = this.#generation;
+      try {
+        const ok = await this.#publishMicrophone(room);
+        if (!ok || generation !== this.#generation) return false;
+        this.#useMic = true;
+        return true;
+      } finally {
+        this.#micPending = null;
+      }
+    })();
+    return this.#micPending;
+  }
+
+  #clearRelease() {
+    if (this.#releaseTimer !== null) clearTimeout(this.#releaseTimer);
+    this.#releaseTimer = null;
+  }
+
   async #join(): Promise<void> {
     const generation = ++this.#generation;
     this.#joining = true;
@@ -654,7 +839,8 @@ export class VoiceClient {
       status: this.#rejoins ? "reconnecting" : "connecting",
       canPublish: voice.canPublish,
       canPublishVideo: voice.canPublishVideo,
-      muted: !this.#useMic || this.#wantMuted,
+      muted: !this.#useMic || !this.#micWanted(),
+      talking: false,
       speaking: [],
       error: null,
     });
@@ -714,14 +900,15 @@ export class VoiceClient {
     this.#set({ status: "on", error: micError });
 
     if (this.#mic && current.canPublish) {
-      // a rejoin keeps the person's mute choice
-      if (this.#wantMuted) await this.#mic.mute();
+      // a rejoin keeps the person's mute choice; push to talk goes out
+      // muted (#publishMicrophone)
       await this.#publishMicrophone(room);
       if (generation !== this.#generation) return;
-      this.#set({ muted: this.#mic?.isMuted ?? true });
+      await this.#syncMic();
+      if (generation !== this.#generation) return;
       this.#setApplied(this.#mic?.appliedProcessing?.() ?? null);
     } else {
-      this.#set({ muted: true });
+      this.#set({ muted: true, talking: false });
     }
     // and the camera, if they had it on
     await this.#syncCamera();
@@ -737,6 +924,12 @@ export class VoiceClient {
       return false;
     }
     if (this.#room !== room) return false;
+    // a microphone that shouldn't send yet (muted, push to talk not held,
+    // reconnecting) goes out muted: never a moment of open microphone
+    if (!this.#micShouldSend() && !this.#mic.isMuted) {
+      await this.#mic.mute();
+      if (this.#room !== room) return false;
+    }
     // the permissions went out after connecting; send them again so they
     // are certainly ahead of the track (signalling is in order)
     this.#applyLists();
@@ -806,6 +999,9 @@ export class VoiceClient {
         console.warn("Couldn't change the microphone's processing", e);
         applied = mic.appliedProcessing?.() ?? null;
       }
+      // a restarted track takes the old one's mute, but a press or release
+      // during the restart must still win: match the wish again (#303)
+      if (this.#mic === mic) await this.#syncMic();
     }
     // a microphone we've let go (left, rejoined) was replaced by one made
     // with the latest settings
@@ -1237,15 +1433,16 @@ export class VoiceClient {
       void this.#mic?.mute();
       void this.#camera?.mute();
       this.#roomSpeakers = [];
-      this.#set({ status: "reconnecting", speaking: [] });
+      this.#set({ status: "reconnecting", speaking: [], talking: false });
     });
     room.on(EVENTS.Reconnected, () => {
       if (!live()) return;
       this.#applyLists();
-      if (!this.#wantMuted) void this.#mic?.unmute();
+      // deafening, unmuting or push to talk while reconnecting only noted
+      // the wish: the allow list is out again, so follow it now
+      this.#set({ status: "on" });
+      void this.#syncMic();
       void this.#camera?.unmute();
-      // deafening or unmuting while reconnecting only noted the wish
-      this.#set({ status: "on", muted: !this.#mic || this.#wantMuted });
     });
     room.on(EVENTS.Disconnected, (reason?: number) => {
       if (!live()) return;
@@ -1319,7 +1516,11 @@ export class VoiceClient {
     this.#micSid = null;
     this.#micSwitches = null;
     this.#micPublished = false;
-    this.#set({ micProcessing: null, micProcessingBusy: false });
+    this.#set({
+      micProcessing: null,
+      micProcessingBusy: false,
+      talking: false,
+    });
     this.#camera?.stop();
     this.#camera = null;
     this.#cameraSid = null;

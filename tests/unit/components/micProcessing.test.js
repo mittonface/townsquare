@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { computed, nextTick, ref } from "vue";
+import { createPinia, setActivePinia } from "pinia";
 import ChatTab from "@/components/settings/ChatTab.vue";
 import { DEFAULT_MIC_PROCESSING } from "@/game/voice/audioSettings";
 
@@ -35,6 +36,7 @@ vi.mock("@/game/voice/audioSettings", async (original) => {
 });
 
 beforeEach(() => {
+  setActivePinia(createPinia());
   support.value = null;
   voice.on = ref(true);
   voice.processing = ref({ ...DEFAULT_MIC_PROCESSING });

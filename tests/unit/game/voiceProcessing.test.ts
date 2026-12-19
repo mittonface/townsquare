@@ -409,4 +409,68 @@ describe("useVoice (index.ts)", () => {
       voice.stop();
     }
   });
+
+  describe("push to talk (#303)", () => {
+    afterEach(() => useVoice().setPushToTalk(false));
+
+    const start = () =>
+      createVoice(
+        {
+          view: shallowRef({
+            public: { phase: { time: "day", number: 1 } },
+            me: null,
+            voice: player(),
+          }),
+        } as unknown as GameClient,
+        {
+          state: shallowRef({ mode: "offline", connected: false }),
+          voiceToken: async () => ({
+            ok: true,
+            url: "ws://lk",
+            token: "jwt",
+            identity: "p1",
+          }),
+        } as unknown as Session,
+        {
+          createRoom: () => new FakeRoom(),
+          createMicrophone: async (p) => {
+            const mic = new FakeMic(p);
+            mics.push(mic);
+            return mic;
+          },
+          audioContainer: () => document.createElement("div"),
+        },
+      );
+
+    it("is saved in this browser, outside a game too, keeping the processing", async () => {
+      await useVoice().setMicProcessing(noNS);
+      await useVoice().setPushToTalk(true);
+      expect(useVoice().pushToTalk.value).toBe(true);
+      expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+        noiseSuppression: false,
+        pushToTalk: true,
+      });
+    });
+
+    it("starts a voice client in push to talk as saved, and follows a change", async () => {
+      await useVoice().setPushToTalk(true);
+      const voice = start();
+      try {
+        expect(voice.state.value.pushToTalk).toBe(true);
+        await voice.join();
+        expect(mics.at(-1)!.isMuted).toBe(true);
+        await voice.setTalking(true);
+        expect(mics.at(-1)!.isMuted).toBe(false);
+        await voice.setTalking(false, { immediate: true });
+        expect(mics.at(-1)!.isMuted).toBe(true);
+        await voice.setPushToTalk(false);
+        expect(voice.pushToTalk.value).toBe(false);
+        expect(voice.state.value.pushToTalk).toBe(false);
+        expect(mics.at(-1)!.isMuted).toBe(false);
+        expect(localStorage.getItem(VOICE_PREFS_KEY)).toBeNull();
+      } finally {
+        voice.stop();
+      }
+    });
+  });
 });

@@ -8,10 +8,12 @@ import {
   appliedFrom,
   clampGain,
   readMicProcessing,
+  readPushToTalk,
   supportedProcessing,
   toConstraints,
   unmet,
   writeMicProcessing,
+  writePushToTalk,
 } from "@/game/voice/audioSettings";
 
 afterEach(() => {
@@ -134,5 +136,55 @@ describe("constraints", () => {
       noiseSuppression: false,
       autoGainControl: false,
     });
+  });
+});
+
+describe("push to talk (#303)", () => {
+  afterEach(() => localStorage.clear());
+
+  it("is off unless saved on, and stores nothing when off", () => {
+    localStorage.clear();
+    expect(readPushToTalk()).toBe(false);
+    writePushToTalk(true);
+    expect(readPushToTalk()).toBe(true);
+    expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+      pushToTalk: true,
+    });
+    writePushToTalk(false);
+    expect(localStorage.getItem(VOICE_PREFS_KEY)).toBeNull();
+  });
+
+  it("shares the voice preferences with the processing, each keeping the other's", () => {
+    localStorage.setItem(
+      VOICE_PREFS_KEY,
+      JSON.stringify({ micDevice: "abc", noiseSuppression: false }),
+    );
+    writePushToTalk(true);
+    writeMicProcessing({ ...DEFAULT_MIC_PROCESSING, echoCancellation: false });
+    expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+      micDevice: "abc",
+      echoCancellation: false,
+      pushToTalk: true,
+    });
+    writePushToTalk(false);
+    expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+      micDevice: "abc",
+      echoCancellation: false,
+    });
+  });
+
+  it("reads junk as off, and never throws", () => {
+    for (const junk of ["{", "[]", "null", '{"pushToTalk":"yes"}']) {
+      localStorage.setItem(VOICE_PREFS_KEY, junk);
+      expect(readPushToTalk()).toBe(false);
+    }
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    expect(readPushToTalk()).toBe(false);
+    expect(() => writePushToTalk(true)).not.toThrow();
   });
 });

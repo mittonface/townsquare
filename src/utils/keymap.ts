@@ -55,8 +55,9 @@ export interface ActionDef {
    */
   native?: boolean;
   /**
-   * A hold action (push-to-talk, #303): keydown starts it and keyup ends
-   * it, instead of acting on keyup. None yet.
+   * Also a hold action (push to talk, #303): while push to talk is on,
+   * keydown starts it and keyup ends it (src/game/voice/pushToTalk.ts);
+   * otherwise it acts on keyup like any other.
    */
   hold?: boolean;
 }
@@ -156,8 +157,8 @@ export const ACTIONS: readonly ActionDef[] = [
   ]),
   action("timer", "Set Timer", "during-game", "z", ["storyteller"]),
   action("deafen", "Deafen Voice Chat", "voice", "d"),
-  // a toggle until push-to-talk (#303) makes it a hold action
-  action("mute", "Mute Mic", "voice", "."),
+  // toggles mute with an open mic; held to talk in push to talk (#303)
+  action("mute", "Mute Mic / Push-to-Talk", "voice", ".", [], { hold: true }),
   action("camera", "Toggle Camera", "voice", ","),
   action("fullscreen", "Fullscreen", "app", "f11", [], {
     rebindable: false,

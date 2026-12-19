@@ -45,6 +45,7 @@
       <LeftDock />
       <RightDock />
       <StatusBlock />
+      <PushToTalkButton />
     </template>
     <AccountModal />
     <Gradients />
@@ -55,7 +56,12 @@
 
 <script>
 import cssUrl from "./utils/cssUrl";
-import { computed, defineAsyncComponent } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+} from "vue";
 import {
   canMessageSomeone,
   invitable,
@@ -67,6 +73,9 @@ import { dialog } from "./utils/dialog";
 import { isModalOpen, isTyping, shortcutBlocked } from "./utils/shortcuts";
 import { useMenuRows } from "./components/menu/menuRows.ts";
 import { useShortcuts } from "./components/menu/shortcuts.ts";
+import { useKeymapStore } from "./stores/keymap.ts";
+import { useVoice } from "./game/voice/index.ts";
+import { bindPushToTalk } from "./game/voice/pushToTalk.ts";
 import { normalizeKey } from "./utils/keymap.ts";
 import { useUiStore } from "./stores/ui";
 import { useLayoutStore } from "./stores/layout";
@@ -133,6 +142,9 @@ const LeftDock = defineAsyncComponent(
 const RightDock = defineAsyncComponent(
   () => import("@/components/layout/RightDock.vue"),
 );
+const PushToTalkButton = defineAsyncComponent(
+  () => import("@/components/PushToTalkButton.vue"),
+);
 const StatusBlock = defineAsyncComponent(
   () => import("@/components/layout/StatusBlock.vue"),
 );
@@ -154,6 +166,7 @@ export default {
     LeftDock,
     RightDock,
     StatusBlock,
+    PushToTalkButton,
     RevealModal,
     GameResultBanner,
     TimerModal,
@@ -188,10 +201,24 @@ export default {
       offline: () => account.offline,
       session,
     });
+    const landingShown = computed(() => showsLanding(session));
+    const ui = useUiStore();
+    // push to talk (#303): held from keydown, so not in keyup() below
+    const keymap = useKeymapStore();
+    let unbindPushToTalk = () => {};
+    onMounted(() => {
+      unbindPushToTalk = bindPushToTalk({
+        voice: useVoice(),
+        key: () => keymap.keyFor("mute"),
+        blocked: (event) =>
+          landingShown.value || shortcutBlocked(event, ui.modals),
+      });
+    });
+    onBeforeUnmount(() => unbindPushToTalk());
     return {
       shortcuts: useShortcuts(useMenuRows().tabs),
-      landingShown: computed(() => showsLanding(session)),
-      ui: useUiStore(),
+      landingShown,
+      ui,
       layout: useLayoutStore(),
       view: game.view,
     };

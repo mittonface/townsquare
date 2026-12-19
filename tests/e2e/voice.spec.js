@@ -587,3 +587,112 @@ test("each person's volume is for the listener only, and kept (#306)", async ({
 
   for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
 });
+
+test("push to talk: the microphone sends only while held (#303)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice", voiceOptions);
+  const bob = await joinByLink(browser, link, "Bob", voiceOptions);
+  await claimSeat(alice, "Alice");
+  await claimSeat(bob, "Bob");
+  for (const page of [st, alice, bob]) await inVoice(page);
+  // an open mic (the 440 Hz tone): Bob is speaking
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+
+  // Bob turns on Push To Talk in Settings' Chat tab: muted while idle
+  const settings = await openSettings(bob, "chat");
+  const toggle = settings.locator('[data-test="push-to-talk"]');
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await closeSettings(bob);
+  const mic = bob.locator('[data-test="voice-mute"]');
+  const status = bob.locator('[data-test="voice-status"]');
+  await expect(mic).toHaveAttribute("data-ptt", "true");
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  await expect(status).toHaveText("Push to talk");
+  await expect(bob.locator('[data-test="voice-ptt"]')).toHaveText("hold .");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+  // to everyone else Bob just looks muted
+  await expect(
+    seat(alice, "Bob").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  // the same published track: no new microphone asked for
+  expect(await bob.evaluate(() => window.__micRequests)).toBe(1);
+
+  // [.] held: Bob talks, and Alice sees it
+  await bob.keyboard.down(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "true");
+  await expect(bob.locator('[data-test="voice-ptt"]')).toHaveText("Talking…");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+  await expect(
+    seat(alice, "Bob").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(0);
+  await bob.keyboard.up(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+
+  // the window losing focus mid-hold lets go at once
+  await bob.keyboard.down(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "true");
+  await bob.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(mic).toHaveAttribute("data-transmitting", "false", {
+    timeout: 1000,
+  });
+  await bob.keyboard.up(".");
+
+  // the mic button is held with the mouse
+  const box = await mic.boundingBox();
+  await bob.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await bob.mouse.down();
+  await expect(mic).toHaveAttribute("data-transmitting", "true");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+  await bob.mouse.up();
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  expect(await bob.evaluate(() => window.__micRequests)).toBe(1);
+
+  // deafen wins: held while deafened, nothing is sent
+  await bob.locator('[data-test="voice-deafen"]').click();
+  await bob.keyboard.down(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  await bob.keyboard.up(".");
+  await bob.locator('[data-test="voice-deafen"]').click();
+
+  // kept across a reload: back in voice (at a click) still push to talk,
+  // and muted to the others
+  await bob.reload();
+  await expectConnected(bob, { storyteller: false });
+  await bob.mouse.click(640, 700);
+  await inVoice(bob);
+  await expect(status).toHaveText("Push to talk");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+
+  // and turned off: back to the open mic it had
+  const again = await openSettings(bob, "chat");
+  await again.locator('[data-test="push-to-talk"]').click();
+  await closeSettings(bob);
+  await expect(status).toHaveText("Live");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+
+  for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
+});

@@ -38,8 +38,10 @@ import {
 import {
   normalise,
   readMicProcessing,
+  readPushToTalk,
   toConstraints,
   writeMicProcessing,
+  writePushToTalk,
   type MicProcessing,
 } from "./audioSettings.ts";
 import { withProcessing, type LiveKitMicLike } from "./micProcessing.ts";
@@ -48,6 +50,7 @@ import { useVoiceVolumes, type VolumeTable } from "./volumes.ts";
 
 export {
   VoiceClient,
+  PTT_RELEASE_MS,
   type MediaTrackLike,
   type VoiceDeps,
   type VoiceState,
@@ -81,11 +84,16 @@ export const livekitDeps: Pick<
     // Published tracks are stopped when we leave.
     // Remote audio plays through one web audio context of ours (#306), so
     // each person's volume can go to 200% (a gain node), on iOS too.
+    // A muted microphone stays open (LiveKit only disables the track and
+    // signals the mute), so push to talk (#303) and unmuting start at
+    // once: no new getUserMedia each time, the same published track. The
+    // browser's "microphone in use" sign stays on meanwhile.
     const audioContext = sharedAudioContext();
     return new Room({
       adaptiveStream: false,
       dynacast: true,
       stopLocalTrackOnUnpublish: true,
+      publishDefaults: { stopMicTrackOnMute: false },
       webAudioMix: audioContext ? { audioContext } : false,
     }) as unknown as RoomLike;
   },
@@ -236,6 +244,18 @@ export interface Voice {
    * if any, without leaving voice. Works outside a game too.
    */
   setMicProcessing(processing: MicProcessing): Promise<void>;
+  /**
+   * Push to talk (#303): the microphone sends only while the push-to-talk
+   * key or button is held. Saved in this browser; works outside a game.
+   */
+  readonly pushToTalk: Readonly<Ref<boolean>>;
+  /** Save push to talk on or off, and apply it to voice now. */
+  setPushToTalk(on: boolean): Promise<void>;
+  /**
+   * The push-to-talk key or button is held, or let go (`immediate`: no
+   * release tail, for a window losing focus). See VoiceClient.setTalking.
+   */
+  setTalking(held: boolean, options?: { immediate?: boolean }): Promise<void>;
 }
 
 /** The saved microphone processing: one for the app (#304, #305). */
@@ -245,6 +265,14 @@ const processing = ref<MicProcessing>(readMicProcessing());
 function saveMicProcessing(next: MicProcessing): void {
   processing.value = normalise(next);
   writeMicProcessing(processing.value);
+}
+
+/** Push to talk (#303), saved in this browser: one for the app. */
+const pushToTalk = ref(readPushToTalk());
+
+function savePushToTalk(on: boolean): void {
+  pushToTalk.value = on;
+  writePushToTalk(on);
 }
 
 /** Where the camera choice is kept: this tab only (sessionStorage). */
@@ -292,6 +320,15 @@ export function createVoice(
       applying = client.setMicProcessing(next);
     },
     { flush: "sync" },
+  );
+  // push to talk as saved, and any change of it (#303)
+  let switching = Promise.resolve();
+  const stopPushToTalk = watch(
+    pushToTalk,
+    (on) => {
+      switching = client.setPushToTalk(on);
+    },
+    { immediate: true, flush: "sync" },
   );
   if (rememberedCamera()) void client.setCamera(true);
   // the viewer's per-person volumes (#306), local only
@@ -389,7 +426,14 @@ export function createVoice(
       saveMicProcessing(next);
       return applying;
     },
+    pushToTalk: readonly(pushToTalk),
+    setPushToTalk: (on) => {
+      savePushToTalk(on);
+      return switching;
+    },
+    setTalking: (held, options) => client.setTalking(held, options),
     stop() {
+      stopPushToTalk();
       stopProcessing();
       stopView();
       stopAuto();
@@ -425,6 +469,8 @@ const OFF_STATE = computed<VoiceState>(() => ({
   mutedMics: [],
   micProcessing: null,
   micProcessingBusy: false,
+  pushToTalk: false,
+  talking: false,
 }));
 
 const appVoice: Voice = {
@@ -443,6 +489,11 @@ const appVoice: Voice = {
   setMicProcessing: (next) =>
     current.value?.setMicProcessing(next) ??
     Promise.resolve(saveMicProcessing(next)),
+  pushToTalk: readonly(pushToTalk),
+  setPushToTalk: (on) =>
+    current.value?.setPushToTalk(on) ?? Promise.resolve(savePushToTalk(on)),
+  setTalking: (held, options) =>
+    current.value?.setTalking(held, options) ?? Promise.resolve(),
 };
 
 /** The app's voice chat. Safe anywhere; off until `configureVoice()`. */

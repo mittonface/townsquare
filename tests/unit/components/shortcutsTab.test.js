@@ -64,6 +64,17 @@ describe("the Shortcuts tab", () => {
     expect(next.defaultPrevented).toBe(false);
   });
 
+  it("rebinds Mute Mic / Push-to-Talk, the hold action (#303), like any other", async () => {
+    const { wrapper, keymap } = await mountTab("p1");
+    const row = wrapper.find('[data-test="shortcut-mute"]');
+    expect(row.find(".label").text()).toBe("Mute Mic / Push-to-Talk");
+    expect(keyOf(wrapper, "mute").text()).toBe(".");
+    await wrapper.find('[data-test="rebind-mute"]').trigger("click");
+    await press("m");
+    expect(keyOf(wrapper, "mute").text()).toBe("M");
+    expect(keymap.keyFor("mute")).toBe("m");
+  });
+
   it("Escape cancels without closing Settings; modifiers and fixed keys are ignored", async () => {
     const { wrapper, keymap, ui } = await mountTab();
     await wrapper.find('[data-test="rebind-settings"]').trigger("click");
