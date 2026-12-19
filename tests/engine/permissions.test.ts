@@ -14,6 +14,7 @@ import * as membership from "./matrix/membership.ts";
 import * as notebook from "./matrix/notebook.ts";
 import * as phase from "./matrix/phase.ts";
 import * as picks from "./matrix/picks.ts";
+import * as roshambo from "./matrix/roshambo.ts";
 import * as script from "./matrix/script.ts";
 import * as seats from "./matrix/seats.ts";
 import * as storytellers from "./matrix/storytellers.ts";
@@ -43,6 +44,7 @@ const ROWS_BY_SLICE: Record<
   conversations: conversations.rows,
   chat: chat.rows,
   cameras: cameras.rows,
+  roshambo: roshambo.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));

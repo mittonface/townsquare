@@ -15,6 +15,7 @@ import { membershipSlice } from "./membership.ts";
 import { notebookSlice } from "./notebook.ts";
 import { phaseSlice } from "./phase.ts";
 import { pickSlice } from "./picks.ts";
+import { roshamboSlice } from "./roshambo.ts";
 import { scriptSlice } from "./script.ts";
 import { seatSlice } from "./seats.ts";
 import { storytellerSlice } from "./storytellers.ts";
@@ -38,6 +39,7 @@ export const slices = {
   conversations: conversationSlice,
   chat: chatSlice,
   cameras: cameraSlice,
+  roshambo: roshamboSlice,
 };
 
 /** A rule and a handler for every command. The compiler checks it's complete. */
@@ -57,4 +59,5 @@ export const registry: { [T in CommandType]: CommandSpec<CommandOf<T>> } = {
   ...conversationSlice,
   ...chatSlice,
   ...cameraSlice,
+  ...roshamboSlice,
 };

@@ -17,6 +17,7 @@ import type { MembershipCommand } from "./slices/membership.ts";
 import type { NotebookCommand } from "./slices/notebook.ts";
 import type { PhaseCommand } from "./slices/phase.ts";
 import type { PickCommand } from "./slices/picks.ts";
+import type { RoshamboCommand } from "./slices/roshambo.ts";
 import type { ScriptCommand } from "./slices/script.ts";
 import type { SeatCommand } from "./slices/seats.ts";
 import type { StorytellerCommand } from "./slices/storytellers.ts";
@@ -256,6 +257,42 @@ export interface PublicState {
    * sandbox games out of history.
    */
   sandbox: boolean;
+  /**
+   * The roshambo under way (#352, engine/slices/roshambo.ts), or null. Who
+   * has chosen, never what: choices stay in `GameState.roshamboChoices`
+   * until both are in.
+   */
+  roshambo: Roshambo | null;
+}
+
+export type RoshamboChoice = "rock" | "paper" | "scissors";
+/** Seat `a` (the Psychopath's, when started from their token) or `b`. */
+export type RoshamboSide = "a" | "b";
+
+/** A revealed round: both choices and who won it (null: a tie). */
+export interface RoshamboRound {
+  round: number;
+  a: RoshamboChoice;
+  b: RoshamboChoice;
+  winner: RoshamboSide | null;
+}
+
+/** Rock-paper-scissors between the players in two seats (#352). */
+export interface Roshambo {
+  /** The state version it started at: tells a restart apart. */
+  id: number;
+  a: SeatId;
+  b: SeatId;
+  /** The players in the seats when it started; it ends if either changes. */
+  players: { a: MemberId; b: MemberId };
+  /** Who has locked in a choice this round (never what). */
+  chosen: { a: boolean; b: boolean };
+  /** The round being played (1, then +1 per tie); the last one once won. */
+  round: number;
+  /** The newest revealed round, or null before the first reveal. */
+  last: RoshamboRound | null;
+  /** Who won, once someone has; the storyteller decides what happens next. */
+  winner: RoshamboSide | null;
 }
 
 /**
@@ -536,6 +573,12 @@ export interface GameState {
   voiceListeners: VoiceListener[];
   /** Text chat threads by id. A view holds only those its viewer may read. */
   chat: Record<ChatThreadId, ChatThread>;
+  /**
+   * Unrevealed roshambo choices (#352) by participant. Nobody's view holds
+   * one but the chooser's own, storytellers' included; both move to
+   * `public.roshambo.last` together.
+   */
+  roshamboChoices: Record<MemberId, RoshamboChoice>;
 }
 
 /**
@@ -612,6 +655,11 @@ export interface GameView {
    * Null for a player or spectator when a vote today was secret.
    */
   block: Block | null;
+  /**
+   * The viewer's own unrevealed roshambo choice (#352), or null. Never
+   * anyone else's, whoever the viewer is.
+   */
+  roshamboChoice: RoshamboChoice | null;
 }
 
 /** Today's block: see `dayBlocks` in votes.ts. */
@@ -656,7 +704,8 @@ export type Command =
   | GameCommand
   | ConversationCommand
   | ChatCommand
-  | CameraCommand;
+  | CameraCommand
+  | RoshamboCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;

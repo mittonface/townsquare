@@ -63,6 +63,7 @@ export function createGame(
       cameras: { off: false, blocked: [] },
       storytellerHands: [],
       sandbox,
+      roshambo: null,
     },
     ballots: emptyBallots(),
     grimoire: emptyGrimoire(),
@@ -75,6 +76,7 @@ export function createGame(
     roomOccupants: {},
     voiceListeners: [],
     chat: {},
+    roshamboChoices: {},
   };
 }
 

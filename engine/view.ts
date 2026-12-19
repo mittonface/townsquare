@@ -90,6 +90,11 @@ function buildView(
     // whole threads, only those the viewer may read: no ids or counts of others
     chat: chatFor(state, me, copy),
     block: blockFor(state, isST),
+    // only ever your own unrevealed choice (#352), whoever you are
+    roshamboChoice:
+      viewer !== null && Object.hasOwn(state.roshamboChoices, viewer)
+        ? state.roshamboChoices[viewer]
+        : null,
   };
 }
 

@@ -998,6 +998,54 @@ describe("the token menu (#290)", () => {
     expect(wrapper.find('[data-test="token-menu"]').exists()).toBe(false);
   });
 
+  // #352: the Psychopath's token starts a roshambo; the opponent is picked
+  // from the other seats
+  it("starts a roshambo from the Psychopath's token, then the opponent's seat", async () => {
+    const state = must(seatedGame(), st, {
+      type: "assignRole",
+      seat: "s2",
+      roleId: "psychopath",
+    });
+    const { wrapper, client } = mountWithGame(TownSquare, { state });
+    // only the Psychopath's token offers it
+    await clickToken(wrapper, "s1");
+    expect(items(wrapper, "s1")).not.toContain("token-menu-roshambo");
+    await clickToken(wrapper, "s1");
+    await clickToken(wrapper, "s2");
+    expect(items(wrapper, "s2")).toContain("token-menu-roshambo");
+    await tokenMenu(wrapper, "s2")
+      .find('[data-test="token-menu-roshambo"]')
+      .trigger("click");
+    expect(wrapper.find('[data-test="token-menu"]').exists()).toBe(false);
+    // the other players' seats can be picked; the empty seat can't
+    const li = (seat) => seatEl(wrapper, seat).element.parentElement;
+    expect(li("s2").classList.contains("from")).toBe(true);
+    expect(li("s3").classList.contains("can-roshambo")).toBe(true);
+    expect(li("s4").classList.contains("can-roshambo")).toBe(false);
+    await seatEl(wrapper, "s3")
+      .find('[data-test="seat-roshambo"]')
+      .trigger("click");
+    await flush();
+    expect(client.view.value.public.roshambo).toMatchObject({
+      a: "s2",
+      b: "s3",
+      players: { a: "p2", b: "p3" },
+    });
+    expect(li("s2").classList.contains("from")).toBe(false);
+  });
+
+  it("offers no roshambo at night, or to players", async () => {
+    const state = must(seatedGame(), st, {
+      type: "assignRole",
+      seat: "s2",
+      roleId: "psychopath",
+    });
+    const night = must(state, st, { type: "setPhase", time: "night" });
+    const { wrapper } = mountWithGame(TownSquare, { state: night });
+    await clickToken(wrapper, "s2");
+    expect(items(wrapper, "s2")).not.toContain("token-menu-roshambo");
+  });
+
   it("changes alignment as the seat menu does", async () => {
     const { wrapper, client } = mountWithGame(TownSquare, {
       state: grimoireGame(),

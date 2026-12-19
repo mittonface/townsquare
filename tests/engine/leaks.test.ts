@@ -17,6 +17,7 @@ import { as, must, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
+  roshamboStepArb,
   stepArb,
   type Step,
 } from "./arbitraries/index.ts";
@@ -330,6 +331,29 @@ function checkNight(state: GameState, viewer: string, v: GameView) {
       if (m !== null) expect(state.members[m].kind, m).toBe("storyteller");
     }
   }
+}
+
+const NEXT_CHOICE = { rock: "paper", paper: "scissors", scissors: "rock" };
+
+/**
+ * Roshambo (#352): `viewer`'s view, whoever they are (storytellers too),
+ * doesn't depend on anyone else's unrevealed choice: with every other
+ * hidden choice changed, the view is the same. Their own choice is the
+ * only one it holds.
+ */
+function checkRoshamboHidden(state: GameState, viewer: string) {
+  const v = view(state, viewer);
+  expect(v.roshamboChoice).toBe(state.roshamboChoices[viewer] ?? null);
+  const others = Object.keys(state.roshamboChoices).filter((m) => m !== viewer);
+  if (!others.length) return;
+  const changed = structuredClone(state);
+  for (const m of others) {
+    changed.roshamboChoices[m] = NEXT_CHOICE[changed.roshamboChoices[m]] as
+      | "rock"
+      | "paper"
+      | "scissors";
+  }
+  expect(view(changed, viewer), `roshambo view of ${viewer}`).toEqual(v);
 }
 
 /**
@@ -948,6 +972,103 @@ describe("views never leak", () => {
       { numRuns: 200 },
     );
   }, 60_000);
+
+  // #352: an unrevealed roshambo choice reaches nobody's view but the
+  // chooser's own; storytellers are no exception
+  it("for any command sequence, no view (storytellers' included) holds someone else's unrevealed roshambo choice", () => {
+    let pending = 0;
+    fc.assert(
+      fc.property(
+        fc.array(roshamboStepArb, { maxLength: 40, size: "max" }),
+        (steps) => {
+          run(steps, (state) => {
+            const hidden = Object.keys(state.roshamboChoices);
+            if (hidden.length) pending++;
+            for (const viewer of MEMBERS) {
+              checkRoshamboHidden(state, viewer);
+              checkView(state, viewer);
+            }
+          });
+        },
+      ),
+      { numRuns: 200 },
+    );
+    // the search really reaches a round with a choice waiting
+    expect(pending).toBeGreaterThan(20);
+  }, 60_000);
+
+  it("for any command sequence, roshambo choices are revealed together, by the second choice, as chosen", () => {
+    let reveals = 0;
+    fc.assert(
+      fc.property(
+        fc.array(roshamboStepArb, { maxLength: 40, size: "max" }),
+        (steps) => {
+          play(run([]), steps, (next, prev, [actor, command]) => {
+            const before = prev.public.roshambo?.last ?? null;
+            const after = next.public.roshambo?.last ?? null;
+            const sameGame =
+              prev.public.roshambo?.id === next.public.roshambo?.id;
+            const fresh =
+              after !== null &&
+              (!sameGame || JSON.stringify(after) !== JSON.stringify(before));
+            if (!fresh) return;
+            // a new round was revealed: by its second participant choosing,
+            // with the first's hidden choice and this one, in one update
+            reveals++;
+            const r = prev.public.roshambo!;
+            expect(command.type).toBe("chooseRoshambo");
+            if (command.type !== "chooseRoshambo") return;
+            const by = actor.kind === "member" ? actor.id : "";
+            const side = by === r.players.a ? "a" : "b";
+            const other = side === "a" ? "b" : "a";
+            expect(r.players[side]).toBe(by);
+            expect(r.chosen[side]).toBe(false);
+            expect(r.chosen[other]).toBe(true);
+            expect(after[side]).toBe(command.choice);
+            expect(after[other]).toBe(prev.roshamboChoices[r.players[other]]);
+            expect(after.round).toBe(r.round);
+            // ...and the choices are hidden again for the next round
+            expect(next.roshamboChoices).toEqual({});
+          });
+        },
+      ),
+      { numRuns: 200 },
+    );
+    expect(reveals).toBeGreaterThan(10);
+  }, 60_000);
+
+  it("shows nobody a roshambo choice until both are in, then everyone both", () => {
+    let state = run([
+      [as("st"), { type: "startRoshambo", a: "s1", b: "s2" }],
+      [as("p1"), { type: "chooseRoshambo", choice: "scissors" }],
+    ]);
+    for (const viewer of [...MEMBERS, null]) {
+      const v = view(state, viewer);
+      const json = JSON.stringify(v);
+      if (viewer === "p1") {
+        expect(v.roshamboChoice).toBe("scissors");
+      } else {
+        expect(v.roshamboChoice, String(viewer)).toBeNull();
+        expect(json, String(viewer)).not.toContain("scissors");
+      }
+      // everyone sees that p1 has chosen, and nothing more
+      expect(v.public.roshambo).toMatchObject({
+        chosen: { a: true, b: false },
+        last: null,
+      });
+    }
+    state = must(state, as("p2"), { type: "chooseRoshambo", choice: "paper" });
+    for (const viewer of [...MEMBERS, null]) {
+      const v = view(state, viewer);
+      expect(v.roshamboChoice).toBeNull();
+      expect(v.public.roshambo?.last).toEqual({
+        round: 1,
+        a: "scissors",
+        b: "paper",
+        winner: "a",
+      });
+    }
+  });
 
   // #242: a character becomes public only when a storyteller reveals that
   // seat (revealSeat) or the whole grimoire (revealGrimoire); nothing else

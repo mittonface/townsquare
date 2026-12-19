@@ -6,6 +6,7 @@ import { settleReveals } from "./slices/endgame.ts";
 import { registry } from "./slices/index.ts";
 import { settleShownGrimoires } from "./slices/telling.ts";
 import { settlePick } from "./slices/picks.ts";
+import { settleRoshambo } from "./slices/roshambo.ts";
 import {
   settleStorytellerHands,
   settleStorytellerNotice,
@@ -98,6 +99,8 @@ export function apply(
   settleReveals(draft);
   // a Grimoire shown to a player (#353) ends at dawn or when they leave the seat
   settleShownGrimoires(draft);
+  // a roshambo ends by night, in a nomination, or without its players (#352)
+  settleRoshambo(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

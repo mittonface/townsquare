@@ -8,6 +8,7 @@ import {
   type Slice,
 } from "../core.ts";
 import { isNight, occupies } from "../state.ts";
+import { roshamboUndecided } from "./roshambo.ts";
 import type { GameState, PickKind, PickVote, SeatId } from "../types.ts";
 import { array, literal, nullable, optional } from "../validate.ts";
 
@@ -146,6 +147,10 @@ export const pickSlice: Slice<PickCommand> = {
     apply({ draft, effects, command: { kind, contenders } }) {
       if (isNight(draft)) reject("a pick vote is a day event");
       if (draft.public.nomination) reject("end the nomination first");
+      // a roshambo can't run during a pick vote (#352)
+      if (roshamboUndecided(draft)) {
+        reject("finish or cancel the roshambo first");
+      }
       draft.public.pick = {
         kind,
         candidates: candidatesFor(draft, kind, contenders),

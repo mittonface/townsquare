@@ -33,6 +33,8 @@ export function normalizeState(saved: GameState): GameState {
   delete state.nextListener;
   // text chat (#112): no messages yet
   if (!isObject(state.chat)) state.chat = {};
+  // roshambo (#352): none under way
+  if (!isObject(state.roshamboChoices)) state.roshamboChoices = {};
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;
@@ -46,6 +48,7 @@ export function normalizeState(saved: GameState): GameState {
     pub.storytellerNotice ??= null;
     // neighbour envelopes (#333): none yet
     if (!Array.isArray(pub.whispers)) pub.whispers = [];
+    pub.roshambo ??= null; // #352
     pub.sandbox ??= false; // bot sandbox (#248): saved games are normal ones
     // camera switches (#129): cameras on, nobody's turned off
     if (!isObject(pub.cameras)) pub.cameras = { off: false, blocked: [] };
