@@ -266,7 +266,7 @@ describe("the Chat tab's Push To Talk switch (#303)", () => {
   it("sits after the microphone's processing, and flips push to talk", async () => {
     voice.ptt.value = false;
     const { wrapper } = mountIt(ChatTab);
-    expect(labels(wrapper).slice(4, 7)).toEqual([
+    expect(labels(wrapper).slice(5, 8)).toEqual([
       "Echo Cancellation",
       "Push To Talk",
       "Listen To Voice Chat",

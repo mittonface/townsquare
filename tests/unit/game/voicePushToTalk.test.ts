@@ -106,7 +106,10 @@ class FakeMic implements MicrophoneLike {
     if (this.restartUnmutes) this.isMuted = false;
     return { ...p };
   }
-  async setInputGain() {}
+  async setEffects(e: { denoise: boolean }) {
+    log.push(e.denoise ? "rnnoise" : "no rnnoise");
+    return { denoising: e.denoise, failed: false };
+  }
 }
 
 const player = (over: Partial<VoiceView> = {}): VoiceView => ({
@@ -459,6 +462,32 @@ describe("push to talk (#303)", () => {
   });
 
   describe("a processing change restarting the track (#304)", () => {
+    it("enhanced noise suppression on (a processor, then a restart) never leaves it sending when idle", async () => {
+      const client = setup();
+      await client.setPushToTalk(true);
+      await client.join();
+      await new Promise((r) => setTimeout(r, 0));
+      mic().restartUnmutes = true;
+      log.length = 0;
+      await client.setMicProcessing({
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        inputGain: 100,
+        enhancedNoiseSuppression: true,
+      });
+      // RNNoise goes on, then the browser's noise suppression off
+      expect(log.filter((l) => l === "rnnoise" || l === "restart")).toEqual([
+        "rnnoise",
+        "restart",
+      ]);
+      expect(mic().isMuted).toBe(true);
+      expect(client.state.value.muted).toBe(true);
+      // and talking still works through it
+      await client.setTalking(true);
+      expect(mic().isMuted).toBe(false);
+    });
+
     it("never leaves it sending when idle", async () => {
       const client = setup();
       await client.setPushToTalk(true);
@@ -469,6 +498,7 @@ describe("push to talk (#303)", () => {
         noiseSuppression: true,
         autoGainControl: true,
         inputGain: 100,
+        enhancedNoiseSuppression: false,
       });
       expect(log).toContain("restart");
       expect(mic().isMuted).toBe(true);
@@ -485,6 +515,7 @@ describe("push to talk (#303)", () => {
         noiseSuppression: true,
         autoGainControl: true,
         inputGain: 100,
+        enhancedNoiseSuppression: false,
       });
       await Promise.resolve();
       await client.setTalking(true);

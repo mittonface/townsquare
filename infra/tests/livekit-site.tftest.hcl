@@ -267,6 +267,14 @@ run "on_runs_livekit" {
   }
 
   assert {
+    condition = (
+      strcontains(aws_cloudfront_response_headers_policy.security.security_headers_config[0].content_security_policy[0].content_security_policy, "; script-src 'self' 'wasm-unsafe-eval'; ")
+      && !strcontains(aws_cloudfront_response_headers_policy.security.security_headers_config[0].content_security_policy[0].content_security_policy, " 'unsafe-eval'")
+    )
+    error_message = "script-src allows the bundle and compiling WebAssembly (RNNoise, #304), and never eval."
+  }
+
+  assert {
     condition     = one([for i in aws_cloudfront_response_headers_policy.security.custom_headers_config[0].items : i.value if i.header == "Permissions-Policy"]) == "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
     error_message = "Permissions-Policy allows the microphone and camera for this origin only; everything else stays off."
   }

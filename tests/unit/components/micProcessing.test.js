@@ -6,7 +6,8 @@ import ChatTab from "@/components/settings/ChatTab.vue";
 import { DEFAULT_MIC_PROCESSING } from "@/game/voice/audioSettings";
 
 // The Chat tab's microphone rows (#304, #305, MicProcessingControls.vue):
-// Audio Gain, Auto Gain Control, Noise Suppression and Echo Cancellation.
+// Audio Gain, Auto Gain Control, Noise Suppression, Enhanced Noise
+// Suppression and Echo Cancellation.
 
 const voice = vi.hoisted(() => ({}));
 vi.mock("@/game/voice/index.ts", async (original) => {
@@ -26,18 +27,20 @@ vi.mock("@/game/voice/index.ts", async (original) => {
   };
 });
 
-const support = vi.hoisted(() => ({ value: null }));
+const support = vi.hoisted(() => ({ value: null, enhanced: true }));
 vi.mock("@/game/voice/audioSettings", async (original) => {
   const real = await original();
   return {
     ...real,
     supportedProcessing: () => support.value ?? real.supportedProcessing(),
+    enhancedNoiseSuppressionSupported: () => support.enhanced,
   };
 });
 
 beforeEach(() => {
   setActivePinia(createPinia());
   support.value = null;
+  support.enhanced = true;
   voice.on = ref(true);
   voice.processing = ref({ ...DEFAULT_MIC_PROCESSING });
   voice.calls = [];
@@ -54,6 +57,7 @@ beforeEach(() => {
       autoGainControl: true,
     },
     micProcessingBusy: false,
+    enhancedNoiseFailed: false,
   });
 });
 
@@ -66,11 +70,12 @@ describe("the Chat tab's microphone rows", () => {
   it("come in the order of the reference: gain, then the three switches, under Microphone", () => {
     const wrapper = mountTab();
     const labels = wrapper.findAll(".setting-row .label").map((l) => l.text());
-    expect(labels.slice(0, 5)).toEqual([
+    expect(labels.slice(0, 6)).toEqual([
       "Microphone",
       "Audio Gain",
       "Auto Gain Control",
       "Noise Suppression",
+      "Enhanced Noise Suppression",
       "Echo Cancellation",
     ]);
   });
@@ -153,6 +158,78 @@ describe("the Chat tab's microphone rows", () => {
     expect(row(wrapper, "voice-agc").attributes("disabled")).toBeDefined();
     expect(row(wrapper, "voice-noise-unsupported").exists()).toBe(true);
     expect(row(wrapper, "voice-echo").attributes("disabled")).toBeUndefined();
+  });
+
+  describe("Enhanced Noise Suppression (#304)", () => {
+    const enhanced = {
+      ...DEFAULT_MIC_PROCESSING,
+      enhancedNoiseSuppression: true,
+    };
+
+    it("is off by default, next to the browser's, and turns on", async () => {
+      const wrapper = mountTab();
+      const toggle = row(wrapper, "voice-enhanced-noise");
+      expect(toggle.attributes("aria-pressed")).toBe("false");
+      expect(toggle.attributes("disabled")).toBeUndefined();
+      await toggle.trigger("click");
+      expect(voice.calls.at(-1)).toEqual(enhanced);
+      await nextTick();
+      expect(toggle.attributes("aria-pressed")).toBe("true");
+    });
+
+    it("stands in for the browser's while on, keeping their choice for it", async () => {
+      voice.processing.value = enhanced;
+      // what the browser applies: its own off, as asked
+      voice.state.value = {
+        ...voice.state.value,
+        micProcessing: {
+          echoCancellation: true,
+          noiseSuppression: false,
+          autoGainControl: true,
+        },
+      };
+      const wrapper = mountTab();
+      const noise = row(wrapper, "voice-noise");
+      expect(noise.attributes("aria-pressed")).toBe("true");
+      expect(noise.attributes("disabled")).toBeDefined();
+      expect(row(wrapper, "voice-noise-replaced").text()).toContain(
+        "enhanced is on instead",
+      );
+      // not "your browser kept this off": that's what we asked
+      expect(row(wrapper, "voice-noise-kept").exists()).toBe(false);
+      await row(wrapper, "voice-enhanced-noise").trigger("click");
+      expect(voice.calls.at(-1)).toEqual(DEFAULT_MIC_PROCESSING);
+    });
+
+    it("says when it couldn't start, and the browser's is back", () => {
+      voice.processing.value = enhanced;
+      voice.state.value = { ...voice.state.value, enhancedNoiseFailed: true };
+      const wrapper = mountTab();
+      expect(row(wrapper, "voice-enhanced-noise-failed").text()).toContain(
+        "couldn't start",
+      );
+      expect(
+        row(wrapper, "voice-noise").attributes("disabled"),
+      ).toBeUndefined();
+      expect(row(wrapper, "voice-noise-replaced").exists()).toBe(false);
+      expect(row(wrapper, "voice-noise-kept").exists()).toBe(false);
+    });
+
+    it("is greyed out where it can't run, unless it's on (so it can go off)", async () => {
+      support.enhanced = false;
+      const wrapper = mountTab();
+      expect(
+        row(wrapper, "voice-enhanced-noise").attributes("disabled"),
+      ).toBeDefined();
+      expect(row(wrapper, "voice-enhanced-noise-unsupported").exists()).toBe(
+        true,
+      );
+      voice.processing.value = enhanced;
+      await nextTick();
+      expect(
+        row(wrapper, "voice-enhanced-noise").attributes("disabled"),
+      ).toBeUndefined();
+    });
   });
 
   it("show outside a game too, where the rest of the tab doesn't", () => {

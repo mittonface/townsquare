@@ -469,6 +469,7 @@ const OFF_STATE = computed<VoiceState>(() => ({
   mutedMics: [],
   micProcessing: null,
   micProcessingBusy: false,
+  enhancedNoiseFailed: false,
   pushToTalk: false,
   talking: false,
 }));

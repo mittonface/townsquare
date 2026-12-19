@@ -15,6 +15,8 @@
 // Each page's microphone is a 440 Hz oscillator (Chromium's fake capture
 // device doesn't resolve for audio in headless macOS: see
 // spikes/livekit/RESULTS.md), so everyone is always "speaking".
+const fs = require("node:fs");
+const path = require("node:path");
 const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
@@ -503,6 +505,190 @@ test("the microphone's processing changes live, without leaving voice (#304, #30
     "150%",
   );
   for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
+});
+
+/**
+ * The production CSP (infra/site/cdn.tf) for a local run: its fixed
+ * directives as written there (script-src, worker-src, default-src, ...),
+ * with connect-src opened for the local game server and LiveKit, and
+ * without upgrade-insecure-requests (all http here).
+ */
+function productionCsp({ wasm = true } = {}) {
+  const cdn = fs.readFileSync(
+    path.join(__dirname, "../../infra/site/cdn.tf"),
+    "utf8",
+  );
+  const policy = cdn.slice(cdn.indexOf("content_security_policy = join"));
+  const fixed = [
+    ...policy.matchAll(/"((?:[a-z]+-src|base-uri|form-action) [^"$]*)"/g),
+  ]
+    .map((m) => m[1])
+    .filter((d) => !d.startsWith("connect-src"))
+    .map((d) => (wasm ? d : d.replace(" 'wasm-unsafe-eval'", "")));
+  expect(fixed.join("; ")).toContain("script-src 'self'");
+  return [...fixed, "connect-src 'self' ws: wss: http: https:"].join("; ");
+}
+
+/**
+ * recordMicrophone, and every AudioWorkletNode made, every CSP violation,
+ * and the track LiveKit last sends (the processor's output, once on).
+ */
+function recordEnhanced() {
+  const Real = window.AudioWorkletNode;
+  window.AudioWorkletNode = class extends Real {
+    constructor(context, name, options) {
+      super(context, name, options);
+      (window.__worklets ||= []).push(name);
+      this.addEventListener("processorerror", () =>
+        (window.__workletErrors ||= []).push(name),
+      );
+    }
+  };
+  window.__cspViolations = [];
+  document.addEventListener("securitypolicyviolation", (e) =>
+    window.__cspViolations.push(`${e.violatedDirective} ${e.blockedURI}`),
+  );
+  const replace = RTCRtpSender.prototype.replaceTrack;
+  RTCRtpSender.prototype.replaceTrack = function (track) {
+    if (track?.kind === "audio") window.__sent = track;
+    return replace.call(this, track);
+  };
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    const stream = await real(constraints);
+    if (constraints && constraints.audio) {
+      (window.__micTracks ||= []).push(stream.getAudioTracks()[0]);
+    }
+    return stream;
+  };
+}
+
+/** The browser's noise suppression on Alice's live microphone. */
+const browserNoise = (page) =>
+  page.evaluate(
+    () =>
+      window.__micTracks.findLast((t) => t.readyState === "live")?.getSettings()
+        .noiseSuppression,
+  );
+
+test("enhanced noise suppression loads RNNoise under the production CSP, and stands in for the browser's (#304)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: recordEnhanced,
+    csp: productionCsp(),
+  });
+  const requests = [];
+  alice.on("request", (r) => requests.push(new URL(r.url()).pathname));
+  await claimSeat(alice, "Alice");
+  for (const page of [st, alice]) await inVoice(page);
+  await expect.poll(() => playing(st)).toBe(1);
+  // off by default: nothing of RNNoise downloaded
+  expect(requests.filter((p) => /rnnoise|workletProcessor/.test(p))).toEqual(
+    [],
+  );
+  expect(await browserNoise(alice)).toBe(true);
+
+  const settings = await openSettings(alice, "chat");
+  const enhanced = settings.locator('[data-test="voice-enhanced-noise"]');
+  await expect(enhanced).toHaveAttribute("aria-pressed", "false");
+  await enhanced.click();
+  await expect(enhanced).toHaveAttribute("aria-pressed", "true");
+  // the worklet runs: its module loaded from this origin (a node can only
+  // be made once it registered), its WebAssembly fetched and compiled. A
+  // node again if the browser's switch restarts the track: LiveKit
+  // restarts the processor on the new one. (Playwright doesn't report a
+  // worklet's own requests.)
+  const worklets = () => alice.evaluate(() => window.__worklets || []);
+  await expect.poll(async () => (await worklets()).length).toBeGreaterThan(0);
+  expect(new Set(await worklets())).toEqual(
+    new Set(["@sapphi-red/web-noise-suppressor/rnnoise"]),
+  );
+  expect(
+    requests.some((p) => /\/assets\/rnnoise(_simd)?-.*\.wasm$/.test(p)),
+  ).toBe(true);
+  // and the browser's own is off, so the voice isn't suppressed twice
+  await expect.poll(() => browserNoise(alice)).toBe(false);
+  const noise = settings.locator('[data-test="voice-noise"]');
+  await expect(noise).toBeDisabled();
+  await expect(
+    settings.locator('[data-test="voice-noise-replaced"]'),
+  ).toBeVisible();
+  await expect(
+    settings.locator('[data-test="voice-enhanced-noise-failed"]'),
+  ).toHaveCount(0);
+  // what goes out is the chain's output, and it carries sound (a worklet
+  // that failed to compile would send exact silence)
+  const level = () =>
+    alice.evaluate(async () => {
+      const track = window.__sent;
+      if (!track || track.readyState !== "live") return 0;
+      const context = new AudioContext();
+      const analyser = context.createAnalyser();
+      context
+        .createMediaStreamSource(new MediaStream([track]))
+        .connect(analyser);
+      const data = new Float32Array(analyser.fftSize);
+      let peak = 0;
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        analyser.getFloatTimeDomainData(data);
+        for (const v of data) peak = Math.max(peak, Math.abs(v));
+      }
+      await context.close();
+      return peak;
+    });
+  await expect.poll(level, { timeout: 15000 }).toBeGreaterThan(0);
+
+  // off again: the browser's comes back, and the processor goes
+  await enhanced.click();
+  await expect.poll(() => browserNoise(alice)).toBe(true);
+  await expect(noise).toBeEnabled();
+  await closeSettings(alice);
+
+  // still in voice, still heard: nothing republished
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
+  await expect.poll(() => playing(st)).toBe(1);
+  expect(await alice.evaluate(() => window.__cspViolations)).toEqual([]);
+  expect(await alice.evaluate(() => window.__workletErrors || [])).toEqual([]);
+  for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
+});
+
+test("enhanced noise suppression that can't start (a CSP without 'wasm-unsafe-eval') leaves the browser's on (#304)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: recordEnhanced,
+    csp: productionCsp({ wasm: false }),
+  });
+  await claimSeat(alice, "Alice");
+  for (const page of [st, alice]) await inVoice(page);
+  const settings = await openSettings(alice, "chat");
+  await settings.locator('[data-test="voice-enhanced-noise"]').click();
+  await expect(
+    settings.locator('[data-test="voice-enhanced-noise-failed"]'),
+  ).toBeVisible();
+  // no worklet sending silence, and the browser's noise suppression stays
+  expect(await alice.evaluate(() => window.__worklets || [])).toEqual([]);
+  expect(await browserNoise(alice)).toBe(true);
+  await expect(settings.locator('[data-test="voice-noise"]')).toBeEnabled();
+  await closeSettings(alice);
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
+  await expect.poll(() => playing(st)).toBe(1);
 });
 
 test("each person's volume is for the listener only, and kept (#306)", async ({
