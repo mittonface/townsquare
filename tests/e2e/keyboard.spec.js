@@ -145,7 +145,9 @@ test("App Settings (#309): Q opens it, the arrows move along its tabs, Escape cl
     "aria-selected",
     "true",
   );
-  await expect(settings.getByText("Reference Sheet")).toBeVisible();
+  await expect(
+    settings.locator('[data-test="mock-assignments"]'),
+  ).toBeVisible();
   await st.keyboard.press("ArrowLeft");
   await expect(
     settings.locator('[data-test="settings-shortcuts"]'),

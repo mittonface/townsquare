@@ -20,6 +20,7 @@ export const MODALS = [
   "role",
   "roles",
   "settings",
+  "storytellers",
   "timer",
   "voteHistory",
 ] as const;

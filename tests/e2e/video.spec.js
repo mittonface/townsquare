@@ -17,7 +17,7 @@ const {
   claimSeat,
   hostSession,
   joinByLink,
-  openSettings,
+  openMenu,
   openPerson,
   openPlaces,
   seat,
@@ -260,8 +260,11 @@ test("the storyteller turns one player's camera off, then everyone's", async ({
   expect(await camerasReceived(bob)).toBe(1); // the storyteller only
 
   // everyone: from the menu
-  const settings = await openSettings(st, "game");
-  await settings.locator('[data-test="cameras-allowed"]').click();
+  const menu = await openMenu(st, "during-game");
+  const cameras = menu.locator('[data-test="menu-item-cameras-allowed"]');
+  await expect(cameras).toContainText("ON");
+  await cameras.click();
+  await expect(cameras).toContainText("OFF");
   for (const page of [st, alice, bob]) {
     await expect.poll(() => camerasReceived(page), { timeout: 20_000 }).toBe(0);
   }

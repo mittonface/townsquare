@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import App from "@/App.vue";
 import Menu from "@/components/Menu.vue";
+import TownInfo from "@/components/TownInfo.vue";
 import { dialog, state as dialogs } from "@/utils/dialog";
 import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
 import { useAccountStore } from "@/stores/account";
 import { useKeymapStore } from "@/stores/keymap";
+import { COMMUNITY_URL, SOURCE_URL } from "@/utils/links";
 
 // the app opens on the landing page unless a live game is open; these tests
 // drive the game itself
@@ -113,19 +115,25 @@ describe("Menu: tabs and rows (#240)", () => {
 
   it("lists the storyteller's rows with their keys", async () => {
     const { wrapper } = mountMenu();
+    // the actions that were in Settings (#332) have no key by default
     expect(await rows(wrapper, "new-game")).toEqual([
       "Gather Your Players [1]",
+      "Copy Player Link [icon]",
       "Select Edition [2]",
       "Add NPCs [4]",
       "Select Characters [5]",
       "Reveal Grimoire [G]",
+      "End Game: Good Wins [icon]",
+      "End Game: Evil Wins [icon]",
       "Clear Grimoire [icon]",
+      "Storytellers [icon]",
       "Step down as Storyteller [icon]",
       "Leave Game [L]",
     ]);
     expect(await rows(wrapper, "during-game")).toEqual([
       "Request Private Chat [ENTER]",
       "Raise Hand [SPACE]",
+      "Lower All Hands [icon]",
       "Show Town Square [T]",
       "Go to Night Phase [N]",
       "Character Sheet [C]",
@@ -133,11 +141,18 @@ describe("Menu: tabs and rows (#240)", () => {
       "Vote History [V]",
       "Recall to Town Square [R]",
       "Set Timer [Z]",
+      // toggles: an ON / OFF badge, no key or icon
+      "Secret Vote [icon]",
+      "Voting Twice [icon]",
     ]);
     expect(await rows(wrapper, "app")).toEqual([
       "Fullscreen [F11]",
       "Settings [Q]",
       "Reload App [icon]",
+      "Reference Sheet [icon]",
+      "Game State JSON [icon]",
+      "Join Unofficial Discord [icon]",
+      "Source Code [icon]",
       "Logout [icon]",
     ]);
   });
@@ -172,6 +187,7 @@ describe("Menu: tabs and rows (#240)", () => {
   it("shows a player the same tabs without the storyteller's rows", async () => {
     const { wrapper } = mountMenu({ me: "p1" });
     expect(await rows(wrapper, "new-game")).toEqual([
+      "Copy Player Link [icon]",
       "Clear Grimoire [icon]",
       "Leave Game [L]",
     ]);
@@ -182,7 +198,7 @@ describe("Menu: tabs and rows (#240)", () => {
       "Character Sheet [C]",
       "Night Order Sheet [O]",
     ]);
-    expect(await rows(wrapper, "app")).toHaveLength(4);
+    expect(await rows(wrapper, "app")).toHaveLength(8);
   });
 
   it("greys out the rows that aren't available", async () => {
@@ -459,6 +475,205 @@ describe("Menu: tabs and rows (#240)", () => {
     const { wrapper, ui } = mountMenu();
     await wrapper.find('[data-test="menu-toggle"]').trigger("click");
     expect(ui.isMenuOpen).toBe(true);
+  });
+});
+
+describe("Menu: the storyteller's actions (#332, were in Settings)", () => {
+  /** A toggle row's ON / OFF badge. */
+  const state = (wrapper, id) =>
+    row(wrapper, id).find('[data-test="menu-item-state"]').text();
+
+  it("toggles the secret vote and voting twice, showing each one's state", async () => {
+    const { wrapper, client } = mountMenu();
+    await openTab(wrapper, "during-game");
+    expect(state(wrapper, "secret-vote")).toBe("OFF");
+    expect(row(wrapper, "secret-vote").attributes("aria-pressed")).toBe(
+      "false",
+    );
+    await click(wrapper, "during-game", "secret-vote");
+    expect(pub(client).settings.secretVote).toBe(true);
+    expect(state(wrapper, "secret-vote")).toBe("ON");
+    expect(row(wrapper, "secret-vote").attributes("aria-pressed")).toBe("true");
+    await click(wrapper, "during-game", "two-votes");
+    expect(pub(client).settings.twoVotesEnabled).toBe(true);
+    expect(state(wrapper, "two-votes")).toBe("ON");
+  });
+
+  it("takes two votes away from every seat when voting twice is turned off", async () => {
+    let state = must(seatedGame(), as("st"), {
+      type: "setSetting",
+      key: "twoVotesEnabled",
+      value: true,
+    });
+    state = must(state, as("st"), {
+      type: "setTwoVotes",
+      seat: "s2",
+      hasTwoVotes: true,
+    });
+    const { wrapper, client } = mountMenu({ state });
+    await click(wrapper, "during-game", "two-votes");
+    expect(pub(client).settings.twoVotesEnabled).toBe(false);
+    expect(pub(client).seatsById.s2.hasTwoVotes).toBe(false);
+  });
+
+  it("lowers every raised hand", async () => {
+    let state = seatedGame();
+    for (const seat of ["s1", "s3"]) {
+      state = must(state, as("st"), { type: "raiseHand", seat, raised: true });
+    }
+    const { wrapper, client } = mountMenu({ state });
+    await click(wrapper, "during-game", "lower-all-hands");
+    const { seatsById } = pub(client);
+    expect(Object.values(seatsById).some((s) => s.handRaised)).toBe(false);
+  });
+
+  it("shows Send Characters only with the Gardener, and sends them", async () => {
+    const plain = mountMenu();
+    await openTab(plain.wrapper, "new-game");
+    expect(row(plain.wrapper, "send-characters").exists()).toBe(false);
+    plain.wrapper.unmount();
+
+    let state = must(seatedGame(), as("st"), {
+      type: "addNpc",
+      roleId: "gardener",
+    });
+    state = must(state, as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "imp",
+    });
+    vi.spyOn(dialog, "confirm").mockResolvedValue(true);
+    const { wrapper, client, ui } = mountMenu({ state });
+    await openTab(wrapper, "new-game");
+    vi.useFakeTimers();
+    try {
+      row(wrapper, "send-characters").trigger("click");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.view.value.told.p1).toEqual({ roleId: "imp" });
+      expect(ui.isRolesDistributed).toBe(true);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ui.isRolesDistributed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends the game for the side picked, after a confirmation, then offers a new game", async () => {
+    const { wrapper, client } = mountMenu();
+    const confirm = vi.spyOn(dialog, "confirm").mockResolvedValue(false);
+    await click(wrapper, "new-game", "end-game-good");
+    expect(pub(client).result).toBeNull();
+    confirm.mockResolvedValue(true);
+    await click(wrapper, "new-game", "end-game-evil");
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Evil"));
+    expect(pub(client).result).toEqual({ winner: "evil" });
+    expect(row(wrapper, "end-game-good").exists()).toBe(false);
+    await click(wrapper, "new-game", "new-game");
+    expect(pub(client).result).toBeNull();
+    expect(row(wrapper, "end-game-good").exists()).toBe(true);
+    expect(row(wrapper, "new-game").exists()).toBe(false);
+  });
+
+  it("opens the co-storytellers", async () => {
+    const { wrapper, ui } = mountMenu();
+    await click(wrapper, "new-game", "storytellers");
+    expect(ui.modals.storytellers).toBe(true);
+  });
+
+  it("copies the player link, for anyone in a live game", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    try {
+      live.shareUrl = vi.fn(() => "https://town.test/#mygame");
+      const { wrapper } = mountMenu({ me: "p1" });
+      await click(wrapper, "new-game", "copy-link");
+      expect(writeText).toHaveBeenCalledWith("https://town.test/#mygame");
+      expect(dialogs.toasts.map((t) => t.message)).toContain(
+        "Player link copied",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("hides the storyteller's actions from a player, and Cameras without voice", async () => {
+    const player = mountMenu({ me: "p1" });
+    for (const [tab, ids] of [
+      [
+        "new-game",
+        ["end-game-good", "end-game-evil", "new-game", "storytellers"],
+      ],
+      ["during-game", ["secret-vote", "two-votes", "lower-all-hands"]],
+    ]) {
+      await openTab(player.wrapper, tab);
+      for (const id of ids)
+        expect(row(player.wrapper, id).exists(), id).toBe(false);
+    }
+    const st = mountMenu();
+    await openTab(st.wrapper, "during-game");
+    expect(row(st.wrapper, "cameras-allowed").exists()).toBe(false);
+  });
+
+  it("opens the reference sheet and the game state; links Discord and the source", async () => {
+    const { wrapper, ui } = mountMenu({ me: "p1" });
+    await click(wrapper, "app", "reference");
+    expect(ui.modals.reference).toBe(true);
+    await click(wrapper, "app", "game-state");
+    expect(ui.modals.gameState).toBe(true);
+    for (const id of ["discord", "source"]) {
+      const link = row(wrapper, id);
+      expect(link.element.tagName, id).toBe("A");
+      expect(link.attributes("target")).toBe("_blank");
+      expect(link.attributes("rel")).toBe("noopener");
+    }
+    expect(row(wrapper, "discord").attributes("href")).toBe(COMMUNITY_URL);
+    expect(row(wrapper, "source").attributes("href")).toBe(SOURCE_URL);
+  });
+
+  it("gives the moved actions no default key, but a bound one runs (#309)", async () => {
+    fakeAccountApi({ signedIn: ALICE });
+    const { wrapper, client } = mountWithGame(App, {
+      state: seatedGame(),
+      mount: {
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    signIn();
+    const keymap = useKeymapStore();
+    for (const id of ["secret-vote", "end-game-good", "storytellers"]) {
+      expect(keymap.keyFor(id), id).toBeNull();
+    }
+    try {
+      keymap.rebind("secret-vote", "k");
+      await wrapper.find("#app").trigger("keyup", { key: "k" });
+      await flush();
+      expect(pub(client).settings.secretVote).toBe(true);
+    } finally {
+      keymap.resetAll();
+    }
+  });
+
+  it("shows the result in the town info, and clears it for a new game", async () => {
+    vi.spyOn(dialog, "confirm").mockResolvedValue(true);
+    fakeAccountApi({ signedIn: ALICE });
+    const { wrapper } = mountWithGame(App, {
+      state: seatedGame(),
+      mount: {
+        global: { stubs: { Vote: { template: "<div class='vote'/>" } } },
+      },
+    });
+    await vi.waitFor(() => {
+      expect(wrapper.findComponent(Menu).exists()).toBe(true);
+      expect(wrapper.findComponent(TownInfo).exists()).toBe(true);
+    });
+    const menu = wrapper.findComponent(Menu);
+    expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
+    await click(menu, "new-game", "end-game-evil");
+    expect(wrapper.find('[data-test="game-result"]').text()).toContain(
+      "Evil wins",
+    );
+    await click(menu, "new-game", "new-game");
+    expect(wrapper.find('[data-test="game-result"]').exists()).toBe(false);
   });
 });
 

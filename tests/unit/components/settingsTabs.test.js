@@ -242,12 +242,8 @@ describe("App Settings: the tabs", () => {
     expect(theirs.text()).toContain("Accept Chat Request 1");
   });
 
-  it("Advanced: the help links open in a new tab", async () => {
+  it("Advanced: no help links (the cog menu's App tab has them, #332)", async () => {
     const { wrapper } = await mountSettings({ tab: "advanced" });
-    const links = wrapper.findAll("a.item");
-    expect(links.map((a) => a.attributes("target"))).toEqual([
-      "_blank",
-      "_blank",
-    ]);
+    expect(wrapper.findAll("a.item")).toHaveLength(0);
   });
 });

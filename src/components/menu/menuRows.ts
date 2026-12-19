@@ -12,6 +12,7 @@ import {
   isStoryteller,
   myHandRaised,
   myNotebook,
+  npcsInPlay,
   scriptRoles,
   sendOrToast,
   toggleHandCommand,
@@ -26,7 +27,10 @@ import { useAccountStore } from "../../stores/account.ts";
 import { useLayoutStore } from "../../stores/layout.ts";
 import { useUiStore } from "../../stores/ui.ts";
 import { usePanelTabs } from "../layout/tabs.ts";
+import { useVoice } from "../../game/voice/index.ts";
 import { someoneAway } from "../../game/recall.ts";
+import { copyText } from "../../utils/sessionInfo.ts";
+import { COMMUNITY_URL, SOURCE_URL } from "../../utils/links.ts";
 import type { RightPanel } from "../../utils/layout.ts";
 import { useKeymapStore } from "../../stores/keymap.ts";
 import { keyAriaName, keyLabel, type ActionId } from "../../utils/keymap.ts";
@@ -44,13 +48,20 @@ export interface MenuRow {
   /** The badge's key as `aria-keyshortcuts` names it ("Enter", "N"). */
   ariaKey?: string;
   /** An icon instead of a key badge. */
-  icon?: string;
+  icon?: string | string[];
   /** Shown to this viewer (storyteller-only rows are hidden from others). */
   shown: boolean;
   /** Greyed out when false: shown, but does nothing. */
   available: boolean;
   /** For a toggle row: whether it is on now. */
   pressed?: boolean;
+  /**
+   * A setting the row switches on and off (Secret Vote, #332): the row
+   * shows its state as ON / OFF, not just a highlight.
+   */
+  toggle?: boolean;
+  /** A link (opened in a new tab) instead of a button; `run` is unused. */
+  href?: string;
   run: () => unknown;
 }
 
@@ -77,6 +88,7 @@ export function useMenuRows(): {
   const account = useAccountStore();
   const session = useSession();
   const keymap = useKeymapStore();
+  const voice = useVoice();
   /** A row's action, and its key's badge as the keymap has it now. */
   const bound = (action: ActionId) => {
     const key = keymap.keyFor(action);
@@ -97,6 +109,14 @@ export function useMenuRows(): {
     const right = panels.right.value;
     const fullscreen =
       typeof document !== "undefined" && document.fullscreenEnabled;
+    const result = v.public.result;
+    const settings = v.public.settings;
+    const npcs = npcsInPlay(v);
+    // the Gardener (without the Tor) lets the storyteller send everyone
+    // their character
+    const gardener =
+      npcs.some((npc) => npc.id === "gardener") &&
+      !npcs.some((npc) => npc.id === "tor");
     return [
       {
         name: "new-game",
@@ -111,6 +131,16 @@ export function useMenuRows(): {
             shown: st,
             available: true,
             run: () => ui.toggleModal("gather"),
+          },
+          {
+            id: "copy-link",
+            label: "Copy Player Link",
+            ...bound("copy-link"),
+            icon: "copy",
+            // a live game has a link; the Session panel (wifi icon) has it too
+            shown: live,
+            available: live,
+            run: actions.copyPlayerLink,
           },
           {
             id: "edition",
@@ -138,6 +168,15 @@ export function useMenuRows(): {
             run: () => ui.toggleModal("roles"),
           },
           {
+            id: "send-characters",
+            label: "Send Characters",
+            ...bound("send-characters"),
+            icon: "seedling",
+            shown: st && gardener,
+            available: true,
+            run: actions.sendCharacters,
+          },
+          {
             id: "reveal",
             label: "Reveal Grimoire",
             ...bound("reveal"),
@@ -151,12 +190,50 @@ export function useMenuRows(): {
             run: () => ui.openReveal(),
           },
           {
+            id: "end-game-good",
+            label: "End Game: Good Wins",
+            ...bound("end-game-good"),
+            icon: "flag-checkered",
+            shown: st && !result,
+            available: true,
+            run: () => actions.endGame("good"),
+          },
+          {
+            id: "end-game-evil",
+            label: "End Game: Evil Wins",
+            ...bound("end-game-evil"),
+            icon: "flag-checkered",
+            shown: st && !result,
+            available: true,
+            run: () => actions.endGame("evil"),
+          },
+          {
+            id: "new-game",
+            label: "New Game",
+            ...bound("new-game"),
+            icon: "arrow-rotate-right",
+            // once a game has ended: same players, seats and script
+            shown: st && !!result,
+            available: true,
+            run: actions.newGame,
+          },
+          {
             id: "clear-grimoire",
             label: "Clear Grimoire",
             icon: "trash-can",
             shown: true,
             available: seats > 0,
             run: actions.clearGrimoire,
+          },
+          {
+            id: "storytellers",
+            label: "Storytellers",
+            ...bound("storytellers"),
+            icon: "user-group",
+            // co-storytellers: invite, remove (#332, was in Settings)
+            shown: st,
+            available: true,
+            run: () => ui.toggleModal("storytellers"),
           },
           {
             id: "step-down",
@@ -202,6 +279,16 @@ export function useMenuRows(): {
             available: toggleHandCommand(v, live) !== null,
             pressed: hand,
             run: actions.toggleHand,
+          },
+          {
+            id: "lower-all-hands",
+            label: "Lower All Hands",
+            ...bound("lower-all-hands"),
+            icon: "hands",
+            // every seat's hand, and the storytellers' own (#277)
+            shown: st && (seats > 0 || v.public.storytellerHands.length > 0),
+            available: true,
+            run: actions.lowerAllHands,
           },
           {
             id: "town-square",
@@ -263,6 +350,37 @@ export function useMenuRows(): {
             available: true,
             run: () => ui.openTimer(),
           },
+          {
+            id: "secret-vote",
+            label: "Secret Vote",
+            ...bound("secret-vote"),
+            shown: st,
+            available: true,
+            toggle: true,
+            pressed: settings.secretVote,
+            run: actions.toggleSecretVote,
+          },
+          {
+            id: "two-votes",
+            label: "Voting Twice",
+            ...bound("two-votes"),
+            shown: st,
+            available: true,
+            toggle: true,
+            pressed: settings.twoVotesEnabled,
+            run: actions.toggleTwoVotes,
+          },
+          {
+            // every camera in the game allowed, or all off (#129)
+            id: "cameras-allowed",
+            label: "Cameras",
+            ...bound("cameras-allowed"),
+            shown: st && voice.available.value,
+            available: true,
+            toggle: true,
+            pressed: !v.public.cameras.off,
+            run: actions.toggleCameras,
+          },
         ],
       },
       {
@@ -296,6 +414,43 @@ export function useMenuRows(): {
             shown: true,
             available: true,
             run: () => window.location.reload(),
+          },
+          // the old Settings > Help (#332)
+          {
+            id: "reference",
+            label: "Reference Sheet",
+            ...bound("reference"),
+            icon: "address-card",
+            shown: true,
+            available: true,
+            run: () => ui.toggleModal("reference"),
+          },
+          {
+            id: "game-state",
+            label: "Game State JSON",
+            ...bound("game-state"),
+            icon: "file-code",
+            shown: true,
+            available: true,
+            run: () => ui.toggleModal("gameState"),
+          },
+          {
+            id: "discord",
+            label: "Join Unofficial Discord",
+            icon: ["fab", "discord"],
+            href: COMMUNITY_URL,
+            shown: true,
+            available: true,
+            run: () => undefined,
+          },
+          {
+            id: "source",
+            label: "Source Code",
+            icon: ["fab", "github"],
+            href: SOURCE_URL,
+            shown: true,
+            available: true,
+            run: () => undefined,
           },
           {
             id: "logout",
@@ -434,6 +589,74 @@ function menuActions(rightTabs: ComputedRef<RightPanel[]>) {
           "Everyone away from the town square was asked to come back.",
         );
       }
+    },
+    /** The link players join by (the Session panel has it too, #316). */
+    async copyPlayerLink() {
+      const link = session.shareUrl();
+      if (!link) return;
+      if (await copyText(link)) dialog.toast("Player link copied");
+      else dialog.toast("Couldn't copy the link", { type: "error" });
+    },
+    /** Give every seated player their character (the Gardener). */
+    async sendCharacters() {
+      if (!isStoryteller(view.value)) return;
+      const popup =
+        "Do you want to distribute assigned characters to all SEATED players?";
+      if (!(await dialog.confirm(popup))) return;
+      if (await send({ type: "sendCharacters" })) {
+        // the 2-second highlight on the seats that were told
+        ui.isRolesDistributed = true;
+        setTimeout(() => {
+          ui.isRolesDistributed = false;
+        }, 2000);
+      }
+    },
+    /** Record the winner (the server stores the game) after a confirmation. */
+    async endGame(winner: "good" | "evil") {
+      const v = view.value;
+      if (!isStoryteller(v) || v.public.result) return;
+      const side = winner === "good" ? "Good" : "Evil";
+      const popup = `End the game with ${side} winning? Everyone will see the result and the game is recorded.`;
+      if (!(await dialog.confirm(popup))) return;
+      await send({ type: "endGame", winner });
+    },
+    /** Same players, seats and script; a new game. */
+    async newGame() {
+      const v = view.value;
+      if (!isStoryteller(v) || !v.public.result) return;
+      const popup =
+        "Start a new game? Characters, reminders and votes are cleared; seats and players stay.";
+      if (!(await dialog.confirm(popup))) return;
+      await send({ type: "resetGame" });
+    },
+    lowerAllHands() {
+      if (!isStoryteller(view.value)) return;
+      return send({ type: "lowerHands" });
+    },
+    toggleSecretVote() {
+      const v = view.value;
+      if (!isStoryteller(v)) return;
+      return send({
+        type: "setSetting",
+        key: "secretVote",
+        value: !v.public.settings.secretVote,
+      });
+    },
+    toggleTwoVotes() {
+      const v = view.value;
+      if (!isStoryteller(v)) return;
+      // turning it off also clears every seat's double vote
+      return send({
+        type: "setSetting",
+        key: "twoVotesEnabled",
+        value: !v.public.settings.twoVotesEnabled,
+      });
+    },
+    /** Every camera in the game off, or on again (#129). */
+    toggleCameras() {
+      const v = view.value;
+      if (!isStoryteller(v)) return;
+      return send({ type: "setCamerasOff", off: !v.public.cameras.off });
     },
     async toggleFullscreen() {
       try {

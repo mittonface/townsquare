@@ -12,13 +12,12 @@ const {
   hostSession,
   joinByLink,
   openMenu,
-  openSettings,
-  closeSettings,
   openPerson,
   passOutCharacters,
   roleName,
   seat,
   seatMenu,
+  shortcut,
   sessionIndicator,
   uniqueSessionId,
   closePeople,
@@ -93,10 +92,14 @@ test("the storyteller invites a player to co-storytell, then steps down", async 
   await expectGrimoire(st, roles);
 
   // the original storyteller steps down from the menu
-  const settings = await openSettings(st, "game");
-  await expect(settings.locator('[data-test="storyteller"]')).toHaveCount(2);
-  await closeSettings(st);
+  // the co-storytellers: the cog menu's Storytellers (#332)
   const menu = await openMenu(st, "new-game");
+  await menu.locator('[data-test="menu-item-storytellers"]').click();
+  const list = st.locator('[data-test="storytellers"]');
+  await expect(list.locator('[data-test="storyteller"]')).toHaveCount(2);
+  await shortcut(st, "Escape");
+  await expect(list).toHaveCount(0);
+  await openMenu(st, "new-game");
   await menu.locator('[data-test="menu-item-step-down"]').click();
   await answerDialog(st, true);
   await expectConnected(st, { storyteller: false });
@@ -177,8 +180,8 @@ test("the storyteller raises their hand with Space; everyone sees it on their ti
   }
 
   // Lower All Hands lowers the storyteller's too
-  const settings = await openSettings(st, "game");
-  await settings.locator('[data-test="lower-all-hands"]').click();
+  const during = await openMenu(st, "during-game");
+  await during.locator('[data-test="menu-item-lower-all-hands"]').click();
   for (const page of [st, alice]) {
     await expect(tile(page)).toHaveAttribute("data-hand", "down");
     await expect(hand(page)).toHaveCount(0);

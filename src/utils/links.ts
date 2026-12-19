@@ -5,7 +5,7 @@
 export const SOURCE_URL: string =
   import.meta.env.VITE_SOURCE_URL || "https://github.com/mittonface/townsquare";
 
-/** The community link in the Help section; set VITE_COMMUNITY_URL to override. */
+/** The community link (the cog menu's App tab); set VITE_COMMUNITY_URL to override. */
 export const COMMUNITY_URL: string =
   import.meta.env.VITE_COMMUNITY_URL || "https://discord.gg/botc";
 
