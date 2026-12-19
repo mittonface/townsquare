@@ -1,0 +1,1 @@
+- Microphone settings in App Settings' Chat tab: Audio Gain (0 to 200 %), Auto Gain Control, Noise Suppression and Echo Cancellation. They are saved in this browser, change your live microphone without leaving voice, and say so when your browser keeps a setting as it was. (#304, #305)

@@ -42,6 +42,15 @@
 import { shallowReadonly, shallowRef, type Ref } from "vue";
 import type { VoiceView } from "../../../engine/index.ts";
 import type { VoiceTokenResult } from "../remoteClient.ts";
+import {
+  DEFAULT_MIC_PROCESSING,
+  PROCESSING_KEYS,
+  browserProcessing,
+  type AppliedProcessing,
+  type BrowserProcessing,
+  type MicProcessing,
+} from "./audioSettings.ts";
+import type { MicProcessingControls } from "./micProcessing.ts";
 
 // ------------------------------------------- the parts of LiveKit we use
 
@@ -95,7 +104,7 @@ export interface MediaTrackLike {
   detach(element?: HTMLMediaElement): HTMLMediaElement[];
 }
 
-export interface MicrophoneLike {
+export interface MicrophoneLike extends Partial<MicProcessingControls> {
   readonly isMuted: boolean;
   mute(): Promise<unknown>;
   unmute(): Promise<unknown>;
@@ -143,8 +152,13 @@ export interface VoiceDeps {
   token(): Promise<VoiceTokenResult>;
   /** A new, unconnected room. */
   createRoom(): Promise<RoomLike> | RoomLike;
-  /** The microphone, asking the browser's permission. */
-  createMicrophone(): Promise<MicrophoneLike>;
+  /**
+   * The microphone, asking the browser's permission, with the browser's
+   * processing set as given (#304, #305).
+   */
+  createMicrophone(processing: BrowserProcessing): Promise<MicrophoneLike>;
+  /** How the microphone is processed to start with (the saved settings). */
+  processing?: MicProcessing;
   /** The camera, asking the browser's permission (#129). */
   createCamera?(): Promise<CameraLike>;
   /** publishTrack options for the camera (simulcast layers, codec). */
@@ -206,6 +220,13 @@ export interface VoiceState {
    * (index.ts `forViewer`).
    */
   mutedMics: string[];
+  /**
+   * What the browser says it applies to our microphone (#304, #305): a
+   * switch it doesn't report is missing. Null without a microphone.
+   */
+  micProcessing: AppliedProcessing | null;
+  /** A change of the microphone's processing is being applied. */
+  micProcessingBusy: boolean;
 }
 
 const OFF: VoiceState = Object.freeze({
@@ -221,6 +242,8 @@ const OFF: VoiceState = Object.freeze({
   cameraError: null,
   videos: {},
   mutedMics: [],
+  micProcessing: null,
+  micProcessingBusy: false,
 });
 
 /**
@@ -260,6 +283,9 @@ export const voiceKey = (voice: VoiceView): string =>
     voice.hearing,
     voice.seeing,
   ]);
+
+const sameProcessing = (a: BrowserProcessing, b: BrowserProcessing | null) =>
+  !!b && PROCESSING_KEYS.every((key) => a[key] === b[key]);
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
@@ -343,9 +369,21 @@ export class VoiceClient {
   #cameraRetries = 0;
   /** Identities the focus view shows large: their cameras at HIGH. */
   #focused = new Set<string>();
+  /** How they want the microphone processed (#304, #305). */
+  #processing: MicProcessing;
+  /** The browser switches last asked of the current microphone. */
+  #micSwitches: BrowserProcessing | null = null;
+  /** The input gain on the current microphone (100: none). */
+  #micGain = 100;
+  /** The current microphone is published (a gain can go on it). */
+  #micPublished = false;
+  /** Processing changes, one after another (#queueProcessing). */
+  #processingQueue: Promise<void> = Promise.resolve();
+  #processingRun = 0;
 
   constructor(deps: VoiceDeps) {
     this.#deps = deps;
+    this.#processing = { ...(deps.processing ?? DEFAULT_MIC_PROCESSING) };
     this.state = shallowReadonly(this.#state);
   }
 
@@ -515,6 +553,23 @@ export class VoiceClient {
     }
   }
 
+  /** How they want the microphone processed. */
+  get micProcessing(): Readonly<MicProcessing> {
+    return this.#processing;
+  }
+
+  /**
+   * Change how the microphone is processed (#304, #305): live, on the
+   * published track, without leaving the room or republishing. Without a
+   * microphone (listening only, or not in voice) the next one uses it.
+   * Resolves once applied; `state.micProcessing` then says what the
+   * browser did.
+   */
+  async setMicProcessing(processing: MicProcessing): Promise<void> {
+    this.#processing = { ...processing };
+    await this.#queueProcessing();
+  }
+
   /** Stop everything; the client can't be used afterwards. */
   dispose(): void {
     this.leave();
@@ -558,7 +613,7 @@ export class VoiceClient {
     let micError: string | null = null;
     if (this.#useMic) {
       try {
-        this.#mic = await this.#deps.createMicrophone();
+        this.#mic = await this.#createMicrophone();
       } catch (e) {
         console.warn("No microphone", e);
         micError = "mic_denied";
@@ -615,6 +670,7 @@ export class VoiceClient {
       await this.#publishMicrophone(room);
       if (generation !== this.#generation) return;
       this.#set({ muted: this.#mic?.isMuted ?? true });
+      this.#setApplied(this.#mic?.appliedProcessing?.() ?? null);
     } else {
       this.#set({ muted: true });
     }
@@ -625,7 +681,7 @@ export class VoiceClient {
   /** Publish our microphone (asking for it if needed). */
   async #publishMicrophone(room: RoomLike): Promise<boolean> {
     try {
-      this.#mic ??= await this.#deps.createMicrophone();
+      this.#mic ??= await this.#createMicrophone();
     } catch (e) {
       console.warn("No microphone", e);
       this.#set({ error: "mic_denied" });
@@ -644,12 +700,83 @@ export class VoiceClient {
       // it went out allowed to nobody: now name it for our hearers
       this.#micSid = publication?.trackSid ?? null;
       this.#applyLists();
+      // a processor needs the track published, and every publish is a
+      // new track: put the input gain on (and any change made meanwhile)
+      this.#micPublished = true;
+      void this.#queueProcessing();
       return true;
     } catch (e) {
       console.warn("Couldn't publish the microphone", e);
       this.#set({ error: "unavailable" });
       return false;
     }
+  }
+
+  /** A new microphone, processed as they want now. */
+  async #createMicrophone(): Promise<MicrophoneLike> {
+    const switches = browserProcessing(this.#processing);
+    const mic = await this.#deps.createMicrophone(switches);
+    this.#micSwitches = switches;
+    this.#micGain = 100;
+    this.#micPublished = false;
+    return mic;
+  }
+
+  /**
+   * Bring the microphone in line with `#processing`, after any change
+   * already under way: changes never overlap (a restartTrack each could
+   * fight over the device), and a change superseded before its turn is
+   * skipped, so the latest wins.
+   */
+  #queueProcessing(): Promise<void> {
+    const run = ++this.#processingRun;
+    if (this.#mic) this.#set({ micProcessingBusy: true });
+    const next = this.#processingQueue
+      .then(() =>
+        run === this.#processingRun ? this.#syncProcessing() : undefined,
+      )
+      .catch((e) => console.warn("Couldn't change the microphone", e))
+      .finally(() => {
+        if (run === this.#processingRun)
+          this.#set({ micProcessingBusy: false });
+      });
+    this.#processingQueue = next;
+    return next;
+  }
+
+  async #syncProcessing(): Promise<void> {
+    const mic = this.#mic;
+    if (!mic) return;
+    const switches = browserProcessing(this.#processing);
+    let applied = mic.appliedProcessing?.() ?? null;
+    if (mic.setProcessing && !sameProcessing(switches, this.#micSwitches)) {
+      this.#micSwitches = switches;
+      try {
+        applied = await mic.setProcessing(switches);
+      } catch (e) {
+        console.warn("Couldn't change the microphone's processing", e);
+        applied = mic.appliedProcessing?.() ?? null;
+      }
+    }
+    // a microphone we've let go (left, rejoined) was replaced by one made
+    // with the latest settings
+    if (this.#mic !== mic) return;
+    this.#setApplied(applied);
+    const gain = this.#processing.inputGain;
+    if (this.#micPublished && mic.setInputGain && gain !== this.#micGain) {
+      await mic.setInputGain(gain);
+      if (this.#mic === mic) this.#micGain = gain;
+    }
+  }
+
+  /** Show what the browser applies, keeping the state if it's the same. */
+  #setApplied(applied: AppliedProcessing | null) {
+    const current = this.#state.value.micProcessing;
+    const same =
+      applied && current
+        ? PROCESSING_KEYS.every((key) => applied[key] === current[key])
+        : applied === current;
+    if (!same) this.#set({ micProcessing: applied });
   }
 
   /**
@@ -1079,6 +1206,9 @@ export class VoiceClient {
     this.#mic?.stop();
     this.#mic = null;
     this.#micSid = null;
+    this.#micSwitches = null;
+    this.#micPublished = false;
+    this.#set({ micProcessing: null, micProcessingBusy: false });
     this.#camera?.stop();
     this.#camera = null;
     this.#cameraSid = null;
