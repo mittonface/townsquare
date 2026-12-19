@@ -33,11 +33,15 @@ describe("sandboxAllowList", () => {
 describe("SANDBOX_ACCOUNTS", () => {
   const readFile = (p) => `contents of ${p}`;
   const sandbox = (env) => loadConfig(env, { readFile }).sandboxAccounts;
-  const production = { NODE_ENV: "production", ALLOWED_ORIGINS: "x.example" };
+  const production = {
+    NODE_ENV: "production",
+    TLS: "off",
+    ALLOWED_ORIGINS: "x.example",
+  };
 
   it("allows everyone in development and nobody elsewhere by default", () => {
     expect(sandbox({ NODE_ENV: "development" })).toBe("*");
-    expect(sandbox({})).toBeUndefined();
+    expect(sandbox({ TLS: "off" })).toBeUndefined();
     expect(sandbox(production)).toBeUndefined();
     // infra/site/sandbox.tf stores "none" for an empty list
     expect(

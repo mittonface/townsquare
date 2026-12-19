@@ -24,24 +24,24 @@ const ping = async (client) => {
 };
 
 describe("origin check", () => {
-  it.each([
-    "http://localhost:8080",
-    "http://localhost",
-    "https://someone.github.io",
-    "https://clocktower.live",
-  ])("accepts %s", async (origin) => {
-    const c = await server.connect(session(), { origin });
-    expect(c.isOpen).toBe(true);
-  });
-
-  it.each(["https://example.com", "https://a.b.github.io"])(
-    "rejects %s",
+  it.each(["http://localhost:8080", "http://localhost"])(
+    "accepts %s",
     async (origin) => {
-      await expect(server.connect(session(), { origin })).rejects.toThrow(
-        /handshake rejected: 401/,
-      );
+      const c = await server.connect(session(), { origin });
+      expect(c.isOpen).toBe(true);
     },
   );
+
+  // the default is localhost only (#320)
+  it.each([
+    "https://example.com",
+    "https://someone.github.io",
+    "https://clocktower.live",
+  ])("rejects %s", async (origin) => {
+    await expect(server.connect(session(), { origin })).rejects.toThrow(
+      /handshake rejected: 401/,
+    );
+  });
 
   it("rejects connections without an origin header", async () => {
     await expect(server.connect(session(), { origin: null })).rejects.toThrow(
