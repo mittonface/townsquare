@@ -99,7 +99,13 @@ test.describe("the deployment", () => {
       expect(h["referrer-policy"], where).toBe(
         "strict-origin-when-cross-origin",
       );
-      expect(h["permissions-policy"], where).toMatch(/microphone=\(\)/);
+      // this origin only (with voice), or nobody: never another site
+      expect(h["permissions-policy"], where).toMatch(
+        /\bmicrophone=\((self)?\)(,|$)/,
+      );
+      expect(h["permissions-policy"], where).toMatch(
+        /\bcamera=\((self)?\)(,|$)/,
+      );
       expect(h["cross-origin-opener-policy"], where).toBe("same-origin");
       const csp = h["content-security-policy"];
       for (const directive of [
