@@ -1,0 +1,1 @@
+- Licence notices for the bundled noise-suppression code (RNNoise, its WebAssembly build and wrapper) now ship with the app at /THIRD_PARTY_NOTICES.txt, linked from the cog menu's App tab and the README. (#381)

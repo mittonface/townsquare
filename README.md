@@ -137,5 +137,8 @@ red, fix `develop` forward with a new pull request rather than waiting for the n
 
 This project and its website are provided free of charge and not affiliated with The Pandemonium Institute in any way.
 
+## Third-party notices
+Licence notices for third-party code that ships in the built app (noise suppression: RNNoise and its wrappers) are in [public/THIRD_PARTY_NOTICES.txt](public/THIRD_PARTY_NOTICES.txt), served by the app at `/THIRD_PARTY_NOTICES.txt` and linked from the cog menu's App tab. Add an entry there when a new dependency's licence requires attribution in distributed builds.
+
 ## Credits
 * [Bra1n](https://github.com/bra1n) (Steffen Baumgart) for building the original tool, [bra1n/townsquare](https://github.com/bra1n/townsquare), which this repository is a fork of
