@@ -572,6 +572,13 @@ const cases: Cases = {
     valid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: true }],
     invalid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: "yes" }],
   },
+  setUgHat: {
+    valid: [
+      { type: "setUgHat", seat: null },
+      { type: "setUgHat", seat: "s1" },
+    ],
+    invalid: [{ type: "setUgHat" }, { type: "setUgHat", seat: 3 }],
+  },
   markSeat: {
     valid: [
       { type: "markSeat", seat: null },

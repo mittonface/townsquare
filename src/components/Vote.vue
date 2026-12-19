@@ -208,7 +208,7 @@
             :class="{ disabled: currentVote === 2 }"
             :aria-pressed="currentVote === 2 ? 'true' : 'false'"
             @click="vote(2)"
-            v-if="player?.hasTwoVotes"
+            v-if="hasTwoVotes"
           >
             x2
           </button>
@@ -245,6 +245,7 @@ import {
   myVote,
   sendOrToast,
   seatName,
+  seatVotes,
   spendsMyGhostVote,
   steppedSpeed,
   useGame,
@@ -328,6 +329,10 @@ export default {
     },
     player() {
       return this.seat ? this.view.public.seatsById[this.seat] : null;
+    },
+    /** Two votes: a second vote of its own, or the Ug hat (#359). */
+    hasTwoVotes() {
+      return !!this.seat && seatVotes(this.view, this.seat) === 2;
     },
     seatPresent() {
       return !!this.seat && isSeatPresent(this.view, this.seat);

@@ -23,6 +23,7 @@ import {
   ghostVotesSpent,
   isExile,
   majority,
+  seatVoteWeight,
   spendsGhostVote,
   voteCount,
 } from "../votes.ts";
@@ -91,7 +92,7 @@ export function castVote(
   requireSeat(draft, seat);
   const nomination = open(draft);
   const { seats } = draft.public;
-  if (value === 2 && !draft.public.seatsById[seat].hasTwoVotes) {
+  if (value === 2 && seatVoteWeight(draft, seat) < 2) {
     reject("this seat has one vote");
   }
   if (!isStoryteller(draft, actor) && cannotVote(draft, seat, nomination)) {

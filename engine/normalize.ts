@@ -44,6 +44,7 @@ export function normalizeState(saved: GameState): GameState {
     pub.timer ??= null; // #245
     pub.pick ??= null; // #355
     if (!Array.isArray(pub.picksRun)) pub.picksRun = [];
+    pub.ugHat ??= null; // the God of Ug's hat (#359): nobody wears it
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
     pub.ghostVotesRestored ??= null; // #357

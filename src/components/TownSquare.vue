@@ -50,6 +50,24 @@
       ></Player>
     </ul>
 
+    <!-- choosing a seat from an NPC's token (#359): the next token click -->
+    <div
+      v-if="isPickingSeat"
+      class="seat-pick"
+      data-test="seat-pick"
+      role="status"
+    >
+      <font-awesome-icon icon="hat-wizard" />
+      {{ ui.seatPick?.prompt }}
+      <button
+        type="button"
+        data-test="seat-pick-cancel"
+        @click="cancelSeatPick"
+      >
+        Cancel
+      </button>
+    </div>
+
     <!-- neighbours' private texts, as everyone notices them (#333) -->
     <WhisperEnvelopes />
 
@@ -110,6 +128,10 @@ export default {
     },
     seats() {
       return this.view.public.seats;
+    },
+    /** The storyteller is choosing a seat for an NPC (#359): see seatPick. */
+    isPickingSeat() {
+      return !!this.ui.seatPick && this.isStoryteller && !this.ui.isPublic;
     },
     tokenMenuStays() {
       const seat = this.tokenMenu;
@@ -270,6 +292,7 @@ export default {
      * nominate keeps its own clicks.
      */
     async tokenClick(seat) {
+      if (this.isPickingSeat) return this.pickSeat(seat);
       if (
         this.ui.isPublic ||
         this.swap ||
@@ -302,6 +325,22 @@ export default {
         if (a && a !== to) await this.send({ type: "startRoshambo", a, b: to });
       }
     },
+    /** A seat chosen for an NPC (#359): the Ug hat goes to it. */
+    async pickSeat(seat) {
+      const pick = this.ui.seatPick;
+      this.cancelSeatPick();
+      if (pick?.action === "ugHat") {
+        await this.send({ type: "setUgHat", seat });
+      }
+    },
+    cancelSeatPick() {
+      this.ui.seatPick = null;
+    },
+    /** The token menu's Give the Ug hat / Take off the Ug hat (#359). */
+    async setUgHat(seat, wear) {
+      this.tokenMenu = null;
+      await this.send({ type: "setUgHat", seat: wear === false ? null : seat });
+    },
     /** The token menu's Nominate Self. */
     async nominateSelf(seat) {
       await this.sendNomination(seat, seat);
@@ -315,6 +354,7 @@ export default {
       this.tokenMenu = null;
     },
     escapeTokenMenu(event) {
+      if (this.ui.seatPick && event.key === "Escape") this.cancelSeatPick();
       if (this.tokenMenu !== null && event.key === "Escape") {
         this.tokenMenu = null;
       }
@@ -329,6 +369,40 @@ export default {
   },
 };
 </script>
+
+<style scoped lang="scss">
+// the prompt while a seat is chosen for an NPC (#359), over the circle
+.seat-pick {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  color: white;
+  button {
+    padding: 2px 10px;
+    border-radius: 12px;
+    border: 1px solid white;
+    background: transparent;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+    &:hover,
+    &:focus-visible {
+      color: red;
+      border-color: red;
+    }
+  }
+}
+</style>
 
 <style lang="scss">
 @use "sass:math";

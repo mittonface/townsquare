@@ -66,11 +66,15 @@ describe("starting a pick vote from the app", () => {
     expect(npcMenuItems(v, "fiddler")).toEqual({
       pick: "fiddler",
       restoreVotes: false,
+      ugHat: null,
+      removeUgHat: false,
       remove: true,
     });
     expect(npcMenuItems(v, "angel")).toEqual({
       pick: null,
       restoreVotes: false,
+      ugHat: null,
+      removeUgHat: false,
       remove: true,
     });
     expect(npcMenuItems(v, "ferryman").restoreVotes).toBe(true);

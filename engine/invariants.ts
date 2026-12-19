@@ -30,7 +30,12 @@ import { isRoom } from "./slices/conversations.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
-import { isExile, spendsGhostVote } from "./votes.ts";
+import {
+  GOD_OF_UG,
+  isExile,
+  seatVoteWeight,
+  spendsGhostVote,
+} from "./votes.ts";
 import type { ChatChannel, Command, GameState, MemberKind } from "./types.ts";
 
 const has = (o: object, key: string) => Object.hasOwn(o, key);
@@ -169,6 +174,12 @@ export function checkInvariants(state: GameState): string[] {
 
   // nomination and votes
   check(pub.markedSeat === null || seatExists(pub.markedSeat), "markedSeat");
+  // one Ug hat (#359), on a seat, only while the God of Ug is in play
+  check(pub.ugHat === null || seatExists(pub.ugHat), "ugHat isn't a seat");
+  check(
+    pub.ugHat === null || pub.npcs.includes(GOD_OF_UG),
+    "an Ug hat without the God of Ug",
+  );
   const nomination = pub.nomination;
   if (nomination) {
     check(seatExists(nomination.nominator), "nominator isn't a seat");
@@ -200,7 +211,7 @@ export function checkInvariants(state: GameState): string[] {
     check(seatExists(seat), `a vote for missing seat ${seat}`);
     check(isVote(value), `seat ${seat} voted ${String(value)}`);
     if (value === 2) {
-      check(seatsById[seat]?.hasTwoVotes, `seat ${seat} voted twice`);
+      check(seatVoteWeight(state, seat) === 2, `seat ${seat} voted twice`);
     }
   }
 
