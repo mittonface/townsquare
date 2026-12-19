@@ -104,6 +104,15 @@ export interface MediaTrackLike {
   detach(element?: HTMLMediaElement): HTMLMediaElement[];
 }
 
+/**
+ * A remote microphone (LiveKit's RemoteAudioTrack). With web audio mixing
+ * (index.ts) `setVolume` sets the track's gain node, so 0..2 works;
+ * without it, it sets the elements' `volume`, which can't go above 1.
+ */
+export type RemoteAudioTrackLike = MediaTrackLike & {
+  setVolume(volume: number): void;
+};
+
 export interface MicrophoneLike extends Partial<MicProcessingControls> {
   readonly isMuted: boolean;
   mute(): Promise<unknown>;
@@ -165,6 +174,13 @@ export interface VoiceDeps {
   cameraOptions?(): Promise<object> | object;
   /** Where to put the <audio> elements of the speakers we hear. */
   audioContainer?: () => HTMLElement;
+  /**
+   * Remote audio plays through web audio (the room's `webAudioMix`, #306):
+   * gains up to 2 work and the elements stay muted. Otherwise it plays
+   * through the elements, whose volume can't go above 1 (and which iOS
+   * ignores), so 0 also mutes them. Defaults to false.
+   */
+  webAudio?: () => boolean;
   /** Delay before rejoining after attempt `n` (0-based). */
   retryDelayMs?: (attempt: number) => number;
 }
@@ -346,7 +362,19 @@ export class VoiceClient {
   #deafened = false;
   /** Deafening muted a live microphone, which undeafening unmutes again. */
   #mutedByDeafen = false;
-  readonly #audio = new Set<HTMLMediaElement>();
+  /**
+   * The microphones we receive, by identity, and the <audio> element each
+   * plays through (null until it is first audible: see #playOrHold).
+   */
+  readonly #audio = new Map<
+    string,
+    { track: RemoteAudioTrackLike; element: HTMLMediaElement | null }
+  >();
+  /**
+   * The viewer's own playback gain for each person (#306), 0..2 (1 when
+   * absent). Local only: never sent anywhere. Kept across rejoins.
+   */
+  #volumes = new Map<string, number>();
   /**
    * Whose microphone we receive. At night `hearing` also names players who
    * are with a storyteller (so the view doesn't say who, #164); their allow
@@ -568,6 +596,27 @@ export class VoiceClient {
   async setMicProcessing(processing: MicProcessing): Promise<void> {
     this.#processing = { ...processing };
     await this.#queueProcessing();
+  }
+
+  /**
+   * How loud each person plays for us (#306), in percent by identity (100
+   * when absent). Purely local playback gain: LiveKit, the server and
+   * everyone else see nothing of it. Applied at once to the microphones we
+   * receive, and to every one we receive later (a place change, a rejoin).
+   * Deafen still silences everyone (#gainFor).
+   */
+  setVolumes(volumes: Readonly<Record<string, number>>): void {
+    const next = new Map<string, number>();
+    for (const [id, percent] of Object.entries(volumes)) {
+      if (typeof percent !== "number" || !Number.isFinite(percent)) continue;
+      const gain = Math.min(2, Math.max(0, percent / 100));
+      if (gain !== 1) next.set(id, gain);
+    }
+    const changed = [
+      ...new Set([...next.keys(), ...this.#volumes.keys()]),
+    ].filter((id) => next.get(id) !== this.#volumes.get(id));
+    this.#volumes = next;
+    for (const id of changed) this.#applyGain(id);
   }
 
   /** Stop everything; the client can't be used afterwards. */
@@ -968,7 +1017,63 @@ export class VoiceClient {
   }
 
   #applyDeafened() {
-    for (const element of this.#audio) element.muted = this.#deafened;
+    for (const id of this.#audio.keys()) this.#applyGain(id);
+  }
+
+  /**
+   * The gain someone's microphone plays at for us: 0 while deafened (deafen
+   * always wins), else their volume (#306): up to 2 with web audio, else
+   * up to 1.
+   */
+  #gainFor(identity: string): number {
+    if (this.#deafened) return 0;
+    const max = this.#webAudio() ? 2 : 1;
+    return Math.min(max, Math.max(0, this.#volumes.get(identity) ?? 1));
+  }
+
+  #webAudio(): boolean {
+    return this.#deps.webAudio?.() ?? false;
+  }
+
+  /** Play someone's microphone at their current gain. */
+  #applyGain(identity: string) {
+    const held = this.#audio.get(identity);
+    if (!held) return;
+    this.#setGain(held, this.#gainFor(identity));
+    this.#playOrHold(identity);
+  }
+
+  #setGain(
+    held: { track: RemoteAudioTrackLike; element: HTMLMediaElement | null },
+    gain: number,
+  ) {
+    held.track.setVolume(gain);
+    // without web audio the element plays: muting it is the sure silence
+    // (iOS ignores an element's volume). With web audio LiveKit keeps the
+    // elements muted and plays through the graph: never unmute them.
+    if (held.element && !this.#webAudio()) held.element.muted = gain === 0;
+  }
+
+  /**
+   * Attach a received microphone once it is audible. One we receive at
+   * gain 0 (deafened, or muted for us) stays unattached: with web audio a
+   * new track's gain node starts at 1 and only glides down to its volume,
+   * which would let a moment of a muted person through.
+   */
+  #playOrHold(identity: string) {
+    const held = this.#audio.get(identity);
+    if (!held || held.element || this.#gainFor(identity) === 0) return;
+    held.element = held.track.attach();
+    (this.#deps.audioContainer?.() ?? document.body).appendChild(held.element);
+  }
+
+  /** Stop playing someone's microphone. */
+  #dropAudio(identity: string) {
+    const held = this.#audio.get(identity);
+    if (!held) return;
+    this.#audio.delete(identity);
+    for (const element of held.track.detach()) element.remove();
+    held.element?.remove();
   }
 
   /** Shown speaking: ourselves, and people we may hear and do hear. */
@@ -1037,10 +1142,15 @@ export class VoiceClient {
         this.#setMicMuted(p.identity, !!publication.isMuted);
         this.#receiving.add(p.identity);
         this.#filterSpeaking();
-        const element = track.attach();
-        element.muted = this.#deafened;
-        this.#audio.add(element);
-        (this.#deps.audioContainer?.() ?? document.body).appendChild(element);
+        // every subscription (the first, after a place change, after a
+        // rejoin) plays at the viewer's volume for them (#306), deafen
+        // included
+        const audioTrack = track as RemoteAudioTrackLike;
+        if (this.#audio.get(p.identity)?.track !== audioTrack) {
+          this.#dropAudio(p.identity);
+          this.#audio.set(p.identity, { track: audioTrack, element: null });
+        }
+        this.#applyGain(p.identity);
       },
     );
     room.on(
@@ -1059,9 +1169,10 @@ export class VoiceClient {
           }
           return;
         }
-        for (const element of track.detach()) {
-          this.#audio.delete(element);
-          element.remove();
+        if (p && this.#audio.get(p.identity)?.track === track) {
+          this.#dropAudio(p.identity);
+        } else {
+          for (const element of track.detach()) element.remove();
         }
         if (p) this.#receiving.delete(p.identity);
         // their mic-off flag stays as last known while they're still in
@@ -1212,8 +1323,7 @@ export class VoiceClient {
     this.#camera?.stop();
     this.#camera = null;
     this.#cameraSid = null;
-    for (const element of this.#audio) element.remove();
-    this.#audio.clear();
+    for (const id of [...this.#audio.keys()]) this.#dropAudio(id);
     this.#receiving.clear();
     this.#roomSpeakers = [];
     const { cameraOn, videos, mutedMics } = this.#state.value;

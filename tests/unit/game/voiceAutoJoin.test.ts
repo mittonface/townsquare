@@ -4,7 +4,7 @@
 // stopped.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick, shallowRef } from "vue";
-import { createVoice, type Gesture } from "@/game/voice";
+import { VoiceClient, createVoice, type Gesture } from "@/game/voice";
 import type { GameClient } from "@/game/client";
 import type { Session } from "@/game/session";
 import type { VoiceView } from "../../../engine/index.ts";
@@ -146,5 +146,32 @@ describe("joining the game joins voice", () => {
     await flush();
     expect(t.voiceToken).not.toHaveBeenCalled();
     expect(t.voice.waiting.value).toBe(false);
+  });
+});
+
+describe("per-person volumes (#306)", () => {
+  it("passes the viewer's volumes to the voice client, now and on every change", async () => {
+    const setVolumes = vi.spyOn(VoiceClient.prototype, "setVolumes");
+    const volumes = shallowRef<Record<string, number>>({ p2: 150 });
+    const voice = createVoice(
+      { view: shallowRef({ ...DAY, voice: null }) } as unknown as GameClient,
+      {
+        state: shallowRef({ mode: "local", connected: false, voice: false }),
+        voiceToken: vi.fn(),
+      } as unknown as Session,
+      { createRoom: vi.fn(), createMicrophone: vi.fn() },
+      { happened: () => false, next: () => () => {} },
+      volumes,
+    );
+    stops.push(voice.stop);
+    expect(setVolumes).toHaveBeenLastCalledWith({ p2: 150 });
+    volumes.value = { p2: 0, st: 40 };
+    await nextTick();
+    expect(setVolumes).toHaveBeenLastCalledWith({ p2: 0, st: 40 });
+    voice.stop();
+    volumes.value = {};
+    await nextTick();
+    expect(setVolumes).toHaveBeenCalledTimes(2);
+    setVolumes.mockRestore();
   });
 });

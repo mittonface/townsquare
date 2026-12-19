@@ -21,6 +21,12 @@
       <template #placeholder>
         <AvatarImage :avatar="st.avatar" :name="st.name || 'Storyteller'" />
       </template>
+      <!-- How loud they play for you (#306); not your own tile -->
+      <VoiceVolumeButton
+        v-if="voiceAvailable && st.id !== view.me?.id"
+        :identity="st.id"
+        :name="st.name || 'Storyteller'"
+      />
       <!-- Their raised hand (#277), as on a seat card: everyone sees it -->
       <font-awesome-icon
         v-if="hands.has(st.id)"
@@ -70,6 +76,7 @@
 // that storyteller (#132), which players may do day and night. A storyteller's
 // raised hand (#277) shows on their tile.
 import VideoTile from "./VideoTile.vue";
+import VoiceVolumeButton from "./VoiceVolumeButton.vue";
 import AvatarImage from "./AvatarImage.vue";
 import {
   invitable,
@@ -82,7 +89,7 @@ import { useVoice } from "../game/voice";
 import { useUiStore } from "../stores/ui";
 
 export default {
-  components: { AvatarImage, VideoTile },
+  components: { AvatarImage, VideoTile, VoiceVolumeButton },
   setup() {
     const game = useGame();
     const voice = useVoice();
@@ -92,6 +99,7 @@ export default {
       ui: useUiStore(),
       speaking: voice.speaking,
       voiceState: voice.state,
+      voiceAvailable: voice.available,
       send: (command) => sendOrToast(game, command),
     };
   },

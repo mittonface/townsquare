@@ -62,6 +62,17 @@ class FakeParticipant {
 
 class FakeTrack {
   elements: HTMLMediaElement[] = [];
+  /** The playback gain (LiveKit's RemoteAudioTrack.setVolume, #306). */
+  volume = 1;
+  setVolume(volume: number) {
+    this.volume = volume;
+  }
+  /** Something of it plays: attached, at a gain above 0, not muted. */
+  get audible() {
+    return (
+      this.volume > 0 && this.elements.length > 0 && !this.elements[0].muted
+    );
+  }
   attach() {
     const el = document.createElement("audio");
     this.elements.push(el);
@@ -650,28 +661,60 @@ describe("the microphone", () => {
 });
 
 describe("deafening (silencing everyone else, for us only)", () => {
+  /** p2 (or `name`) starts sending us their microphone: its track. */
   const hear = (name = "p2") => {
     const friend = room().remoteParticipants.get(name)!;
-    room().emit(EVENTS.TrackSubscribed, new FakeTrack(), friend.audio, friend);
-    return Array.from(container.querySelectorAll("audio"));
+    const track = new FakeTrack();
+    room().emit(EVENTS.TrackSubscribed, track, friend.audio, friend);
+    return track;
   };
 
-  it("mutes the microphone and silences what we hear, changing nothing for others", async () => {
-    const { client } = setup(player());
-    await client.join();
-    const [before] = hear();
-    expect(before.muted).toBe(false);
-    const allowed = room().permissions.length;
-    await client.setDeafened(true);
-    expect(client.state.value.deafened).toBe(true);
-    expect(client.state.value.muted).toBe(true);
-    expect(mics[0].isMuted).toBe(true);
-    expect(before.muted).toBe(true);
-    // what others hear of us is the mic's mute only: no new allow lists
-    expect(room().permissions).toHaveLength(allowed);
-    // and new speakers are silent too
-    expect(hear("st")[1].muted).toBe(true);
-  });
+  for (const webAudio of [true, false]) {
+    describe(webAudio ? "with web audio" : "through the elements", () => {
+      const deps = { webAudio: () => webAudio };
+
+      it("mutes the microphone and silences what we hear, changing nothing for others", async () => {
+        const { client } = setup(player(), deps);
+        await client.join();
+        const before = hear();
+        expect(before.audible).toBe(true);
+        const allowed = room().permissions.length;
+        await client.setDeafened(true);
+        expect(client.state.value.deafened).toBe(true);
+        expect(client.state.value.muted).toBe(true);
+        expect(mics[0].isMuted).toBe(true);
+        expect(before.volume).toBe(0);
+        expect(before.audible).toBe(false);
+        // without web audio the element plays, so it is muted too (iOS
+        // ignores its volume); with it, LiveKit keeps it muted itself
+        if (!webAudio) expect(before.elements[0].muted).toBe(true);
+        // what others hear of us is the mic's mute only: no new allow lists
+        expect(room().permissions).toHaveLength(allowed);
+        // and new speakers are silent too: not even attached, so web
+        // audio's gain can't start at 1 and glide down
+        const st = hear("st");
+        expect(st.volume).toBe(0);
+        expect(st.elements).toEqual([]);
+        expect(container.querySelectorAll("audio")).toHaveLength(1);
+      });
+
+      it("restores hearing and the earlier microphone state when undeafened", async () => {
+        const { client } = setup(player(), deps);
+        await client.join();
+        const track = hear();
+        await client.setDeafened(true);
+        const later = hear("st");
+        await client.setDeafened(false);
+        expect(track.volume).toBe(1);
+        expect(track.audible).toBe(true);
+        // the one received while deafened plays now
+        expect(later.audible).toBe(true);
+        expect(container.querySelectorAll("audio")).toHaveLength(2);
+        expect(mics[0].isMuted).toBe(false);
+        expect(client.state.value.muted).toBe(false);
+      });
+    });
+  }
 
   it("lets the microphone be unmuted while deafened, independently", async () => {
     const { client } = setup(player());
@@ -682,17 +725,6 @@ describe("deafening (silencing everyone else, for us only)", () => {
     expect(client.state.value.deafened).toBe(true);
     await client.setMuted(true);
     expect(client.state.value.deafened).toBe(true);
-  });
-
-  it("restores hearing and the earlier microphone state when undeafened", async () => {
-    const { client } = setup(player());
-    await client.join();
-    const [audio] = hear();
-    await client.setDeafened(true);
-    await client.setDeafened(false);
-    expect(audio.muted).toBe(false);
-    expect(mics[0].isMuted).toBe(false);
-    expect(client.state.value.muted).toBe(false);
   });
 
   it("keeps a microphone that was already muted muted when undeafened", async () => {
@@ -729,8 +761,9 @@ describe("deafening (silencing everyone else, for us only)", () => {
     expect(rooms).toHaveLength(2);
     expect(client.state.value.deafened).toBe(true);
     expect(mics[1].isMuted).toBe(true);
-    const [audio] = hear();
-    expect(audio.muted).toBe(true);
+    const track = hear();
+    expect(track.volume).toBe(0);
+    expect(track.audible).toBe(false);
   });
 
   it("is remembered when leaving and joining again", async () => {
@@ -742,7 +775,7 @@ describe("deafening (silencing everyone else, for us only)", () => {
     await client.join();
     expect(client.state.value.deafened).toBe(true);
     expect(client.state.value.muted).toBe(true);
-    expect(hear()[0].muted).toBe(true);
+    expect(hear().audible).toBe(false);
   });
 
   it("works for spectators, who have no microphone", async () => {
@@ -751,7 +784,159 @@ describe("deafening (silencing everyone else, for us only)", () => {
     await client.setDeafened(true);
     expect(client.state.value.deafened).toBe(true);
     expect(log).not.toContain("mic");
-    expect(hear("p2")[0].muted).toBe(true);
+    expect(hear("p2").audible).toBe(false);
+  });
+});
+
+describe("per-person volume (#306)", () => {
+  const hear = (name = "p2") => {
+    const friend = room().remoteParticipants.get(name)!;
+    const track = new FakeTrack();
+    room().emit(EVENTS.TrackSubscribed, track, friend.audio, friend);
+    return track;
+  };
+  const stopHearing = (track: FakeTrack, name = "p2") => {
+    const friend = room().remoteParticipants.get(name)!;
+    room().emit(EVENTS.TrackUnsubscribed, track, friend.audio, friend);
+  };
+  const web = { webAudio: () => true };
+
+  it("applies a volume set before we receive them", async () => {
+    const { client } = setup(player(), web);
+    client.setVolumes({ p2: 150, st: 40 });
+    await client.join();
+    const p2 = hear();
+    const st = hear("st");
+    expect(p2.volume).toBe(1.5);
+    expect(st.volume).toBe(0.4);
+    expect(p2.audible).toBe(true);
+  });
+
+  it("applies a change at once to whom we receive, and only to them", async () => {
+    const { client } = setup(player(), web);
+    await client.join();
+    const p2 = hear();
+    const st = hear("st");
+    client.setVolumes({ p2: 25 });
+    expect(p2.volume).toBe(0.25);
+    expect(st.volume).toBe(1);
+    // removed: back to 100%
+    client.setVolumes({});
+    expect(p2.volume).toBe(1);
+  });
+
+  it("applies it again after a place change (unsubscribed, then subscribed again)", async () => {
+    const { client, view } = setup(player(), web);
+    client.setVolumes({ p2: 60 });
+    await client.join();
+    const first = hear();
+    expect(first.volume).toBe(0.6);
+    // p2 goes to a private chat without us, then comes back
+    view(player({ hearing: ["st"] }));
+    stopHearing(first);
+    expect(container.querySelectorAll("audio")).toHaveLength(0);
+    view(player());
+    const again = hear();
+    expect(again.volume).toBe(0.6);
+    expect(again.audible).toBe(true);
+  });
+
+  it("applies it again after a full rejoin", async () => {
+    vi.useFakeTimers();
+    const { client } = setup(player(), web);
+    client.setVolumes({ p2: 180 });
+    await client.join();
+    room().emit(EVENTS.Disconnected, 0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(rooms).toHaveLength(2);
+    expect(hear().volume).toBe(1.8);
+    client.leave();
+    await client.join();
+    expect(hear().volume).toBe(1.8);
+  });
+
+  it("keeps someone muted for us unattached, and plays them once turned up", async () => {
+    const { client } = setup(player(), web);
+    client.setVolumes({ p2: 0 });
+    await client.join();
+    const p2 = hear();
+    expect(p2.volume).toBe(0);
+    expect(p2.elements).toEqual([]);
+    client.setVolumes({ p2: 50 });
+    expect(p2.volume).toBe(0.5);
+    expect(p2.audible).toBe(true);
+    expect(container.querySelectorAll("audio")).toHaveLength(1);
+    // muted again: silent, still attached (no second element later)
+    client.setVolumes({ p2: 0 });
+    expect(p2.volume).toBe(0);
+    client.setVolumes({ p2: 100 });
+    expect(p2.elements).toHaveLength(1);
+    expect(container.querySelectorAll("audio")).toHaveLength(1);
+  });
+
+  it("is overridden by deafen, and each volume comes back on undeafen", async () => {
+    const { client } = setup(player(), web);
+    client.setVolumes({ p2: 150, st: 30 });
+    await client.join();
+    const p2 = hear();
+    const st = hear("st");
+    await client.setDeafened(true);
+    expect([p2.volume, st.volume]).toEqual([0, 0]);
+    // a change while deafened is kept, not played
+    client.setVolumes({ p2: 200, st: 30 });
+    expect(p2.volume).toBe(0);
+    await client.setDeafened(false);
+    expect([p2.volume, st.volume]).toEqual([2, 0.3]);
+  });
+
+  it("clamps to 0..200%, and to 100% without web audio", async () => {
+    const { client } = setup(player(), web);
+    client.setVolumes({ p2: 500, st: -20, p3: Number.NaN });
+    await client.join();
+    expect(hear().volume).toBe(2);
+    expect(hear("st").volume).toBe(0);
+    expect(hear("p3").volume).toBe(1);
+    client.leave();
+
+    const second = setup(player(), { webAudio: () => false });
+    second.client.setVolumes({ p2: 150 });
+    await second.client.join();
+    // an element's volume can't go above 1 (it throws)
+    expect(hear().volume).toBe(1);
+  });
+
+  it("changes nothing anyone else sees: no signalling, no subscription change", async () => {
+    const { client } = setup(player(), web);
+    await client.join();
+    const p2 = hear();
+    const before = [...log];
+    const allowed = room().permissions.length;
+    client.setVolumes({ p2: 0, st: 200 });
+    client.setVolumes({ p2: 120 });
+    expect(log).toEqual(before);
+    expect(room().permissions).toHaveLength(allowed);
+    expect(room().remoteParticipants.get("p2")!.audio.subscribed).toBe(true);
+    expect(p2.volume).toBe(1.2);
+  });
+
+  it("never plays anyone outside hearing, whatever their volume", async () => {
+    const { client } = setup(player({ hearing: ["st"] }), web);
+    client.setVolumes({ p2: 200 });
+    await client.join();
+    const p2 = hear();
+    expect(p2.elements).toEqual([]);
+    expect(room().remoteParticipants.get("p2")!.audio.subscribed).toBe(false);
+    expect(container.querySelectorAll("audio")).toHaveLength(0);
+  });
+
+  it("removes the audio of everyone on leave", async () => {
+    const { client } = setup(player(), web);
+    await client.join();
+    hear();
+    hear("st");
+    expect(container.querySelectorAll("audio")).toHaveLength(2);
+    client.leave();
+    expect(container.querySelectorAll("audio")).toHaveLength(0);
   });
 });
 
