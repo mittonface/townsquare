@@ -1,10 +1,7 @@
 <template>
   <li
     :style="placementStyle"
-    :class="[
-      'inward-' + placement.inward,
-      placement.labelAbove ? 'label-above' : 'label-below',
-    ]"
+    :class="[placement.labelAbove ? 'label-above' : 'label-below']"
     data-test="seat"
     :data-seat="seat"
     :data-mine="isMine ? 'true' : 'false'"
@@ -566,6 +563,7 @@
         :key="index + ' ' + reminder.id + ' ' + reminder.name"
         v-for="(reminder, index) in reminders"
         :class="[{ custom: reminder.imageAlt === 'custom' }, reminder.id]"
+        :style="reminderStyle(index)"
         v-press="canEditReminders"
         :aria-label="`Remove reminder: ${reminder.name}`"
         @click="removeReminder(index)"
@@ -579,6 +577,7 @@
       <div
         class="reminder add"
         data-test="reminder-add"
+        :style="reminderStyle(reminders.length)"
         v-press="canEditReminders"
         :aria-label="`Add a reminder to ${label}`"
         @click="$emit('trigger', ['openReminderModal'])"
@@ -630,7 +629,12 @@ import { useUiStore } from "../stores/ui";
 import { useAccountStore } from "../stores/account.ts";
 import { useVoice } from "../game/voice";
 import { useVoiceVolumes } from "../game/voice/volumes.ts";
-import { cardFit, cardSize, seatPlacement } from "../utils/seatLayout";
+import {
+  cardFit,
+  cardSize,
+  reminderSpot,
+  seatPlacement,
+} from "../utils/seatLayout";
 import VoiceVolumeControl from "./VoiceVolumeControl.vue";
 import PickSeat from "./PickSeat.vue";
 
@@ -944,6 +948,10 @@ export default {
         "--y": p.y,
         "--token-x": p.tokenX,
         "--token-y": p.tokenY,
+        // the unit vector from the seat towards the circle's centre, which
+        // its reminders follow (#369)
+        "--in-x": p.inX,
+        "--in-y": p.inY,
       };
     },
   },
@@ -1028,6 +1036,11 @@ export default {
       await this.send({ type: "startPick", kind: "boomdandy" });
     },
     formatNightReminder,
+    /** Where reminder `index` sits on its seat's inward line (#369). */
+    reminderStyle(index) {
+      const { step, lane } = reminderSpot(index);
+      return { "--step": step, "--lane": lane };
+    },
     cssUrl,
     getImage,
     async raiseHand() {
@@ -2043,57 +2056,47 @@ li.from .player .night-order em {
 }
 
 /***** Reminder tokens *****/
-// A box next to the token on the side facing the centre (the li's
-// inward-* class), growing further in as reminders are added.
+// Reminders run from just inside the token towards the circle's centre
+// (#369): along the li's --in-x / --in-y, one --step per reminder, with
+// further lanes (--lane) beside the first. .reminders is a point at the
+// token's centre; each reminder is placed from it.
 .circle > li > .reminders {
   position: absolute;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  width: $token;
+  left: calc((1 + var(--token-x)) * 50%);
+  top: calc((1 + var(--token-y)) * 50%);
+  width: 0;
+  height: 0;
   pointer-events: none;
+  // a reminder's diameter (with its border), and the spacing between them
+  --rd: calc(#{$token} * 0.44 + 6px);
+  --pitch: calc(var(--rd) + 2px);
 
   > * {
     pointer-events: auto;
   }
+}
 
-  // the token's centre on the card, as for .token-spot
-  --cx: calc((1 + var(--token-x)) * 50%);
-  --cy: calc((1 + var(--token-y)) * 50%);
-}
-.circle > li.inward-bottom > .reminders {
-  top: calc(var(--cy) + #{$token} / 2);
-  left: calc(var(--cx) - #{$token} / 2);
-  justify-content: center;
-}
-.circle > li.inward-top > .reminders {
-  bottom: calc(100% - var(--cy) + #{$token} / 2);
-  left: calc(var(--cx) - #{$token} / 2);
-  justify-content: center;
-  flex-wrap: wrap-reverse;
-}
-.circle > li.inward-right > .reminders {
-  left: calc(var(--cx) + #{$token} / 2);
-  top: calc(var(--cy) - #{$token} / 2);
-  flex-direction: column;
-  height: calc(#{$token} * 1.6);
-  align-content: flex-start;
-}
-.circle > li.inward-left > .reminders {
-  right: calc(100% - var(--cx) + #{$token} / 2);
-  top: calc(var(--cy) - #{$token} / 2);
-  flex-direction: column;
-  height: calc(#{$token} * 1.6);
-  align-content: flex-end;
-  flex-wrap: wrap-reverse;
+.circle > li > .reminders > .reminder {
+  position: absolute;
+  // along the inward line, and across it (lanes nest, so 0.87 of a step)
+  --along: calc(
+    #{$token} / 2 + 2px + var(--rd) / 2 + var(--step) * var(--pitch)
+  );
+  --across: calc(var(--lane) * var(--pitch) * 0.87);
+  left: calc(
+    var(--in-x) * var(--along) - var(--in-y) * var(--across) - var(--rd) / 2
+  );
+  top: calc(
+    var(--in-y) * var(--along) + var(--in-x) * var(--across) - var(--rd) / 2
+  );
+  width: calc(#{$token} * 0.44);
+  height: calc(#{$token} * 0.44);
+  padding: 0;
 }
 
 .circle .reminder {
   background: url("../assets/reminder.webp") center center;
   background-size: 100%;
-  width: 44%;
-  height: 0;
-  padding-bottom: 44%;
   box-sizing: content-box;
   display: flex;
   align-items: center;

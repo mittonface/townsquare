@@ -2,13 +2,10 @@
  * Where a seat's card sits on the town square (#148): seats go clockwise
  * from the top on a circle (never an oval) as big as fits the space
  * between the edge tabs, upright. The character token overlaps the card on the side facing the
- * centre (the inner corner for diagonal seats), reminders go further in,
- * and the name label sits above the card in the top half, below it
+ * centre (the inner corner for diagonal seats), reminders go further in
+ * along the line from the seat to the centre, and the name label sits above the card in the top half, below it
  * elsewhere.
  */
-
-/** Which side of the card faces the centre (where the token goes). */
-export type Inward = "top" | "bottom" | "left" | "right";
 
 export interface SeatPlacement {
   /** Position on the unit circle, -1..1 from its centre (x right, y down). */
@@ -20,8 +17,12 @@ export interface SeatPlacement {
    */
   tokenX: number;
   tokenY: number;
-  /** The side of the card facing the centre, by the dominant direction. */
-  inward: Inward;
+  /**
+   * The unit vector from the seat towards the circle's centre: the token
+   * sits on this line, and its reminders run along it (#369).
+   */
+  inX: number;
+  inY: number;
   /** The name label goes above the card (seats in the top half). */
   labelAbove: boolean;
 }
@@ -38,22 +39,32 @@ export function seatPlacement(index: number, count: number): SeatPlacement {
   const scale = Math.max(Math.abs(x), Math.abs(y)) || 1;
   const tokenX = -x / scale;
   const tokenY = -y / scale;
-  const inward: Inward =
-    Math.abs(y) >= Math.abs(x)
-      ? y < 0
-        ? "bottom"
-        : "top"
-      : x < 0
-        ? "right"
-        : "left";
   return {
     x: round(x),
     y: round(y),
     tokenX: round(tokenX),
     tokenY: round(tokenY),
-    inward,
+    inX: round(-x),
+    inY: round(-y),
     labelAbove: y < -0.35,
   };
+}
+
+/** How many reminders go in a lane before the next lane starts. */
+export const REMINDERS_PER_LANE = 3;
+
+/**
+ * Where reminder `index` of a seat sits (#369), in reminder steps from the
+ * token towards the centre (`step`) and lanes across that line (`lane`:
+ * 0, then 1, -1, 2, ... either side). The first lane runs straight in from the token;
+ * further reminders fill lanes alternately either side of it, half a step
+ * further in so they nest between the first lane's.
+ */
+export function reminderSpot(index: number): { step: number; lane: number } {
+  const laneIndex = Math.floor(index / REMINDERS_PER_LANE);
+  const lane = laneIndex % 2 ? (laneIndex + 1) / 2 : -laneIndex / 2;
+  const stagger = Math.abs(lane) % 2 ? 0.5 : 0;
+  return { step: (index % REMINDERS_PER_LANE) + stagger, lane: lane || 0 };
 }
 
 /**

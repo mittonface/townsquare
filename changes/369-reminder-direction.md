@@ -1,0 +1,1 @@
+- Reminder tokens now run from each character token straight towards the centre of the circle on every seat, diagonals included, and wrap into lanes beside that line when there are many; the add-reminder button follows them (#369)
