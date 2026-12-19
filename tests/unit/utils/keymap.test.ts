@@ -37,6 +37,10 @@ describe("the keymap's actions", () => {
       reveal: "g",
       leave: "l",
       "private-chat": "enter",
+      "accept-invite-1": "1",
+      "accept-invite-2": "2",
+      "accept-invite-3": "3",
+      vote: "space",
       "raise-hand": "space",
       "leave-chat": "backspace",
       "town-square": "t",
@@ -46,8 +50,12 @@ describe("the keymap's actions", () => {
       "vote-history": "v",
       recall: "r",
       timer: "z",
+      deafen: "d",
+      mute: ".",
+      camera: ",",
       fullscreen: "f11",
       settings: "q",
+      shortcuts: "/",
       reload: null,
     });
   });
@@ -159,8 +167,24 @@ describe("contexts", () => {
   });
 
   it("clashes an always-on action with a storyteller's key", () => {
-    expect(clashes("leave", "1")).toEqual(["gather"]);
+    expect(clashes("leave", "1")).toEqual(["gather", "accept-invite-1"]);
     expect(clashes("gather", "t")).toEqual(["town-square"]);
+  });
+
+  it("shares [1]-[3] between a storyteller and a player with a chat request", () => {
+    const invited = ctx("player", "no-nomination", "invite-pending");
+    expect(resolveAction("1", invited)?.id).toBe("accept-invite-1");
+    expect(resolveAction("3", invited)?.id).toBe("accept-invite-3");
+    expect(resolveAction("2", storyteller)?.id).toBe("edition");
+    expect(resolveAction("1", player)).toBeUndefined();
+  });
+
+  it("puts [Space] on voting during a nomination, on the hand otherwise", () => {
+    expect(resolveAction(" ", ctx("player", "nomination"))?.id).toBe("vote");
+    expect(resolveAction(" ", ctx("storyteller", "nomination"))?.id).toBe(
+      "vote",
+    );
+    expect(resolveAction(" ", storyteller)?.id).toBe("raise-hand");
   });
 
   it("puts the most specific action first on a shared key", () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { reactive } from "vue";
 import { view } from "../../../engine/index.ts";
 import {
+  canMessageSomeone,
   canPostIn,
   chatThreads,
   messageTo,
@@ -123,5 +124,19 @@ describe("unread messages", () => {
     const next = chatPanelThreads(view(s, "st"), lastRead);
     // game 1's position (3) doesn't hide game 2's first message
     expect(next.find((t) => t.id === "public")?.unread).toBe(1);
+  });
+});
+
+describe("canMessageSomeone (Enter's envelope, #309)", () => {
+  it("holds for a player's neighbours and a storyteller's players, day or night", () => {
+    const night = must(seatedGame(), as("st"), {
+      type: "setPhase",
+      time: "night",
+    });
+    for (const state of [seatedGame(), night]) {
+      expect(canMessageSomeone(view(state, "p1"))).toBe(true);
+      expect(canMessageSomeone(view(state, "st"))).toBe(true);
+      expect(canMessageSomeone(view(state, "spec"))).toBe(false);
+    }
   });
 });

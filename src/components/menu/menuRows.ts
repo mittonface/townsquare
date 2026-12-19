@@ -7,6 +7,7 @@
  */
 import { computed, type ComputedRef } from "vue";
 import {
+  canMessageSomeone,
   invitable,
   isStoryteller,
   myHandRaised,
@@ -186,7 +187,10 @@ export function useMenuRows(): {
             label: "Request Private Chat",
             ...bound("private-chat"),
             shown: true,
-            available: ui.isInviting || invitable(v).length > 0,
+            // Enter's overlay (#309): voice invites, and text DMs where
+            // the chat rules (#112) allow them
+            available:
+              ui.isInviting || invitable(v).length > 0 || canMessageSomeone(v),
             pressed: ui.isInviting,
             run: () => (ui.isInviting = !ui.isInviting),
           },

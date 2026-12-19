@@ -3,14 +3,17 @@
  * functions. An action has an id, a label, a default key and the contexts it
  * fires in; a user's overrides (kept per browser by src/stores/keymap.ts)
  * replace default keys. App.vue's key handler, the cog menu's key badges
- * (#240) and, later, the Shortcuts settings tab all read from here, so a
+ * (#240) and the Shortcuts settings tab all read from here, so a
  * badge and its key always agree.
+ *
+ * Actions without a menu row (the chat requests, voting, the voice toggles,
+ * the Shortcuts tab) run from src/components/menu/shortcuts.ts.
  *
  * Keys are normalized `KeyboardEvent.key` values: lower case, with " " as
  * "space" ("1", "n", "enter", "space", "backspace", ".", ",", "f11").
  *
  * Two actions may share a key when their contexts can't both hold (a
- * storyteller's [1] and, later, a player's [1] to accept a chat request; or
+ * storyteller's [1] and a player's [1] to accept a chat request; or
  * [Space] raising a hand with no nomination open and voting during one).
  */
 
@@ -33,7 +36,7 @@ const EXCLUSIVE: readonly (readonly [Context, Context])[] = [
   ["nomination", "no-nomination"],
 ];
 
-export type ActionGroup = "new-game" | "during-game" | "app";
+export type ActionGroup = "new-game" | "during-game" | "voice" | "app";
 
 export interface ActionDef {
   id: ActionId;
@@ -85,6 +88,10 @@ export const ACTION_IDS = [
   "leave",
   // During Game
   "private-chat",
+  "accept-invite-1",
+  "accept-invite-2",
+  "accept-invite-3",
+  "vote",
   "raise-hand",
   "leave-chat",
   "town-square",
@@ -94,9 +101,14 @@ export const ACTION_IDS = [
   "vote-history",
   "recall",
   "timer",
+  // Voice
+  "deafen",
+  "mute",
+  "camera",
   // App
   "fullscreen",
   "settings",
+  "shortcuts",
   "reload",
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
@@ -113,7 +125,26 @@ export const ACTIONS: readonly ActionDef[] = [
   action("reveal", "Reveal Grimoire", "new-game", "g", ["storyteller"]),
   action("leave", "Leave Game", "new-game", "l"),
   action("private-chat", "Request Private Chat", "during-game", "enter"),
-  action("raise-hand", "Raise Hand", "during-game", "space"),
+  // a player's pending chat requests, oldest first; storytellers keep their
+  // [1]-[5] New Game keys
+  action("accept-invite-1", "Accept Chat Request 1", "during-game", "1", [
+    "player",
+    "invite-pending",
+  ]),
+  action("accept-invite-2", "Accept Chat Request 2", "during-game", "2", [
+    "player",
+    "invite-pending",
+  ]),
+  action("accept-invite-3", "Accept Chat Request 3", "during-game", "3", [
+    "player",
+    "invite-pending",
+  ]),
+  // [Space] votes (a player) or marks the nominee (a storyteller) while a
+  // nomination is open, and raises your hand otherwise
+  action("vote", "Cast Vote / Mark Player", "during-game", "space", [
+    "nomination",
+  ]),
+  action("raise-hand", "Raise Hand", "during-game", "space", ["no-nomination"]),
   action("leave-chat", "Leave Chat", "during-game", "backspace"),
   action("town-square", "Show Town Square", "during-game", "t"),
   action("phase", "Go to Night Phase", "during-game", "n", ["storyteller"]),
@@ -124,11 +155,16 @@ export const ACTIONS: readonly ActionDef[] = [
     "storyteller",
   ]),
   action("timer", "Set Timer", "during-game", "z", ["storyteller"]),
+  action("deafen", "Deafen Voice Chat", "voice", "d"),
+  // a toggle until push-to-talk (#303) makes it a hold action
+  action("mute", "Mute Mic", "voice", "."),
+  action("camera", "Toggle Camera", "voice", ","),
   action("fullscreen", "Fullscreen", "app", "f11", [], {
     rebindable: false,
     native: true,
   }),
   action("settings", "Settings", "app", "q"),
+  action("shortcuts", "Shortcuts", "app", "/"),
   action("reload", "Reload App", "app", null),
 ];
 
