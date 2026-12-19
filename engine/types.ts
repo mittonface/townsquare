@@ -7,7 +7,10 @@
  */
 
 import type { Avatar } from "./avatars.ts";
+import type { CharacterRules } from "./characterRules.ts";
+import type { BansheeCommand } from "./slices/banshee.ts";
 import type { CameraCommand } from "./slices/cameras.ts";
+import type { CharacterRuleCommand } from "./slices/characterRules.ts";
 import type { ChatCommand } from "./slices/chat.ts";
 import type { ConversationCommand } from "./slices/conversations.ts";
 import type { EndgameCommand } from "./slices/endgame.ts";
@@ -16,6 +19,8 @@ import type { GrimoireCommand } from "./slices/grimoire.ts";
 import type { MembershipCommand } from "./slices/membership.ts";
 import type { NotebookCommand } from "./slices/notebook.ts";
 import type { PhaseCommand } from "./slices/phase.ts";
+import type { PickCommand } from "./slices/picks.ts";
+import type { RoshamboCommand } from "./slices/roshambo.ts";
 import type { ScriptCommand } from "./slices/script.ts";
 import type { SeatCommand } from "./slices/seats.ts";
 import type { StorytellerCommand } from "./slices/storytellers.ts";
@@ -206,7 +211,34 @@ export interface PublicState {
   phase: { time: "day" | "night"; number: number };
   nomination: Nomination | null;
   markedSeat: SeatId | null; // on the block
+  /**
+   * The God of Ug's one Ug hat (#359): the seat wearing it, or null. Public
+   * by design; its wearer votes twice (`seatVoteWeight`, engine/votes.ts).
+   * Only while the God of Ug is in play (`npcs`), and only on a seat that
+   * exists: settleUgHat (slices/seats.ts) takes it off otherwise.
+   */
+  ugHat: SeatId | null;
+  /**
+   * The seats whose Banshee the Demon killed (#351), in the order the
+   * storyteller said so (setBansheeKilled): each votes twice and never
+   * spends a ghost vote (`seatVoteWeight`, `ghostVoteExempt` in votes.ts).
+   * Public because the ability tells everyone; nothing about a Banshee is
+   * public before the storyteller uses it, so this is never derived from
+   * the grimoire. Only seats that exist (settleBanshees).
+   */
+  bansheeKilled: SeatId[];
+  /**
+   * The storyteller last announced that the Banshee was killed by the Demon
+   * (#351); `version` is the state version it happened at, to tell
+   * announcements apart. Null when not announced, or undone.
+   */
+  bansheeAnnounced: { version: number } | null;
   settings: Settings;
+  /**
+   * Rules a character in play turns on (#349, engine/characterRules.ts): an
+   * entry per rule whose character is in play, true while it's on.
+   */
+  characterRules: CharacterRules;
   /** Storyteller camera switches (engine/slices/cameras.ts, #129). */
   cameras: CameraSettings;
   /**
@@ -220,6 +252,14 @@ export interface PublicState {
   /** The storytellers' countdown (#245), or null when none is set. */
   timer: Timer | null;
   /**
+   * A pick-a-player vote with a countdown (#355, #358), or null when none
+   * is open: public and live, like pointing at the table
+   * (engine/slices/picks.ts). Never open with a nomination, nor at night.
+   */
+  pick: PickVote | null;
+  /** The kinds of pick vote started this game (the Fiddler shows "used"). */
+  picksRun: PickKind[];
+  /**
    * The characters revealed to everyone at the end of the game (#242): the
    * grimoire's entry for each seat a storyteller revealed (revealSeat), or
    * for every seat once the whole grimoire is (revealGrimoire). Kept equal
@@ -232,6 +272,12 @@ export interface PublicState {
    * games saved before claims existed.
    */
   claimsOpen?: boolean;
+  /**
+   * The storyteller last announced giving back the dead's vote tokens (the
+   * Ferryman, #357); `version` is the state version it happened at, to tell
+   * announcements apart.
+   */
+  ghostVotesRestored?: { version: number } | null;
   /** Who last became a storyteller, for everyone to see. */
   storytellerNotice?: StorytellerNotice | null;
   /**
@@ -247,6 +293,64 @@ export interface PublicState {
    * sandbox games out of history.
    */
   sandbox: boolean;
+  /**
+   * The roshambo under way (#352, engine/slices/roshambo.ts), or null. Who
+   * has chosen, never what: choices stay in `GameState.roshamboChoices`
+   * until both are in.
+   */
+  roshambo: Roshambo | null;
+}
+
+export type RoshamboChoice = "rock" | "paper" | "scissors";
+/** Seat `a` (the Psychopath's, when started from their token) or `b`. */
+export type RoshamboSide = "a" | "b";
+
+/** A revealed round: both choices and who won it (null: a tie). */
+export interface RoshamboRound {
+  round: number;
+  a: RoshamboChoice;
+  b: RoshamboChoice;
+  winner: RoshamboSide | null;
+}
+
+/** Rock-paper-scissors between the players in two seats (#352). */
+export interface Roshambo {
+  /** The state version it started at: tells a restart apart. */
+  id: number;
+  a: SeatId;
+  b: SeatId;
+  /** The players in the seats when it started; it ends if either changes. */
+  players: { a: MemberId; b: MemberId };
+  /** Who has locked in a choice this round (never what). */
+  chosen: { a: boolean; b: boolean };
+  /** The round being played (1, then +1 per tie); the last one once won. */
+  round: number;
+  /** The newest revealed round, or null before the first reveal. */
+  last: RoshamboRound | null;
+  /** Who won, once someone has; the storyteller decides what happens next. */
+  winner: RoshamboSide | null;
+}
+
+/**
+ * Which pick vote (#355, #358): the Boomdandy's pointing (any living seat
+ * can be picked; the most picked dies) or the Fiddler's (one of two
+ * contenders; the most picked wins). Only the wording differs.
+ */
+export type PickKind = "boomdandy" | "fiddler";
+
+/**
+ * A pick vote (engine/slices/picks.ts): every seated player picks one of the
+ * `candidates` and may change it until the countdown ends. Everyone sees
+ * every pick, as everyone sees who points at whom at the table.
+ */
+export interface PickVote {
+  kind: PickKind;
+  /** The seats that may be picked, in seating order. */
+  candidates: SeatId[];
+  /** Each picker's seat to the seat it picks; a seat not here picks nobody. */
+  picks: Record<SeatId, SeatId>;
+  /** The countdown: 10 down to 1, then 0, when the picks lock. */
+  remaining: number;
 }
 
 /** A seat's character as revealed to everyone (#242). */
@@ -328,6 +432,45 @@ export interface Grimoire {
   nightProgress: Record<SeatId, Record<RoleId, boolean>>; // today: hasResponded
   voteHistory: VoteRecord[];
   revealed: boolean;
+  /**
+   * Hidden character rules (#356, engine/characterRules.ts): an entry per
+   * hidden rule whose character is in play, true while it's on. Never in a
+   * player's view, not even a revealed grimoire's.
+   */
+  characterRules: CharacterRules;
+  /**
+   * Dead seats whose vote token a secret vote spent today (#356, #361):
+   * players and spectators see those tokens unspent (but each their own)
+   * until night falls, so a secret vote doesn't show who voted. Kept to
+   * seats whose token is still spent (settleSecretGhostVotes). Never in a
+   * player's view.
+   */
+  secretGhostVotes: SeatId[];
+}
+
+/**
+ * The Grimoire as a storyteller showed it to one player (#353, the Spy and
+ * the Widow): a snapshot of what the physical Grimoire holds, the seats'
+ * characters with their alignments, the reminder tokens and the Demon
+ * bluffs, taken when shown. Never the vote history or the night sheet's
+ * checkmarks, and nothing else storyteller-only.
+ */
+export interface GrimoireSnapshot {
+  roles: Grimoire["roles"];
+  reminders: Grimoire["reminders"];
+  bluffs: Grimoire["bluffs"];
+}
+
+/**
+ * A Grimoire shown to the player in `seat` (engine/slices/telling.ts). It
+ * ends when a storyteller hides it, the player closes it, the phase changes
+ * (dawn) or the player leaves the seat (settleShownGrimoires).
+ */
+export interface ShownGrimoire {
+  seat: SeatId;
+  /** The phase it was shown in. */
+  phase: { time: "day" | "night"; number: number };
+  grimoire: GrimoireSnapshot;
 }
 
 /** What a player has been told. Visible to that player and storytellers. */
@@ -454,6 +597,13 @@ export interface GameState {
   ballots: Ballots;
   grimoire: Grimoire;
   told: Record<MemberId, ToldInfo>;
+  /**
+   * The Grimoire shown to one player (#353), by that player. Only that
+   * player's view holds it, and only the snapshot: every other view,
+   * storytellers' included, is the same as if nothing were shown, so nobody
+   * can tell it's happening (view.ts).
+   */
+  shownGrimoires: Record<MemberId, ShownGrimoire>;
   notebooks: Record<MemberId, Notebook>;
   requests: Request[];
   conversations: Conversations;
@@ -473,6 +623,12 @@ export interface GameState {
   voiceListeners: VoiceListener[];
   /** Text chat threads by id. A view holds only those its viewer may read. */
   chat: Record<ChatThreadId, ChatThread>;
+  /**
+   * Unrevealed roshambo choices (#352) by participant. Nobody's view holds
+   * one but the chooser's own, storytellers' included; both move to
+   * `public.roshambo.last` together.
+   */
+  roshamboChoices: Record<MemberId, RoshamboChoice>;
 }
 
 /**
@@ -523,6 +679,11 @@ export interface GameView {
   ballots: Ballots;
   grimoire: Grimoire | null;
   told: Record<MemberId, ToldInfo>;
+  /**
+   * The Grimoire a storyteller is showing this player (#353), as it was when
+   * shown; null for everyone else, always (storytellers included).
+   */
+  shownGrimoire: GrimoireSnapshot | null;
   notebook: Notebook | null;
   requests: Request[];
   conversations: Conversations;
@@ -544,6 +705,11 @@ export interface GameView {
    * Null for a player or spectator when a vote today was secret.
    */
   block: Block | null;
+  /**
+   * The viewer's own unrevealed roshambo choice (#352), or null. Never
+   * anyone else's, whoever the viewer is.
+   */
+  roshamboChoice: RoshamboChoice | null;
 }
 
 /** Today's block: see `dayBlocks` in votes.ts. */
@@ -579,6 +745,7 @@ export type Command =
   | GrimoireCommand
   | TellingCommand
   | PhaseCommand
+  | PickCommand
   | VotingCommand
   | ScriptCommand
   | EndgameCommand
@@ -587,7 +754,10 @@ export type Command =
   | GameCommand
   | ConversationCommand
   | ChatCommand
-  | CameraCommand;
+  | CameraCommand
+  | RoshamboCommand
+  | CharacterRuleCommand
+  | BansheeCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
@@ -603,6 +773,9 @@ export type Effect =
     }
   | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
   | { type: "voteClock"; action: "cancel" }
+  // the pick vote's countdown (#355): one single-shot timer, then send tickPick
+  | { type: "pickClock"; action: "schedule"; afterMs: number }
+  | { type: "pickClock"; action: "cancel" }
   | { type: "analytics"; event: string; params: Record<string, unknown> }
   // someone became a storyteller (promotion or claim); public
   | ({ type: "storytellerChanged" } & Omit<StorytellerNotice, "version">)

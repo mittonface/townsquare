@@ -21,6 +21,8 @@ export const emptyGrimoire = (): Grimoire => ({
   nightProgress: {},
   voteHistory: [],
   revealed: false,
+  characterRules: {},
+  secretGhostVotes: [],
 });
 
 export const emptyBallots = (): Ballots => ({ votes: {} });
@@ -48,23 +50,32 @@ export function createGame(
       phase: { time: "day", number: 0 },
       nomination: null,
       markedSeat: null,
+      ugHat: null,
+      bansheeKilled: [],
+      bansheeAnnounced: null,
       result: null,
       revealedRoles: {},
       timer: null,
+      pick: null,
+      picksRun: [],
       claimsOpen: false,
       storytellerNotice: null,
+      ghostVotesRestored: null,
       whispers: [],
       settings: {
         secretVote: false,
         twoVotesEnabled: false,
       },
+      characterRules: {},
       cameras: { off: false, blocked: [] },
       storytellerHands: [],
       sandbox,
+      roshambo: null,
     },
     ballots: emptyBallots(),
     grimoire: emptyGrimoire(),
     told: {},
+    shownGrimoires: {},
     notebooks: {},
     requests: [],
     conversations: { byId: {}, invites: [], joinRequests: [] },
@@ -72,6 +83,7 @@ export function createGame(
     roomOccupants: {},
     voiceListeners: [],
     chat: {},
+    roshamboChoices: {},
   };
 }
 
@@ -133,9 +145,13 @@ export const travellerRoleFor = (
 
 /**
  * Clear every seat's game marks (character's Traveller, death, ghost vote,
- * second vote, raised hand) for a new game or cleared roles. Seating stays.
+ * second vote, raised hand, the Ug hat, a Banshee killed by the Demon) for
+ * a new game or cleared roles. Seating stays.
  */
 export function resetSeatTokens(state: GameState): void {
+  state.public.ugHat = null;
+  state.public.bansheeKilled = [];
+  state.public.bansheeAnnounced = null;
   for (const seat of Object.values(state.public.seatsById)) {
     seat.travellerRole = null;
     seat.isDead = false;

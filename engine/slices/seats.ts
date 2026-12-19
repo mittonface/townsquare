@@ -22,6 +22,7 @@ import {
 import type { GameState } from "../types.ts";
 import type { SeatId } from "../types.ts";
 import { array, boolean, integer, nullable, optional } from "../validate.ts";
+import { GOD_OF_UG, ghostVoteExempt, seatVoteWeight } from "../votes.ts";
 import { castVote } from "./voting.ts";
 
 export { MAX_SEATS };
@@ -46,7 +47,12 @@ export type SeatCommand =
   | { type: "clearSeats" }
   | { type: "setPronouns"; seat: SeatId; pronouns: string }
   | { type: "setGhostVoteUsed"; seat: SeatId; used: boolean }
+  // the Ferryman's final day (#357): every dead seat's ghost vote comes back
+  // at once; `announce` tells everyone (public.ghostVotesRestored)
+  | { type: "restoreGhostVotes"; announce: boolean }
   | { type: "setTwoVotes"; seat: SeatId; hasTwoVotes: boolean }
+  // the God of Ug's hat (#359): put it on a seat (passing it), or take it off
+  | { type: "setUgHat"; seat: SeatId | null }
   | { type: "markSeat"; seat: SeatId | null }
   // the member stays; only the seat is freed
   | { type: "unseat"; seat: SeatId }
@@ -70,9 +76,29 @@ function addEmptySeats(draft: Draft, count: number): SeatId[] {
   return added;
 }
 
-/** A seat that lost its second vote keeps one: a ballot of 2 becomes 1. */
+/**
+ * A seat that lost a second vote keeps one: a ballot of 2 becomes 1, unless
+ * the seat still votes twice for another reason (`seatVoteWeight`).
+ */
 export function dropSecondVote(draft: Draft, seat: SeatId) {
-  if (draft.ballots.votes[seat] === 2) draft.ballots.votes[seat] = 1;
+  if (draft.ballots.votes[seat] === 2 && seatVoteWeight(draft, seat) < 2) {
+    draft.ballots.votes[seat] = 1;
+  }
+}
+
+/**
+ * The Ug hat (#359) is only worn while the God of Ug is in play, and only by
+ * a seat that exists: removing the God of Ug (removeNpc, or a new script or
+ * imported game without it) or the wearer's seat takes it off, and its
+ * second vote with it. Run after every command (engine/apply.ts).
+ */
+export function settleUgHat(draft: GameState): void {
+  const wearer = draft.public.ugHat;
+  if (wearer === null) return;
+  const seated = seatExists(draft, wearer);
+  if (seated && draft.public.npcs.includes(GOD_OF_UG)) return;
+  draft.public.ugHat = null;
+  if (seated) dropSecondVote(draft, wearer);
 }
 
 /** No occupant and nothing the storyteller has recorded against it. */
@@ -333,7 +359,25 @@ export const seatSlice: Slice<SeatCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat, used } }) {
       requireSeat(draft, seat);
+      // a Banshee killed by the Demon never spends one (#351)
+      if (used && ghostVoteExempt(draft, seat)) {
+        reject("this seat never spends its ghost vote");
+      }
       draft.public.seatsById[seat].ghostVoteUsed = used;
+    },
+  },
+
+  restoreGhostVotes: {
+    validate: command("restoreGhostVotes", { announce: boolean }),
+    allowed: storyteller,
+    apply({ draft, command: { announce } }) {
+      for (const seat of draft.public.seats) {
+        const s = draft.public.seatsById[seat];
+        if (s.isDead) s.ghostVoteUsed = false;
+      }
+      if (announce) {
+        draft.public.ghostVotesRestored = { version: draft.version + 1 };
+      }
     },
   },
 
@@ -344,6 +388,30 @@ export const seatSlice: Slice<SeatCommand> = {
       requireSeat(draft, seat);
       draft.public.seatsById[seat].hasTwoVotes = hasTwoVotes;
       if (!hasTwoVotes) dropSecondVote(draft, seat);
+    },
+  },
+
+  // The storyteller gives the one Ug hat to a seat (#359), which passes it
+  // from whoever wore it, or takes it off with `seat: null`. The wearer votes
+  // twice (`seatVoteWeight`); the previous wearer keeps a second vote only
+  // if they have one for another reason. Giving it turns Voting Twice on, so
+  // the storyteller's two-vote tools are at hand.
+  setUgHat: {
+    validate: command("setUgHat", { seat: nullable(validId) }),
+    allowed: storyteller,
+    apply({ draft, command: { seat } }) {
+      if (seat !== null) {
+        requireSeat(draft, seat);
+        if (!draft.public.npcs.includes(GOD_OF_UG)) {
+          reject("the God of Ug isn't in play");
+        }
+        draft.public.settings.twoVotesEnabled = true;
+      }
+      const previous = draft.public.ugHat;
+      draft.public.ugHat = seat;
+      if (previous !== null && previous !== seat) {
+        dropSecondVote(draft, previous);
+      }
     },
   },
 

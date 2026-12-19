@@ -26,6 +26,7 @@ function oldState(): GameState {
   delete pub.result;
   delete pub.claimsOpen;
   delete pub.storytellerNotice;
+  delete pub.ghostVotesRestored;
   for (const seat of Object.values(old.public.seatsById)) {
     delete (seat as unknown as Loose).label;
   }
@@ -46,6 +47,7 @@ describe("normalizeState", () => {
     expect(state.public.result).toBeNull();
     expect(state.public.claimsOpen).toBe(false);
     expect(state.public.storytellerNotice).toBeNull();
+    expect(state.public.ghostVotesRestored).toBeNull();
     expect(state.public.seatsById.s1.label).toBe("");
     // and keeps everything else
     expect(state.grimoire.roles.s1.roleId).toBe("imp");

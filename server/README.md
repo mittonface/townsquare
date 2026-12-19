@@ -59,14 +59,72 @@ WebSocket somewhere else; the API stays on the page's origin.
 ```shell
 cd server/
 npm ci --omit=dev
-TLS_CERT=/path/to/fullchain.pem TLS_KEY=/path/to/privkey.pem node index.js
+TLS=on TLS_CERT=/path/to/fullchain.pem TLS_KEY=/path/to/privkey.pem node index.js
 ```
 
-Without `TLS_CERT`/`TLS_KEY` (and outside development) the server reads the
-Let's Encrypt certificate for clocktower.live from
-`/etc/letsencrypt/live/clocktower.live/`. To have it restart on crash or
-reboot, use [pm2](https://pm2.keymetrics.io/) with the provided
-`ecosystem.config.js`.
+Outside `NODE_ENV=development` the server needs a **TLS mode** (#320) and
+refuses to start without one:
+
+- `TLS=on` with `TLS_CERT` and `TLS_KEY` serves `https://` and `wss://`
+  itself. Setting both files without `TLS` means the same.
+- `TLS=off` serves plain `http://` and `ws://` **for a TLS-terminating proxy
+  in front** (Caddy, nginx, Traefik, a PaaS router). Everything else stays as
+  in production: the session cookie is still `Secure` (`__Host-`), since the
+  browser talks HTTPS to the proxy; `NODE_ENV=production` still requires
+  `ALLOWED_ORIGINS` and refuses `SANDBOX_ACCOUNTS=*`. Set `TRUST_PROXY` to
+  the number of proxies in front (usually `1`), or every client shares one
+  per-IP limit; the server warns at start when it is `0`. Plain HTTP with no
+  TLS proxy in front is **not supported** outside local development: browsers
+  would not keep the `Secure` cookie, so nobody could sign in.
+
+There is no built-in certificate path. Production (ECS) is unchanged: the
+Docker image's entrypoint (`server/Dockerfile`) makes a throwaway
+self-signed certificate for the ALB -> task hop and sets `TLS=on`, unless
+`TLS=off` or certificate files are given.
+
+At start the server logs one `configuration` line: `NODE_ENV`, port, TLS
+mode, whether cookies are `Secure`, `TRUST_PROXY`, the allowed origins, the
+static app directory, and whether accounts and voice are on (never a secret).
+
+To have it restart on crash or reboot, use
+[pm2](https://pm2.keymetrics.io/) with the provided `ecosystem.config.js`.
+
+### Serving the app (`STATIC_DIR`)
+
+Production serves the app from CloudFront and S3. Self-hosters can have
+this server serve it too, so **one process serves the app, the API and the
+WebSockets on one origin** (ADR 0002, #323): build the app (`npm run build`,
+which runs `npm run fetch-assets` first and writes `dist/`) and set
+`STATIC_DIR` to that directory:
+
+```shell
+npm run build
+NODE_ENV=production TLS=off TRUST_PROXY=1 \
+  ALLOWED_ORIGINS=https://play.example.com \
+  DATABASE_URL=postgres://... STATIC_DIR=../dist node server/index.js
+```
+
+As CloudFront does in production, it:
+
+- answers a path whose last segment has no `.` (a client-side route such as
+  `/join/abc`) with `index.html`, and a missing file with 404;
+- never answers the server's own paths with the app: `/api`, `/v2`,
+  `/avatars`, `/livekit`, `/healthz` and `/metrics` (and everything under
+  them) keep their own answers, 404s included;
+- caches `assets/` (Vite's hashed bundles) for a year (`immutable`),
+  `index.html` never without revalidating (`no-cache`), anything else for
+  an hour, with `ETag`s; `.wasm` is `application/wasm`;
+- sends production's security headers on every response (CSP with
+  `'wasm-unsafe-eval'` and index.html's inline scripts by hash, HSTS,
+  `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` with the
+  camera and microphone for this origin only with voice,
+  `Cross-Origin-Opener-Policy`, `nosniff`). They come from
+  `securityHeaders.js`, which a test keeps equal to
+  `infra/site/cdn.tf`. HSTS and `upgrade-insecure-requests` are left out
+  only for plain-HTTP development.
+
+`index.html` is read once at start; restart after rebuilding. The server
+does not compress responses: leave that to the proxy in front.
 
 The server shuts down gracefully on `SIGTERM`/`SIGINT`: it stops accepting
 connections and changes, writes each session anyone is connected to once
@@ -80,12 +138,14 @@ writes, sessions being closed, sweeps and account checks have finished.
 | Variable        | Default                                  | Meaning                                                       |
 | --------------- | ---------------------------------------- | ------------------------------------------------------------- |
 | `PORT`          | `8001`                                   | Port for WebSocket and HTTP                                   |
-| `TLS_CERT`      | Let's Encrypt path (none in development) | Certificate file; set together with `TLS_KEY`                 |
-| `TLS_KEY`       | Let's Encrypt path (none in development) | Private key file                                              |
-| `NODE_ENV`      |                                          | `development` serves plain `ws://` when no certificate is set |
+| `TLS` | `on` when `TLS_CERT`/`TLS_KEY` are set; `off` with `NODE_ENV=development`; else **required** | `on`: serve `https`/`wss` with `TLS_CERT` and `TLS_KEY`. `off`: plain HTTP behind a TLS-terminating proxy, with `Secure` cookies and every production rule kept (set `TRUST_PROXY`). See [Live setup](#live-setup) |
+| `TLS_CERT`      | unset | Certificate file (PEM, full chain), for `TLS=on`; set together with `TLS_KEY` |
+| `TLS_KEY`       | unset | Private key file, for `TLS=on` |
+| `NODE_ENV`      |                                          | `production` requires `ALLOWED_ORIGINS`; `development` allows plain HTTP without `TLS`, a non-`Secure` cookie on `localhost`, `SANDBOX_ACCOUNTS=*` and a temporary avatar directory |
+| `STATIC_DIR` | unset (the app is served elsewhere, e.g. CloudFront) | The built app (`dist/`, with `index.html`) to serve on this origin, with an SPA fallback and production's cache and security headers; see [Serving the app](#serving-the-app-static_dir). The server refuses to start if it has no `index.html` |
 | `PING_INTERVAL` | `30000`                                  | Heartbeat interval in ms; sockets that miss one are dropped   |
 | `METRICS_TOKEN` | unset (metrics off)                      | Bearer token for `/metrics`                                   |
-| `ALLOWED_ORIGINS` | `localhost,*.github.io,clocktower.live`; **required** with `NODE_ENV=production` | Comma-separated hostnames whose pages may connect (see below). In production the server refuses to start without it |
+| `ALLOWED_ORIGINS` | `localhost`; **required** with `NODE_ENV=production` | Comma-separated hostnames whose pages may connect (see below). In production the server refuses to start without it |
 | `MAX_PAYLOAD`   | `1048576` (1 MiB)                        | Largest message in bytes; bigger ones close the socket (1009) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `RATE_LIMIT_BURST` | `100` | Messages a socket may send at once |
@@ -101,15 +161,15 @@ writes, sessions being closed, sweeps and account checks have finished.
 | `AVATAR_BUCKET` | unset | S3 bucket for uploaded avatars (objects under `avatars/`); credentials from the default chain (the ECS task role). See [Avatars](#avatars) |
 | `AVATAR_BUCKET_REGION` | `AWS_REGION` | The bucket's region |
 | `AVATAR_DIR` | a `townsquare-avatars` folder in the OS temp directory with `NODE_ENV=development`; else unset | Keep uploaded avatars in this directory instead, and serve them at `/avatars/` (development, tests). With neither this nor `AVATAR_BUCKET`, uploads answer `503 avatars_unavailable` and built-ins still work |
-| `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer, set it, or every client shares one limit |
+| `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer or a TLS proxy (`TLS=off`), set it (production: `2`, CloudFront and the ALB; one Caddy or nginx: `1`), or every client shares one limit. Too high, and clients can pick their own address |
 | `SANDBOX_ACCOUNTS` | `*` (everyone) with `NODE_ENV=development`; else unset (nobody) | Account ids, separated by commas or spaces, that may host [sandbox games with bots](#sandbox-games-and-bots). `*` is refused in production |
 
 ### Allowed origins
 
 Browsers send the page's origin with the WebSocket handshake, and the server
-only accepts pages whose hostname matches `ALLOWED_ORIGINS`. A `*` matches
-exactly one DNS label, so `*.github.io` accepts `someone.github.io` but not
-`a.b.github.io`. Any port is accepted. Patterns accept both `http` and
+only accepts pages whose hostname matches `ALLOWED_ORIGINS` (by default
+`localhost` only, for development). A `*` matches exactly one DNS label, so
+`*.example.org` accepts `game.example.org` but not `a.b.example.org`. Any port is accepted. Patterns accept both `http` and
 `https` unless they name a scheme, as in `https://example.com`.
 
 ### The engine protocol (`/v2/<session>`)
@@ -181,7 +241,9 @@ can't name a different actor (#1). On success it sends each connected socket
 
 - `notify` goes only to its target member's sockets;
 - `voteClock` drives a single-shot timer per session that applies `tickVote`
-  as `system`, so the vote clock runs on the server.
+  as `system`, so the vote clock runs on the server;
+- `pickClock` likewise drives the pick vote's countdown (#355), applying
+  `tickPick` once a second; a session loaded mid-countdown carries on.
 
 A rejected command gets `result` with the engine's error and changes nothing.
 

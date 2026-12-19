@@ -44,6 +44,13 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
  */
 export type MediaSetupMode = "join" | "settings";
 
+/** What a chosen seat gets (`seatPick`): the Ug hat (#359). */
+export interface SeatPick {
+  action: "ugHat";
+  /** What the prompt over the town square says. */
+  prompt: string;
+}
+
 /** Boolean preferences and the localStorage key each is saved under ("1" or absent). */
 const FLAGS = {
   isMuted: "muted",
@@ -135,6 +142,19 @@ export const useUiStore = defineStore("ui", () => {
    * the Chats panel's "Request Private Chat"). Seats and the panel share it.
    */
   const isInviting = ref(false);
+  /**
+   * The storyteller choosing the Fiddler's two contenders on the town
+   * square (#358), from the Fiddler's NPC menu; null otherwise. This
+   * browser only, until the vote starts.
+   */
+  const pickSetup = ref<{ kind: "fiddler"; contenders: string[] } | null>(null);
+  /**
+   * A seat being chosen from an NPC's token (#359): after the God of Ug's
+   * "Give the Ug hat", the storyteller's next click on a seat's token gives
+   * it the hat (TownSquare). Null when nothing is being chosen; Escape or
+   * the prompt's Cancel clears it.
+   */
+  const seatPick = ref<SeatPick | null>(null);
   /** The text chat thread the panel shows (null: the public chat). */
   const chatThread = ref<string | null>(null);
   /**
@@ -213,6 +233,8 @@ export const useUiStore = defineStore("ui", () => {
     isNightOrder,
     selectedBluff,
     isInviting,
+    pickSetup,
+    seatPick,
     chatThread,
     chatLastRead,
     isMuted,

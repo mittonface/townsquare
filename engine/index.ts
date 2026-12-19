@@ -1,5 +1,5 @@
 export { apply, validateCommand, MAX_SEATS } from "./apply.ts";
-export { checkInvariants } from "./invariants.ts";
+export { checkInvariants, checkTransition } from "./invariants.ts";
 export { normalizeState } from "./normalize.ts";
 export { view, viewToSend } from "./view.ts";
 export {
@@ -23,12 +23,21 @@ export { createGame, seatDisplayName, seatPronouns } from "./state.ts";
 export { gameRecord, playerResult, resolveAlignment } from "./result.ts";
 export { exportGame } from "./slices/game.ts";
 export {
+  blockHidden,
   blockNeeds,
   blockOutcome,
   blockStatus,
   dayBlocks,
+  BANSHEE,
+  GOD_OF_UG,
+  ghostVoteExempt,
+  ghostVotesSpent,
+  isBansheeKilled,
+  seatVoteWeight,
   secretVoteToday,
+  spendsGhostVote,
   todaysBlock,
+  votesSecret,
 } from "./votes.ts";
 export type { BlockOutcome, BlockStatus, DayBlock } from "./votes.ts";
 export { PUBLIC_ROOMS, isRoom } from "./slices/conversations.ts";
@@ -46,6 +55,13 @@ export {
   whisperSize,
 } from "./slices/chat.ts";
 export type { ChatCommand } from "./slices/chat.ts";
+export {
+  PICK_SECONDS,
+  PICK_TICK_MS,
+  pickLocked,
+  pickTally,
+} from "./slices/picks.ts";
+export type { PickCommand, PickTally } from "./slices/picks.ts";
 export type {
   ExportedGame,
   ExportedGrimoire,

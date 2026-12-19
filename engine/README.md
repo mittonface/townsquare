@@ -26,11 +26,12 @@ const myView = view(state, "p1"); // only what p1 may see
 | `permissions.ts` | `permissions` and `isAllowed`, read from the slices: **the only place permissions are checked** |
 | `apply.ts` | `validateCommand`, and `apply`: validates the command, checks permissions, then runs its handler on a cloned draft; a rejection leaves state untouched. Adds `conversationsChanged` when anyone's location changed, whatever the command |
 | `normalize.ts` | `normalizeState(saved)`: a copy with fields added since the state was saved set to their `createGame()` defaults. Hosts call it on every state they load (the server's session store, the offline grimoire's localStorage). **Add to it whenever you add state** |
-| `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent (used by the fuzz and leak tests) |
+| `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent; `checkTransition(prev, next, command)`: what each step must satisfy (ghost votes spent, #361). Both used by the fuzz, leak and property tests |
 | `state.ts` | `createGame()`, `emptyGrimoire()`, `emptyBallots()`, `resetSeatTokens(state)`, and small read-only queries shared by the slices (`kindOf`, `actorKind`, `isStorytellerMember`, `anyStoryteller`, `isNight`, `travellerRoleFor`), including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
-| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`) |
+| `characterRules.ts` | Character rules (#349): a character in play turns a rule on by default (`CHARACTER_RULES`); `public.characterRules` says which public rules are in play and on, `grimoire.characterRules` the hidden ones (`hidden: true`, #356: players see only their effect), `ruleActive(state or view, rule)` reads either, `settleCharacterRules` keeps them in step with the grimoire. A rule with `endsOnDeath` switches off when its character dies and on when it lives again (storytellers can still switch it). The Matron's rule ends players' private chats; the Organ Grinder's (hidden) makes votes secret (`votesSecret` in votes.ts); the Voudon's (#350) changes who votes and the block |
+| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Votes per seat (#359): `seatVoteWeight(state, seat)`. Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState`. Secret votes (#356): `votesSecret` (the Secret Vote setting or the Organ Grinder's hidden rule; the same answer on a player's view) and `blockHidden`. The Voudon's rules (#350): `voudonRulesOn`, `voudonVoting(state)`, `barredByVoudon(state, seat)` |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
@@ -47,6 +48,7 @@ grimoire" below) are the hosts:
 | --- | --- |
 | `notify` | Plays the role sound for `to` (`reason`: `characterSent`, `promotion`, or `recall`, a storyteller's Recall to Town Square, which also asks them back). The server forwards it to that member's sockets only |
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
+| `pickClock` | The pick vote's countdown (#355): one single-shot timer that applies `tickPick` as `system`, on the server |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
 | `conversationsChanged` | `locations`: where every member now is (a conversation id, or `null` for the town square), spectators included. For the voice layer to recompute who hears whom. It reveals spectators, so it is never sent to clients; the server drops it for now and the offline grimoire ignores it |
 | `storytellerChanged` | Someone became a storyteller (promoted, or claiming the role). Public; the server logs it. Clients show `public.storytellerNotice`, which carries the same news |
@@ -105,16 +107,31 @@ players (`member.bot`; `checkInvariants` finds a bot outside a sandbox).
 The engine treats a bot like any player; the server drives it and keeps
 sandbox games out of history (`server/README.md`).
 
+### Showing the Grimoire to one player
+
+For the Spy and the Widow (#353), or a house rule: `showGrimoire` (storyteller, any occupied
+seat) stores a snapshot of the Grimoire for that seat's player in `shownGrimoires`: the
+characters with their alignments, the reminders and the Demon bluffs, never the vote history,
+night checkmarks, chat, notebooks or told characters. Showing it again refreshes it. Only that
+player's view has it, as `shownGrimoire`; every other view, storytellers' included, is exactly
+what it would be with nothing shown (the leak tests check this for every viewer), so the server
+sends nobody else anything and nobody can tell at night. It ends with `hideGrimoire`
+(storyteller, a no-op when nothing is shown), `closeGrimoire` (the player), and through
+`settleShownGrimoires` at the next phase change (dawn) or when the player leaves the seat, the
+game or the player role; `resetGame` and `importGame` clear it.
+
 ### Slices
 
 | Slice | Commands |
 | --- | --- |
 | `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `setMemberPronouns`, `assignListener`, `pruneListeners` |
-| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
+| `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `restoreGhostVotes`, `setTwoVotes`, `setUgHat`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
-| `telling` | `sendCharacters`, `tellPlayer`, `clearTold` |
+| `telling` | `sendCharacters`, `tellPlayer`, `clearTold`, `showGrimoire`, `hideGrimoire`, `closeGrimoire` (and `settleShownGrimoires`, which `apply` runs after every command) |
 | `cameras` | `setCamerasOff`, `setCameraBlocked` (and `settleCameras`, which `apply` runs after every command) |
+| `characterRules` | `setCharacterRule` (and `settleRules`, which `apply` runs after every command: the rules follow the grimoire, then the game follows the rules that are on) |
 | `phase` | `setPhase`, `setSetting`, `setTimer`, `clearTimer` |
+| `picks` | `startPick`, `pick`, `tickPick`, `endPick` (and `settlePick`, which `apply` runs after every command) |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
 | `endgame` | `revealGrimoire`, `revealSeat`, `endGame`, `resetGame` (and `settleReveals`, which `apply` runs after every command) |
@@ -123,6 +140,7 @@ sandbox games out of history (`server/README.md`).
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
 | `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation`, `recallToTownSquare` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
+| `roshambo` | `startRoshambo`, `chooseRoshambo`, `endRoshambo` (and `settleRoshambo`, which `apply` runs after every command) |
 
 ### Conversations
 
@@ -250,6 +268,30 @@ passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to su
   spectators in the same place: a player can tell an unnamed listener is there, never who
   (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.
 
+### Roshambo
+
+Rock-paper-scissors between the players in two seats (#352, `slices/roshambo.ts`), for the
+Psychopath ("if executed, you only die if you lose roshambo") or any house rule. The app runs the
+game; it never decides a death.
+
+- **Who:** `startRoshambo { a, b }` (storytellers; by day, no nomination open, two different
+  seats with a player in each) starts one, or restarts it, replacing any other; `endRoshambo`
+  cancels it or closes a finished one. Only the two players send `chooseRoshambo { choice }`.
+- **Hidden until both are in:** a choice goes into `GameState.roshamboChoices`, a partition no
+  view holds except the chooser's own (`GameView.roshamboChoice`): **not storytellers either**,
+  so nobody can be accused of peeking. `public.roshambo.chosen` says only who has chosen. The
+  second choice moves both to `public.roshambo.last` (with the round's winner) in the same update,
+  so everyone sees them at once. A choice **locks on submit**: it can't be changed, so nobody
+  can react to the other locking in.
+- **Rounds:** a tie starts the next round (`round` + 1, `chosen` reset); a win sets `winner` and
+  the panel stays until a storyteller closes it.
+- **Settling** (`settleRoshambo`): nightfall, an open nomination or pick vote, or a player who
+  leaves their seat, loses it, leaves the game or stops being a player ends it; `nominate` and
+  `startPick` are refused while one is undecided (and `startRoshambo` during either), and
+  `resetGame` ends it. The leak tests check that no view (storytellers'
+  included) depends on anyone else's unrevealed choice, and that a reveal only ever comes from
+  the second participant's choice, with both choices as chosen.
+
 ### Timer
 
 The storytellers' countdown (#245, `slices/phase.ts`): `setTimer { durationMs, at }`
@@ -261,13 +303,80 @@ from which clients work out their offset to it. Everyone then counts down to the
 whatever their own clock says, after a reload too. Nothing clears the timer at zero: clients show
 "Time's up" for a few seconds after `endsAt` (`src/game/timer.ts`), then nothing.
 
+### Pick votes
+
+One "pick a player with a countdown" mechanism (#355, #358, `slices/picks.ts`) for the
+**Boomdandy**'s pointing vote and the **Fiddler**'s pick-a-winner vote. `public.pick` is
+`{ kind, candidates, picks, remaining }`; only the wording (the app's `src/game/picks.ts`)
+differs between the kinds.
+
+- **Starting:** `startPick { kind, contenders? }` (storytellers, by day, with no nomination open).
+  The Boomdandy's candidates are the living seats then; the Fiddler's are its two `contenders`
+  (two different seats, in seating order). Sending it again starts over: the picks clear and the
+  countdown is back at 10. `public.picksRun` records each kind started this game (the app shows
+  the Fiddler "used"); `resetGame` empties it. `nominate` is refused while a pick vote is open.
+- **Picking:** `pick { seat, target }` by the player in `seat`, living or dead; `target` must be
+  a candidate, or null for nobody. Storytellers and spectators don't pick. Picks are public and
+  live, as pointing at the table is: nothing about them is secret.
+- **Countdown:** `startPick` returns a `pickClock` effect; the host sends `tickPick` (as
+  `system`) a second later, once per number, `remaining` going 10 down to 1, then 0: the picks
+  lock (`pick` is refused). A tick with nothing counting down is ignored.
+- **Result:** `pickTally(pick)` gives every candidate's count, the highest, the most picked
+  (`top`) and whether it's a tie. The engine never acts on it: the storyteller marks the death
+  or declares the winner, then closes it with `endPick` (which also cancels a running one).
+- **Settling** (`settlePick`, run by `apply` after every command): nightfall ends it; a removed
+  seat stops being a candidate or a picker; a seat left empty picks nobody; with no candidate
+  left it ends.
+
 ### Voting rules
 
 - **Ghost votes:** a player can't vote for a dead seat that has used its ghost vote, unless the
   nominee has a public `travellerRole` (an exile). Storytellers can set any seat's vote.
+- **Spending ghost votes (#361):** `endNomination` that records an execution vote sets
+  `ghostVoteUsed` on every dead seat whose counted vote was 1 or 2 (`ghostVotesSpent` in
+  `votes.ts`), in the same command. An exile, a nomination closed unrecorded, a vote that never
+  counted (its seat not locked when an early end was recorded) and a hand raised then lowered
+  spend nothing. The storyteller restores a token by hand (`setGhostVoteUsed`). The spent token
+  is public at once, as a physical token is: it shows that a dead player voted, nothing more.
+  While votes are secret (#356) the seat goes in `grimoire.secretGhostVotes`, and players and
+  spectators see its token unspent (its own player excepted) until the phase changes (the leak
+  tests check this). **Exemptions** go in
+  `spendsGhostVote(state, seat)`, the one place that says whether a seat votes with a ghost vote:
+  an exempt dead seat neither spends nor is refused for a spent token (a Banshee killed by the
+  Demon, #351; the Voudon's rules, #350). It reads the whole state, since an exemption can hang
+  on a hidden character, so clients can't evaluate it in general; public exemptions are also in
+  `ghostVoteExempt(state, seat)`, which views answer too.
+- **The Voudon's rules (#350):** while the `voudon` character rule is on (on by default while a
+  living Voudon is in play; it switches off when the Voudon dies, and the storytellers switch it
+  from the Voudon's token), an execution vote is the Voudon's and the dead's alone: a ballot of 1
+  or 2 for any other living seat is refused, storytellers included (`barredByVoudon`), and
+  `settleRules` lowers such ballots to 0 when the rules start mid-vote or a voter comes back to
+  life. The dead don't spend ghost votes (`spendsGhostVote`), and `majority` is 1, so the record
+  needs just one vote and the most votes today takes the block. Exiles are unaffected.
+- **Two votes (#359):** a ballot of 2 needs `seatVoteWeight(state, seat) === 2` (`votes.ts`),
+  which combines every source of a second vote, each tracked on its own so removing one never
+  clobbers another: the storyteller's per-seat `hasTwoVotes` (`setTwoVotes`; turning
+  `settings.twoVotesEnabled` off clears them all) and the God of Ug's **Ug hat**
+  (`public.ugHat`, set with `setUgHat { seat | null }` by a storyteller, public by design). Giving
+  the hat turns `twoVotesEnabled` on; turning it off leaves the hat's vote alone. A seat that
+  loses its last second vote has a ballot of 2 lowered to 1 (`dropSecondVote`). The hat comes off
+  by itself when the God of Ug leaves play or its wearer's seat goes (`settleUgHat`, run after
+  every command), and on `resetGame`/`clearRoles`/`importGame`. New two-vote sources add their
+  case to `seatVoteWeight`.
+- **The Banshee (#351, `slices/banshee.ts`):** a storyteller says the Demon killed a seat's
+  Banshee with `setBansheeKilled { seat, killed: true, announce? }`: the seat goes into
+  `public.bansheeKilled`, is marked dead with its ghost vote unspent, and `twoVotesEnabled` turns
+  on. Such a seat votes twice (`seatVoteWeight`) and votes dead on every nomination without
+  spending a ghost vote (`ghostVoteExempt`); `setGhostVoteUsed` refuses to spend it, and the
+  invariants check it never is. `announce` sets `public.bansheeAnnounced { version }`, which
+  clients toast. `killed: false` undoes it (second vote, exemption and announcement; the death
+  stays). The seat is public only from that command, which the ability says everyone learns:
+  nothing public is derived from a Banshee in the grimoire (leak tests in `banshee.test.ts`).
+  It goes with its seat (`settleBanshees`) and on `resetGame`/`clearRoles`/`importGame`.
 - **Hands are votes (#291):** while a nomination is open, `raiseHand { seat, raised }` is that
   seat's vote, under the same rules and permissions as `vote`: up is 1 (a two-vote seat that
-  already voted 2 keeps 2), down is 0, and a locked or ghost vote can't change. The ballot is the
+  already voted 2 keeps 2), down is 0, and a locked or ghost vote can't change. (Clients step a
+  two-vote seat's [Space] / Raise Hand through 0, 1, 2 with `vote` instead: `nextHandVote`, #351.) The ballot is the
   only record: the public `handRaised` stays down for the whole nomination (`nominate` lowers
   every seat's hand, so a hand raised before can't vote), and clients show a seat's hand from
   the ballots their view holds (`seatHandRaised` in `src/game/helpers.ts`), so a secret vote
@@ -280,7 +389,7 @@ whatever their own clock says, after a reload too. Nothing clears the timer at z
 - **The block (#297):** derived, not stored. `dayBlocks(records)` and `todaysBlock(state)` in
   `votes.ts` replay a day's records (`VoteRecord.day` is the phase number, so each night starts a
   new day): a nominee goes on the block with at least the record's `majority` (half the living,
-  rounded up, when the vote ended) and strictly more votes than anyone else that day; tying the
+  rounded up, when the vote ended; 1 under the Voudon's rules; never less than 1 vote) and strictly more votes than anyone else that day; tying the
   highest count takes everyone off; exiles and records without a `day` (saved before #67) don't
   count. `blockNeeds(state, block)` adds what the next nominee needs to tie or go on the block,
   from the living now (`blockStatus` does both from the history). Players have no vote history,

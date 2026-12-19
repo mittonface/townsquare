@@ -99,7 +99,13 @@ test.describe("the deployment", () => {
       expect(h["referrer-policy"], where).toBe(
         "strict-origin-when-cross-origin",
       );
-      expect(h["permissions-policy"], where).toMatch(/microphone=\(\)/);
+      // this origin only (with voice), or nobody: never another site
+      expect(h["permissions-policy"], where).toMatch(
+        /\bmicrophone=\((self)?\)(,|$)/,
+      );
+      expect(h["permissions-policy"], where).toMatch(
+        /\bcamera=\((self)?\)(,|$)/,
+      );
       expect(h["cross-origin-opener-policy"], where).toBe("same-origin");
       const csp = h["content-security-policy"];
       for (const directive of [
@@ -165,8 +171,14 @@ test.describe("the deployment", () => {
     await page.goto("/");
     await expect(page.locator("#app")).toBeVisible();
     await page.waitForLoadState("networkidle");
-    // no third-party analytics: the page requests nothing from Google
-    expect(requested.filter((u) => /google/i.test(u))).toEqual([]);
+    // no third-party analytics (fonts from Google are fine: the CSP allows them)
+    expect(
+      requested.filter((u) =>
+        /googletagmanager\.|google-analytics\.|analytics\.google\.|doubleclick\./i.test(
+          u,
+        ),
+      ),
+    ).toEqual([]);
     problems.push(...(await page.evaluate(() => window.__cspViolations)));
     expect(problems).toEqual([]);
   });

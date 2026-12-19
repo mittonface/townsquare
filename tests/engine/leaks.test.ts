@@ -5,8 +5,9 @@ import {
   checkInvariants,
   chatLength,
   cleanChatText,
-  secretVoteToday,
+  blockHidden,
   todaysBlock,
+  votesSecret,
   view,
   viewToSend,
   whisperSize,
@@ -17,6 +18,7 @@ import { as, must, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
+  roshamboStepArb,
   stepArb,
   type Step,
 } from "./arbitraries/index.ts";
@@ -102,7 +104,40 @@ const outsideOwnPartitions = (v: GameView) =>
     told: {},
     notebook: null,
     grimoire: null,
+    shownGrimoire: null,
   });
+
+/**
+ * A Grimoire shown to one player (#353): that player's view holds exactly
+ * the snapshot (the characters, reminders and bluffs, nothing else), and
+ * every view, theirs and storytellers' included, is otherwise exactly what
+ * it would be if nothing were shown to anyone. So no other view can tell
+ * it's happening, and the server sends nobody else anything (it sends only
+ * changed views, server/hub/views.js).
+ */
+function checkShownGrimoire(state: GameState, viewer: string, v: GameView) {
+  const unseen = view({ ...state, shownGrimoires: {} }, viewer);
+  expect(unseen.shownGrimoire).toBeNull();
+  expect({ ...v, shownGrimoire: null }, `shown Grimoire elsewhere`).toEqual(
+    unseen,
+  );
+  const shown = Object.hasOwn(state.shownGrimoires, viewer)
+    ? state.shownGrimoires[viewer]
+    : null;
+  if (!shown || state.members[viewer]?.kind !== "player") {
+    expect(v.shownGrimoire, `shown Grimoire of ${viewer}`).toBeNull();
+    return;
+  }
+  // only to the player in the seat it was shown to, in the phase it was
+  expect(state.public.seatsById[shown.seat]?.occupant).toBe(viewer);
+  expect(shown.phase).toEqual(state.public.phase);
+  expect(Object.keys(v.shownGrimoire!).sort()).toEqual([
+    "bluffs",
+    "reminders",
+    "roles",
+  ]);
+  expect(v.shownGrimoire).toEqual(shown.grimoire);
+}
 
 function checkView(state: GameState, viewer: string) {
   const v = view(state, viewer);
@@ -113,6 +148,7 @@ function checkView(state: GameState, viewer: string) {
   expect(JSON.stringify(state)).toBe(before);
   const member = state.members[viewer];
   const kind = member?.kind ?? "spectator";
+  checkShownGrimoire(state, viewer, v);
   if (kind === "storyteller") return; // storytellers may see everything but notebooks
 
   // the grimoire only after it's revealed, and never the vote history
@@ -122,8 +158,9 @@ function checkView(state: GameState, viewer: string) {
     expect(v.grimoire).toBeNull();
   }
   // the block (#297): today's totals only (no ballots, voters or history),
-  // and nothing at all after a secret vote today
-  if (secretVoteToday(state)) {
+  // and nothing at all after a secret vote today or while votes are secret
+  // (#356)
+  if (blockHidden(state)) {
     expect(v.block).toBeNull();
   } else {
     expect(v.block).toEqual(todaysBlock(state));
@@ -234,13 +271,7 @@ function checkView(state: GameState, viewer: string) {
   // requests only if addressed to you
   expect(v.requests.every((r) => r.to === viewer)).toBe(true);
 
-  // a secret vote shows only your own seat's vote
-  if (state.public.settings.secretVote) {
-    const mySeat = state.public.seats.find(
-      (s) => state.public.seatsById[s].occupant === viewer,
-    );
-    expect(Object.keys(v.ballots.votes).every((s) => s === mySeat)).toBe(true);
-  }
+  checkSecretVotes(state, viewer, v);
   // during a nomination a hand is a ballot (#291): it never shows on the
   // public seat, where a secret vote would leak
   if (state.public.nomination) {
@@ -248,6 +279,40 @@ function checkView(state: GameState, viewer: string) {
       Object.values(v.public.seatsById).some((seat) => seat.handRaised),
     ).toBe(false);
   }
+}
+
+/**
+ * Secret votes (the Secret Vote setting, or the Organ Grinder's hidden rule,
+ * #356), worked out here from the state: a non-storyteller sees only their
+ * own seat's ballot, no marked seat, the setting on, and no vote token a
+ * secret vote spent today but their own. The Organ Grinder's rule leaves no
+ * trace in their view, on or off: never its id, and never a public entry.
+ */
+function checkSecretVotes(state: GameState, viewer: string, v: GameView) {
+  const mySeat = state.public.seats.find(
+    (s) => state.public.seatsById[s].occupant === viewer,
+  );
+  const secret =
+    state.public.settings.secretVote ||
+    state.grimoire.characterRules.organGrinder === true;
+  expect(votesSecret(state)).toBe(secret);
+  expect(v.public.settings.secretVote).toBe(secret);
+  if (secret) {
+    expect(Object.keys(v.ballots.votes).every((s) => s === mySeat)).toBe(true);
+    expect(v.public.markedSeat).toBeNull();
+  } else {
+    expect(v.public.markedSeat).toBe(state.public.markedSeat);
+  }
+  for (const seat of state.public.seats) {
+    const hidden =
+      seat !== mySeat && state.grimoire.secretGhostVotes.includes(seat);
+    expect(v.public.seatsById[seat].ghostVoteUsed, `token of ${seat}`).toBe(
+      hidden ? false : state.public.seatsById[seat].ghostVoteUsed,
+    );
+  }
+  expect(Object.hasOwn(v.public.characterRules, "organGrinder")).toBe(false);
+  expect(JSON.stringify(v)).not.toContain("organGrinder");
+  expect(JSON.stringify(v)).not.toContain('secretGhostVotes":["');
 }
 
 /**
@@ -296,6 +361,29 @@ function checkNight(state: GameState, viewer: string, v: GameView) {
       if (m !== null) expect(state.members[m].kind, m).toBe("storyteller");
     }
   }
+}
+
+const NEXT_CHOICE = { rock: "paper", paper: "scissors", scissors: "rock" };
+
+/**
+ * Roshambo (#352): `viewer`'s view, whoever they are (storytellers too),
+ * doesn't depend on anyone else's unrevealed choice: with every other
+ * hidden choice changed, the view is the same. Their own choice is the
+ * only one it holds.
+ */
+function checkRoshamboHidden(state: GameState, viewer: string) {
+  const v = view(state, viewer);
+  expect(v.roshamboChoice).toBe(state.roshamboChoices[viewer] ?? null);
+  const others = Object.keys(state.roshamboChoices).filter((m) => m !== viewer);
+  if (!others.length) return;
+  const changed = structuredClone(state);
+  for (const m of others) {
+    changed.roshamboChoices[m] = NEXT_CHOICE[changed.roshamboChoices[m]] as
+      | "rock"
+      | "paper"
+      | "scissors";
+  }
+  expect(view(changed, viewer), `roshambo view of ${viewer}`).toEqual(v);
 }
 
 /**
@@ -589,6 +677,80 @@ describe("views never leak", () => {
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
+  it("a secret vote's spent ghost votes show to the others only at nightfall (#361, #356)", () => {
+    // s1 is dead; voting order after the nominee s2: s3, s4, s1, s2.
+    // Decision (#356): players mustn't see the votes, so a token a secret
+    // vote spends shows only to its own player (and storytellers) until
+    // night falls; then to everyone, as a physical token would by then.
+    const secretVote = (dead: 0 | 1, living: 0 | 1, ...after: Step[]) =>
+      run([
+        [as("st"), { type: "setDead", seat: "s1", isDead: true }],
+        [as("st"), { type: "setSetting", key: "secretVote", value: true }],
+        [as("st"), { type: "nominate", nominator: "s3", nominee: "s2" }],
+        [as("p1"), { type: "vote", seat: "s1", value: dead }],
+        [as("p3"), { type: "vote", seat: "s3", value: living }],
+        [as("st"), { type: "startVote", countdown: false }],
+        ...Array.from(
+          { length: 4 },
+          (): Step => [SYSTEM, { type: "tickVote" }],
+        ),
+        [as("st"), { type: "endNomination" }],
+        ...after,
+      ]);
+    const both = secretVote(1, 1);
+    expect(both.grimoire.voteHistory[0]).toMatchObject({
+      secret: true,
+      count: 2,
+    });
+    expect(both.public.seatsById.s1.ghostVoteUsed).toBe(true);
+    expect(both.grimoire.secretGhostVotes).toEqual(["s1"]);
+    // the dead player and the storyteller see it spent
+    expect(view(both, "p1").public.seatsById.s1.ghostVoteUsed).toBe(true);
+    expect(view(both, "st").public.seatsById.s1.ghostVoteUsed).toBe(true);
+    for (const viewer of ["p2", "p3", "spec", "nobody"]) {
+      const seen = view(both, viewer);
+      expect(seen.public.seatsById.s1.ghostVoteUsed).toBe(false);
+      expect(seen.ballots.votes).toEqual({});
+      expect(seen.grimoire).toBeNull();
+      expect(seen.block).toBeNull();
+      // nobody's vote changes anything anyone else sees
+      expect(view(secretVote(1, 0), viewer)).toEqual(seen);
+      expect(view(secretVote(0, 1), viewer)).toEqual(seen);
+      expect(view(secretVote(0, 0), viewer)).toEqual(seen);
+    }
+    // at nightfall the spent token shows to everyone
+    const night = secretVote(1, 1, [
+      as("st"),
+      { type: "setPhase", time: "night" },
+    ]);
+    expect(night.grimoire.secretGhostVotes).toEqual([]);
+    for (const viewer of MEMBERS) {
+      expect(view(night, viewer).public.seatsById.s1.ghostVoteUsed).toBe(true);
+    }
+    // a token given back is simply unspent, for everyone
+    const restored = secretVote(1, 1, [
+      as("st"),
+      { type: "setGhostVoteUsed", seat: "s1", used: false },
+    ]);
+    expect(restored.grimoire.secretGhostVotes).toEqual([]);
+    for (const viewer of MEMBERS) checkView(both, viewer);
+    for (const viewer of MEMBERS) checkView(night, viewer);
+    for (const viewer of MEMBERS) checkView(restored, viewer);
+  });
+
+  it("an open vote's spent ghost votes show at once (#361)", () => {
+    const state = run([
+      [as("st"), { type: "setDead", seat: "s1", isDead: true }],
+      [as("st"), { type: "nominate", nominator: "s3", nominee: "s2" }],
+      [as("p1"), { type: "vote", seat: "s1", value: 1 }],
+      [as("st"), { type: "endNomination", record: true }],
+    ]);
+    expect(state.grimoire.secretGhostVotes).toEqual([]);
+    for (const viewer of MEMBERS) {
+      expect(view(state, viewer).public.seatsById.s1.ghostVoteUsed).toBe(true);
+    }
+  });
+
   it("keeps a hand raised in a secret vote to the ballot (#291)", () => {
     const state = run([
       [as("p3"), { type: "raiseHand", seat: "s3", raised: true }],
@@ -873,6 +1035,103 @@ describe("views never leak", () => {
     );
   }, 60_000);
 
+  // #352: an unrevealed roshambo choice reaches nobody's view but the
+  // chooser's own; storytellers are no exception
+  it("for any command sequence, no view (storytellers' included) holds someone else's unrevealed roshambo choice", () => {
+    let pending = 0;
+    fc.assert(
+      fc.property(
+        fc.array(roshamboStepArb, { maxLength: 40, size: "max" }),
+        (steps) => {
+          run(steps, (state) => {
+            const hidden = Object.keys(state.roshamboChoices);
+            if (hidden.length) pending++;
+            for (const viewer of MEMBERS) {
+              checkRoshamboHidden(state, viewer);
+              checkView(state, viewer);
+            }
+          });
+        },
+      ),
+      { numRuns: 200 },
+    );
+    // the search really reaches a round with a choice waiting
+    expect(pending).toBeGreaterThan(20);
+  }, 60_000);
+
+  it("for any command sequence, roshambo choices are revealed together, by the second choice, as chosen", () => {
+    let reveals = 0;
+    fc.assert(
+      fc.property(
+        fc.array(roshamboStepArb, { maxLength: 40, size: "max" }),
+        (steps) => {
+          play(run([]), steps, (next, prev, [actor, command]) => {
+            const before = prev.public.roshambo?.last ?? null;
+            const after = next.public.roshambo?.last ?? null;
+            const sameGame =
+              prev.public.roshambo?.id === next.public.roshambo?.id;
+            const fresh =
+              after !== null &&
+              (!sameGame || JSON.stringify(after) !== JSON.stringify(before));
+            if (!fresh) return;
+            // a new round was revealed: by its second participant choosing,
+            // with the first's hidden choice and this one, in one update
+            reveals++;
+            const r = prev.public.roshambo!;
+            expect(command.type).toBe("chooseRoshambo");
+            if (command.type !== "chooseRoshambo") return;
+            const by = actor.kind === "member" ? actor.id : "";
+            const side = by === r.players.a ? "a" : "b";
+            const other = side === "a" ? "b" : "a";
+            expect(r.players[side]).toBe(by);
+            expect(r.chosen[side]).toBe(false);
+            expect(r.chosen[other]).toBe(true);
+            expect(after[side]).toBe(command.choice);
+            expect(after[other]).toBe(prev.roshamboChoices[r.players[other]]);
+            expect(after.round).toBe(r.round);
+            // ...and the choices are hidden again for the next round
+            expect(next.roshamboChoices).toEqual({});
+          });
+        },
+      ),
+      { numRuns: 200 },
+    );
+    expect(reveals).toBeGreaterThan(10);
+  }, 60_000);
+
+  it("shows nobody a roshambo choice until both are in, then everyone both", () => {
+    let state = run([
+      [as("st"), { type: "startRoshambo", a: "s1", b: "s2" }],
+      [as("p1"), { type: "chooseRoshambo", choice: "scissors" }],
+    ]);
+    for (const viewer of [...MEMBERS, null]) {
+      const v = view(state, viewer);
+      const json = JSON.stringify(v);
+      if (viewer === "p1") {
+        expect(v.roshamboChoice).toBe("scissors");
+      } else {
+        expect(v.roshamboChoice, String(viewer)).toBeNull();
+        expect(json, String(viewer)).not.toContain("scissors");
+      }
+      // everyone sees that p1 has chosen, and nothing more
+      expect(v.public.roshambo).toMatchObject({
+        chosen: { a: true, b: false },
+        last: null,
+      });
+    }
+    state = must(state, as("p2"), { type: "chooseRoshambo", choice: "paper" });
+    for (const viewer of [...MEMBERS, null]) {
+      const v = view(state, viewer);
+      expect(v.roshamboChoice).toBeNull();
+      expect(v.public.roshambo?.last).toEqual({
+        round: 1,
+        a: "scissors",
+        b: "paper",
+        winner: "a",
+      });
+    }
+  });
+
   // #242: a character becomes public only when a storyteller reveals that
   // seat (revealSeat) or the whole grimoire (revealGrimoire); nothing else
   // anyone sends adds a seat to public.revealedRoles
@@ -975,6 +1234,18 @@ describe("views never leak", () => {
       hiddenAtNight: 0,
       // someone added mid-game (#163): a second spectator or a late joiner
       lateJoiner: 0,
+      // the Matron's rule (#349): on, switched off, and on while a
+      // conversation (so one with a storyteller) goes on
+      matron: 0,
+      matronOff: 0,
+      matronTalking: 0,
+      // the Organ Grinder's hidden rule (#356): on, and switched off (votes
+      // under it: tests/engine/organGrinder.test.ts)
+      organGrinder: 0,
+      organGrinderOff: 0,
+      // the Voudon's rules (#350): on, and off (switched, or the Voudon dead)
+      voudon: 0,
+      voudonOff: 0,
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
@@ -1011,6 +1282,17 @@ describe("views never leak", () => {
       if (state.conversations.invites.length) seen.invite++;
       if (state.public.cameras.blocked.length) seen.cameraBlocked++;
       if (state.public.cameras.off) seen.camerasOff++;
+      if (state.public.characterRules.matron === true) {
+        seen.matron++;
+        if (talk.length) seen.matronTalking++;
+      }
+      if (state.public.characterRules.matron === false) seen.matronOff++;
+      const grinder = state.grimoire.characterRules.organGrinder;
+      if (grinder === true) seen.organGrinder++;
+      if (grinder === false) seen.organGrinderOff++;
+      const voudon = state.public.characterRules.voudon;
+      if (voudon === true) seen.voudon++;
+      if (voudon === false) seen.voudonOff++;
       // invites into a conversation already going on (inviteToConversation)
       if (
         state.conversations.invites.some(

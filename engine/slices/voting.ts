@@ -9,6 +9,7 @@ import {
 } from "../core.ts";
 import { boolean, integer, literal, optional } from "../validate.ts";
 import { isStoryteller, occupies, seatDisplayName } from "../state.ts";
+import { roshamboUndecided } from "./roshambo.ts";
 import type {
   Actor,
   GameState,
@@ -17,11 +18,16 @@ import type {
   SeatId,
 } from "../types.ts";
 import {
+  barredByVoudon,
   canStillVote,
   countedSeats,
+  ghostVotesSpent,
   isExile,
   majority,
+  seatVoteWeight,
+  spendsGhostVote,
   voteCount,
+  votesSecret,
 } from "../votes.ts";
 
 export const COUNTDOWN_MS = 4000;
@@ -59,22 +65,26 @@ const open = (draft: GameState): Nomination =>
 
 /**
  * The ghost vote rule (`canVote` in the old Vote.vue): a dead seat that has
- * used its ghost vote can't vote, except on an exile (Travellers are public).
- * Storytellers can still set any seat's vote.
+ * used its ghost vote can't vote, except on an exile (Travellers are public)
+ * or when it is exempt from vote tokens (`spendsGhostVote`). Storytellers
+ * can still set any seat's vote.
  */
 const cannotVote = (
   state: GameState,
   seat: SeatId,
   nomination: Nomination,
-): boolean => {
-  const { isDead, ghostVoteUsed } = state.public.seatsById[seat];
-  return isDead && ghostVoteUsed && !isExile(state, nomination.nominee);
-};
+): boolean =>
+  state.public.seatsById[seat].ghostVoteUsed &&
+  spendsGhostVote(state, seat) &&
+  !isExile(state, nomination.nominee);
 
 /**
  * Sets `seat`'s ballot in the open nomination by the rules of `vote`: a seat
  * with one vote can't vote 2; players (not storytellers) can't vote with a
- * used ghost vote or once their seat is locked. Shared with `raiseHand`,
+ * used ghost vote or once their seat is locked; and under the Voudon's
+ * rules (#350) only the Voudon and the dead vote, whoever sets the ballot
+ * (a storyteller who disagrees switches the rules off from the Voudon's
+ * token). Shared with `raiseHand`,
  * which during a nomination is the seat's vote (#291). Who may send it
  * (a storyteller, or the seat's occupant) is each command's `allowed`.
  */
@@ -87,8 +97,11 @@ export function castVote(
   requireSeat(draft, seat);
   const nomination = open(draft);
   const { seats } = draft.public;
-  if (value === 2 && !draft.public.seatsById[seat].hasTwoVotes) {
+  if (value === 2 && seatVoteWeight(draft, seat) < 2) {
     reject("this seat has one vote");
+  }
+  if (value > 0 && barredByVoudon(draft, seat)) {
+    reject("only the Voudon and the dead vote");
   }
   if (!isStoryteller(draft, actor) && cannotVote(draft, seat, nomination)) {
     reject("this seat has used its ghost vote");
@@ -115,6 +128,11 @@ export const votingSlice: Slice<VotingCommand> = {
       requireSeat(draft, nominator);
       requireSeat(draft, nominee);
       if (draft.public.nomination) reject("a nomination is already open");
+      if (draft.public.pick) reject("close the pick vote first");
+      // a roshambo can't run during a nomination (#352)
+      if (roshamboUndecided(draft)) {
+        reject("finish or cancel the roshambo first");
+      }
       draft.public.nomination = {
         nominator,
         nominee,
@@ -253,6 +271,16 @@ export const votingSlice: Slice<VotingCommand> = {
   // end or `record` says so. Allowed at any point, finished or not; a
   // nomination open when night falls is simply ended by the storyteller.
   // Seats can't be removed mid-vote (see seats.ts).
+  //
+  // Recording an execution vote spends the ghost vote of every dead seat
+  // whose counted vote was 1 or 2 (#361), in this same command; a nomination
+  // closed unrecorded spends nothing. The storyteller can restore a token by
+  // hand (`setGhostVoteUsed`). The spent token is public at once, as a
+  // physical token is: it shows that a dead player voted, never how anyone
+  // else did. While votes are secret (`votesSecret`: the Secret Vote setting
+  // or the Organ Grinder, #356) it shows to players and spectators only at
+  // nightfall (`grimoire.secretGhostVotes`, engine/view.ts), each player
+  // seeing their own at once.
   endNomination: {
     validate: command("endNomination", {
       at: optional(integer({ min: 0, max: MAX_TIMESTAMP })),
@@ -262,13 +290,38 @@ export const votingSlice: Slice<VotingCommand> = {
     apply({ draft, effects, command: { at, record } }) {
       const nomination = open(draft);
       const finished = nomination.lockedUpTo > draft.public.seats.length;
-      if (record ?? finished) addRecord(draft, nomination, at);
+      if (record ?? finished) {
+        const secret = votesSecret(draft);
+        for (const seat of ghostVotesSpent(draft)) {
+          draft.public.seatsById[seat].ghostVoteUsed = true;
+          if (secret) draft.grimoire.secretGhostVotes.push(seat);
+        }
+        addRecord(draft, nomination, at);
+      }
       draft.public.nomination = null;
       draft.ballots = { votes: {} };
       effects.push({ type: "voteClock", action: "cancel" });
     },
   },
 };
+
+/**
+ * Vote tokens a secret vote spent today (#356) stay hidden from players
+ * only while they're spent: one the storyteller gives back (by hand, the
+ * Ferryman) or that a new game, an import or a removed seat clears drops
+ * out. Nightfall reveals them all (setPhase). Runs after every command.
+ */
+export function settleSecretGhostVotes(draft: GameState): void {
+  const { seatsById } = draft.public;
+  const list = draft.grimoire.secretGhostVotes;
+  const kept = list.filter(
+    (seat, i) =>
+      Object.hasOwn(seatsById, seat) &&
+      seatsById[seat].ghostVoteUsed &&
+      list.indexOf(seat) === i,
+  );
+  if (kept.length !== list.length) draft.grimoire.secretGhostVotes = kept;
+}
 
 function addRecord(draft: GameState, nomination: Nomination, at?: number) {
   const name = (seat: SeatId) => seatDisplayName(draft, seat);
@@ -300,7 +353,7 @@ function addRecord(draft: GameState, nomination: Nomination, at?: number) {
     count: voteCount(draft),
     majority: majority(draft, exile),
     kind: exile ? "exile" : "execution",
-    secret: draft.public.settings.secretVote,
+    secret: votesSecret(draft),
     ...(at === undefined ? {} : { at }),
   });
 }

@@ -1,5 +1,5 @@
 import type { TellingCommand } from "../../../engine/slices/telling.ts";
-import type { MatrixRows } from "./shared.ts";
+import { players, type MatrixRows } from "./shared.ts";
 
 export const rows: MatrixRows<TellingCommand> = {
   sendCharacters: [{ type: "sendCharacters" }, ["storyteller"]],
@@ -8,4 +8,7 @@ export const rows: MatrixRows<TellingCommand> = {
     ["storyteller"],
   ],
   clearTold: [{ type: "clearTold" }, ["storyteller"]],
+  showGrimoire: [{ type: "showGrimoire", seat: "s1" }, ["storyteller"]],
+  hideGrimoire: [{ type: "hideGrimoire", seat: "s1" }, ["storyteller"]],
+  closeGrimoire: [{ type: "closeGrimoire" }, players],
 };

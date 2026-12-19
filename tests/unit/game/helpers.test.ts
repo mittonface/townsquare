@@ -4,10 +4,12 @@ import { nightOrder, nightNumbers } from "../../../engine/nightOrder.ts";
 import { voteCount, majority } from "../../../engine/votes.ts";
 import type { GameState } from "../../../engine/index.ts";
 import {
+  handLabel,
   isStoryteller,
   memberPronouns,
   myHandRaised,
   mySeat,
+  nextHandVote,
   npcsInPlay,
   reminderToken,
   roleById,
@@ -365,5 +367,61 @@ describe("hands (#291)", () => {
     expect(myHandRaised(view(s, "p1"))).toBe(true);
     expect(seatHandRaised(view(s, "p2"), "s1")).toBe(false);
     expect(seatHandRaised(view(s, "spec"), "s1")).toBe(false);
+  });
+});
+
+describe("hands with two votes (#351)", () => {
+  const st = as("st");
+  /** p1 (s1) votes twice; nomination s3 -> s2. */
+  const twoVotes = () => {
+    let s = must(seatedGame(), st, {
+      type: "setBansheeKilled",
+      seat: "s1",
+      killed: true,
+      announce: false,
+    });
+    s = must(s, st, { type: "nominate", nominator: "s3", nominee: "s2" });
+    return s;
+  };
+  const step = (s: GameState) => {
+    const command = toggleHandCommand(view(s, "p1"), false);
+    expect(command?.type).toBe("vote");
+    return must(s, as("p1"), command!);
+  };
+
+  it("step through 0, 1, 2 and back to 0, labelled with what comes next", () => {
+    let s = twoVotes();
+    expect(nextHandVote(view(s, "p1"))).toBe(1);
+    expect(handLabel(view(s, "p1"))).toBe("Raise Hand (1 vote)");
+    s = step(s);
+    expect(s.ballots.votes.s1).toBe(1);
+    expect(handLabel(view(s, "p1"))).toBe("Raise Hand (2 votes)");
+    s = step(s);
+    expect(s.ballots.votes.s1).toBe(2);
+    expect(handLabel(view(s, "p1"))).toBe("Lower Hand");
+    s = step(s);
+    expect(s.ballots.votes.s1).toBe(0);
+  });
+
+  it("leave a seat with one vote raising and lowering its hand (#291)", () => {
+    const s = twoVotes();
+    expect(nextHandVote(view(s, "p2"))).toBeNull();
+    expect(handLabel(view(s, "p2"))).toBe("Raise Hand");
+    expect(toggleHandCommand(view(s, "p2"), false)).toEqual({
+      type: "raiseHand",
+      seat: "s2",
+      raised: true,
+    });
+  });
+
+  it("raise the hand outside a nomination, two votes or not", () => {
+    const s = must(seatedGame(), st, {
+      type: "setBansheeKilled",
+      seat: "s1",
+      killed: true,
+    });
+    expect(nextHandVote(view(s, "p1"))).toBeNull();
+    expect(handLabel(view(s, "p1"))).toBe("Raise Hand");
+    expect(toggleHandCommand(view(s, "p1"), false)?.type).toBe("raiseHand");
   });
 });

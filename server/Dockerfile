@@ -44,19 +44,22 @@ COPY engine/ engine/
 COPY server/ server/
 COPY --from=deps /app/server/node_modules server/node_modules
 
-# The server serves TLS in production (server/config.js). Behind the ALB the
-# certificate only encrypts the ALB -> task hop (an ALB does not validate
-# target certificates), so without TLS_CERT/TLS_KEY the entrypoint makes a
-# self-signed one per container start instead of baking a key into the image.
+# The TLS mode (server/config.js, #320). Production (ECS) sets no TLS
+# variables and gets TLS=on: behind the ALB the certificate only encrypts the
+# ALB -> task hop (an ALB does not validate target certificates), so without
+# TLS_CERT/TLS_KEY the entrypoint makes a self-signed one per container start
+# instead of baking a key into the image. Self-hosters behind a
+# TLS-terminating proxy (Caddy, a PaaS) set TLS=off and get plain HTTP, with
+# Secure cookies and every other production rule kept.
 COPY --chmod=755 <<'SH' /usr/local/bin/townsquare-entrypoint
 #!/bin/sh
 set -eu
-if [ -z "${TLS_CERT:-}" ] && [ -z "${TLS_KEY:-}" ] && [ "${NODE_ENV:-}" != "development" ]; then
+if { [ -z "${TLS:-}" ] || [ "${TLS}" = "on" ]; } && [ -z "${TLS_CERT:-}" ] && [ -z "${TLS_KEY:-}" ] && [ "${NODE_ENV:-}" != "development" ]; then
   dir="$(mktemp -d)"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
     -days 3650 -subj "/CN=townsquare-origin" \
     -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
-  export TLS_CERT="$dir/cert.pem" TLS_KEY="$dir/key.pem"
+  export TLS=on TLS_CERT="$dir/cert.pem" TLS_KEY="$dir/key.pem"
 fi
 exec "$@"
 SH

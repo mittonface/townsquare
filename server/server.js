@@ -20,6 +20,7 @@ const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
 const { storedSessionsOf } = require("./accounts/deletion");
 const { listenForAccountEvents } = require("./accounts/notify");
 const { createTokenBucket } = require("./tokenBucket");
+const { createStaticSite } = require("./static");
 const {
   CACHE_CONTROL: AVATAR_CACHE_CONTROL,
   CONTENT_TYPE: AVATAR_CONTENT_TYPE,
@@ -82,7 +83,7 @@ function isAuthorized(header, token) {
  * @param {number} [options.port=8001] port to listen on; 0 picks a free one
  * @param {{cert, key}} [options.tls] serve wss:// with these; plain ws:// if unset
  * @param {string[]} [options.allowedOrigins] hostname patterns like
- *   "clocktower.live" or "*.github.io"; see validation.js for the default
+ *   "play.example.com" or "*.example.org"; see validation.js for the default
  * @param {number} [options.maxPayload=1048576] largest accepted message in
  *   bytes; bigger ones close the socket with 1009
  * @param {number} [options.pingInterval=30000] heartbeat interval in ms
@@ -146,6 +147,11 @@ function isAuthorized(header, token) {
  *   server/accounts/avatarStorage.js): an S3 bucket, or a local directory,
  *   which this server then serves at /avatars/. Uploads are off without
  *   either
+ * @param {{dir: string, https: boolean}} [options.staticSite] serve the
+ *   built app from `dir` (STATIC_DIR, #323) with an SPA fallback and the
+ *   security headers (server/static.js); `https` when the page is served
+ *   over HTTPS, here or by a proxy in front. Off if unset: the server's own
+ *   paths only
  * @param {import("./accounts/avatarStorage").AvatarStorage} [options.avatarStorage]
  *   **tests only**: replaces createAvatarStorage(options.avatars)
  * @returns {Promise<{port: number, close: () => Promise<void>,
@@ -218,6 +224,14 @@ async function createServer(options = {}) {
   }
   const server = tls ? https.createServer(tls) : http.createServer();
   const isAllowedOrigin = createOriginCheck(allowedOrigins);
+  const site = options.staticSite
+    ? createStaticSite({
+        ...options.staticSite,
+        allowedOrigins,
+        voiceUrl: options.voice?.url,
+      })
+    : null;
+  logger.info("static site", site ? { dir: site.dir } : { enabled: false });
   const avatarStorage =
     options.avatarStorage ?? createAvatarStorage(options.avatars);
   logger.info("avatars", { storage: avatarStorage?.kind ?? "none" });
@@ -672,10 +686,17 @@ async function createServer(options = {}) {
       );
   }
 
-  // HTTP endpoints: the accounts API, /healthz, and /metrics when a token
-  // is configured
+  // HTTP endpoints: the accounts API, /healthz, /metrics when a token is
+  // configured, and the app itself with STATIC_DIR
   const metricsToken = options.metrics && options.metrics.token;
   server.on("request", (req, res) => {
+    // as CloudFront adds them to every response (cdn.tf); a handler may
+    // override one (an avatar's CSP)
+    if (site) {
+      for (const [name, value] of Object.entries(site.headers)) {
+        res.setHeader(name, value);
+      }
+    }
     let pathname;
     try {
       ({ pathname } = new URL(req.url, "http://localhost/"));
@@ -720,6 +741,9 @@ async function createServer(options = {}) {
           res.end();
         },
       );
+    } else if (site && !site.isReserved(pathname)) {
+      // never the server's own paths: /api/nope stays a 404, not the app
+      site.handle(req, res, pathname);
     } else {
       res.statusCode = 404;
       res.end();

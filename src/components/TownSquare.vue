@@ -25,21 +25,54 @@
         :key="seat"
         :seat="seat"
         :is-nominating="nominate === seat"
-        :choosing="swap ? 'swap' : move ? 'move' : nominate ? 'nominate' : null"
-        :is-from="(swap || move || nominate) === seat"
+        :choosing="
+          swap
+            ? 'swap'
+            : move
+              ? 'move'
+              : nominate
+                ? 'nominate'
+                : roshambo
+                  ? 'roshambo'
+                  : null
+        "
+        :is-from="(swap || move || nominate || roshambo) === seat"
         :token-menu-seat="tokenMenu"
         @trigger="handleTrigger(seat, $event)"
         :class="{
-          from: (swap || move || nominate) === seat,
+          from: (swap || move || nominate || roshambo) === seat,
           swap: !!swap,
           move: !!move,
           nominate: !!nominate,
+          roshambo: !!roshambo,
+          'can-roshambo': !!roshambo && isPlayerSeat(view, seat),
         }"
       ></Player>
     </ul>
 
+    <!-- choosing a seat from an NPC's token (#359): the next token click -->
+    <div
+      v-if="isPickingSeat"
+      class="seat-pick"
+      data-test="seat-pick"
+      role="status"
+    >
+      <font-awesome-icon icon="hat-wizard" />
+      {{ ui.seatPick?.prompt }}
+      <button
+        type="button"
+        data-test="seat-pick-cancel"
+        @click="cancelSeatPick"
+      >
+        Cancel
+      </button>
+    </div>
+
     <!-- neighbours' private texts, as everyone notices them (#333) -->
     <WhisperEnvelopes />
+
+    <!-- who points at whom in a pick vote (#355, #358) -->
+    <PickArrows />
 
     <!-- Show Town Square (#243): the counts card over the circle -->
     <TownSquareCard />
@@ -55,9 +88,11 @@ import ReminderModal from "./modals/ReminderModal.vue";
 import RoleModal from "./modals/RoleModal.vue";
 import TownSquareCard from "./TownSquareCard.vue";
 import WhisperEnvelopes from "./WhisperEnvelopes.vue";
+import PickArrows from "./PickArrows.vue";
 import {
   canChooseSeatRole,
   hasTokenMenu,
+  isPlayerSeat,
   isStoryteller,
   mySeat,
   seatDisplayName,
@@ -74,6 +109,7 @@ export default {
     ReminderModal,
     TownSquareCard,
     WhisperEnvelopes,
+    PickArrows,
   },
   setup() {
     const game = useGame();
@@ -81,6 +117,7 @@ export default {
       view: game.view,
       ui: useUiStore(),
       send: (command) => sendOrToast(game, command),
+      isPlayerSeat,
       // not in data(): a reactive proxy of a ResizeObserver can't be used
       observer: /** @type {ResizeObserver | null} */ (null),
     };
@@ -91,6 +128,10 @@ export default {
     },
     seats() {
       return this.view.public.seats;
+    },
+    /** The storyteller is choosing a seat for an NPC (#359): see seatPick. */
+    isPickingSeat() {
+      return !!this.ui.seatPick && this.isStoryteller && !this.ui.isPublic;
     },
     tokenMenuStays() {
       const seat = this.tokenMenu;
@@ -105,10 +146,11 @@ export default {
   data() {
     return {
       selectedSeat: null,
-      // the seat a swap, move or nomination starts from
+      // the seat a swap, move, nomination or roshambo (#352) starts from
       swap: null,
       move: null,
       nominate: null,
+      roshambo: /** @type {string | null} */ (null),
       // the seat whose token menu is open (#290): one at a time
       tokenMenu: /** @type {string | null} */ (null),
       // the circle's diameter, px: the smaller of the space's sides
@@ -250,13 +292,54 @@ export default {
      * nominate keeps its own clicks.
      */
     async tokenClick(seat) {
-      if (this.ui.isPublic || this.swap || this.move || this.nominate) return;
+      if (this.isPickingSeat) return this.pickSeat(seat);
+      if (
+        this.ui.isPublic ||
+        this.swap ||
+        this.move ||
+        this.nominate ||
+        this.roshambo
+      ) {
+        return;
+      }
       const action = tokenClick(this.view, this.tokenMenu, seat);
       if (action.type === "nominate") {
         await this.sendNomination(action.nominator, action.nominee);
       } else {
         this.tokenMenu = action.type === "open" ? action.seat : null;
       }
+    },
+    /**
+     * Roshambo (#352): the token menu's Start roshambo picks the first
+     * player (the Psychopath); a click on another player's seat picks the
+     * opponent and starts it.
+     */
+    async roshamboPlayer(from, to) {
+      if (!this.isStoryteller) return;
+      if (to === undefined) {
+        this.cancel();
+        this.roshambo = from;
+      } else {
+        const a = this.roshambo;
+        this.cancel();
+        if (a && a !== to) await this.send({ type: "startRoshambo", a, b: to });
+      }
+    },
+    /** A seat chosen for an NPC (#359): the Ug hat goes to it. */
+    async pickSeat(seat) {
+      const pick = this.ui.seatPick;
+      this.cancelSeatPick();
+      if (pick?.action === "ugHat") {
+        await this.send({ type: "setUgHat", seat });
+      }
+    },
+    cancelSeatPick() {
+      this.ui.seatPick = null;
+    },
+    /** The token menu's Give the Ug hat / Take off the Ug hat (#359). */
+    async setUgHat(seat, wear) {
+      this.tokenMenu = null;
+      await this.send({ type: "setUgHat", seat: wear === false ? null : seat });
     },
     /** The token menu's Nominate Self. */
     async nominateSelf(seat) {
@@ -271,6 +354,7 @@ export default {
       this.tokenMenu = null;
     },
     escapeTokenMenu(event) {
+      if (this.ui.seatPick && event.key === "Escape") this.cancelSeatPick();
       if (this.tokenMenu !== null && event.key === "Escape") {
         this.tokenMenu = null;
       }
@@ -279,11 +363,46 @@ export default {
       this.move = null;
       this.swap = null;
       this.nominate = null;
+      this.roshambo = null;
       this.tokenMenu = null;
     },
   },
 };
 </script>
+
+<style scoped lang="scss">
+// the prompt while a seat is chosen for an NPC (#359), over the circle
+.seat-pick {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  color: white;
+  button {
+    padding: 2px 10px;
+    border-radius: 12px;
+    border: 1px solid white;
+    background: transparent;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+    &:hover,
+    &:focus-visible {
+      color: red;
+      border-color: red;
+    }
+  }
+}
+</style>
 
 <style lang="scss">
 @use "sass:math";

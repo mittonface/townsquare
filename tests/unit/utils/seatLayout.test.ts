@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { cardFit, cardSize, seatPlacement } from "@/utils/seatLayout";
+import {
+  cardFit,
+  cardSize,
+  reminderSpot,
+  seatPlacement,
+} from "@/utils/seatLayout";
 
 describe("seat placement on the circle", () => {
   it("puts the first seat at the top with its token below the card and its label above", () => {
@@ -8,7 +13,8 @@ describe("seat placement on the circle", () => {
       y: -1,
       tokenX: 0,
       tokenY: 1,
-      inward: "bottom",
+      inX: 0,
+      inY: 1,
       labelAbove: true,
     });
   });
@@ -19,20 +25,21 @@ describe("seat placement on the circle", () => {
       y: 0,
       tokenX: -1,
       tokenY: 0,
-      inward: "left",
+      inX: -1,
+      inY: 0,
       labelAbove: false,
     });
     expect(seatPlacement(4, 8)).toMatchObject({
       x: 0,
       y: 1,
       tokenY: -1,
-      inward: "top",
+      inY: -1,
       labelAbove: false,
     });
     expect(seatPlacement(6, 8)).toMatchObject({
       x: -1,
       tokenX: 1,
-      inward: "right",
+      inX: 1,
     });
   });
 
@@ -56,6 +63,36 @@ describe("seat placement on the circle", () => {
         expect(Math.hypot(p.x, p.y)).toBeCloseTo(1, 2);
       }
     }
+  });
+
+  it("points reminders from every seat straight at the centre (#369)", () => {
+    for (const count of [5, 8, 12, 15, 20]) {
+      for (let i = 0; i < count; i++) {
+        const p = seatPlacement(i, count);
+        // a unit vector, opposite the seat's position
+        expect(Math.hypot(p.inX, p.inY)).toBeCloseTo(1, 2);
+        expect(p.inX).toBeCloseTo(-p.x, 3);
+        expect(p.inY).toBeCloseTo(-p.y, 3);
+        // the token sits on that line: its offset is parallel to it
+        expect(p.tokenX * p.inY - p.tokenY * p.inX).toBeCloseTo(0, 2);
+      }
+    }
+    // the top-right diagonal of 8 runs down and to the left, not just down
+    const diagonal = seatPlacement(1, 8);
+    expect(diagonal.inX).toBeCloseTo(-Math.SQRT1_2, 2);
+    expect(diagonal.inY).toBeCloseTo(Math.SQRT1_2, 2);
+  });
+
+  it("lines reminders up towards the centre, then in lanes either side", () => {
+    expect([0, 1, 2].map(reminderSpot)).toEqual([
+      { step: 0, lane: 0 },
+      { step: 1, lane: 0 },
+      { step: 2, lane: 0 },
+    ]);
+    // the next lanes nest half a step in, alternately either side
+    expect(reminderSpot(3)).toEqual({ step: 0.5, lane: 1 });
+    expect(reminderSpot(6)).toEqual({ step: 0.5, lane: -1 });
+    expect(reminderSpot(9)).toEqual({ step: 0, lane: 2 });
   });
 
   it("shrinks the cards as seats are added", () => {

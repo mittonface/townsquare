@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { apply, checkInvariants } from "../../engine/index.ts";
+import { apply, checkInvariants, checkTransition } from "../../engine/index.ts";
 import type { Actor, Command, GameState } from "../../engine/index.ts";
 import { registry } from "../../engine/slices/index.ts";
 import { as, must, seatedGame } from "./fixtures.ts";
@@ -231,8 +231,11 @@ function runHostile(start: GameState, steps: [Actor, unknown][]) {
       continue;
     }
     stats.applied++;
+    const problems = [
+      ...checkInvariants(result.state),
+      ...checkTransition(state, result.state, command as Command),
+    ];
     state = result.state;
-    const problems = checkInvariants(state);
     if (problems.length) {
       throw new Error(
         `${problems.join("; ")} after ${JSON.stringify(command)?.slice(0, 300)}`,

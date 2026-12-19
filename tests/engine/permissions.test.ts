@@ -4,7 +4,9 @@ import type { Command } from "../../engine/index.ts";
 import { slices } from "../../engine/slices/index.ts";
 import { as, run, seatedGame } from "./fixtures.ts";
 import { ACTORS, type ActorName } from "./matrix/shared.ts";
+import * as banshee from "./matrix/banshee.ts";
 import * as cameras from "./matrix/cameras.ts";
+import * as characterRules from "./matrix/characterRules.ts";
 import * as chat from "./matrix/chat.ts";
 import * as conversations from "./matrix/conversations.ts";
 import * as endgame from "./matrix/endgame.ts";
@@ -13,6 +15,8 @@ import * as grimoire from "./matrix/grimoire.ts";
 import * as membership from "./matrix/membership.ts";
 import * as notebook from "./matrix/notebook.ts";
 import * as phase from "./matrix/phase.ts";
+import * as picks from "./matrix/picks.ts";
+import * as roshambo from "./matrix/roshambo.ts";
 import * as script from "./matrix/script.ts";
 import * as seats from "./matrix/seats.ts";
 import * as storytellers from "./matrix/storytellers.ts";
@@ -32,6 +36,7 @@ const ROWS_BY_SLICE: Record<
   grimoire: grimoire.rows,
   telling: telling.rows,
   phase: phase.rows,
+  picks: picks.rows,
   voting: voting.rows,
   script: script.rows,
   endgame: endgame.rows,
@@ -41,6 +46,9 @@ const ROWS_BY_SLICE: Record<
   conversations: conversations.rows,
   chat: chat.rows,
   cameras: cameras.rows,
+  roshambo: roshambo.rows,
+  characterRules: characterRules.rows,
+  banshee: banshee.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));

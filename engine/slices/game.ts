@@ -267,13 +267,21 @@ export const gameSlice: Slice<GameCommand> = {
       draft.public.seats = order;
       draft.public.seatsById = seatsById;
       draft.public.markedSeat = null;
+      draft.public.ugHat = null; // an export doesn't carry the Ug hat (#359)
+      // nor a Banshee killed by the Demon (#351)
+      draft.public.bansheeKilled = [];
+      draft.public.bansheeAnnounced = null;
       draft.ballots = { votes: {} };
       draft.grimoire.roles = g.roles;
       draft.grimoire.reminders = g.reminders;
       draft.grimoire.bluffs = g.bluffs;
       draft.grimoire.nightProgress = g.nightProgress;
+      // its seats' vote tokens show as imported, to everyone (#356)
+      draft.grimoire.secretGhostVotes = [];
       // an imported grimoire is never public until revealed again
       draft.grimoire.revealed = false;
+      // nor still shown to anyone as it was before (#353)
+      draft.shownGrimoires = {};
       draft.public.revealedRoles = {};
 
       // new seats must not reuse an imported seat's id

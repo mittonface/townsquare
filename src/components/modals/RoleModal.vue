@@ -37,6 +37,12 @@
         @click="setRole(role, getAlignmentIndex(role))"
       >
         <Token :role="role" :alignment-index="getAlignmentIndex(role)" />
+        <span
+          v-if="popeInPlay && !hasSeat && role.id && inPlay.has(role.id)"
+          class="in-play-tag"
+          data-test="role-in-play"
+          >in play</span
+        >
       </li>
     </ul>
     <div
@@ -86,6 +92,7 @@ import {
   myNotebook,
   notebookWithBluff,
   notebookWithRole,
+  npcsInPlay,
   scriptRoles,
   seatDisplayName,
   seatToken,
@@ -119,14 +126,21 @@ export default {
     hasSeat() {
       return !!this.seat && !!this.view.public.seatsById[this.seat];
     },
+    /** The Pope makes duplicate good characters possible: bluffs may be in play. */
+    popeInPlay() {
+      return npcsInPlay(this.view).some((r) => r.id === "pope");
+    },
+    /** Ids of the characters on seats. */
+    inPlay() {
+      return new Set(
+        this.view.public.seats.map((s) => seatToken(this.view, s).role?.id),
+      );
+    },
     availableRoles() {
       let roles = scriptRoles(this.view);
-      if (!this.hasSeat) {
+      if (!this.hasSeat && !this.popeInPlay) {
         // don't offer bluffs that are already on a seat
-        const taken = new Set(
-          this.view.public.seats.map((s) => seatToken(this.view, s).role?.id),
-        );
-        roles = roles.filter((role) => !taken.has(role.id));
+        roles = roles.filter((role) => !this.inPlay.has(role.id));
       }
       return [...roles, {}];
     },
@@ -263,7 +277,21 @@ ul.heading {
   }
 }
 
+.in-play-tag {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 70%;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  pointer-events: none;
+}
+
 ul.tokens li {
+  position: relative;
   border-radius: 50%;
   width: 6vw;
   margin: 1%;

@@ -221,13 +221,75 @@ describe("TownSquare: the storyteller's grimoire", () => {
     expect(dialogs.toasts.at(-1)).toMatchObject({ type: "error" });
   });
 
-  it("removes an NPC", async () => {
+  it("removes an NPC from its token menu", async () => {
     const { wrapper, client } = mountWithGame(NpcsPanel, {
       state: grimoireGame(),
     });
+    // a click opens the token's menu (#358); Remove removes it
     await wrapper.find('[data-test="npc"] .token-wrap').trigger("click");
+    expect(client.view.value.public.npcs).toEqual(["angel"]);
+    expect(wrapper.find('[data-test="npc-menu-restore-votes"]').exists()).toBe(
+      false,
+    );
+    await wrapper.find('[data-test="npc-menu-remove"]').trigger("click");
     await flush();
     expect(client.view.value.public.npcs).toEqual([]);
+  });
+
+  describe("the Ferryman's token menu (#357)", () => {
+    function ferrymanGame() {
+      let s = must(grimoireGame(), st, { type: "addNpc", roleId: "ferryman" });
+      for (const seat of ["s1", "s2"]) {
+        s = must(s, st, { type: "setDead", seat, isDead: true });
+        s = must(s, st, { type: "setGhostVoteUsed", seat, used: true });
+      }
+      return s;
+    }
+    const openFerryman = async (wrapper) => {
+      await wrapper.find('[data-role="ferryman"] .token-wrap').trigger("click");
+    };
+
+    it("restores every dead seat's vote token and tells everyone", async () => {
+      const { wrapper, client } = mountWithGame(NpcsPanel, {
+        state: ferrymanGame(),
+      });
+      await openFerryman(wrapper);
+      expect(
+        wrapper.find('[data-test="npc-menu-announce"]').element.checked,
+      ).toBe(true);
+      await wrapper
+        .find('[data-test="npc-menu-restore-votes"]')
+        .trigger("click");
+      await flush();
+      const { seatsById, ghostVotesRestored } = client.view.value.public;
+      expect(seatsById.s1.ghostVoteUsed).toBe(false);
+      expect(seatsById.s2.ghostVoteUsed).toBe(false);
+      expect(ghostVotesRestored).not.toBeNull();
+      expect(wrapper.find('[data-test="npc-menu"]').exists()).toBe(false);
+    });
+
+    it("can restore without telling everyone", async () => {
+      const { wrapper, client } = mountWithGame(NpcsPanel, {
+        state: ferrymanGame(),
+      });
+      await openFerryman(wrapper);
+      await wrapper.find('[data-test="npc-menu-announce"]').setValue(false);
+      await wrapper
+        .find('[data-test="npc-menu-restore-votes"]')
+        .trigger("click");
+      await flush();
+      expect(client.view.value.public.seatsById.s1.ghostVoteUsed).toBe(false);
+      expect(client.view.value.public.ghostVotesRestored).toBeNull();
+    });
+
+    it("gives players no menu", async () => {
+      const { wrapper } = mountWithGame(NpcsPanel, {
+        state: ferrymanGame(),
+        me: "p1",
+      });
+      await openFerryman(wrapper);
+      expect(wrapper.find('[data-test="npc-menu"]').exists()).toBe(false);
+    });
   });
 
   it("opens the role modal for a seat and for a bluff slot", async () => {
@@ -633,6 +695,23 @@ describe("Player: seat status (storyteller)", () => {
     const { wrapper } = mountSeat(state);
     expect(wrapper.find(".player").classes()).toContain("marked");
   });
+
+  it("hides the mark from players while the Organ Grinder's rule is on (#356)", () => {
+    let state = must(seatedGame(), st, { type: "markSeat", seat: "s1" });
+    state = must(state, st, {
+      type: "assignRole",
+      seat: "s4",
+      roleId: "organgrinder",
+    });
+    const player = mountWithGame(Player, {
+      state,
+      props: { seat: "s1" },
+      me: "p2",
+    }).wrapper;
+    expect(player.find(".player").classes()).not.toContain("marked");
+    const storyteller = mountSeat(state).wrapper;
+    expect(storyteller.find(".player").classes()).toContain("marked");
+  });
 });
 
 describe("RoleModal", () => {
@@ -695,6 +774,28 @@ describe("RoleModal", () => {
     await wrapper.find(".tokens .token.monk").trigger("click");
     await flush();
     expect(client.view.value.grimoire.bluffs).toEqual(["chef", "monk", null]);
+  });
+
+  it("offers in-play characters as bluffs when the Pope is in play", async () => {
+    const state = must(grimoireGame(), st, { type: "addNpc", roleId: "pope" });
+    const { wrapper, client, ui } = mountModal(
+      { seat: null, bluff: 1 },
+      { state },
+    );
+    await open(wrapper, ui);
+    expect(wrapper.find(".tokens .token.imp").exists()).toBe(true);
+    expect(wrapper.find(".tokens .token.washerwoman").exists()).toBe(true);
+    expect(wrapper.findAll('[data-test="role-in-play"]')).toHaveLength(2);
+    expect(
+      wrapper.find(".tokens .token.monk").element.parentElement.textContent,
+    ).not.toContain("in play");
+    await wrapper.find(".tokens .token.washerwoman").trigger("click");
+    await flush();
+    expect(client.view.value.grimoire.bluffs).toEqual([
+      "chef",
+      "washerwoman",
+      null,
+    ]);
   });
 
   it("picks the single search match with Enter", async () => {
@@ -971,6 +1072,54 @@ describe("the token menu (#290)", () => {
       nominee: "s2",
     });
     expect(wrapper.find('[data-test="token-menu"]').exists()).toBe(false);
+  });
+
+  // #352: the Psychopath's token starts a roshambo; the opponent is picked
+  // from the other seats
+  it("starts a roshambo from the Psychopath's token, then the opponent's seat", async () => {
+    const state = must(seatedGame(), st, {
+      type: "assignRole",
+      seat: "s2",
+      roleId: "psychopath",
+    });
+    const { wrapper, client } = mountWithGame(TownSquare, { state });
+    // only the Psychopath's token offers it
+    await clickToken(wrapper, "s1");
+    expect(items(wrapper, "s1")).not.toContain("token-menu-roshambo");
+    await clickToken(wrapper, "s1");
+    await clickToken(wrapper, "s2");
+    expect(items(wrapper, "s2")).toContain("token-menu-roshambo");
+    await tokenMenu(wrapper, "s2")
+      .find('[data-test="token-menu-roshambo"]')
+      .trigger("click");
+    expect(wrapper.find('[data-test="token-menu"]').exists()).toBe(false);
+    // the other players' seats can be picked; the empty seat can't
+    const li = (seat) => seatEl(wrapper, seat).element.parentElement;
+    expect(li("s2").classList.contains("from")).toBe(true);
+    expect(li("s3").classList.contains("can-roshambo")).toBe(true);
+    expect(li("s4").classList.contains("can-roshambo")).toBe(false);
+    await seatEl(wrapper, "s3")
+      .find('[data-test="seat-roshambo"]')
+      .trigger("click");
+    await flush();
+    expect(client.view.value.public.roshambo).toMatchObject({
+      a: "s2",
+      b: "s3",
+      players: { a: "p2", b: "p3" },
+    });
+    expect(li("s2").classList.contains("from")).toBe(false);
+  });
+
+  it("offers no roshambo at night, or to players", async () => {
+    const state = must(seatedGame(), st, {
+      type: "assignRole",
+      seat: "s2",
+      roleId: "psychopath",
+    });
+    const night = must(state, st, { type: "setPhase", time: "night" });
+    const { wrapper } = mountWithGame(TownSquare, { state: night });
+    await clickToken(wrapper, "s2");
+    expect(items(wrapper, "s2")).not.toContain("token-menu-roshambo");
   });
 
   it("changes alignment as the seat menu does", async () => {

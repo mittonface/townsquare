@@ -22,8 +22,12 @@
     <template v-else>
       <transition name="blur">
         <Intro v-if="!view.public.seats.length"></Intro>
-        <TownInfo v-else-if="!view.public.nomination"></TownInfo>
-        <Vote v-else ref="vote"></Vote>
+        <Vote v-else-if="view.public.nomination" ref="vote"></Vote>
+        <!-- the pick vote (#355, #358): never with a nomination -->
+        <PickVote v-else-if="view.public.pick || ui.pickSetup"></PickVote>
+        <!-- roshambo (#352): never with a nomination or a pick vote -->
+        <RoshamboPanel v-else-if="view.public.roshambo" />
+        <TownInfo v-else></TownInfo>
       </transition>
       <TownSquare></TownSquare>
       <FocusView />
@@ -38,6 +42,7 @@
       <SettingsModal />
       <GatherModal />
       <RevealModal />
+      <ShownGrimoireModal />
       <GameResultBanner />
       <TimerModal />
       <StorytellersModal />
@@ -109,6 +114,12 @@ const ReferenceModal = defineAsyncComponent(
   () => import("./components/modals/ReferenceModal.vue"),
 );
 const Vote = defineAsyncComponent(() => import("./components/Vote.vue"));
+const PickVote = defineAsyncComponent(
+  () => import("./components/PickVote.vue"),
+);
+const RoshamboPanel = defineAsyncComponent(
+  () => import("./components/RoshamboPanel.vue"),
+);
 const NightOrderModal = defineAsyncComponent(
   () => import("./components/modals/NightOrderModal.vue"),
 );
@@ -154,6 +165,9 @@ const StatusBlock = defineAsyncComponent(
 const RevealModal = defineAsyncComponent(
   () => import("@/components/modals/RevealModal.vue"),
 );
+const ShownGrimoireModal = defineAsyncComponent(
+  () => import("@/components/modals/ShownGrimoireModal.vue"),
+);
 const GameResultBanner = defineAsyncComponent(
   () => import("@/components/GameResultBanner.vue"),
 );
@@ -177,6 +191,7 @@ export default {
     StatusBlock,
     PushToTalkButton,
     RevealModal,
+    ShownGrimoireModal,
     GameResultBanner,
     TimerModal,
     StorytellersModal,
@@ -189,6 +204,8 @@ export default {
     NpcModal,
     NightOrderModal,
     Vote,
+    PickVote,
+    RoshamboPanel,
     ReferenceModal,
     Intro,
     Landing,

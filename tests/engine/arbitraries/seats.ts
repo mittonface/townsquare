@@ -1,8 +1,10 @@
 import fc from "fast-check";
+import type { BansheeCommand } from "../../../engine/slices/banshee.ts";
 import type { SeatCommand } from "../../../engine/slices/seats.ts";
+import { secondVoteArb } from "./banshee.ts";
 import { SEATS, seatArb, type Weighted } from "./shared.ts";
 
-export const arbitraries: Weighted<SeatCommand>[] = [
+export const arbitraries: Weighted<SeatCommand | BansheeCommand>[] = [
   {
     arbitrary: fc.record(
       {
@@ -111,17 +113,12 @@ export const arbitraries: Weighted<SeatCommand>[] = [
     }),
     weight: 1,
   },
+  // setTwoVotes, or the Banshee killed by the Demon (#351)
+  { arbitrary: secondVoteArb, weight: 1 },
   {
+    // the Ug hat (#359) takes a seat or null, as marking one does
     arbitrary: fc.record({
-      type: fc.constant("setTwoVotes" as const),
-      seat: seatArb,
-      hasTwoVotes: fc.boolean(),
-    }),
-    weight: 1,
-  },
-  {
-    arbitrary: fc.record({
-      type: fc.constant("markSeat" as const),
+      type: fc.constantFrom("markSeat" as const, "setUgHat" as const),
       seat: fc.option(seatArb, { nil: null }),
     }),
     weight: 1,

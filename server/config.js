@@ -3,8 +3,7 @@ const os = require("os");
 const path = require("path");
 const { createLogger } = require("./logger");
 const { voiceConfig } = require("./voice");
-
-const LETSENCRYPT_DIR = "/etc/letsencrypt/live/clocktower.live";
+const { DEFAULT_ALLOWED_ORIGINS } = require("./validation");
 
 function number(value, fallback, name) {
   if (value === undefined || value === "") return fallback;
@@ -29,40 +28,111 @@ function definedOnly(object) {
   );
 }
 
+/** What a server not told how to serve TLS says when it refuses to start. */
+const TLS_HELP =
+  "Set TLS=off to serve plain HTTP behind a TLS-terminating proxy " +
+  "(Caddy, nginx, a load balancer, a PaaS), with TRUST_PROXY set to the " +
+  "number of proxies in front so per-IP limits see each client; or TLS=on " +
+  "with TLS_CERT and TLS_KEY (certificate and private key files). Plain " +
+  "HTTP with no TLS proxy in front is only for NODE_ENV=development on " +
+  "localhost";
+
+function readTlsFile(readFile, name, file) {
+  try {
+    return readFile(file);
+  } catch (error) {
+    throw new Error(`${name}: cannot read "${file}" (${error.message})`, {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * The TLS mode (#320): TLS=on serves https/wss with TLS_CERT and TLS_KEY;
+ * TLS=off serves plain HTTP for a TLS-terminating proxy in front, with every
+ * production rule still on (Secure cookies, ALLOWED_ORIGINS). Unset, it is
+ * "on" when TLS_CERT/TLS_KEY are set, "off" in development, and an error
+ * otherwise. (The Docker image's entrypoint sets TLS=on with a throwaway
+ * certificate for production's ALB -> task hop, server/Dockerfile.)
+ * @returns {{mode: "on" | "off", tls?: {cert, key}}}
+ */
+function tlsConfig(env, development, readFile) {
+  const mode = env.TLS ?? "";
+  if (mode !== "" && mode !== "on" && mode !== "off") {
+    throw new Error(`TLS must be "on" or "off", got "${env.TLS}"`);
+  }
+  const files = !!(env.TLS_CERT || env.TLS_KEY);
+  if (mode === "off") {
+    if (files) {
+      throw new Error(
+        "TLS=off serves plain HTTP: unset TLS_CERT and TLS_KEY, or set TLS=on",
+      );
+    }
+    return { mode: "off" };
+  }
+  if (files) {
+    if (!env.TLS_CERT || !env.TLS_KEY) {
+      throw new Error("TLS_CERT and TLS_KEY must be set together");
+    }
+    return {
+      mode: "on",
+      tls: {
+        cert: readTlsFile(readFile, "TLS_CERT", env.TLS_CERT),
+        key: readTlsFile(readFile, "TLS_KEY", env.TLS_KEY),
+      },
+    };
+  }
+  if (mode === "on") {
+    throw new Error(`TLS=on needs TLS_CERT and TLS_KEY. ${TLS_HELP}`);
+  }
+  if (development) return { mode: "off" };
+  throw new Error(`No TLS mode configured. ${TLS_HELP}`);
+}
+
+/**
+ * STATIC_DIR (#323): the built app (dist/) this server serves itself, for
+ * self-hosting on one origin. Unset in production, where CloudFront serves
+ * the app.
+ */
+function staticConfig(env, https) {
+  if (!env.STATIC_DIR) return undefined;
+  const dir = path.resolve(env.STATIC_DIR);
+  if (!fs.existsSync(path.join(dir, "index.html"))) {
+    throw new Error(
+      `STATIC_DIR must be the built app (npm run build makes dist/), but "${dir}" has no index.html`,
+    );
+  }
+  return { dir, https };
+}
+
 /**
  * Build createServer() options from environment variables.
- * Everything except ALLOWED_ORIGINS (required with NODE_ENV=production) has
- * a default, so an otherwise unconfigured server behaves
- * like the original clocktower.live deployment.
+ * Outside NODE_ENV=development a TLS mode is required (TLS=on with
+ * TLS_CERT/TLS_KEY, or TLS=off behind a TLS proxy), and with
+ * NODE_ENV=production ALLOWED_ORIGINS too; everything else has a default.
  */
 function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
   const development = env.NODE_ENV === "development";
   const allowedOrigins = list(env.ALLOWED_ORIGINS);
-  // fail closed: the default (validation.js) accepts any *.github.io page and
-  // localhost, which must never authenticate a production cookie
+  // fail closed: the default (validation.js) accepts localhost pages, which
+  // must never authenticate a production cookie
   if (env.NODE_ENV === "production" && !allowedOrigins?.length) {
     throw new Error(
       "ALLOWED_ORIGINS must be set in production (e.g. https://play.example.com)",
     );
   }
 
-  let tls;
-  if (env.TLS_CERT || env.TLS_KEY) {
-    if (!env.TLS_CERT || !env.TLS_KEY) {
-      throw new Error("TLS_CERT and TLS_KEY must be set together");
-    }
-    tls = { cert: readFile(env.TLS_CERT), key: readFile(env.TLS_KEY) };
-  } else if (!development) {
-    tls = {
-      cert: readFile(`${LETSENCRYPT_DIR}/fullchain.pem`),
-      key: readFile(`${LETSENCRYPT_DIR}/privkey.pem`),
-    };
-  }
+  const { mode: tlsMode, tls } = tlsConfig(env, development, readFile);
+  // browsers reach the app over HTTPS: served here, or by the TLS proxy
+  // that TLS=off outside development stands behind
+  const https = !!tls || !development;
 
   return {
     port: number(env.PORT, 8001, "PORT"),
     tls,
+    tlsMode,
     allowedOrigins,
+    staticSite: staticConfig(env, https),
     maxPayload: number(env.MAX_PAYLOAD, undefined, "MAX_PAYLOAD"),
     pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
     rateLimit: definedOnly({
@@ -90,6 +160,8 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     databaseUrl: env.DATABASE_URL || undefined,
     accounts: {
       // a non-Secure session cookie, only for plain-HTTP localhost requests
+      // in development. TLS=off elsewhere keeps Secure (__Host-) cookies:
+      // the browser talks HTTPS to the proxy in front
       insecureCookies: development,
       trustProxy: number(env.TRUST_PROXY, 0, "TRUST_PROXY"),
     },
@@ -139,4 +211,33 @@ function avatarConfig(env, development) {
   return undefined;
 }
 
-module.exports = { avatarConfig, loadConfig, sandboxConfig };
+/**
+ * How the server is set up, for the log line at start (#320, #323): the
+ * mode, never a secret. `warnings` are settings that are likely mistakes.
+ */
+function startupSummary(config, env = process.env) {
+  const development = env.NODE_ENV === "development";
+  const summary = {
+    nodeEnv: env.NODE_ENV || "",
+    port: config.port,
+    tls: config.tlsMode,
+    secureCookies: !config.accounts.insecureCookies,
+    trustProxy: config.accounts.trustProxy,
+    allowedOrigins: config.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS,
+    staticDir: config.staticSite?.dir ?? null,
+    accounts: !!config.databaseUrl,
+    voice: !!config.voice,
+  };
+  const warnings = [];
+  if (config.tlsMode === "off" && !development && !config.accounts.trustProxy) {
+    warnings.push(
+      "TLS=off with TRUST_PROXY=0: behind a proxy every client shares one " +
+        "per-IP limit. Set TRUST_PROXY to the number of proxies in front " +
+        "(1 for a single Caddy or nginx). Plain HTTP with no TLS proxy in " +
+        "front is unsupported outside development",
+    );
+  }
+  return { summary, warnings };
+}
+
+module.exports = { avatarConfig, loadConfig, sandboxConfig, startupSummary };

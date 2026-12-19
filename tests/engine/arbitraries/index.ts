@@ -3,6 +3,7 @@ import type { Actor, Command } from "../../../engine/index.ts";
 import { SYSTEM, as, type Step } from "../fixtures.ts";
 import { PLAYERS, type Weighted } from "./shared.ts";
 import * as cameras from "./cameras.ts";
+import * as characterRules from "./characterRules.ts";
 import * as chat from "./chat.ts";
 import * as conversations from "./conversations.ts";
 import * as endgame from "./endgame.ts";
@@ -11,6 +12,8 @@ import * as grimoire from "./grimoire.ts";
 import * as membership from "./membership.ts";
 import * as notebook from "./notebook.ts";
 import * as phase from "./phase.ts";
+import * as picks from "./picks.ts";
+import * as roshambo from "./roshambo.ts";
 import * as script from "./script.ts";
 import * as seats from "./seats.ts";
 import * as storytellers from "./storytellers.ts";
@@ -38,6 +41,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...grimoire.arbitraries,
   ...telling.arbitraries,
   ...phase.arbitraries,
+  ...picks.arbitraries,
   ...voting.arbitraries,
   ...script.arbitraries,
   ...endgame.arbitraries,
@@ -47,6 +51,8 @@ const weightedCommands: Weighted<Command>[] = [
   ...conversations.arbitraries,
   ...chat.arbitraries,
   ...cameras.arbitraries,
+  ...roshambo.arbitraries,
+  ...characterRules.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */
@@ -60,4 +66,16 @@ export const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: conversations.guidedStepArb, weight: 4 },
   { arbitrary: chat.guidedChatStepArb, weight: 4 },
   { arbitrary: membership.joinStepArb, weight: 1 },
+  { arbitrary: characterRules.guidedRuleStepArb, weight: 2 },
+);
+
+/**
+ * `stepArb` with guided roshambo steps (#352) mixed in: a storyteller starts
+ * one between two seated players, and participants choose. Random commands
+ * rarely do either, so the roshambo leak tests use this.
+ */
+export const roshamboStepArb: fc.Arbitrary<Step> = fc.oneof(
+  { arbitrary: stepArb, weight: 6 },
+  { arbitrary: roshambo.guidedStartStepArb, weight: 1 },
+  { arbitrary: roshambo.guidedRoshamboStepArb, weight: 3 },
 );

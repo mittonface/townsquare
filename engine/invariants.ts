@@ -26,10 +26,23 @@ import {
   THREAD_PATTERN,
   WHISPER_SIZES,
 } from "./slices/chat.ts";
-import { isRoom } from "./slices/conversations.ts";
+import { isRoom, playersMayTalk } from "./slices/conversations.ts";
+import {
+  CHARACTER_RULE_IDS,
+  CHARACTER_RULES,
+  ruleInPlay,
+} from "./characterRules.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
+import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
-import type { ChatChannel, GameState, MemberKind } from "./types.ts";
+import {
+  barredByVoudon,
+  GOD_OF_UG,
+  isExile,
+  seatVoteWeight,
+  spendsGhostVote,
+} from "./votes.ts";
+import type { ChatChannel, Command, GameState, MemberKind } from "./types.ts";
 
 const has = (o: object, key: string) => Object.hasOwn(o, key);
 const isId = (v: unknown) =>
@@ -167,6 +180,35 @@ export function checkInvariants(state: GameState): string[] {
 
   // nomination and votes
   check(pub.markedSeat === null || seatExists(pub.markedSeat), "markedSeat");
+  // one Ug hat (#359), on a seat, only while the God of Ug is in play
+  check(pub.ugHat === null || seatExists(pub.ugHat), "ugHat isn't a seat");
+  check(
+    pub.ugHat === null || pub.npcs.includes(GOD_OF_UG),
+    "an Ug hat without the God of Ug",
+  );
+  // a Banshee killed by the Demon (#351): seats that exist, once each,
+  // never with a spent ghost vote (they never spend one)
+  check(Array.isArray(pub.bansheeKilled), "bansheeKilled");
+  check(
+    new Set(pub.bansheeKilled).size === pub.bansheeKilled.length,
+    "a Banshee listed twice",
+  );
+  for (const seat of pub.bansheeKilled) {
+    check(seatExists(seat), `Banshee ${seat} isn't a seat`);
+    check(
+      !seatsById[seat]?.ghostVoteUsed,
+      `Banshee ${seat} spent a ghost vote`,
+    );
+  }
+  const announced = pub.bansheeAnnounced;
+  check(
+    announced === null ||
+      (Number.isInteger(announced.version) &&
+        announced.version >= 1 &&
+        announced.version <= state.version &&
+        pub.bansheeKilled.length > 0),
+    "bansheeAnnounced",
+  );
   const nomination = pub.nomination;
   if (nomination) {
     check(seatExists(nomination.nominator), "nominator isn't a seat");
@@ -198,9 +240,54 @@ export function checkInvariants(state: GameState): string[] {
     check(seatExists(seat), `a vote for missing seat ${seat}`);
     check(isVote(value), `seat ${seat} voted ${String(value)}`);
     if (value === 2) {
-      check(seatsById[seat]?.hasTwoVotes, `seat ${seat} voted twice`);
+      check(seatVoteWeight(state, seat) === 2, `seat ${seat} voted twice`);
+    }
+    // the Voudon's rules (#350): only the Voudon and the dead vote
+    if (value) {
+      check(!barredByVoudon(state, seat), `seat ${seat} voted under Voudon`);
     }
   }
+
+  // the pick vote (#355, #358)
+  const pick = pub.pick;
+  if (pick) {
+    check(PICK_KINDS.includes(pick.kind), `pick kind ${pick.kind}`);
+    check(!pub.nomination, "a pick vote during a nomination");
+    check(pub.phase.time === "day", "a pick vote at night");
+    check(
+      Number.isInteger(pick.remaining) &&
+        pick.remaining >= 0 &&
+        pick.remaining <= PICK_SECONDS,
+      "pick countdown out of range",
+    );
+    check(pick.candidates.length > 0, "a pick vote with no candidates");
+    check(
+      new Set(pick.candidates).size === pick.candidates.length,
+      "duplicate pick candidates",
+    );
+    check(pick.candidates.every(seatExists), "a pick candidate isn't a seat");
+    check(
+      pick.kind !== "fiddler" || pick.candidates.length === 2,
+      "the Fiddler needs two contenders",
+    );
+    for (const [picker, target] of Object.entries(pick.picks)) {
+      check(seatExists(picker), `a pick by missing seat ${picker}`);
+      check(
+        seatsById[picker]?.occupant != null,
+        `a pick by empty seat ${picker}`,
+      );
+      check(
+        pick.candidates.includes(target),
+        `seat ${picker} picked ${target}`,
+      );
+    }
+  }
+  check(
+    Array.isArray(pub.picksRun) &&
+      pub.picksRun.every((k) => PICK_KINDS.includes(k)) &&
+      new Set(pub.picksRun).size === pub.picksRun.length,
+    "picksRun",
+  );
 
   // grimoire
   for (const [seat, entry] of Object.entries(grimoire.roles)) {
@@ -244,6 +331,32 @@ export function checkInvariants(state: GameState): string[] {
     check(has(members, member), `told ${member}, who isn't a member`);
     check(info.roleId === null || isId(info.roleId), `told ${member} a bad id`);
   }
+  // a Grimoire shown to a player (#353): only to the player in that seat, in
+  // the phase it was shown, and only what the physical Grimoire holds
+  for (const [member, shown] of Object.entries(state.shownGrimoires)) {
+    const what = `the Grimoire shown to ${member}`;
+    check(members[member]?.kind === "player", `${what}, not a player`);
+    check(
+      seatExists(shown.seat) && seatsById[shown.seat].occupant === member,
+      `${what}, who isn't in ${shown.seat}`,
+    );
+    check(
+      shown.phase.time === pub.phase.time &&
+        shown.phase.number === pub.phase.number,
+      `${what} in another phase`,
+    );
+    check(
+      Object.keys(shown).sort().join() === "grimoire,phase,seat" &&
+        Object.keys(shown.grimoire).sort().join() === "bluffs,reminders,roles",
+      `${what} holds something else`,
+    );
+    check(shown.grimoire.bluffs.length === 3, `${what} has three bluffs`);
+    check(
+      Object.keys(shown.grimoire.roles).length <= MAX_SEATS &&
+        Object.keys(shown.grimoire.reminders).length <= MAX_SEATS,
+      `${what} is too big`,
+    );
+  }
   for (const [member, notebook] of Object.entries(notebooks)) {
     check(has(members, member), `notebook of ${member}, who isn't a member`);
     check(
@@ -275,6 +388,13 @@ export function checkInvariants(state: GameState): string[] {
       "storytellerNotice names someone who isn't a storyteller",
     );
   }
+
+  const restored = pub.ghostVotesRestored;
+  check(
+    restored == null ||
+      (Number.isInteger(restored.version) && restored.version >= 1),
+    "ghostVotesRestored",
+  );
 
   // whispers (#333, slices/chat.ts): seats that exist, a bucket and an id,
   // nothing else, newest last
@@ -313,6 +433,47 @@ export function checkInvariants(state: GameState): string[] {
     check(typeof value === "boolean", `setting ${key}`);
   }
   check(Object.keys(pub.settings).length === 2, "unknown settings");
+  // character rules (#349): exactly the rules whose character is in play,
+  // a public rule's in public state and a hidden rule's (#356) in the
+  // grimoire, never the other way round
+  for (const [where, rules] of [
+    ["public", pub.characterRules],
+    ["grimoire", grimoire.characterRules],
+  ] as const) {
+    check(typeof rules === "object" && rules !== null, `${where} rules`);
+    for (const [rule, on] of Object.entries(rules ?? {})) {
+      check(
+        (CHARACTER_RULE_IDS as string[]).includes(rule),
+        `unknown character rule ${rule}`,
+      );
+      check(typeof on === "boolean", `character rule ${rule}`);
+    }
+  }
+  for (const rule of CHARACTER_RULE_IDS) {
+    const hidden = CHARACTER_RULES[rule].hidden;
+    const listed = has((hidden ? grimoire : pub).characterRules ?? {}, rule);
+    check(
+      ruleInPlay(state, rule) === listed,
+      `character rule ${rule} ${listed ? "without" : "missing for"} its character`,
+    );
+    check(
+      !has((hidden ? pub : grimoire).characterRules ?? {}, rule),
+      `character rule ${rule} kept in the wrong place`,
+    );
+  }
+  // vote tokens a secret vote spent today (#356): still spent, once each
+  const secretSpent = grimoire.secretGhostVotes;
+  check(Array.isArray(secretSpent), "secretGhostVotes");
+  check(
+    new Set(secretSpent).size === secretSpent.length,
+    "a secretly spent vote token listed twice",
+  );
+  for (const seat of secretSpent) {
+    check(
+      seatExists(seat) && pub.seatsById[seat].ghostVoteUsed,
+      `secretly spent vote token of ${seat} isn't spent`,
+    );
+  }
   check(typeof pub.cameras.off === "boolean", "cameras.off");
   check(
     new Set(pub.cameras.blocked).size === pub.cameras.blocked.length,
@@ -341,8 +502,87 @@ export function checkInvariants(state: GameState): string[] {
   checkConversations(state, check);
   checkVoiceListeners(state, check);
   checkChat(state, check);
+  checkRoshambo(state, check);
 
   return problems;
+}
+
+const CHOICES = ["rock", "paper", "scissors"];
+
+/**
+ * Roshambo (#352): by day, outside a nomination, between the players still
+ * in their two seats. Hidden choices are exactly those of the participants
+ * who have chosen this round, and only while it is undecided.
+ */
+function checkRoshambo(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const r = state.public.roshambo;
+  const choices = state.roshamboChoices;
+  check(r !== undefined, "roshambo");
+  check(
+    choices && typeof choices === "object" && !Array.isArray(choices),
+    "roshamboChoices",
+  );
+  for (const [member, choice] of Object.entries(choices)) {
+    check(CHOICES.includes(choice), `roshambo choice of ${member}`);
+  }
+  if (!r) {
+    check(!Object.keys(choices).length, "roshambo choices without a roshambo");
+    return;
+  }
+  const { phase, nomination, seatsById } = state.public;
+  check(phase.time === "day", "a roshambo at night");
+  check(nomination === null, "a roshambo during a nomination");
+  check(!state.public.pick, "a roshambo during a pick vote");
+  check(r.a !== r.b, "a roshambo against oneself");
+  check(r.players.a !== r.players.b, "a roshambo player twice");
+  for (const side of ["a", "b"] as const) {
+    const seat = r[side];
+    const player = r.players[side];
+    check(
+      has(seatsById, seat) && seatsById[seat].occupant === player,
+      `roshambo seat ${side} without its player`,
+    );
+    check(
+      has(state.members, player) && state.members[player].kind === "player",
+      `roshambo ${side} not a player`,
+    );
+    const hidden = has(choices, player);
+    if (r.winner === null) {
+      check(hidden === r.chosen[side], `roshambo ${side} chosen mismatch`);
+    } else {
+      check(!hidden, `roshambo ${side} choice kept after the end`);
+    }
+  }
+  check(
+    Object.keys(choices).every((m) => m === r.players.a || m === r.players.b),
+    "a roshambo choice of someone not playing",
+  );
+  check(Number.isInteger(r.round) && r.round >= 1, "roshambo round");
+  check(Number.isInteger(r.id) && r.id >= 1, "roshambo id");
+  const last = r.last;
+  if (r.winner !== null) {
+    check(
+      last !== null && last.winner === r.winner && last.round === r.round,
+      "roshambo winner without its round",
+    );
+    check(r.chosen.a && r.chosen.b, "roshambo won before both chose");
+  } else if (last !== null) {
+    check(
+      last.winner === null && last.round === r.round - 1,
+      "roshambo goes on after a winner",
+    );
+  } else {
+    check(r.round === 1, "roshambo round without a reveal");
+  }
+  if (last) {
+    check(
+      CHOICES.includes(last.a) && CHOICES.includes(last.b),
+      "roshambo revealed choices",
+    );
+  }
 }
 
 /** Who may have sent a message in each channel. */
@@ -463,7 +703,8 @@ function checkVoiceListeners(
  * Everyone is in exactly one place (the town square or one conversation);
  * conversations list only storytellers and players and follow the rules;
  * invites and join requests point at live conversations and never involve a
- * spectator; at night every conversation has a storyteller.
+ * spectator; at night (and under the Matron, #349) every conversation has a
+ * storyteller, and players don't invite each other or ask to join.
  */
 function checkConversations(
   state: GameState,
@@ -472,6 +713,7 @@ function checkConversations(
   const { members, spectatorLocations } = state;
   const { byId, invites, joinRequests } = state.conversations;
   const night = state.public.phase.time === "night";
+  const limited = !playersMayTalk(state);
   const kind = (id: string) => (has(members, id) ? members[id].kind : null);
   const speaker = (id: string) =>
     kind(id) === "storyteller" || kind(id) === "player";
@@ -495,7 +737,7 @@ function checkConversations(
     }
     // someone left alone stays until they leave (#188)
     check(c.members.length >= 1, `conversation ${id} is empty`);
-    if (night) {
+    if (limited) {
       // or a player waiting for the storyteller they invited (#132)
       const waitingForST =
         c.members.length === 1 &&
@@ -504,7 +746,7 @@ function checkConversations(
         );
       check(
         c.members.some((m) => kind(m) === "storyteller") || waitingForST,
-        `conversation ${id} has no storyteller at night`,
+        `conversation ${id} has no storyteller at night or under the Matron`,
       );
     }
   }
@@ -533,17 +775,17 @@ function checkConversations(
     check(speaker(i.from), `invite ${i.id} from ${i.from}`);
     check(speaker(i.to), `invite ${i.id} to ${i.to}`);
     check(placed.get(i.to) !== i.conversation, `invite ${i.id}: already there`);
-    if (night) {
+    if (limited) {
       check(
         kind(i.from) === "storyteller" || kind(i.to) === "storyteller",
-        `invite ${i.id} at night`,
+        `invite ${i.id} between players at night or under the Matron`,
       );
     }
   }
   for (const r of joinRequests) {
     check(!ids.has(r.id), `duplicate request id ${r.id}`);
     ids.add(r.id);
-    check(!night, `join request ${r.id} at night`);
+    check(!limited, `join request ${r.id} at night or under the Matron`);
     check(has(byId, r.conversation), `join request ${r.id}: no conversation`);
     check(kind(r.from) === "player", `join request ${r.id} from ${r.from}`);
     check(placed.get(r.from) !== r.conversation, `join ${r.id}: already there`);
@@ -578,4 +820,76 @@ function checkJson(value: unknown, path: string, problems: string[]): void {
       problems,
     );
   }
+}
+
+/**
+ * What must hold of each step: `next` is what `command` made of `prev`.
+ * Problems as messages, empty when sound. Checked alongside
+ * `checkInvariants` by the fuzz, leak and property tests.
+ *
+ * Ghost votes (#361): ending a nomination changes only the ghost votes it
+ * spends. A recorded execution vote spends exactly the dead seats (bar the
+ * exempt: `spendsGhostVote`) that voted 1 or 2 in the record; an exile, or a
+ * nomination closed unrecorded, spends none. So a dead seat that voted in a
+ * recorded execution vote has spent its ghost vote unless the storyteller
+ * gives it back by hand afterwards, which no state invariant could tell from
+ * a vote that never spent it.
+ */
+export function checkTransition(
+  prev: GameState,
+  next: GameState,
+  command: Command,
+): string[] {
+  const problems: string[] = [];
+  if (command.type === "restoreGhostVotes") {
+    // the Ferryman (#357): every dead seat's vote token is back, the living's
+    // are as they were
+    for (const seat of prev.public.seats) {
+      const was = prev.public.seatsById[seat].ghostVoteUsed;
+      const dead = next.public.seatsById[seat]?.isDead;
+      if (next.public.seatsById[seat]?.ghostVoteUsed !== (dead ? false : was)) {
+        problems.push(`seat ${seat}'s ghost vote wasn't restored as it should`);
+      }
+    }
+    return problems;
+  }
+  // the Voudon's rules (#350) switch off when the last living Voudon dies
+  if (
+    prev.public.characterRules.voudon === true &&
+    has(next.public.characterRules, "voudon") &&
+    command.type !== "setCharacterRule"
+  ) {
+    const alive = (state: GameState) =>
+      state.public.seats.some(
+        (seat) =>
+          state.grimoire.roles[seat]?.roleId === "voudon" &&
+          !state.public.seatsById[seat].isDead,
+      );
+    if (alive(prev) && !alive(next) && next.public.characterRules.voudon) {
+      problems.push("the Voudon's rules outlived the Voudon");
+    }
+  }
+  if (command.type !== "endNomination" || !prev.public.nomination) {
+    return problems;
+  }
+  const before = prev.grimoire.voteHistory.length;
+  const record =
+    next.grimoire.voteHistory.length > before
+      ? next.grimoire.voteHistory[before]
+      : null;
+  const exile = isExile(prev, prev.public.nomination.nominee);
+  for (const seat of prev.public.seats) {
+    const was = prev.public.seatsById[seat].ghostVoteUsed;
+    const now = next.public.seatsById[seat]?.ghostVoteUsed;
+    const voted = (record?.votes[seat] ?? 0) > 0;
+    const spends = !!record && !exile && voted && spendsGhostVote(prev, seat);
+    if (now !== (was || spends)) {
+      problems.push(
+        spends
+          ? `seat ${seat} voted dead but kept its ghost vote`
+          : `seat ${seat}'s ghost vote changed without being spent`,
+      );
+    }
+  }
+  return problems;
 }

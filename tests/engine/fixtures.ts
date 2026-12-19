@@ -1,4 +1,9 @@
-import { apply, checkInvariants, createGame } from "../../engine/index.ts";
+import {
+  apply,
+  checkInvariants,
+  checkTransition,
+  createGame,
+} from "../../engine/index.ts";
 import type { Actor, Command, GameState } from "../../engine/index.ts";
 
 export const SYSTEM: Actor = { kind: "system" };
@@ -15,7 +20,10 @@ export function must(state: GameState, actor: Actor, command: Command) {
 export function run(state: GameState, ...steps: [Actor, Command][]) {
   return steps.reduce((s, [actor, command]) => {
     const next = must(s, actor, command);
-    const problems = checkInvariants(next);
+    const problems = [
+      ...checkInvariants(next),
+      ...checkTransition(s, next, command),
+    ];
     if (problems.length) {
       throw new Error(`${command.type}: ${problems.join("; ")}`);
     }
@@ -50,7 +58,10 @@ export function play(
     if (!resolved) continue;
     const result = apply(state, resolved[0], resolved[1]);
     if (!result.ok) continue;
-    const problems = checkInvariants(result.state);
+    const problems = [
+      ...checkInvariants(result.state),
+      ...checkTransition(state, result.state, resolved[1]),
+    ];
     if (problems.length) {
       throw new Error(`${resolved[1].type}: ${problems.join("; ")}`);
     }

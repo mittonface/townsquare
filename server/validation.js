@@ -1,15 +1,19 @@
 // Input validation for connections and messages. Everything here is pure, so
 // it can be tested without a running server.
 
-/** Hostname patterns accepted when ALLOWED_ORIGINS is not set. */
-const DEFAULT_ALLOWED_ORIGINS = ["localhost", "*.github.io", "clocktower.live"];
+/**
+ * Hostname patterns accepted when ALLOWED_ORIGINS is not set: local
+ * development only. NODE_ENV=production refuses to start without
+ * ALLOWED_ORIGINS (config.js).
+ */
+const DEFAULT_ALLOWED_ORIGINS = ["localhost"];
 
 // Same limits the client applies (parseSessionId in src/game/session.ts)
 const SESSION = /^[a-z0-9]{1,10}$/;
 
 /**
- * Build an origin check from hostname patterns such as "clocktower.live" or
- * "*.github.io" ("*" matches exactly one DNS label). Any port is accepted;
+ * Build an origin check from hostname patterns such as "play.example.com" or
+ * "*.example.org" ("*" matches exactly one DNS label). Any port is accepted;
  * the scheme must be http or https. A pattern may also name the scheme
  * ("https://example.com") to accept only that scheme.
  * @param {string[]} patterns

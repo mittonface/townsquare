@@ -558,9 +558,38 @@ const cases: Cases = {
     valid: [{ type: "setGhostVoteUsed", seat: "s1", used: true }],
     invalid: [{ type: "setGhostVoteUsed", seat: "s1", used: null }],
   },
+  restoreGhostVotes: {
+    valid: [
+      { type: "restoreGhostVotes", announce: true },
+      { type: "restoreGhostVotes", announce: false },
+    ],
+    invalid: [
+      { type: "restoreGhostVotes" },
+      { type: "restoreGhostVotes", announce: "yes" },
+    ],
+  },
   setTwoVotes: {
     valid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: true }],
     invalid: [{ type: "setTwoVotes", seat: "s1", hasTwoVotes: "yes" }],
+  },
+  setUgHat: {
+    valid: [
+      { type: "setUgHat", seat: null },
+      { type: "setUgHat", seat: "s1" },
+    ],
+    invalid: [{ type: "setUgHat" }, { type: "setUgHat", seat: 3 }],
+  },
+  setBansheeKilled: {
+    valid: [
+      { type: "setBansheeKilled", seat: "s1", killed: true },
+      { type: "setBansheeKilled", seat: "s1", killed: true, announce: false },
+      { type: "setBansheeKilled", seat: "s1", killed: false },
+    ],
+    invalid: [
+      { type: "setBansheeKilled", seat: "s1" },
+      { type: "setBansheeKilled", seat: null, killed: true },
+      { type: "setBansheeKilled", seat: "s1", killed: true, announce: "yes" },
+    ],
   },
   markSeat: {
     valid: [
@@ -706,6 +735,23 @@ const cases: Cases = {
     valid: [{ type: "clearTold" }],
     invalid: [{ type: "clearTold", member: "p1" }],
   },
+  showGrimoire: {
+    valid: [{ type: "showGrimoire", seat: "s1" }],
+    invalid: [
+      { type: "showGrimoire" },
+      { type: "showGrimoire", seat: "" },
+      { type: "showGrimoire", seat: "__proto__" },
+      { type: "showGrimoire", seat: "s1", member: "p1" },
+    ],
+  },
+  hideGrimoire: {
+    valid: [{ type: "hideGrimoire", seat: "s1" }],
+    invalid: [{ type: "hideGrimoire" }, { type: "hideGrimoire", seat: 1 }],
+  },
+  closeGrimoire: {
+    valid: [{ type: "closeGrimoire" }],
+    invalid: [{ type: "closeGrimoire", member: "p2" }],
+  },
   // phase
   setPhase: {
     valid: [
@@ -742,6 +788,37 @@ const cases: Cases = {
     valid: [{ type: "clearTimer" }],
     invalid: [{ type: "clearTimer", x: 1 }],
   },
+  // roshambo (#352)
+  startRoshambo: {
+    valid: [
+      { type: "startRoshambo", a: "s1", b: "s2" },
+      { type: "startRoshambo", a: x(64), b: "s1" },
+    ],
+    invalid: [
+      { type: "startRoshambo", a: "s1" },
+      { type: "startRoshambo", a: "s1", b: "" },
+      { type: "startRoshambo", a: "s1", b: x(65) },
+      { type: "startRoshambo", a: "__proto__", b: "s1" },
+      { type: "startRoshambo", a: "s1", b: "s2", c: "s3" },
+    ],
+  },
+  chooseRoshambo: {
+    valid: [
+      { type: "chooseRoshambo", choice: "rock" },
+      { type: "chooseRoshambo", choice: "paper" },
+      { type: "chooseRoshambo", choice: "scissors" },
+    ],
+    invalid: [
+      { type: "chooseRoshambo", choice: "lizard" },
+      { type: "chooseRoshambo", choice: "Rock" },
+      { type: "chooseRoshambo" },
+      { type: "chooseRoshambo", choice: "rock", seat: "s1" },
+    ],
+  },
+  endRoshambo: {
+    valid: [{ type: "endRoshambo" }],
+    invalid: [{ type: "endRoshambo", x: 1 }],
+  },
   // cameras
   setCamerasOff: {
     valid: [{ type: "setCamerasOff", off: true }],
@@ -752,6 +829,20 @@ const cases: Cases = {
     invalid: [
       { type: "setCameraBlocked", member: "__proto__ x", blocked: true },
       { type: "setCameraBlocked", member: "p1" },
+    ],
+  },
+  // character rules (#349)
+  setCharacterRule: {
+    valid: [
+      { type: "setCharacterRule", rule: "matron", on: true },
+      { type: "setCharacterRule", rule: "matron", on: false },
+      { type: "setCharacterRule", rule: "voudon", on: true },
+    ],
+    invalid: [
+      { type: "setCharacterRule", rule: "nosuchrule", on: true },
+      { type: "setCharacterRule", rule: "__proto__", on: true },
+      { type: "setCharacterRule", rule: "matron", on: "false" },
+      { type: "setCharacterRule", rule: "matron" },
     ],
   },
   // voting
@@ -803,6 +894,41 @@ const cases: Cases = {
   tickVote: {
     valid: [{ type: "tickVote" }],
     invalid: [{ type: "tickVote", x: 1 }],
+  },
+  startPick: {
+    valid: [
+      { type: "startPick", kind: "boomdandy" },
+      { type: "startPick", kind: "fiddler", contenders: ["s1", "s2"] },
+      { type: "startPick", kind: "fiddler", contenders: [] },
+    ],
+    invalid: [
+      { type: "startPick" },
+      { type: "startPick", kind: "roshambo" },
+      { type: "startPick", kind: "fiddler", contenders: ["s1", "s2", "s3"] },
+      { type: "startPick", kind: "fiddler", contenders: ["__proto__"] },
+      { type: "startPick", kind: "fiddler", contenders: "s1" },
+      { type: "startPick", kind: "boomdandy", x: 1 },
+    ],
+  },
+  pick: {
+    valid: [
+      { type: "pick", seat: "s1", target: "s2" },
+      { type: "pick", seat: "s1", target: null },
+    ],
+    invalid: [
+      { type: "pick", seat: "s1" },
+      { type: "pick", seat: "s1", target: 2 },
+      { type: "pick", seat: x(65), target: "s2" },
+      { type: "pick", seat: "s1", target: "__proto__" },
+    ],
+  },
+  tickPick: {
+    valid: [{ type: "tickPick" }],
+    invalid: [{ type: "tickPick", x: 1 }],
+  },
+  endPick: {
+    valid: [{ type: "endPick" }],
+    invalid: [{ type: "endPick", at: 1 }],
   },
   endNomination: {
     valid: [

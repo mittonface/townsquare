@@ -1,10 +1,7 @@
 <template>
   <li
     :style="placementStyle"
-    :class="[
-      'inward-' + placement.inward,
-      placement.labelAbove ? 'label-above' : 'label-below',
-    ]"
+    :class="[placement.labelAbove ? 'label-above' : 'label-below']"
     data-test="seat"
     :data-seat="seat"
     :data-mine="isMine ? 'true' : 'false'"
@@ -23,7 +20,7 @@
             view.public.markedSeat === seat,
           'hand-raised': handRaised,
           'no-vote': seatState.ghostVoteUsed,
-          'two-votes': seatState.hasTwoVotes,
+          'two-votes': votes === 2,
           you: isMine,
           'vote-yes': !!ballot,
           'vote-twice': ballot === 2,
@@ -105,6 +102,9 @@
         </div>
       </VideoTile>
 
+      <!-- the pick vote on this seat (#355, #358) -->
+      <PickSeat :seat="seat" />
+
       <!-- the character token, overlapping the card on its inner side -->
       <div class="token-spot">
         <!-- the storyteller's alive / dead toggle: the shroud in the
@@ -151,8 +151,14 @@
           ref="token"
           data-test="seat-token"
           data-token-menu-keep
-          v-press="canOpenTokenMenu"
-          :aria-label="canOpenTokenMenu ? tokenLabel : undefined"
+          v-press="canOpenTokenMenu || isPickingSeat"
+          :aria-label="
+            isPickingSeat
+              ? `Give ${label} the Ug hat`
+              : canOpenTokenMenu
+                ? tokenLabel
+                : undefined
+          "
           :aria-expanded="
             canOpenTokenMenu ? (isTokenMenuOpen ? 'true' : 'false') : undefined
           "
@@ -193,6 +199,26 @@
                 Change Alignment
               </button>
             </li>
+            <li v-if="tokenItems.ugHat">
+              <button
+                type="button"
+                data-test="token-menu-ug-hat"
+                @click="setUgHat(tokenItems.ugHat === 'give')"
+              >
+                <font-awesome-icon icon="hat-wizard" />
+                {{
+                  tokenItems.ugHat === "give"
+                    ? "Give the Ug hat"
+                    : "Take off the Ug hat"
+                }}
+              </button>
+            </li>
+            <BansheeMenuItems
+              v-if="tokenItems.banshee"
+              :seat="seat"
+              :item="tokenItems.banshee"
+              @close="closeTokenMenu"
+            />
             <li v-if="tokenItems.nominateSelf">
               <button
                 type="button"
@@ -203,6 +229,50 @@
                 Nominate Self
               </button>
             </li>
+            <!-- the Spy and the Widow see the Grimoire (#353) -->
+            <template v-if="tokenItems.showGrimoire">
+              <li>
+                <button
+                  type="button"
+                  data-test="token-menu-show-grimoire"
+                  @click="setGrimoireShown(true)"
+                >
+                  <font-awesome-icon icon="book-open" />
+                  Show Grimoire
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  data-test="token-menu-hide-grimoire"
+                  @click="setGrimoireShown(false)"
+                >
+                  <font-awesome-icon icon="eye-slash" />
+                  Hide Grimoire
+                </button>
+              </li>
+            </template>
+            <li v-if="tokenItems.boomdandyVote">
+              <button
+                type="button"
+                data-test="token-menu-boomdandy-vote"
+                @click="startBoomdandyVote"
+              >
+                <font-awesome-icon icon="bomb" />
+                Start Boomdandy vote
+              </button>
+            </li>
+            <li v-if="tokenItems.roshambo">
+              <button
+                type="button"
+                data-test="token-menu-roshambo"
+                @click="startRoshambo"
+              >
+                <font-awesome-icon icon="hand-scissors" />
+                Start roshambo
+              </button>
+            </li>
+            <CharacterRuleToggle v-if="tokenItems.characterRule" :seat="seat" />
           </ul>
         </transition>
 
@@ -236,7 +306,7 @@
           class="has-vote"
           data-test="seat-ghost-vote"
           v-if="seatState.isDead && !seatState.ghostVoteUsed"
-          v-press="isStoryteller && !ui.isPublic"
+          v-press="isStoryteller && !ui.isPublic && !isBanshee"
           :aria-label="`${displayName} has a ghost vote: mark it used`"
           @click="setGhostVoteUsed(true)"
           title="Ghost vote"
@@ -252,6 +322,28 @@
           :aria-label="`${displayName} has two votes: take one away`"
           @click="setTwoVotes(false)"
           title="Has two votes"
+        />
+
+        <!-- The God of Ug's hat (#359): public, so everyone sees it -->
+        <font-awesome-icon
+          icon="hat-wizard"
+          class="ug-hat"
+          data-test="seat-ug-hat"
+          v-if="wearsUgHat"
+          role="img"
+          :aria-label="`${displayName} wears the Ug hat: votes twice`"
+          title="Wears the Ug hat: votes twice"
+        />
+
+        <!-- A Banshee killed by the Demon (#351): public, so everyone sees it -->
+        <font-awesome-icon
+          icon="ghost"
+          class="banshee"
+          data-test="seat-banshee"
+          v-if="isBanshee"
+          role="img"
+          :aria-label="`${displayName}, the Banshee, was killed by the Demon: votes twice, even dead`"
+          title="The Banshee, killed by the Demon: votes twice, even dead"
         />
 
         <!-- Overlay icons; only the one in play can be focused -->
@@ -315,6 +407,16 @@
             title="Nominate this player"
             :aria-label="`Nominate ${displayName}`"
           />
+          <!-- the Psychopath's opponent in a roshambo (#352) -->
+          <font-awesome-icon
+            icon="hand-scissors"
+            class="roshambo"
+            data-test="seat-roshambo"
+            v-press="choosing === 'roshambo' && !isFrom && isPlayerSeat"
+            @click="pickRoshambo(seat)"
+            title="Roshambo against this player"
+            :aria-label="`Roshambo against ${displayName}`"
+          />
         </div>
 
         <!-- On block icon -->
@@ -375,7 +477,7 @@
           <li v-if="isMine">
             <button type="button" class="raise-hand" @click="raiseHand">
               <font-awesome-icon icon="hand" />
-              Raise Hand
+              {{ handLabel }}
             </button>
           </li>
           <li v-if="canChangeAlignment">
@@ -483,7 +585,7 @@
                 Invite as co-storyteller
               </button>
             </li>
-            <li v-if="!view.public.nomination">
+            <li v-if="!view.public.nomination && !view.public.pick">
               <button
                 type="button"
                 class="start-nomination"
@@ -530,6 +632,7 @@
         :key="index + ' ' + reminder.id + ' ' + reminder.name"
         v-for="(reminder, index) in reminders"
         :class="[{ custom: reminder.imageAlt === 'custom' }, reminder.id]"
+        :style="reminderStyle(index)"
         v-press="canEditReminders"
         :aria-label="`Remove reminder: ${reminder.name}`"
         @click="removeReminder(index)"
@@ -543,6 +646,7 @@
       <div
         class="reminder add"
         data-test="reminder-add"
+        :style="reminderStyle(reminders.length)"
         v-press="canEditReminders"
         :aria-label="`Add a reminder to ${label}`"
         @click="$emit('trigger', ['openReminderModal'])"
@@ -560,6 +664,7 @@ import { getImage } from "../utils/roleImage";
 import Token from "./Token.vue";
 import VideoTile from "./VideoTile.vue";
 import AvatarImage from "./AvatarImage.vue";
+import CharacterRuleToggle from "./CharacterRuleToggle.vue";
 import { press } from "../utils/press.ts";
 import {
   chatOf,
@@ -571,6 +676,7 @@ import {
   myNotebook,
   canChangeSeatAlignment,
   hasTokenMenu,
+  isPlayerSeat,
   tokenMenuItems,
   placeName,
   voiceInviteCommand,
@@ -585,7 +691,12 @@ import {
   seatHandRaised,
   seatReminders,
   seatToken,
+  seatVotes,
   sendOrToast,
+  ugHatWearer,
+  handLabel,
+  isBansheeKilled,
+  toggleHandCommand,
   useGame,
   viewCanStillVote,
   viewNightNumbers,
@@ -594,15 +705,25 @@ import { useUiStore } from "../stores/ui";
 import { useAccountStore } from "../stores/account.ts";
 import { useVoice } from "../game/voice";
 import { useVoiceVolumes } from "../game/voice/volumes.ts";
-import { cardFit, cardSize, seatPlacement } from "../utils/seatLayout";
+import {
+  cardFit,
+  cardSize,
+  reminderSpot,
+  seatPlacement,
+} from "../utils/seatLayout";
 import VoiceVolumeControl from "./VoiceVolumeControl.vue";
+import PickSeat from "./PickSeat.vue";
+import BansheeMenuItems from "./BansheeMenuItems.vue";
 
 export default {
   components: {
     AvatarImage,
+    CharacterRuleToggle,
+    BansheeMenuItems,
     Token,
     VideoTile,
     VoiceVolumeControl,
+    PickSeat,
   },
   directives: { press },
   emits: ["trigger"],
@@ -627,7 +748,10 @@ export default {
     isNominating: {
       type: Boolean,
     },
-    /** The storyteller is choosing a seat to "swap", "move" or "nominate". */
+    /**
+     * The storyteller is choosing a seat to "swap", "move", "nominate" or
+     * play "roshambo" against (#352).
+     */
     choosing: {
       type: [String, null],
       default: null,
@@ -665,7 +789,7 @@ export default {
       const { isDead, ghostVoteUsed } = this.seatState;
       const name = this.label;
       if (!isDead) return `${name} is alive: mark them dead`;
-      if (this.ui.isPublic && !ghostVoteUsed) {
+      if (this.ui.isPublic && !ghostVoteUsed && !this.isBanshee) {
         return `${name} is dead: mark their ghost vote used`;
       }
       return `${name} is dead: mark them alive`;
@@ -688,6 +812,29 @@ export default {
     },
     isTokenMenuOpen() {
       return this.tokenMenuSeat === this.seat;
+    },
+    /** A player sits here: a possible roshambo opponent (#352). */
+    isPlayerSeat() {
+      return isPlayerSeat(this.view, this.seat);
+    },
+    /** How many votes this seat has: a second vote, or the Ug hat (#359). */
+    votes() {
+      return seatVotes(this.view, this.seat);
+    },
+    /** Killed by the Demon as the Banshee (#351): never spends a ghost vote. */
+    /** The seat menu's Raise Hand: what it does next (#351). */
+    handLabel() {
+      return handLabel(this.view);
+    },
+    isBanshee() {
+      return isBansheeKilled(this.view, this.seat);
+    },
+    wearsUgHat() {
+      return ugHatWearer(this.view) === this.seat;
+    },
+    /** The storyteller is choosing a seat for the Ug hat (#359). */
+    isPickingSeat() {
+      return !!this.ui.seatPick && this.isStoryteller && !this.ui.isPublic;
     },
     tokenMenuId() {
       return `token-menu-${this.seat}`;
@@ -906,6 +1053,10 @@ export default {
         "--y": p.y,
         "--token-x": p.tokenX,
         "--token-y": p.tokenY,
+        // the unit vector from the seat towards the circle's centre, which
+        // its reminders follow (#369)
+        "--in-x": p.inX,
+        "--in-y": p.inY,
       };
     },
   },
@@ -958,21 +1109,69 @@ export default {
       this.$emit("trigger", ["closeTokenMenu"]);
       this.$emit("trigger", ["openRoleModal"]);
     },
+    /** Token menu: give this seat the Ug hat, or take it off (#359). */
+    setUgHat(wear) {
+      this.focusToken();
+      this.$emit("trigger", ["setUgHat", wear]);
+    },
+    /** Close the token menu after one of its entries (#351's, say). */
+    closeTokenMenu() {
+      this.focusToken();
+      this.$emit("trigger", ["closeTokenMenu"]);
+    },
     /** Token menu: this seat nominates itself. */
     nominateSelf() {
       this.focusToken();
       this.$emit("trigger", ["nominateSelf"]);
     },
+    /**
+     * Token menu: Show Grimoire (a snapshot, refreshed by showing it again)
+     * or Hide Grimoire, to this seat's player (#353). Only the storyteller
+     * who did it sees the toast; nobody else's view changes.
+     */
+    async setGrimoireShown(shown) {
+      this.focusToken();
+      this.$emit("trigger", ["closeTokenMenu"]);
+      const ok = await this.send({
+        type: shown ? "showGrimoire" : "hideGrimoire",
+        seat: this.seat,
+      });
+      if (ok) {
+        this.$dialog.toast(
+          shown
+            ? `Showing the Grimoire to ${this.label}`
+            : `The Grimoire is hidden from ${this.label}`,
+        );
+      }
+    },
+    /** Token menu: the Boomdandy's pointing vote (#355), for everyone. */
+    async startBoomdandyVote() {
+      this.focusToken();
+      this.$emit("trigger", ["closeTokenMenu"]);
+      await this.send({ type: "startPick", kind: "boomdandy" });
+    },
+    /** Token menu: start a roshambo (#352); pick the opponent next. */
+    startRoshambo() {
+      this.focusToken();
+      this.$emit("trigger", ["roshamboPlayer"]);
+    },
+    /** The roshambo's opponent, picked. */
+    pickRoshambo(seat) {
+      this.$emit("trigger", ["roshamboPlayer", seat]);
+    },
     formatNightReminder,
+    /** Where reminder `index` sits on its seat's inward line (#369). */
+    reminderStyle(index) {
+      const { step, lane } = reminderSpot(index);
+      return { "--step": step, "--lane": lane };
+    },
     cssUrl,
     getImage,
+    /** Raise or lower the hand; a seat with two votes steps 0, 1, 2 (#351). */
     async raiseHand() {
       if (!this.isMine) return;
-      await this.send({
-        type: "raiseHand",
-        seat: this.seat,
-        raised: !this.handRaised,
-      });
+      const command = toggleHandCommand(this.view, false);
+      if (command) await this.send(command);
     },
     async changeAlignment() {
       if (!this.isStoryteller) {
@@ -1029,7 +1228,7 @@ export default {
       if (this.ui.isPublic) {
         if (!isDead) {
           await this.send({ type: "setDead", seat, isDead: true });
-        } else if (ghostVoteUsed) {
+        } else if (ghostVoteUsed || this.isBanshee) {
           if (await this.setGhostVoteUsed(false)) {
             await this.send({ type: "setDead", seat, isDead: false });
           }
@@ -1045,6 +1244,8 @@ export default {
     },
     async setGhostVoteUsed(used) {
       if (!this.isStoryteller) return false;
+      // a Banshee killed by the Demon never spends it (#351)
+      if (used && this.isBanshee) return false;
       return this.send({ type: "setGhostVoteUsed", seat: this.seat, used });
     },
     async setTwoVotes(hasTwoVotes, closeMenu = false) {
@@ -1148,8 +1349,7 @@ export default {
     async vote() {
       if (!this.isStoryteller || !this.voteLocked) return;
       const count = this.ballot ?? 0;
-      const value =
-        this.seatState.hasTwoVotes && count === 1 ? 2 : count === 0 ? 1 : 0;
+      const value = this.votes === 2 && count === 1 ? 2 : count === 0 ? 1 : 0;
       await this.send({ type: "vote", seat: this.seat, value });
     },
   },
@@ -1381,6 +1581,7 @@ $token: var(--token);
   &.swap,
   &.move,
   &.nominate,
+  &.roshambo,
   &.vote,
   &.cancel {
     width: 50%;
@@ -1470,6 +1671,7 @@ li.from:not(.nominate) .player .overlay svg.cancel {
 
 li.swap:not(.from) .player .overlay svg.swap,
 li.nominate .player .overlay svg.nominate,
+li.roshambo.can-roshambo:not(.from) .player .overlay svg.roshambo,
 li.move:not(.from) .player .overlay svg.move {
   opacity: 1;
   transform: scale(1);
@@ -1510,6 +1712,31 @@ li.move:not(.from) .player .overlay svg.move {
     opacity: 0;
     pointer-events: none;
   }
+}
+
+/****** The Ug hat (#359): public, in every view ********/
+.player .ug-hat {
+  position: absolute;
+  top: -14%;
+  left: -10%;
+  z-index: 4;
+  font-size: 180%;
+  color: #e0b04c;
+  filter: drop-shadow(0 0 3px black);
+  transform: rotate(-20deg);
+  pointer-events: auto;
+}
+
+/****** A Banshee killed by the Demon (#351): public, in every view ********/
+.player .banshee {
+  position: absolute;
+  top: -12%;
+  right: -8%;
+  z-index: 4;
+  font-size: 150%;
+  color: #d8e6f0;
+  filter: drop-shadow(0 0 4px #5aa0d8);
+  pointer-events: auto;
 }
 
 /****** Session seat glow *****/
@@ -1968,6 +2195,8 @@ li.swap .player .night-order,
 li.swap .player .night-order em,
 li.move .player .night-order,
 li.move .player .night-order em,
+li.roshambo .player .night-order,
+li.roshambo .player .night-order em,
 li.from .player .night-order,
 li.from .player .night-order em {
   pointer-events: none;
@@ -1979,57 +2208,47 @@ li.from .player .night-order em {
 }
 
 /***** Reminder tokens *****/
-// A box next to the token on the side facing the centre (the li's
-// inward-* class), growing further in as reminders are added.
+// Reminders run from just inside the token towards the circle's centre
+// (#369): along the li's --in-x / --in-y, one --step per reminder, with
+// further lanes (--lane) beside the first. .reminders is a point at the
+// token's centre; each reminder is placed from it.
 .circle > li > .reminders {
   position: absolute;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  width: $token;
+  left: calc((1 + var(--token-x)) * 50%);
+  top: calc((1 + var(--token-y)) * 50%);
+  width: 0;
+  height: 0;
   pointer-events: none;
+  // a reminder's diameter (with its border), and the spacing between them
+  --rd: calc(#{$token} * 0.44 + 6px);
+  --pitch: calc(var(--rd) + 2px);
 
   > * {
     pointer-events: auto;
   }
+}
 
-  // the token's centre on the card, as for .token-spot
-  --cx: calc((1 + var(--token-x)) * 50%);
-  --cy: calc((1 + var(--token-y)) * 50%);
-}
-.circle > li.inward-bottom > .reminders {
-  top: calc(var(--cy) + #{$token} / 2);
-  left: calc(var(--cx) - #{$token} / 2);
-  justify-content: center;
-}
-.circle > li.inward-top > .reminders {
-  bottom: calc(100% - var(--cy) + #{$token} / 2);
-  left: calc(var(--cx) - #{$token} / 2);
-  justify-content: center;
-  flex-wrap: wrap-reverse;
-}
-.circle > li.inward-right > .reminders {
-  left: calc(var(--cx) + #{$token} / 2);
-  top: calc(var(--cy) - #{$token} / 2);
-  flex-direction: column;
-  height: calc(#{$token} * 1.6);
-  align-content: flex-start;
-}
-.circle > li.inward-left > .reminders {
-  right: calc(100% - var(--cx) + #{$token} / 2);
-  top: calc(var(--cy) - #{$token} / 2);
-  flex-direction: column;
-  height: calc(#{$token} * 1.6);
-  align-content: flex-end;
-  flex-wrap: wrap-reverse;
+.circle > li > .reminders > .reminder {
+  position: absolute;
+  // along the inward line, and across it (lanes nest, so 0.87 of a step)
+  --along: calc(
+    #{$token} / 2 + 2px + var(--rd) / 2 + var(--step) * var(--pitch)
+  );
+  --across: calc(var(--lane) * var(--pitch) * 0.87);
+  left: calc(
+    var(--in-x) * var(--along) - var(--in-y) * var(--across) - var(--rd) / 2
+  );
+  top: calc(
+    var(--in-y) * var(--along) + var(--in-x) * var(--across) - var(--rd) / 2
+  );
+  width: calc(#{$token} * 0.44);
+  height: calc(#{$token} * 0.44);
+  padding: 0;
 }
 
 .circle .reminder {
   background: url("../assets/reminder.webp") center center;
   background-size: 100%;
-  width: 44%;
-  height: 0;
-  padding-bottom: 44%;
   box-sizing: content-box;
   display: flex;
   align-items: center;

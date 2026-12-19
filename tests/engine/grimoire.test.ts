@@ -79,6 +79,14 @@ describe("grimoire", () => {
     ).toBe(false);
   });
 
+  it("accepts a bluff that is a character already in play (Pope games)", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "assignRole", seat: "s1", roleId: "chef" });
+    s = must(s, as("st"), { type: "setBluff", index: 0, roleId: "chef" });
+    expect(s.grimoire.bluffs).toEqual(["chef", null, null]);
+    expect(s.grimoire.roles.s1?.roleId).toBe("chef");
+  });
+
   it("tracks night responses", () => {
     let s = seatedGame();
     s = must(s, as("st"), {

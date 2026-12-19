@@ -1,9 +1,16 @@
 import { Rejected, type Handler } from "./core.ts";
+import { settleBanshees } from "./slices/banshee.ts";
 import { isAllowed } from "./permissions.ts";
 import { settleCameras } from "./slices/cameras.ts";
+import { settleRules } from "./slices/characterRules.ts";
 import { settleChat, settleWhispers } from "./slices/chat.ts";
 import { settleReveals } from "./slices/endgame.ts";
+import { settleUgHat } from "./slices/seats.ts";
 import { registry } from "./slices/index.ts";
+import { settleShownGrimoires } from "./slices/telling.ts";
+import { settleSecretGhostVotes } from "./slices/voting.ts";
+import { settlePick } from "./slices/picks.ts";
+import { settleRoshambo } from "./slices/roshambo.ts";
 import {
   settleStorytellerHands,
   settleStorytellerNotice,
@@ -76,6 +83,9 @@ export function apply(
     throw e;
   }
   draft.version += 1;
+  // character rules follow the grimoire (#349), and the game the rules that
+  // are on: first, as the Matron's can end conversations, moving people
+  settleRules(draft, state);
   // listener ids of spectators who moved or left are retired (engine/voice.ts)
   syncListeners(draft);
   // chat never names someone who left the game, or a spectator to players:
@@ -90,8 +100,20 @@ export function apply(
   settleStorytellerHands(draft);
   // and the storyteller notice only a current storyteller
   settleStorytellerNotice(draft);
+  // the pick vote (#355) names only seats that exist, ends at nightfall
+  settlePick(draft);
   // revealed characters follow the grimoire (#242)
   settleReveals(draft);
+  // a Grimoire shown to a player (#353) ends at dawn or when they leave the seat
+  settleShownGrimoires(draft);
+  // a roshambo ends by night, in a nomination, or without its players (#352)
+  settleRoshambo(draft);
+  // the Ug hat needs the God of Ug and its wearer's seat (#359)
+  settleUgHat(draft);
+  // a Banshee killed by the Demon (#351) names only seats that exist
+  settleBanshees(draft);
+  // a vote token a secret vote spent stays hidden only while spent (#356)
+  settleSecretGhostVotes(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

@@ -32,7 +32,18 @@
         in favor
       </template>
       <template v-else> The vote is secret </template>
-      <em>(majority is {{ tally.majority }})</em>
+      <!-- no thresholds while votes are secret to this viewer (#356) -->
+      <em v-if="voudon">(no majority needed)</em>
+      <em v-else-if="needs">(majority is {{ tally.majority }})</em>
+      <div v-if="voudon" class="rule-notice" data-test="vote-rule-notice">
+        {{ voudonNotice }}
+      </div>
+      <div v-if="isStoryteller && secretToPlayers" data-test="vote-secret-note">
+        <small
+          >Secret to players: their own vote only, no tally, block or
+          mark</small
+        >
+      </div>
       <div v-if="block" class="block">
         <div data-test="vote-block-status">{{ block.status }}</div>
         <div
@@ -177,7 +188,41 @@
         <div v-if="!nomination.inProgress">
           {{ nomination.speedMs / 1000 }} seconds between votes
         </div>
-        <div class="button-group">
+        <div v-if="spendsGhostVote" class="ghost-vote" data-test="ghost-vote">
+          This uses your ghost vote
+        </div>
+        <!-- two votes (#351): how many, 0 | 1 | 2; [Space] steps through them -->
+        <template v-if="hasTwoVotes">
+          <div class="vote-count-label" id="vote-count-label">
+            Your votes (you have two)
+          </div>
+          <div
+            class="vote-count"
+            role="radiogroup"
+            aria-labelledby="vote-count-label"
+            data-test="vote-count"
+          >
+            <button
+              v-for="n in [0, 1, 2]"
+              :key="n"
+              type="button"
+              role="radio"
+              class="button"
+              :class="[
+                n ? 'demon' : 'townsfolk',
+                { chosen: currentVote === n },
+              ]"
+              :data-test="`vote-count-${n}`"
+              :aria-checked="currentVote === n ? 'true' : 'false'"
+              :title="voteCountTitle(n)"
+              @click="vote(n)"
+            >
+              {{ n }}
+            </button>
+          </div>
+          <div class="vote-count-hint">[Space] steps 0 → 1 → 2</div>
+        </template>
+        <div v-else class="button-group">
           <button
             type="button"
             class="button townsfolk"
@@ -198,19 +243,11 @@
           >
             Hand UP
           </button>
-          <button
-            type="button"
-            class="button demon"
-            data-test="vote-twice"
-            :class="{ disabled: currentVote === 2 }"
-            :aria-pressed="currentVote === 2 ? 'true' : 'false'"
-            @click="vote(2)"
-            v-if="player?.hasTwoVotes"
-          >
-            x2
-          </button>
         </div>
       </template>
+      <div v-else-if="barred" data-test="vote-barred">
+        Only the dead and the Voudon vote.
+      </div>
       <div v-else-if="!player">Please claim a seat to vote.</div>
       <div v-else-if="!seatPresent">Please reclaim your seat to vote.</div>
     </div>
@@ -232,7 +269,9 @@
 
 <script>
 import {
+  amIBarredByVoudon,
   canIVote,
+  CHARACTER_RULE_TEXT,
   canSeeTally,
   isAnySeatEmpty,
   isNomineeTraveller,
@@ -242,11 +281,15 @@ import {
   myVote,
   sendOrToast,
   seatName,
+  seatVotes,
+  spendsMyGhostVote,
   steppedSpeed,
   useGame,
   viewBlock,
   viewVoteTally,
   voteArrows,
+  votesSecret,
+  voudonVoting,
 } from "../game";
 import { useUiStore } from "../stores/ui";
 
@@ -282,6 +325,10 @@ export default {
       return /** @type {import("../game").VoteTally} */ (
         viewVoteTally(this.view)
       );
+    },
+    /** Votes are secret to players now (#356): the setting or the Organ Grinder. */
+    secretToPlayers() {
+      return votesSecret(this.view);
     },
     showTally() {
       return canSeeTally(this.view, this.isStoryteller);
@@ -325,6 +372,10 @@ export default {
     player() {
       return this.seat ? this.view.public.seatsById[this.seat] : null;
     },
+    /** Two votes: a second vote of its own, or the Ug hat (#359). */
+    hasTwoVotes() {
+      return !!this.seat && seatVotes(this.view, this.seat) === 2;
+    },
     seatPresent() {
       return !!this.seat && isSeatPresent(this.view, this.seat);
     },
@@ -333,6 +384,21 @@ export default {
     },
     canVote() {
       return canIVote(this.view);
+    },
+    /** The Voudon's rules (#350) apply to this vote: an execution. */
+    voudon() {
+      return voudonVoting(this.view);
+    },
+    voudonNotice() {
+      return CHARACTER_RULE_TEXT.voudon.notice;
+    },
+    /** A living player who isn't the Voudon, under its rules. */
+    barred() {
+      return amIBarredByVoudon(this.view);
+    },
+    /** A dead player's vote spends their ghost vote (#361): warn them. */
+    spendsGhostVote() {
+      return spendsMyGhostVote(this.view);
     },
     anySeatEmpty() {
       return isAnySeatEmpty(this.view);
@@ -363,6 +429,14 @@ export default {
       const ballot = value === true ? 1 : value === false ? 0 : value;
       if (ballot === this.currentVote) return false;
       return this.send({ type: "vote", seat: this.seat, value: ballot });
+    },
+    /** What choosing `n` votes means, for the 0 | 1 | 2 control (#351). */
+    voteCountTitle(n) {
+      return n === 0
+        ? "Hand down: no vote"
+        : n === 1
+          ? "Hand up: 1 vote"
+          : "Both hands up: 2 votes";
     },
     /** "vote" or "votes", after a count. */
     plural(n) {
@@ -431,6 +505,49 @@ export default {
     .outcome {
       font-weight: bold;
     }
+  }
+
+  // a two-vote seat's 0 | 1 | 2 (#351): one segmented control, the choice lit
+  .vote-count-label,
+  .vote-count-hint {
+    font-size: 85%;
+  }
+  .vote-count-hint {
+    opacity: 0.75;
+  }
+  .vote-count {
+    display: flex;
+    justify-content: center;
+    margin: 3px 0;
+
+    .button {
+      flex: 0 0 3em;
+      margin: 0;
+      padding: 0;
+      font-size: 120%;
+      font-weight: bold;
+      opacity: 0.55;
+      border-radius: 0;
+
+      &:first-child {
+        border-radius: 15px 0 0 15px;
+      }
+      &:last-child {
+        border-radius: 0 15px 15px 0;
+      }
+      &.chosen {
+        opacity: 1;
+        box-shadow: inset 0 0 0 2px #fff;
+      }
+    }
+  }
+
+  // a dead player's reminder that voting spends their ghost vote (#361)
+  .ghost-vote,
+  .rule-notice {
+    font-size: 85%;
+    font-style: italic;
+    opacity: 0.85;
   }
 
   // each row is a pair (or three) of equal buttons

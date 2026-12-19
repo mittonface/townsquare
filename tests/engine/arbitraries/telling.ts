@@ -16,4 +16,13 @@ export const arbitraries: Weighted<TellingCommand>[] = [
     weight: 2,
   },
   { arbitrary: fc.constant({ type: "clearTold" as const }), weight: 1 },
+  // the Grimoire shown to one player (#353)
+  {
+    arbitrary: fc.record({
+      type: fc.constantFrom("showGrimoire" as const, "hideGrimoire" as const),
+      seat: seatArb,
+    }),
+    weight: 3,
+  },
+  { arbitrary: fc.constant({ type: "closeGrimoire" as const }), weight: 1 },
 ];

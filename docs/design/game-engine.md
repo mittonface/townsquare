@@ -53,6 +53,7 @@ interface GameState {
   ballots: Ballots;                       // votes, with their own visibility rule
   grimoire: Grimoire;                     // storytellers only, until revealed
   told: Record<MemberId, ToldInfo>;       // what each player has been told
+  shownGrimoires: Record<MemberId, ShownGrimoire>; // the Grimoire shown to one player (#353)
   notebooks: Record<MemberId, Notebook>;  // ciphertext on the server, plaintext locally
   requests: Request[];                    // promotions
   conversations: Conversations;           // who is talking with whom; never holds a spectator
@@ -88,7 +89,7 @@ interface PublicState {
   result: { winner: "good" | "evil" } | null; // set by endGame; public
   timer: { startedAt; durationMs; endsAt } | null; // storytellers' countdown (#245), server clock
   settings: {
-    secretVote: boolean;                  // today: !isVoteWatchingAllowed (Organ Grinder)
+    secretVote: boolean;                  // today: !isVoteWatchingAllowed (Organ Grinder); with the Organ Grinder's hidden rule: votesSecret (#356)
     twoVotesEnabled: boolean;
   };
   cameras: { off: boolean; blocked: MemberId[] }; // storyteller camera switches (#129)
@@ -128,6 +129,8 @@ interface Grimoire {
   nightProgress: Record<SeatId, Record<RoleId, boolean>>; // today: hasResponded
   voteHistory: VoteRecord[];              // storytellers only; players keep their own
   revealed: boolean;                      // end of game: everyone can see the grimoire
+  characterRules: CharacterRules;         // hidden character rules (#356: the Organ Grinder); never public
+  secretGhostVotes: SeatId[];             // vote tokens a secret vote spent today, hidden from others until nightfall (#356)
 }
 
 interface ToldInfo { roleId: RoleId | null }
@@ -147,11 +150,12 @@ interface Notebook {                      // a player's own grimoire; private by
 
 | Partition | Storyteller | Player X | Spectator |
 | --- | --- | --- | --- |
-| `public` | ✔ | ✔ (spectators removed from members) | ✔ |
-| `ballots` | ✔ | ✔ unless `secretVote`; then only X's own vote | ✔ unless `secretVote` |
-| `grimoire` | ✔ | only if `revealed` | only if `revealed` |
+| `public` | ✔ | ✔ (spectators removed from members); while votes are secret (`votesSecret`, #356) `settings.secretVote` reads true and `markedSeat` null, and until nightfall a vote token a secret vote spent shows unspent but on X's own seat | as player |
+| `ballots` | ✔ | ✔ unless votes are secret (`votesSecret`: `secretVote` or the Organ Grinder, #356); then only X's own vote | ✔ unless votes are secret |
+| `grimoire` (incl. hidden character rules and secretly spent vote tokens, #356) | ✔ | only if `revealed`, without the vote history, rules or tokens | as player |
 | `public.revealedRoles` (#242: characters revealed one by one at the end) | ✔ | ✔ | ✔ |
 | `told[X]` | ✔ (all players) | ✔ (own only) | ✘ |
+| `shownGrimoires[X]` (#353: the Spy, the Widow), as `shownGrimoire` | ✘ (no view says it's shown) | own snapshot only: characters, alignments, reminders, bluffs | ✘ |
 | `notebooks[X]` | ✘ | ✔ (own only) | ✘ |
 | `conversations.byId` (no spectators in it) | ✔ | ✔ by day; at night X's own, and only the storytellers of the others (#164) | ✔ |
 | `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
@@ -161,7 +165,8 @@ interface Notebook {                      // a player's own grimoire; private by
 | `chat` threads (#112): `public` | ✔ | ✔ | ✔ |
 | `chat`: `st:X`, `dm:X:Y` | ✔ (all) | own only (a DM while the other player is still a player or storyteller) | ✘ |
 | `chat`: `spectators` | ✔ | ✘ (never learns it exists) | ✔ |
-| `block` (derived from the vote history, #297: who is on the block today, their count, the highest count, tied) | ✔ | ✔ totals only; `null` after a secret execution vote today | as player |
+| `block` (derived from the vote history, #297: who is on the block today, their count, the highest count, tied) | ✔ | ✔ totals only; `null` after a secret execution vote today, or while votes are secret (#356) | as player |
+| `roshamboChoices` (#352: unrevealed roshambo choices; `public.roshambo` says only who has chosen) | ✘ (not even storytellers) | own choice only (`roshamboChoice`) | ✘ |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
 partition with its own tests. **Vote history is storyteller-only** (it lives in the grimoire).
@@ -190,7 +195,8 @@ acting on their own seat.
 | Hand | `raiseStorytellerHand` (their own, shown on their tile, #277; lowered by `lowerHands` and when they stop being a storyteller) | ST (self only) |
 | Membership | `claimSeat`, `leaveSeat` | player (self) |
 | Grimoire | `assignRole`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `addNpc`, `removeNpc`, `setNightResponded`, `clearRoles`, `mockAssign` | ST |
-| Telling | `sendCharacters` (copies grimoire to `told`, with per-player overrides), `tellPlayer` | ST |
+| Telling | `sendCharacters` (copies grimoire to `told`, with per-player overrides), `tellPlayer`, `showGrimoire` / `hideGrimoire` (a snapshot of the Grimoire to the player in a seat, #353) | ST |
+| Telling | `closeGrimoire` (the Grimoire they were shown) | player |
 | Phase | `setPhase` | ST |
 | Voting | `nominate`, `startVote`, `pauseVote`, `stopVote`, `finishVote`, `setVotingSpeed` | ST |
 | Voting | `vote` | ST (any seat); self (own seat, if not yet locked) |

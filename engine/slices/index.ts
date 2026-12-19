@@ -5,7 +5,9 @@
  */
 import type { CommandSpec } from "../core.ts";
 import type { CommandOf, CommandType } from "../types.ts";
+import { bansheeSlice } from "./banshee.ts";
 import { cameraSlice } from "./cameras.ts";
+import { characterRuleSlice } from "./characterRules.ts";
 import { chatSlice } from "./chat.ts";
 import { conversationSlice } from "./conversations.ts";
 import { endgameSlice } from "./endgame.ts";
@@ -14,6 +16,8 @@ import { grimoireSlice } from "./grimoire.ts";
 import { membershipSlice } from "./membership.ts";
 import { notebookSlice } from "./notebook.ts";
 import { phaseSlice } from "./phase.ts";
+import { pickSlice } from "./picks.ts";
+import { roshamboSlice } from "./roshambo.ts";
 import { scriptSlice } from "./script.ts";
 import { seatSlice } from "./seats.ts";
 import { storytellerSlice } from "./storytellers.ts";
@@ -27,6 +31,7 @@ export const slices = {
   grimoire: grimoireSlice,
   telling: tellingSlice,
   phase: phaseSlice,
+  picks: pickSlice,
   voting: votingSlice,
   script: scriptSlice,
   endgame: endgameSlice,
@@ -36,6 +41,9 @@ export const slices = {
   conversations: conversationSlice,
   chat: chatSlice,
   cameras: cameraSlice,
+  roshambo: roshamboSlice,
+  characterRules: characterRuleSlice,
+  banshee: bansheeSlice,
 };
 
 /** A rule and a handler for every command. The compiler checks it's complete. */
@@ -45,6 +53,7 @@ export const registry: { [T in CommandType]: CommandSpec<CommandOf<T>> } = {
   ...grimoireSlice,
   ...tellingSlice,
   ...phaseSlice,
+  ...pickSlice,
   ...votingSlice,
   ...scriptSlice,
   ...endgameSlice,
@@ -54,4 +63,7 @@ export const registry: { [T in CommandType]: CommandSpec<CommandOf<T>> } = {
   ...conversationSlice,
   ...chatSlice,
   ...cameraSlice,
+  ...roshamboSlice,
+  ...characterRuleSlice,
+  ...bansheeSlice,
 };

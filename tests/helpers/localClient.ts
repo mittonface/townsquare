@@ -153,6 +153,8 @@ export class LocalGameClient implements GameClient {
   readonly #isMuted: () => boolean;
   readonly #playSound: () => void;
   #timer: ReturnType<typeof setTimeout> | null = null;
+  /** The pick vote's countdown (#355): one single-shot timer too. */
+  #pickTimer: ReturnType<typeof setTimeout> | null = null;
   #disposed = false;
 
   constructor(options: LocalGameClientOptions = {}) {
@@ -209,6 +211,7 @@ export class LocalGameClient implements GameClient {
   dispose(): void {
     this.#disposed = true;
     this.#clearTimer();
+    this.#clearPickTimer();
   }
 
   #render() {
@@ -234,6 +237,15 @@ export class LocalGameClient implements GameClient {
           if (effect.action === "schedule") this.#schedule(effect.afterMs);
           else this.#clearTimer();
           break;
+        case "pickClock":
+          this.#clearPickTimer();
+          if (effect.action === "schedule") {
+            this.#pickTimer = setTimeout(() => {
+              this.#pickTimer = null;
+              this.act(SYSTEM, { type: "tickPick" });
+            }, effect.afterMs);
+          }
+          break;
         case "notify":
           if (effect.to === this.#me && !this.#isMuted()) this.#playSound();
           break;
@@ -248,6 +260,11 @@ export class LocalGameClient implements GameClient {
       this.#timer = null;
       this.act(SYSTEM, { type: "tickVote" });
     }, afterMs);
+  }
+
+  #clearPickTimer() {
+    if (this.#pickTimer !== null) clearTimeout(this.#pickTimer);
+    this.#pickTimer = null;
   }
 
   #clearTimer() {

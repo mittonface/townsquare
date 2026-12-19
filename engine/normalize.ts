@@ -14,6 +14,8 @@ export function normalizeState(saved: GameState): GameState {
   const state = structuredClone(saved) as unknown as Loose;
   state.gameNumber ??= 1;
   state.told ??= {};
+  // the Grimoire shown to a player (#353): nobody is looking at it
+  if (!isObject(state.shownGrimoires)) state.shownGrimoires = {};
   state.notebooks ??= {};
   state.requests ??= [];
   // conversations (step 4 of #60): nobody is in one yet
@@ -31,6 +33,17 @@ export function normalizeState(saved: GameState): GameState {
   delete state.nextListener;
   // text chat (#112): no messages yet
   if (!isObject(state.chat)) state.chat = {};
+  // roshambo (#352): none under way
+  if (!isObject(state.roshamboChoices)) state.roshamboChoices = {};
+  const grimoire = state.grimoire;
+  if (isObject(grimoire)) {
+    // hidden character rules (#356): settleCharacterRules fills them in on
+    // the next command; no secret vote has spent a token yet
+    if (!isObject(grimoire.characterRules)) grimoire.characterRules = {};
+    if (!Array.isArray(grimoire.secretGhostVotes)) {
+      grimoire.secretGhostVotes = [];
+    }
+  }
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;
@@ -38,13 +51,23 @@ export function normalizeState(saved: GameState): GameState {
     // was (settleReveals fills it in on the next command)
     if (!isObject(pub.revealedRoles)) pub.revealedRoles = {};
     pub.timer ??= null; // #245
+    pub.pick ??= null; // #355
+    if (!Array.isArray(pub.picksRun)) pub.picksRun = [];
+    pub.ugHat ??= null; // the God of Ug's hat (#359): nobody wears it
+    // the Banshee (#351): none killed by the Demon yet
+    if (!Array.isArray(pub.bansheeKilled)) pub.bansheeKilled = [];
+    pub.bansheeAnnounced ??= null;
     pub.claimsOpen ??= false; // co-storytellers
     pub.storytellerNotice ??= null;
+    pub.ghostVotesRestored ??= null; // #357
     // neighbour envelopes (#333): none yet
     if (!Array.isArray(pub.whispers)) pub.whispers = [];
+    pub.roshambo ??= null; // #352
     pub.sandbox ??= false; // bot sandbox (#248): saved games are normal ones
     // camera switches (#129): cameras on, nobody's turned off
     if (!isObject(pub.cameras)) pub.cameras = { off: false, blocked: [] };
+    // character rules (#349): settleCharacterRules fills them in on the next command
+    if (!isObject(pub.characterRules)) pub.characterRules = {};
     // storytellers' hands (#277): all down
     if (!Array.isArray(pub.storytellerHands)) pub.storytellerHands = [];
     if (isObject(pub.seatsById)) {

@@ -29,7 +29,7 @@
 //
 // and owns the one way a session's state changes: change(), and
 // changeAndPublish() to send the views and perform the effects too.
-const { apply } = require("../engine/index.ts");
+const { apply, PICK_TICK_MS } = require("../engine/index.ts");
 const { CLOSE_CODES, ERROR_CODES } = require("../engine/protocol.ts");
 const { createGuards } = require("./hub/guards");
 const { createSockets } = require("./hub/sockets");
@@ -299,6 +299,11 @@ function createHub({
     const { nomination } = session.state.public;
     if (nomination?.inProgress && !nomination.paused) {
       clocks.scheduleTick(session, nomination.speedMs);
+    }
+    // a pick vote (#355) still counting down carries on from where it was
+    const { pick } = session.state.public;
+    if (pick && pick.remaining > 0) {
+      clocks.schedulePickTick(session, PICK_TICK_MS);
     }
   }
 

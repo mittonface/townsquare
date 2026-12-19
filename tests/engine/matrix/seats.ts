@@ -31,10 +31,15 @@ export const rows: MatrixRows<SeatCommand> = {
     { type: "setGhostVoteUsed", seat: "s1", used: true },
     ["storyteller"],
   ],
+  restoreGhostVotes: [
+    { type: "restoreGhostVotes", announce: true },
+    ["storyteller"],
+  ],
   setTwoVotes: [
     { type: "setTwoVotes", seat: "s1", hasTwoVotes: true },
     ["storyteller"],
   ],
+  setUgHat: [{ type: "setUgHat", seat: null }, ["storyteller"]],
   markSeat: [{ type: "markSeat", seat: "s1" }, ["storyteller"]],
   unseat: [{ type: "unseat", seat: "s1" }, ["storyteller"]],
   lowerHands: [{ type: "lowerHands" }, ["storyteller"]],

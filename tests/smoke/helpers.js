@@ -74,14 +74,16 @@ async function deleteAccount(context, baseURL, account) {
 
 /** The page's live session indicator (shows the connection state). */
 function sessionIndicator(page) {
-  return page.locator("#controls > span.session");
+  return page.locator('[data-test="session-indicator"]');
 }
 
 async function expectConnected(page, { storyteller }) {
   const indicator = sessionIndicator(page);
   await expect(indicator).toHaveAttribute("data-status", "connected");
-  if (storyteller) await expect(indicator).not.toHaveClass(/spectator/);
-  else await expect(indicator).toHaveClass(/spectator/);
+  await expect(indicator).toHaveAttribute(
+    "data-role",
+    storyteller ? "storyteller" : "player",
+  );
 }
 
 /**
