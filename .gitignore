@@ -11,3 +11,6 @@ playwright-report
 dist-e2e
 .claude/worktrees/
 test-results-smoke
+
+# the self-hosting stack's settings (deploy/compose/.env.example)
+deploy/compose/.env

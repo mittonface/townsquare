@@ -25,7 +25,8 @@ pull requests). Needs `npx playwright install chromium` once.
   the served page, if any (Terraform computes the hashes when applied, so
   editing an inline script needs `terraform apply` as well as a deploy);
 - the page loads in a browser with no CSP violations (console messages and
-  `securitypolicyviolation` events) and requests nothing from Google;
+  `securitypolicyviolation` events) and requests no analytics (Google
+  Analytics, Tag Manager, DoubleClick);
 - two fresh accounts are registered (`smoke+<random>@example.invalid`): one
   hosts a live game from the menu, the other joins by the share link, both
   show as connected; a WebSocket upgrade with a **foreign `Origin`** (and a
@@ -48,6 +49,16 @@ SMOKE_BASE_URL=http://localhost:4173 npm run test:smoke
 
 `SMOKE_EXPECT_CLOUDFRONT=1` runs the header checks anyway, for trying them
 against something that adds the headers.
+
+## Against the Docker Compose stack
+
+CI runs this suite against the self-hosting stack (`deploy/compose/`,
+`.github/workflows/compose.yml`): `SMOKE_BASE_URL=https://localhost:8443`,
+with Caddy's own certificate authority. `SMOKE_IGNORE_HTTPS_ERRORS=1` lets
+the browser accept its certificate, `NODE_EXTRA_CA_CERTS` (Caddy's
+`root.crt`) makes Node trust it for the WebSocket checks, and
+`SMOKE_EXPECT_CLOUDFRONT=1` checks the security headers, which the server
+sends itself there (`STATIC_DIR`).
 
 ## Limits
 

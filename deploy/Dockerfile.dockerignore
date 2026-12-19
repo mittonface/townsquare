@@ -1,0 +1,25 @@
+# The build context is the repository root (deploy/Dockerfile): everything
+# the app's build and the server need, nothing else.
+**/node_modules
+**/.DS_Store
+.git
+.github
+.claude
+.idea
+dist
+dist-e2e
+tmp
+coverage
+playwright-report
+test-results
+test-results-smoke
+deploy
+docs
+infra
+spikes
+tests
+changes
+*.pem
+**/.env
+**/.env.*
+server/Dockerfile*
