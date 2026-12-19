@@ -110,7 +110,7 @@ function candidatesFor(
  * Keep the pick vote sound whatever else happened (`apply` runs it after
  * every command): nightfall ends it; a seat that is gone is no longer a
  * candidate nor a picker; a seat nobody sits in picks nobody; with no
- * candidates left it ends.
+ * candidates left (or one Fiddler contender) it ends.
  */
 export function settlePick(state: GameState): void {
   const pick = state.public.pick;
@@ -123,6 +123,11 @@ export function settlePick(state: GameState): void {
   }
   if (!pick.candidates.every(exists)) {
     pick.candidates = pick.candidates.filter(exists);
+    // the Fiddler is a contest of two: one gone ends it
+    if (pick.kind === "fiddler" && pick.candidates.length < 2) {
+      state.public.pick = null;
+      return;
+    }
   }
   for (const [picker, target] of Object.entries(pick.picks)) {
     if (
