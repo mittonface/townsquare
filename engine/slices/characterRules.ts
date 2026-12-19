@@ -11,6 +11,7 @@ import {
 import { roleOf } from "../scripts.ts";
 import type { GameState } from "../types.ts";
 import { boolean, literal } from "../validate.ts";
+import { barredByVoudon } from "../votes.ts";
 import { settleConversations } from "./conversations.ts";
 
 /**
@@ -30,10 +31,20 @@ export type CharacterRuleCommand = {
  * - Matron: private chats between players end (settleConversations).
  * - Organ Grinder: nothing to settle; votes are secret while it's on
  *   (`votesSecret`, engine/votes.ts), which views and voting read.
+ * - Voudon (#350): in an execution vote, the living other than the Voudon
+ *   lose their votes (as when the rules start, or a voter comes back to life).
+ * `before` is the state the command started from: an `endsOnDeath` rule
+ * switches with its character's death (settleCharacterRules).
  */
-export function settleRules(state: GameState): void {
-  settleCharacterRules(state);
+export function settleRules(state: GameState, before: GameState): void {
+  settleCharacterRules(state, before);
   if (ruleActive(state, "matron")) settleConversations(state);
+  if (ruleActive(state, "voudon")) {
+    const votes = state.ballots.votes;
+    for (const seat of Object.keys(votes)) {
+      if (votes[seat] && barredByVoudon(state, seat)) votes[seat] = 0;
+    }
+  }
 }
 
 export const characterRuleSlice: Slice<CharacterRuleCommand> = {

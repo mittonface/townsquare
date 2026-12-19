@@ -5,6 +5,7 @@
 import type { GameView, SeatId } from "../../engine/index.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "../../engine/slices/voting.ts";
 import {
+  barredByVoudon,
   blockNeeds,
   blockOutcome,
   ghostVoteExempt,
@@ -12,6 +13,8 @@ import {
   majority,
   voteCount,
   votesSecret,
+  voudonRulesOn,
+  voudonVoting,
   type BlockOutcome,
 } from "../../engine/votes.ts";
 import { isStoryteller, mySeat, seatName, seatRole } from "./helpers.ts";
@@ -19,7 +22,7 @@ import { viewCanStillVote } from "./viewQueries.ts";
 
 // votes secret to players now (#356): a player's view says so in
 // `settings.secretVote`; a storyteller's also counts the Organ Grinder
-export { MAX_SPEED_MS, MIN_SPEED_MS, votesSecret };
+export { MAX_SPEED_MS, MIN_SPEED_MS, votesSecret, voudonVoting };
 
 /** The step the speed buttons change the time per player by. */
 export const SPEED_STEP_MS = 100;
@@ -46,16 +49,18 @@ export function myVote(view: GameView): 0 | 1 | 2 {
 /**
  * Whether the viewer may still cast a vote: seated and present, not a dead
  * seat that spent its ghost vote (unless the nominee is a Traveller), and
- * their seat's turn isn't locked yet.
+ * their seat's turn isn't locked yet, nor barred by the Voudon's rules (#350).
  * (The engine's `vote` enforces the same rule; this decides what to show.)
  */
 export function canIVote(view: GameView): boolean {
   const seat = mySeat(view);
   if (!seat || !view.public.nomination) return false;
   if (!isSeatPresent(view, seat)) return false;
+  if (barredByVoudon(view, seat)) return false;
   if (
     view.public.seatsById[seat].ghostVoteUsed &&
     !ghostVoteExempt(view, seat) &&
+    !voudonRulesOn(view) &&
     !isNomineeTraveller(view)
   ) {
     return false;
@@ -73,12 +78,20 @@ export function spendsMyGhostVote(view: GameView): boolean {
   const seat = mySeat(view);
   if (!seat || !view.public.nomination) return false;
   const { isDead, ghostVoteUsed } = view.public.seatsById[seat];
+  // under the Voudon's rules (#350) the dead vote without a token
+  if (voudonRulesOn(view)) return false;
   return (
     isDead &&
     !ghostVoteUsed &&
     !ghostVoteExempt(view, seat) &&
     !isNomineeTraveller(view)
   );
+}
+
+/** Whether the Voudon's rules (#350) keep the viewer from voting now. */
+export function amIBarredByVoudon(view: GameView): boolean {
+  const seat = mySeat(view);
+  return !!seat && barredByVoudon(view, seat);
 }
 
 /**

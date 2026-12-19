@@ -26,12 +26,15 @@ export interface CharacterRuleText {
   /** The switch while the rule is off (it turns it on). */
   turnOn: RuleSwitch;
   /**
-   * Players' notice while the rule is on, and their toasts when it turns
-   * on and off. Never name the character. Null for a hidden rule (the Organ
+   * Players' notice while the rule is on, in the panel it's about (`panel`:
+   * the chats panel, PlacesPanel.vue, or the vote, Vote.vue), and their
+   * toasts when it turns on and off. Never name the character, unless it's
+   * a Traveller (public anyway). Null for a hidden rule (the Organ
    * Grinder's, #356): players never learn it's on, only its effect, which
    * has its own notice (the vote panel's "Today's votes are secret").
    */
   notice: string | null;
+  panel: "chats" | "vote";
   turnedOn: string | null;
   turnedOff: string | null;
 }
@@ -42,6 +45,7 @@ export const CHARACTER_RULE_TEXT: Record<CharacterRuleId, CharacterRuleText> = {
     turnOn: { label: "Block private chats", icon: "comment-slash" },
     notice:
       "Private chats between players are off. You can still talk privately with the storyteller.",
+    panel: "chats",
     turnedOn:
       "Private chats between players are off: player-only chats ended. You can still talk privately with the storyteller.",
     turnedOff: "Private chats between players are allowed again.",
@@ -50,8 +54,18 @@ export const CHARACTER_RULE_TEXT: Record<CharacterRuleId, CharacterRuleText> = {
     turnOff: { label: "Stop secret votes", icon: "eye" },
     turnOn: { label: "Make votes secret", icon: "eye-slash" },
     notice: null,
+    panel: "vote",
     turnedOn: null,
     turnedOff: null,
+  },
+  voudon: {
+    turnOff: { label: "Turn off Voudon voting", icon: "check-to-slot" },
+    turnOn: { label: "Turn on Voudon voting", icon: "ghost" },
+    notice: "Voudon: only the dead and the Voudon vote; no majority needed",
+    panel: "vote",
+    turnedOn:
+      "Voudon voting: only the dead and the Voudon vote (without spending ghost votes), and no majority is needed. Exiles are as usual.",
+    turnedOff: "Voudon voting is off: everyone votes as usual again.",
   },
 };
 
@@ -90,3 +104,13 @@ export const activeRules = (view: GameView): CharacterRuleId[] =>
   CHARACTER_RULE_IDS.filter(
     (rule) => !CHARACTER_RULES[rule].hidden && ruleActive(view, rule),
   );
+
+/** The notices of the public rules on now that are about `panel`. */
+export const ruleNoticesFor = (
+  view: GameView,
+  panel: CharacterRuleText["panel"],
+): string[] =>
+  activeRules(view).flatMap((rule) => {
+    const { notice, panel: where } = CHARACTER_RULE_TEXT[rule];
+    return notice !== null && where === panel ? [notice] : [];
+  });

@@ -92,19 +92,21 @@ describe("the Organ Grinder's rule (#356)", () => {
     ).toMatch(/Organ Grinder isn't in play/);
   });
 
-  it("ends when the Organ Grinder dies or leaves play, and starts again on return", () => {
+  it("switches off when the Organ Grinder dies (a storyteller can switch it back on), ends when it leaves play, and starts again on return", () => {
     const state = withGrinder();
     const dead = run(state, [
       st,
       { type: "setDead", seat: "s4", isDead: true },
     ]);
-    expect(dead.grimoire.characterRules).toEqual({});
+    // off, but still listed (hidden): the switch stays on the dead token (#350)
+    expect(dead.grimoire.characterRules).toEqual({ organGrinder: false });
+    expect(dead.public.characterRules).toEqual({});
     expect(votesSecret(dead)).toBe(false);
-    refused(dead, st, {
-      type: "setCharacterRule",
-      rule: "organGrinder",
-      on: true,
-    });
+    const back = run(dead, [
+      st,
+      { type: "setCharacterRule", rule: "organGrinder", on: true },
+    ]);
+    expect(votesSecret(back)).toBe(true);
     const revived = run(dead, [
       st,
       { type: "setDead", seat: "s4", isDead: false },

@@ -9,8 +9,8 @@ import type { GameState } from "../../../engine/index.ts";
 import { as, type Step } from "../fixtures.ts";
 import type { Weighted } from "./shared.ts";
 
-// The Matron (#349) and the Organ Grinder (#356) come into play through
-// grimoire.ts's assignRole generators.
+// The Matron (#349), the Organ Grinder (#356) and the Voudon (#350) come
+// into play through grimoire.ts's assignRole generators.
 export const arbitraries: Weighted<CharacterRuleCommand>[] = [
   {
     arbitrary: fc.record({

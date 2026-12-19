@@ -836,9 +836,10 @@ const cases: Cases = {
     valid: [
       { type: "setCharacterRule", rule: "matron", on: true },
       { type: "setCharacterRule", rule: "matron", on: false },
+      { type: "setCharacterRule", rule: "voudon", on: true },
     ],
     invalid: [
-      { type: "setCharacterRule", rule: "voudon", on: true },
+      { type: "setCharacterRule", rule: "nosuchrule", on: true },
       { type: "setCharacterRule", rule: "__proto__", on: true },
       { type: "setCharacterRule", rule: "matron", on: "false" },
       { type: "setCharacterRule", rule: "matron" },

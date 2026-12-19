@@ -18,6 +18,7 @@ import type {
   SeatId,
 } from "../types.ts";
 import {
+  barredByVoudon,
   canStillVote,
   countedSeats,
   ghostVotesSpent,
@@ -80,7 +81,10 @@ const cannotVote = (
 /**
  * Sets `seat`'s ballot in the open nomination by the rules of `vote`: a seat
  * with one vote can't vote 2; players (not storytellers) can't vote with a
- * used ghost vote or once their seat is locked. Shared with `raiseHand`,
+ * used ghost vote or once their seat is locked; and under the Voudon's
+ * rules (#350) only the Voudon and the dead vote, whoever sets the ballot
+ * (a storyteller who disagrees switches the rules off from the Voudon's
+ * token). Shared with `raiseHand`,
  * which during a nomination is the seat's vote (#291). Who may send it
  * (a storyteller, or the seat's occupant) is each command's `allowed`.
  */
@@ -95,6 +99,9 @@ export function castVote(
   const { seats } = draft.public;
   if (value === 2 && seatVoteWeight(draft, seat) < 2) {
     reject("this seat has one vote");
+  }
+  if (value > 0 && barredByVoudon(draft, seat)) {
+    reject("only the Voudon and the dead vote");
   }
   if (!isStoryteller(draft, actor) && cannotVote(draft, seat, nomination)) {
     reject("this seat has used its ghost vote");
