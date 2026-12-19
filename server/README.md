@@ -86,8 +86,11 @@ At start the server logs one `configuration` line: `NODE_ENV`, port, TLS
 mode, whether cookies are `Secure`, `TRUST_PROXY`, the allowed origins, the
 static app directory, and whether accounts and voice are on (never a secret).
 
-To have it restart on crash or reboot, use
-[pm2](https://pm2.keymetrics.io/) with the provided `ecosystem.config.js`.
+Self-hosters should not run this by hand: see the
+[self-hosting guide](../docs/self-hosting.md) and
+[operations guide](../docs/operations.md) (the Docker Compose stack in
+`deploy/compose/` runs the published image, which sets `TLS=off`,
+`STATIC_DIR` and `AVATAR_DIR`, behind Caddy).
 
 ### Serving the app (`STATIC_DIR`)
 

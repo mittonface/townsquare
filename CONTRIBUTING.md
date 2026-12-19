@@ -96,18 +96,13 @@ The Postgres tests skip unless `TEST_DATABASE_URL` is set; with the database abo
 $ TEST_DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/postgres npm test
 ```
 
-### Deploying to GitHub pages or with a non-root path
+### Hosting your own copy
 
-Deploying a forked version to GitHub Pages or running your local
-development copy in a sub-path (instead of the web root) requires building with that path as the
-base, removing the CNAME file, and updating the GitHub Pages configuration. Otherwise, your fork
-will think it should be served at a custom domain instead of \<user\>.github.io/townsquare/.
-
-For example, to deploy your forked `townsquare` project to GitHub Pages:
-```bash
-npx vite build --base /townsquare/
-```
-or set `base: "/townsquare/"` in `vite.config.mjs`.
+Live games need the server on the same origin as the app, so hosting only the
+static build (for example on GitHub Pages) is not supported. To run your own
+instance, see [docs/self-hosting.md](docs/self-hosting.md). To serve a
+development build under a sub-path, build with
+`npx vite build --base /sub-path/`.
 
 ### Committing Changes
 

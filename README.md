@@ -117,6 +117,23 @@ Voice chat in live games needs a [LiveKit](https://livekit.io/) server; for deve
 variables from [`server/.env.example`](server/.env.example). See
 [Voice](server/README.md#voice).
 
+## Host your own
+
+You can run your own copy for your club or Discord server, with live games,
+accounts and optionally voice and video. Start with the
+[self-hosting guide](docs/self-hosting.md) and, once it runs, the
+[operations guide](docs/operations.md).
+
+| Tier | Gets you | Support |
+| --- | --- | --- |
+| **One box, Docker Compose** (any VPS or home server) | Everything, including voice and video | Supported: [`deploy/compose/`](deploy/compose/README.md) |
+| **PaaS** (Fly.io, Render, ...) | Live games and accounts; voice needs LiveKit Cloud | Examples only |
+| **Full AWS** (what production runs) | Production parity | [`infra/`](infra/README.md): ours, adapt at your own risk |
+
+Hosting only the static app (for example on GitHub Pages) is not supported:
+live games need the server on the same origin. Images are published at
+`ghcr.io/mittonface/townsquare` with each release.
+
 ## [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## [Contributing](CONTRIBUTING.md)
@@ -139,3 +156,4 @@ This project and its website are provided free of charge and not affiliated with
 
 ## Credits
 * [Bra1n](https://github.com/bra1n) (Steffen Baumgart) for building the original tool, [bra1n/townsquare](https://github.com/bra1n/townsquare), which this repository is a fork of
+* [nicholas-eden](https://github.com/nicholas-eden) for the fork, [nicholas-eden/townsquare](https://github.com/nicholas-eden/townsquare), that this repository continues from
