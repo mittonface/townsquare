@@ -1,8 +1,84 @@
 # Hosting on AWS
 
 Production hosting (ADR 0002 phase 8): the app, the accounts API and live
-games, all on **`https://play.ottawaplaysbotc.com`**, in **`ca-central-1`**
-(account `009960124252`).
+games, all on one domain (**`play.ottawaplaysbotc.com`** here), in
+**`ca-central-1`** (account `009960124252` here).
+
+**This is how we run it, written in the first person for our account; it is
+"here is ours, adapt at your own risk", not a supported product.** The
+supported way to host your own copy is the Docker Compose stack: see
+[`docs/self-hosting.md`](../docs/self-hosting.md). If you do want your own
+AWS copy, start with the checklist below, then read the rest with your own
+values in place of ours.
+
+## Deploying your own copy (fork checklist)
+
+Cost first: roughly USD 60 a month for the site plus about USD 60 for LiveKit
+while power is `on` (see [Cost](#cost-rough-usdmonth-ca-central-1-light-traffic));
+[power modes](#power-modes) cut it between game nights, to about USD 5 when
+`idle`. You need an AWS account you administer, admin rights on your GitHub
+fork, and a domain whose DNS you control (Cloudflare can be automated).
+
+Change every value in this list; each of ours is a default or an example in
+the files named.
+
+1. **Terraform variables** ([`variables.tf`](variables.tf) defaults; override
+   them in [`terraform.tfvars`](terraform.tfvars) in your fork):
+   `domain_name` (`play.ottawaplaysbotc.com`), `origin_domain_name`
+   (`play-origin.ottawaplaysbotc.com`), `github_repository`
+   (`mittonface/townsquare`), `github_oidc_subject_prefix` (below),
+   `github_deploy_branch` (`main`), and with voice `livekit_domain_name`
+   (`livekit.ottawaplaysbotc.com`) and `turn_domain_name`
+   (`turn.ottawaplaysbotc.com`). Also `region` (`ca-central-1`) if you want
+   another one, and the sizing defaults (`server_cpu`, `db_instance_class`,
+   `livekit_instance_type`, ...) if you want other sizes. In
+   `terraform.tfvars` itself, `site_enabled` (starts the certificate phases,
+   [step 5](#5-phase-1-the-certificates-then-their-dns-records)) and
+   `livekit_enabled`.
+2. **Bootstrap stack** ([`bootstrap/bootstrap.cfn.yml`](bootstrap/bootstrap.cfn.yml),
+   created once in the AWS console, in the same region as everything else):
+   parameters Repository (`owner/name` of your fork), OIDC subject prefix,
+   GitHub environment (`production`), and whether to create the GitHub OIDC
+   provider (`false` if your account already has one).
+3. **OIDC subject prefix.** The roles trust GitHub's immutable subject,
+   `repo:<owner>@<owner_id>/<repo>@<repo_id>`. Get it, with your numeric
+   owner and repository ids, from
+   `gh api repos/OWNER/REPO/actions/oidc/customization/sub` (the
+   `sub_claim_prefix` field). Use it for both the stack's
+   `GitHubSubjectPrefix` parameter and `github_oidc_subject_prefix`.
+4. **Repository variables** (Settings → Secrets and variables → Actions →
+   Variables), from the stack's outputs: `AWS_REGION`, `TF_STATE_BUCKET`,
+   `TF_PLAN_ROLE_ARN`, `TF_APPLY_ROLE_ARN` ([step 2](#2-set-the-repository-variables-github)).
+   Also **`SITE_URL`** (`https://` plus your domain): several workflow steps
+   fall back to `https://play.ottawaplaysbotc.com` without it.
+5. **Optional variables and secrets:** `CLOUDFLARE_ZONE_ID` variable and
+   `CLOUDFLARE_API_TOKEN` (environment secret) and
+   `CLOUDFLARE_API_TOKEN_READ` for DNS automation
+   ([Cloudflare DNS](#cloudflare-dns-optional)); `SANDBOX_ACCOUNTS` secret
+   ([the bot sandbox's allow-list](#the-bot-sandboxs-allow-list));
+   `SMOKE_ENABLED` and `SMOKE_BASE_URL` variables and `SMOKE_EMAIL` /
+   `SMOKE_PASSWORD` secrets ([step 8](#8-check-and-turn-on-the-smoke-tests)).
+6. **The `production` environment**, restricted to `main`
+   ([step 3](#3-create-the-production-environment-github)), and a `main`
+   branch with the release flow ([step 4](#4-create-main-and-the-release-flow)).
+7. **DNS:** records for your domain, the origin domain and (voice) the
+   LiveKit and TURN domains, from the deploy run's summary, or automated
+   with Cloudflare. The certificates are validated through DNS.
+8. **Prose:** the instance values in the rest of this file (the domain,
+   region and account id) are ours; read them as yours.
+
+Not needed on AWS: the Docker Compose files in `deploy/` and the GHCR image
+(`ghcr.io/mittonface/townsquare`). Production builds its own ARM64 server
+image ([`server/Dockerfile`](../server/Dockerfile)) into your ECR and serves
+the app from CloudFront and S3.
+
+To keep your fork current, add this repository as `upstream` and merge it;
+the files you will have changed are the ones above, and
+[`docs/self-hosting.md`](../docs/self-hosting.md#keeping-a-fork-in-sync) has
+the rest. Operating it day to day (admin tool, backups, troubleshooting) is
+in [`docs/operations.md`](../docs/operations.md); AWS-specific parts are
+below ([ECS Exec](#running-serveradminjs-resetting-a-password-through-ecs-exec),
+[rolling back](#rolling-back), [LiveKit](#voice-livekit)).
 
 **Nobody runs Terraform locally.** Infrastructure changes go through pull
 requests into `main`, and GitHub Actions applies them:
