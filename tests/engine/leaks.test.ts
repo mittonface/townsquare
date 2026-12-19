@@ -589,6 +589,48 @@ describe("views never leak", () => {
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
+  it("a secret vote's spent ghost votes show players only that the dead voted (#361)", () => {
+    // s1 is dead; voting order after the nominee s2: s3, s4, s1, s2.
+    // Decision: a spent token is public at once, secret vote or not, as a
+    // physical token is (an Organ Grinder rule, #356, may hide it until the
+    // day ends). Nothing else about the ballots reaches a player.
+    const secretVote = (dead: 0 | 1, living: 0 | 1) =>
+      run([
+        [as("st"), { type: "setDead", seat: "s1", isDead: true }],
+        [as("st"), { type: "setSetting", key: "secretVote", value: true }],
+        [as("st"), { type: "nominate", nominator: "s3", nominee: "s2" }],
+        [as("p1"), { type: "vote", seat: "s1", value: dead }],
+        [as("p3"), { type: "vote", seat: "s3", value: living }],
+        [as("st"), { type: "startVote", countdown: false }],
+        ...Array.from(
+          { length: 4 },
+          (): Step => [SYSTEM, { type: "tickVote" }],
+        ),
+        [as("st"), { type: "endNomination" }],
+      ]);
+    const both = secretVote(1, 1);
+    expect(both.grimoire.voteHistory[0]).toMatchObject({
+      secret: true,
+      count: 2,
+    });
+    expect(both.public.seatsById.s1.ghostVoteUsed).toBe(true);
+    for (const viewer of ["p2", "spec", "nobody"]) {
+      const seen = view(both, viewer);
+      expect(seen.public.seatsById.s1.ghostVoteUsed).toBe(true);
+      expect(seen.ballots.votes).toEqual({});
+      expect(seen.grimoire).toBeNull();
+      expect(seen.block).toBeNull();
+      // a living vote changes nothing anyone else sees
+      expect(view(secretVote(1, 0), viewer)).toEqual(seen);
+      // the dead vote changes only the dead seat's token
+      const without = view(secretVote(0, 1), viewer);
+      expect(without.public.seatsById.s1.ghostVoteUsed).toBe(false);
+      without.public.seatsById.s1.ghostVoteUsed = true;
+      expect(without).toEqual(seen);
+    }
+    for (const viewer of MEMBERS) checkView(both, viewer);
+  });
+
   it("keeps a hand raised in a secret vote to the ballot (#291)", () => {
     const state = run([
       [as("p3"), { type: "raiseHand", seat: "s3", raised: true }],

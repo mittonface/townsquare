@@ -26,11 +26,11 @@ const myView = view(state, "p1"); // only what p1 may see
 | `permissions.ts` | `permissions` and `isAllowed`, read from the slices: **the only place permissions are checked** |
 | `apply.ts` | `validateCommand`, and `apply`: validates the command, checks permissions, then runs its handler on a cloned draft; a rejection leaves state untouched. Adds `conversationsChanged` when anyone's location changed, whatever the command |
 | `normalize.ts` | `normalizeState(saved)`: a copy with fields added since the state was saved set to their `createGame()` defaults. Hosts call it on every state they load (the server's session store, the offline grimoire's localStorage). **Add to it whenever you add state** |
-| `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent (used by the fuzz and leak tests) |
+| `invariants.ts` | `checkInvariants(state)`: what every state must satisfy, whatever commands were sent; `checkTransition(prev, next, command)`: what each step must satisfy (ghost votes spent, #361). Both used by the fuzz, leak and property tests |
 | `state.ts` | `createGame()`, `emptyGrimoire()`, `emptyBallots()`, `resetSeatTokens(state)`, and small read-only queries shared by the slices (`kindOf`, `actorKind`, `isStorytellerMember`, `anyStoryteller`, `isNight`, `travellerRoleFor`), including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
-| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`) |
+| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState` |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
@@ -265,6 +265,17 @@ whatever their own clock says, after a reload too. Nothing clears the timer at z
 
 - **Ghost votes:** a player can't vote for a dead seat that has used its ghost vote, unless the
   nominee has a public `travellerRole` (an exile). Storytellers can set any seat's vote.
+- **Spending ghost votes (#361):** `endNomination` that records an execution vote sets
+  `ghostVoteUsed` on every dead seat whose counted vote was 1 or 2 (`ghostVotesSpent` in
+  `votes.ts`), in the same command. An exile, a nomination closed unrecorded, a vote that never
+  counted (its seat not locked when an early end was recorded) and a hand raised then lowered
+  spend nothing. The storyteller restores a token by hand (`setGhostVoteUsed`). The spent token
+  is public at once, secret vote or not, as a physical token is: it shows that a dead player
+  voted, nothing more (the leak tests check this). **Exemptions** go in
+  `spendsGhostVote(state, seat)`, the one place that says whether a seat votes with a ghost vote:
+  an exempt dead seat neither spends nor is refused for a spent token (e.g. a Banshee, #351; the
+  Voudon's rules, #350). It reads the whole state, since an exemption can hang on a hidden
+  character, so clients can't evaluate it.
 - **Hands are votes (#291):** while a nomination is open, `raiseHand { seat, raised }` is that
   seat's vote, under the same rules and permissions as `vote`: up is 1 (a two-vote seat that
   already voted 2 keeps 2), down is 0, and a locked or ghost vote can't change. The ballot is the

@@ -177,6 +177,9 @@
         <div v-if="!nomination.inProgress">
           {{ nomination.speedMs / 1000 }} seconds between votes
         </div>
+        <div v-if="spendsGhostVote" class="ghost-vote" data-test="ghost-vote">
+          This uses your ghost vote
+        </div>
         <div class="button-group">
           <button
             type="button"
@@ -242,6 +245,7 @@ import {
   myVote,
   sendOrToast,
   seatName,
+  spendsMyGhostVote,
   steppedSpeed,
   useGame,
   viewBlock,
@@ -333,6 +337,10 @@ export default {
     },
     canVote() {
       return canIVote(this.view);
+    },
+    /** A dead player's vote spends their ghost vote (#361): warn them. */
+    spendsGhostVote() {
+      return spendsMyGhostVote(this.view);
     },
     anySeatEmpty() {
       return isAnySeatEmpty(this.view);
@@ -431,6 +439,13 @@ export default {
     .outcome {
       font-weight: bold;
     }
+  }
+
+  // a dead player's reminder that voting spends their ghost vote (#361)
+  .ghost-vote {
+    font-size: 85%;
+    font-style: italic;
+    opacity: 0.85;
   }
 
   // each row is a pair (or three) of equal buttons

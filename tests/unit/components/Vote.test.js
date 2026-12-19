@@ -251,6 +251,41 @@ describe("Vote (player)", () => {
     expect(wrapper.text()).not.toContain("Hand UP");
   });
 
+  it("warns a ghost that voting uses their ghost vote, and spends it when recorded (#361)", async () => {
+    const state = nominated();
+    const [s1] = state.public.seats;
+    const dead = must(state, as("st"), {
+      type: "setDead",
+      seat: s1,
+      isDead: true,
+    });
+    const { wrapper, client } = mountWithGame(Vote, { state: dead, me: "p1" });
+    expect(wrapper.find("[data-test=ghost-vote]").text()).toBe(
+      "This uses your ghost vote",
+    );
+    await click(wrapper, "Hand UP");
+    client.act(as("st"), { type: "endNomination", record: true });
+    await nextTick();
+    expect(client.view.value.public.seatsById[s1].ghostVoteUsed).toBe(true);
+  });
+
+  it("doesn't warn the living, or a ghost voting on an exile", () => {
+    const alive = mountWithGame(Vote, { state: nominated(), me: "p1" });
+    expect(alive.wrapper.text()).toContain("Hand UP");
+    expect(alive.wrapper.find("[data-test=ghost-vote]").exists()).toBe(false);
+    let state = seatedGame();
+    const [s1, s2] = state.public.seats;
+    state = must(state, as("st"), { type: "setDead", seat: s1, isDead: true });
+    state = must(state, as("st"), {
+      type: "assignRole",
+      seat: s2,
+      roleId: "bureaucrat",
+    });
+    const exile = mountWithGame(Vote, { state: nominated(state), me: "p1" });
+    expect(exile.wrapper.text()).toContain("Hand UP");
+    expect(exile.wrapper.find("[data-test=ghost-vote]").exists()).toBe(false);
+  });
+
   it("asks a spectator-like viewer without a seat to claim one", () => {
     const { wrapper } = mountWithGame(Vote, { state: nominated(), me: "spec" });
     expect(wrapper.text()).toContain("Please claim a seat to vote.");

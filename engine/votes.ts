@@ -5,7 +5,13 @@
  * counts), 1 means voting has just begun, and `seatCount + 1` means every
  * seat is locked and the vote is finished.
  */
-import type { Block, GameData, SeatId, VoteRecord } from "./types.ts";
+import type {
+  Block,
+  GameData,
+  GameState,
+  SeatId,
+  VoteRecord,
+} from "./types.ts";
 
 /** Position of `seatIndex` in voting order (0 = votes first). */
 export const votingPosition = (
@@ -60,6 +66,42 @@ export const isExile = (
   state: Pick<GameData, "public">,
   nominee: SeatId,
 ): boolean => state.public.seatsById[nominee]?.travellerRole != null;
+
+// ------------------------------------------------------------ ghost votes (#361)
+
+/**
+ * Whether `seat` votes with a ghost vote: dead, and not exempt from vote
+ * tokens. Such a seat spends its token when a recorded execution vote counts
+ * its hand (`ghostVotesSpent`), and can't vote again once it's spent
+ * (`cannotVote` in slices/voting.ts) except on an exile.
+ *
+ * The exemption hook: rules that let the dead vote without spending a
+ * token add their case here, e.g. a Banshee killed by the Demon (#351) or
+ * the Voudon's rules (#350). It takes the whole state, grimoire included,
+ * because an exemption can hang on a hidden character; so it is the
+ * engine's call alone, never a view's.
+ */
+export function spendsGhostVote(state: GameState, seat: SeatId): boolean {
+  const s = state.public.seatsById[seat];
+  return !!s?.isDead;
+}
+
+/**
+ * The seats whose ghost vote the open nomination spends if it is recorded
+ * now: those voting 1 or 2 among the counted seats (the same ballots the
+ * record keeps) that vote with a ghost vote and haven't spent it yet. None
+ * for an exile: Travellers' exiles don't use vote tokens.
+ */
+export function ghostVotesSpent(state: GameState): SeatId[] {
+  const nomination = state.public.nomination;
+  if (!nomination || isExile(state, nomination.nominee)) return [];
+  return countedSeats(state).filter(
+    (seat) =>
+      (state.ballots.votes[seat] ?? 0) > 0 &&
+      !state.public.seatsById[seat].ghostVoteUsed &&
+      spendsGhostVote(state, seat),
+  );
+}
 
 // ------------------------------------------------------------- the block (#297)
 

@@ -29,7 +29,8 @@ import {
 import { isRoom } from "./slices/conversations.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
-import type { ChatChannel, GameState, MemberKind } from "./types.ts";
+import { isExile, spendsGhostVote } from "./votes.ts";
+import type { ChatChannel, Command, GameState, MemberKind } from "./types.ts";
 
 const has = (o: object, key: string) => Object.hasOwn(o, key);
 const isId = (v: unknown) =>
@@ -578,4 +579,48 @@ function checkJson(value: unknown, path: string, problems: string[]): void {
       problems,
     );
   }
+}
+
+/**
+ * What must hold of each step: `next` is what `command` made of `prev`.
+ * Problems as messages, empty when sound. Checked alongside
+ * `checkInvariants` by the fuzz, leak and property tests.
+ *
+ * Ghost votes (#361): ending a nomination changes only the ghost votes it
+ * spends. A recorded execution vote spends exactly the dead seats (bar the
+ * exempt: `spendsGhostVote`) that voted 1 or 2 in the record; an exile, or a
+ * nomination closed unrecorded, spends none. So a dead seat that voted in a
+ * recorded execution vote has spent its ghost vote unless the storyteller
+ * gives it back by hand afterwards, which no state invariant could tell from
+ * a vote that never spent it.
+ */
+export function checkTransition(
+  prev: GameState,
+  next: GameState,
+  command: Command,
+): string[] {
+  const problems: string[] = [];
+  if (command.type !== "endNomination" || !prev.public.nomination) {
+    return problems;
+  }
+  const before = prev.grimoire.voteHistory.length;
+  const record =
+    next.grimoire.voteHistory.length > before
+      ? next.grimoire.voteHistory[before]
+      : null;
+  const exile = isExile(prev, prev.public.nomination.nominee);
+  for (const seat of prev.public.seats) {
+    const was = prev.public.seatsById[seat].ghostVoteUsed;
+    const now = next.public.seatsById[seat]?.ghostVoteUsed;
+    const voted = (record?.votes[seat] ?? 0) > 0;
+    const spends = !!record && !exile && voted && spendsGhostVote(prev, seat);
+    if (now !== (was || spends)) {
+      problems.push(
+        spends
+          ? `seat ${seat} voted dead but kept its ghost vote`
+          : `seat ${seat}'s ghost vote changed without being spent`,
+      );
+    }
+  }
+  return problems;
 }
