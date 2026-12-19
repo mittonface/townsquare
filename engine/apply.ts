@@ -1,6 +1,7 @@
 import { Rejected, type Handler } from "./core.ts";
 import { isAllowed } from "./permissions.ts";
 import { settleCameras } from "./slices/cameras.ts";
+import { settleRules } from "./slices/characterRules.ts";
 import { settleChat, settleWhispers } from "./slices/chat.ts";
 import { settleReveals } from "./slices/endgame.ts";
 import { settleUgHat } from "./slices/seats.ts";
@@ -104,6 +105,8 @@ export function apply(
   settleRoshambo(draft);
   // the Ug hat needs the God of Ug and its wearer's seat (#359)
   settleUgHat(draft);
+  // and so do character rules (#349), and the game follows the rules on
+  settleRules(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

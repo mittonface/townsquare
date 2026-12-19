@@ -3,6 +3,7 @@ import type { Actor, Command } from "../../../engine/index.ts";
 import { SYSTEM, as, type Step } from "../fixtures.ts";
 import { PLAYERS, type Weighted } from "./shared.ts";
 import * as cameras from "./cameras.ts";
+import * as characterRules from "./characterRules.ts";
 import * as chat from "./chat.ts";
 import * as conversations from "./conversations.ts";
 import * as endgame from "./endgame.ts";
@@ -51,6 +52,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...chat.arbitraries,
   ...cameras.arbitraries,
   ...roshambo.arbitraries,
+  ...characterRules.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */
@@ -64,6 +66,7 @@ export const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: conversations.guidedStepArb, weight: 4 },
   { arbitrary: chat.guidedChatStepArb, weight: 4 },
   { arbitrary: membership.joinStepArb, weight: 1 },
+  { arbitrary: characterRules.guidedRuleStepArb, weight: 1 },
 );
 
 /**

@@ -1172,6 +1172,11 @@ describe("views never leak", () => {
       hiddenAtNight: 0,
       // someone added mid-game (#163): a second spectator or a late joiner
       lateJoiner: 0,
+      // the Matron's rule (#349): on, switched off, and on while a
+      // conversation (so one with a storyteller) goes on
+      matron: 0,
+      matronOff: 0,
+      matronTalking: 0,
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
@@ -1208,6 +1213,11 @@ describe("views never leak", () => {
       if (state.conversations.invites.length) seen.invite++;
       if (state.public.cameras.blocked.length) seen.cameraBlocked++;
       if (state.public.cameras.off) seen.camerasOff++;
+      if (state.public.characterRules.matron === true) {
+        seen.matron++;
+        if (talk.length) seen.matronTalking++;
+      }
+      if (state.public.characterRules.matron === false) seen.matronOff++;
       // invites into a conversation already going on (inviteToConversation)
       if (
         state.conversations.invites.some(

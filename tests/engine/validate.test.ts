@@ -819,6 +819,19 @@ const cases: Cases = {
       { type: "setCameraBlocked", member: "p1" },
     ],
   },
+  // character rules (#349)
+  setCharacterRule: {
+    valid: [
+      { type: "setCharacterRule", rule: "matron", on: true },
+      { type: "setCharacterRule", rule: "matron", on: false },
+    ],
+    invalid: [
+      { type: "setCharacterRule", rule: "voudon", on: true },
+      { type: "setCharacterRule", rule: "__proto__", on: true },
+      { type: "setCharacterRule", rule: "matron", on: "false" },
+      { type: "setCharacterRule", rule: "matron" },
+    ],
+  },
   // voting
   nominate: {
     valid: [{ type: "nominate", nominator: "s1", nominee: "s2" }],

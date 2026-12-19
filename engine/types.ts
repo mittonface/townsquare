@@ -7,7 +7,9 @@
  */
 
 import type { Avatar } from "./avatars.ts";
+import type { CharacterRules } from "./characterRules.ts";
 import type { CameraCommand } from "./slices/cameras.ts";
+import type { CharacterRuleCommand } from "./slices/characterRules.ts";
 import type { ChatCommand } from "./slices/chat.ts";
 import type { ConversationCommand } from "./slices/conversations.ts";
 import type { EndgameCommand } from "./slices/endgame.ts";
@@ -216,6 +218,11 @@ export interface PublicState {
    */
   ugHat: SeatId | null;
   settings: Settings;
+  /**
+   * Rules a character in play turns on (#349, engine/characterRules.ts): an
+   * entry per rule whose character is in play, true while it's on.
+   */
+  characterRules: CharacterRules;
   /** Storyteller camera switches (engine/slices/cameras.ts, #129). */
   cameras: CameraSettings;
   /**
@@ -718,7 +725,8 @@ export type Command =
   | ConversationCommand
   | ChatCommand
   | CameraCommand
-  | RoshamboCommand;
+  | RoshamboCommand
+  | CharacterRuleCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
