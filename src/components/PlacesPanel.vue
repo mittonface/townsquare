@@ -253,6 +253,14 @@
     </ul>
 
     <div class="footer">
+      <p
+        v-for="notice in ruleNotices"
+        :key="notice"
+        class="hint rule-notice"
+        data-test="character-rule-notice"
+      >
+        <small>{{ notice }}</small>
+      </p>
       <button
         v-if="canStart"
         type="button"
@@ -277,14 +285,6 @@
           >At night, only the storyteller starts private chats. Players' chats
           end, and the public rooms close, at nightfall.</small
         >
-      </p>
-      <p
-        v-for="notice in ruleNotices"
-        :key="notice"
-        class="hint rule-notice"
-        data-test="character-rule-notice"
-      >
-        <small>{{ notice }}</small>
       </p>
       <p v-if="view.me?.kind === 'spectator'" class="hint">
         <small>Spectators listen without being seen or heard.</small>
