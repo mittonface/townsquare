@@ -13,16 +13,10 @@ const {
   openTextChat,
   seat,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 const bubble = (page, name) =>
   seat(page, name).locator('[data-test="seat-invite-voice"]');
