@@ -101,7 +101,7 @@ $ TEST_DATABASE_URL=postgres://townsquare:townsquare@localhost:55432/postgres np
 Deploying a forked version to GitHub Pages or running your local
 development copy in a sub-path (instead of the web root) requires building with that path as the
 base, removing the CNAME file, and updating the GitHub Pages configuration. Otherwise, your fork
-will think it should be served at clocktower.live instead of \<user\>.github.io/townsquare/.
+will think it should be served at a custom domain instead of \<user\>.github.io/townsquare/.
 
 For example, to deploy your forked `townsquare` project to GitHub Pages:
 ```bash

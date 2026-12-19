@@ -12,8 +12,18 @@ const proxy = {
   "/avatars": { target: GAME_SERVER },
 };
 
+// Absolute URL of this instance for the og: tags in index.html (link previews
+// need absolute URLs); set VITE_SITE_URL at build time for another host.
+const SITE_URL = (
+  process.env.VITE_SITE_URL || "https://play.ottawaplaysbotc.com"
+).replace(/\/+$/, "");
+
 export default defineConfig({
   plugins: [
+    {
+      name: "site-url",
+      transformIndexHtml: (html) => html.replaceAll("%SITE_URL%", SITE_URL),
+    },
     vue({
       template: {
         // also rewrite <audio src> (e.g. the vote countdown sound) to bundled URLs

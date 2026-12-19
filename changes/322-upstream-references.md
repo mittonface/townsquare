@@ -1,0 +1,1 @@
+- The source-code links, link-preview (og) tags, README link and package metadata now point at this project (mittonface/townsquare and https://play.ottawaplaysbotc.com) instead of the upstream projects; the leftover GitHub Pages CNAME and upstream funding file are removed. A build can override them with VITE_SOURCE_URL, VITE_COMMUNITY_URL and VITE_SITE_URL. (#322)
