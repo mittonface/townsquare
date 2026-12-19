@@ -161,7 +161,7 @@ describeDb("admin.js reset-password", () => {
 
   it("explains its usage, needs DATABASE_URL and a terminal or --password-stdin", async () => {
     expect((await admin([])).code).toBe(2);
-    expect((await admin(["list-accounts"])).stderr).toMatch(/Usage/);
+    expect((await admin(["no-such-command"])).stderr).toMatch(/Usage/);
     expect((await admin(["reset-password"])).code).toBe(2);
     const noDb = await admin(["reset-password", "a@b.co", "--password-stdin"], {
       stdin: NEW_PASSWORD,

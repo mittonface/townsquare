@@ -17,6 +17,13 @@
 // member from its live games. An uploaded avatar is deleted from
 // AVATAR_BUCKET (or AVATAR_DIR) when set, as in the server's environment
 // (#150). Asks for the email again unless --yes.
+//
+//   DATABASE_URL=postgres://... node server/admin.js list-accounts
+//   DATABASE_URL=postgres://... node server/admin.js whoami <email>
+//
+// print account ids (for SANDBOX_ACCOUNTS) without signing in as anyone
+// (#326). In the Docker Compose stack, run any of these with
+// `docker compose exec server node admin.js <command>`.
 const readline = require("readline");
 const { Client } = require("pg");
 const { deleteAccount } = require("./accounts/deletion");
@@ -35,8 +42,14 @@ const {
 const USAGE = `Usage:
   node server/admin.js reset-password <email> [--password-stdin]
   node server/admin.js delete-account <email> [--yes]
+  node server/admin.js list-accounts
+  node server/admin.js whoami <email>
 
 Reads DATABASE_URL.
+
+list-accounts prints every account: its id, email, display name and when it
+was created, oldest first. whoami prints the id of the account with that
+email, alone (for SANDBOX_ACCOUNTS, say).
 
 reset-password prompts for the new password (not echoed), or reads it from
 standard input with --password-stdin (one trailing newline is dropped).
@@ -178,6 +191,12 @@ async function main(
     if (command === "delete-account") {
       return await deleteAccountCommand(rest, { env, stdin, stdout, stderr });
     }
+    if (command === "list-accounts") {
+      return await listAccountsCommand(rest, { env, stdout });
+    }
+    if (command === "whoami") {
+      return await whoamiCommand(rest, { env, stdout, stderr });
+    }
     if (command !== "reset-password") throw new UsageError(USAGE);
     const fromStdin = rest.includes("--password-stdin");
     const positional = rest.filter((a) => a !== "--password-stdin");
@@ -224,6 +243,86 @@ async function main(
     stderr.write(`Failed: ${error.message}\n`);
     return 1;
   }
+}
+
+/** Run `fn` with a client connected to DATABASE_URL. */
+async function withDatabase(env, fn) {
+  if (!env.DATABASE_URL) throw new UsageError("DATABASE_URL is not set");
+  const client = new Client({ connectionString: env.DATABASE_URL });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Rows as aligned, tab-free columns under a header. */
+function table(header, rows) {
+  const widths = header.map((h, i) =>
+    Math.max(h.length, ...rows.map((row) => row[i].length)),
+  );
+  return [header, ...rows]
+    .map((row) =>
+      row
+        .map((cell, i) =>
+          i === row.length - 1 ? cell : cell.padEnd(widths[i]),
+        )
+        .join("  "),
+    )
+    .join("\n");
+}
+
+/** `list-accounts`: every account's id, email, name and creation. */
+async function listAccountsCommand(args, { env, stdout }) {
+  if (args.length) throw new UsageError(USAGE);
+  const rows = await withDatabase(env, async (client) => {
+    const { rows } = await client.query(
+      `SELECT id, email, display_name, created_at
+         FROM accounts ORDER BY created_at, id`,
+    );
+    return rows;
+  });
+  if (rows.length === 0) {
+    stdout.write("No accounts yet.\n");
+    return 0;
+  }
+  stdout.write(
+    table(
+      ["ID", "EMAIL", "CREATED", "DISPLAY NAME"],
+      rows.map((r) => [
+        r.id,
+        r.email,
+        r.created_at.toISOString().slice(0, 16).replace("T", " "),
+        // a name is the player's own text: no control characters (line
+        // breaks, terminal escapes) reach the operator's terminal
+        r.display_name.replace(/\p{Cc}/gu, " "),
+      ]),
+    ) + `\n${rows.length} account(s).\n`,
+  );
+  return 0;
+}
+
+/** `whoami <email>`: the account's id, alone on a line. */
+async function whoamiCommand(args, { env, stdout, stderr }) {
+  if (args.length !== 1 || args[0].startsWith("-")) {
+    throw new UsageError(USAGE);
+  }
+  const email = normalizeEmail(args[0]);
+  if (!email) throw new UsageError("That is not a valid email address");
+  const id = await withDatabase(env, async (client) => {
+    const { rows } = await client.query(
+      "SELECT id FROM accounts WHERE email_normalized = $1",
+      [email.normalized],
+    );
+    return rows[0]?.id;
+  });
+  if (!id) {
+    stderr.write(`No account with the email ${email.normalized}\n`);
+    return 1;
+  }
+  stdout.write(`${id}\n`);
+  return 0;
 }
 
 /** `delete-account <email> [--yes]`; resolves to the exit code. */

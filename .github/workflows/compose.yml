@@ -68,26 +68,31 @@ jobs:
           cache-from: type=gha,scope=selfhost
           cache-to: type=gha,scope=selfhost,mode=max
 
-      - name: Write .env
-        # what a host writes, plus the settings for a machine without a
-        # domain or a public address: Caddy's own CA, ports 8080/8443, and
-        # LiveKit advertising 127.0.0.1
+      - name: Lint the setup wizard
+        run: shellcheck setup.sh
+
+      - name: Write .env with the setup wizard
+        # what a host's wizard run writes (#326), plus the settings for a
+        # machine without a domain or a public address: Caddy's own CA,
+        # ports 8080/8443, and LiveKit advertising 127.0.0.1
         run: |
-          {
-            echo "SITE_DOMAIN=localhost"
-            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
-            echo "CADDY_GLOBAL_OPTIONS=local_certs"
-            echo "HTTP_PORT=8080"
-            echo "HTTPS_PORT=8443"
-            echo "COMPOSE_PROFILES=voice"
-            echo "LIVEKIT_API_KEY=$(openssl rand -hex 8)"
-            echo "LIVEKIT_API_SECRET=$(openssl rand -hex 32)"
-            echo "LIVEKIT_DOMAIN=livekit.localhost"
-            echo "TURN_DOMAIN=turn.localhost"
-            echo "LIVEKIT_USE_EXTERNAL_IP=false"
-            echo "LIVEKIT_NODE_IP=127.0.0.1"
-          } > .env
+          ./setup.sh --non-interactive --no-start \
+            --domain localhost --voice \
+            --livekit-domain livekit.localhost --turn-domain turn.localhost \
+            --set CADDY_GLOBAL_OPTIONS=local_certs \
+            --set HTTP_PORT=8080 --set HTTPS_PORT=8443 \
+            --set LIVEKIT_USE_EXTERNAL_IP=false --set LIVEKIT_NODE_IP=127.0.0.1
           docker compose config --quiet
+          # re-running it with the same answers changes nothing
+          cp .env "$RUNNER_TEMP/first.env"
+          ./setup.sh --non-interactive --no-start --force \
+            --domain localhost --voice \
+            --livekit-domain livekit.localhost --turn-domain turn.localhost \
+            --set CADDY_GLOBAL_OPTIONS=local_certs \
+            --set HTTP_PORT=8080 --set HTTPS_PORT=8443 \
+            --set LIVEKIT_USE_EXTERNAL_IP=false --set LIVEKIT_NODE_IP=127.0.0.1 >/dev/null
+          cmp .env "$RUNNER_TEMP/first.env"
+          rm "$RUNNER_TEMP/first.env" .env.bak
 
       - name: Pull the other images
         # Docker Hub pulls sometimes fail on hosted runners: retry
@@ -116,7 +121,31 @@ jobs:
           curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:8080/ | grep -E '^30[18] https://localhost'
           # the server's configuration line: proxied, migrated, voice on
           docker compose logs server | grep '"msg":"configuration"' | tee /dev/stderr \
-            | grep '"tls":"off"' | grep '"trustProxy":1' | grep '"accounts":true' | grep -q '"voice":true'
+            | grep '"tls":"off"' | grep '"trustProxy":1' | grep '"accounts":true' | grep '"avatars":"dir"' | grep -q '"voice":true'
+
+      - name: Check the configuration in the container
+        # --check-config (#326) as a host runs it: settings, the database
+        # and its migrations, LiveKit's API with the key (through Caddy,
+        # whose private CA the server is told to trust), the app, avatars
+        run: |
+          run_check() {
+            docker compose run --rm --no-deps -T \
+              -v "$RUNNER_TEMP/caddy-root.crt:/tmp/caddy-root.crt:ro" \
+              -e NODE_EXTRA_CA_CERTS=/tmp/caddy-root.crt \
+              "$@" server node index.js --check-config
+          }
+          run_check | tee "$RUNNER_TEMP/check.txt"
+          grep -E '^  OK +database ' "$RUNNER_TEMP/check.txt"
+          grep -E '^  OK +voice ' "$RUNNER_TEMP/check.txt"
+          grep -E '^  OK +static app ' "$RUNNER_TEMP/check.txt"
+          grep -E '^  OK +avatars ' "$RUNNER_TEMP/check.txt"
+          # a broken setting fails it, with the reason
+          if run_check -e ALLOWED_ORIGINS= -e LIVEKIT_API_SECRET=wrong > "$RUNNER_TEMP/bad.txt"; then
+            cat "$RUNNER_TEMP/bad.txt"; echo "--check-config passed a broken configuration"; exit 1
+          fi
+          cat "$RUNNER_TEMP/bad.txt"
+          grep -q 'ALLOWED_ORIGINS must be set' "$RUNNER_TEMP/bad.txt"
+          grep -q 'refused the API key or secret' "$RUNNER_TEMP/bad.txt"
 
       - name: LiveKit and TURN through Caddy
         run: node test/check-voice.mjs

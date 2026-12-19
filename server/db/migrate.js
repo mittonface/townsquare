@@ -55,6 +55,54 @@ function readMigrations(dir = MIGRATIONS_DIR) {
 }
 
 /**
+ * The migrations still to apply, given the schema_migrations rows. Throws a
+ * MigrationError if an applied migration's file is missing or was edited:
+ * the runner refuses to continue then.
+ * @param {{version: number, name: string, checksum: string}[]} migrations
+ * @param {{version: number, name: string, checksum: string}[]} rows
+ */
+function compareApplied(migrations, rows) {
+  const byVersion = new Map(migrations.map((m) => [m.version, m]));
+  for (const row of rows) {
+    const file = byVersion.get(row.version);
+    if (!file) {
+      throw new MigrationError(
+        `Migration ${row.name} was applied but its file is missing`,
+      );
+    }
+    if (file.checksum !== row.checksum) {
+      throw new MigrationError(
+        `Migration ${row.name} was edited after it was applied; ` +
+          "add a new migration instead",
+      );
+    }
+  }
+  const done = new Set(rows.map((row) => row.version));
+  return { pending: migrations.filter((m) => !done.has(m.version)) };
+}
+
+/**
+ * Where the database is, without changing it (`--check-config`, #326): how
+ * many migrations are applied and which are pending (the server applies
+ * them on start). Throws a MigrationError as migrate() would.
+ * @param {import("pg").Client | import("pg").Pool} db
+ * @returns {Promise<{applied: number, pending: string[]}>}
+ */
+async function migrationStatus(db, { dir = MIGRATIONS_DIR } = {}) {
+  const migrations = readMigrations(dir);
+  const { rows: exists } = await db.query(
+    "SELECT to_regclass('schema_migrations') IS NOT NULL AS present",
+  );
+  const { rows } = exists[0].present
+    ? await db.query(
+        "SELECT version, name, checksum FROM schema_migrations ORDER BY version",
+      )
+    : { rows: [] };
+  const { pending } = compareApplied(migrations, rows);
+  return { applied: rows.length, pending: pending.map((m) => m.name) };
+}
+
+/**
  * Apply every pending migration.
  *
  * @param {import("pg").Pool | import("pg").Client} db a pool (a client is
@@ -85,24 +133,8 @@ async function migrate(db, { dir = MIGRATIONS_DIR, logger } = {}) {
       const { rows } = await client.query(
         "SELECT version, name, checksum FROM schema_migrations ORDER BY version",
       );
-      const byVersion = new Map(migrations.map((m) => [m.version, m]));
-      for (const row of rows) {
-        const file = byVersion.get(row.version);
-        if (!file) {
-          throw new MigrationError(
-            `Migration ${row.name} was applied but its file is missing`,
-          );
-        }
-        if (file.checksum !== row.checksum) {
-          throw new MigrationError(
-            `Migration ${row.name} was edited after it was applied; ` +
-              "add a new migration instead",
-          );
-        }
-      }
-      const done = new Set(rows.map((row) => row.version));
-      for (const migration of migrations) {
-        if (done.has(migration.version)) continue;
+      const { pending } = compareApplied(migrations, rows);
+      for (const migration of pending) {
         await client.query("BEGIN");
         try {
           await client.query(migration.sql);
@@ -131,7 +163,13 @@ async function migrate(db, { dir = MIGRATIONS_DIR, logger } = {}) {
   return { applied };
 }
 
-module.exports = { migrate, readMigrations, MigrationError, MIGRATIONS_DIR };
+module.exports = {
+  migrate,
+  migrationStatus,
+  readMigrations,
+  MigrationError,
+  MIGRATIONS_DIR,
+};
 
 if (require.main === module) {
   const { Client } = require("pg");

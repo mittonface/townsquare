@@ -169,26 +169,91 @@ describe("startupSummary", () => {
       staticDir: path.resolve(dir),
       accounts: true,
       voice: false,
+      avatars: "off",
+      sandboxAccounts: 0,
+      metrics: true,
     });
     expect(JSON.stringify(summary)).not.toMatch(/secret/);
     expect(warnings).toEqual([]);
     fs.rmSync(dir, { recursive: true });
   });
 
+  it("names the optional features: avatars, sandbox accounts, metrics (#326)", () => {
+    const summaryOf = (extra) => {
+      const env = { ...production, TLS: "off", TRUST_PROXY: "1", ...extra };
+      return startupSummary(loadConfig(env, { readFile }), env).summary;
+    };
+    expect(summaryOf({ AVATAR_BUCKET: "b" }).avatars).toBe("s3");
+    expect(summaryOf({ AVATAR_DIR: "/data/avatars" }).avatars).toBe("dir");
+    expect(summaryOf({}).avatars).toBe("off");
+    expect(summaryOf({ SANDBOX_ACCOUNTS: "a, b c,a" }).sandboxAccounts).toBe(3);
+    expect(summaryOf({ SANDBOX_ACCOUNTS: "none" }).sandboxAccounts).toBe(0);
+    const dev = { NODE_ENV: "development" };
+    expect(startupSummary(loadConfig(dev), dev).summary).toMatchObject({
+      sandboxAccounts: "*",
+      avatars: "dir",
+      metrics: false,
+    });
+  });
+
   it("warns when TLS=off outside development trusts no proxy", () => {
-    const env = { ...production, TLS: "off" };
+    const env = { ...production, TLS: "off", DATABASE_URL: "postgres://db" };
     const { warnings } = startupSummary(loadConfig(env, { readFile }), env);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/TRUST_PROXY/);
   });
 
+  it("warns when production has no DATABASE_URL (#326)", () => {
+    const env = { ...production, TLS: "off", TRUST_PROXY: "1" };
+    const { warnings } = startupSummary(loadConfig(env, { readFile }), env);
+    expect(warnings).toEqual([
+      expect.stringMatching(
+        /^DATABASE_URL is not set: no accounts, so no live games/,
+      ),
+    ]);
+  });
+
   it("does not warn in development, or with TLS on", () => {
     const dev = { NODE_ENV: "development" };
     expect(startupSummary(loadConfig(dev), dev).warnings).toEqual([]);
-    const on = { ...production, TLS_CERT: "/c", TLS_KEY: "/k" };
+    const on = {
+      ...production,
+      TLS_CERT: "/c",
+      TLS_KEY: "/k",
+      DATABASE_URL: "postgres://db",
+    };
     expect(startupSummary(loadConfig(on, { readFile }), on).warnings).toEqual(
       [],
     );
+  });
+
+  it("reports every problem at once, not only the first (#326)", () => {
+    let error;
+    try {
+      loadConfig(
+        {
+          NODE_ENV: "production",
+          TLS: "maybe",
+          PORT: "x",
+          SANDBOX_ACCOUNTS: "*",
+          LIVEKIT_URL: "wss://lk.example.com",
+        },
+        { readFile },
+      );
+    } catch (e) {
+      error = e;
+    }
+    expect(error.name).toBe("ConfigError");
+    expect(error.problems).toEqual([
+      expect.stringMatching(/ALLOWED_ORIGINS must be set/),
+      expect.stringMatching(/TLS must be "on" or "off"/),
+      expect.stringMatching(/PORT must be a non-negative number/),
+      expect.stringMatching(/SANDBOX_ACCOUNTS=\* is for development only/),
+      expect.stringMatching(
+        /LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET/,
+      ),
+    ]);
+    expect(error.message).toMatch(/^5 configuration problems: /);
   });
 });
 
