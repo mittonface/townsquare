@@ -1,7 +1,8 @@
 // "Download my data" (GET /api/me/export, ADR 0002 section 7).
 //
 // What's in it:
-// - the account: id, email, display name, when it was created and updated;
+// - the account: id, email, display name, pronouns (#307), when it was
+//   created and updated;
 // - its avatar (#150): which built-in, or the uploaded image itself (the
 //   re-encoded WebP, base64, and its first frame if it is animated);
 // - its auth sessions: created, last seen, expiry, user agent, and which one
@@ -22,7 +23,7 @@
 // participants' characters, told characters, alignments or results.
 
 /** Bumped when the shape changes, so a reader can tell. */
-const EXPORT_VERSION = 3; // 2: chatMessages, 3: avatar
+const EXPORT_VERSION = 4; // 2: chatMessages, 3: avatar, 4: pronouns
 
 const { toAvatar } = require("./store");
 const { uploadKeyOf } = require("./avatars");
@@ -44,7 +45,7 @@ async function exportAccount(
   { currentSessionHash, avatarStorage = null } = {},
 ) {
   const accounts = await db.query(
-    `SELECT id, email, display_name, avatar, created_at, updated_at
+    `SELECT id, email, display_name, pronouns, avatar, created_at, updated_at
      FROM accounts WHERE id = $1`,
     [accountId],
   );
@@ -117,6 +118,7 @@ async function exportAccount(
       id: account.id,
       email: account.email,
       displayName: account.display_name,
+      pronouns: account.pronouns ?? "",
       createdAt: iso(account.created_at),
       updatedAt: iso(account.updated_at),
     },

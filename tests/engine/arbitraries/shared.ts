@@ -34,3 +34,9 @@ export const avatarOf = (member: string) => ({
   src: `/avatars/${AVATAR_KEYS[member]}.webp`,
   still: `/avatars/${AVATAR_KEYS[member]}-still.webp`,
 });
+
+/**
+ * A member's own pronouns (#307): a marker, so a spectator's pronouns
+ * showing up in a player's view is easy to spot.
+ */
+export const pronounsOf = (member: string) => `PRONOUNS-${member}-END`;

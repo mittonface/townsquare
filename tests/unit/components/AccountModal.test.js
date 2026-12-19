@@ -142,6 +142,67 @@ describe("AccountModal: settings", () => {
     expect(toasts()).toContain("Display name saved");
   });
 
+  it("sets, changes and clears pronouns (#307)", async () => {
+    const { wrapper, account } = await openSettings();
+    expect(field(wrapper, "pronouns").element.value).toBe("");
+    expect(field(wrapper, "pronouns").attributes("maxlength")).toBe("40");
+    await fill(wrapper, { pronouns: " they/them " });
+    await field(wrapper, "pronouns-form").trigger("submit");
+    await flushPromises();
+    expect(api.setPronouns).toHaveBeenCalledWith(" they/them ");
+    expect(account.account.pronouns).toBe("they/them");
+    expect(field(wrapper, "pronouns").element.value).toBe("they/them");
+    expect(toasts()).toContain("Pronouns saved");
+    // the display name is untouched
+    expect(account.account.displayName).toBe("Alice");
+    await fill(wrapper, { pronouns: "" });
+    await field(wrapper, "pronouns-form").trigger("submit");
+    await flushPromises();
+    expect(account.account.pronouns).toBe("");
+    expect(toasts()).toContain("Pronouns removed");
+  });
+
+  it("explains refused pronouns in the server's words (#307)", async () => {
+    const { wrapper, account } = await openSettings();
+    api.failNext(
+      "setPronouns",
+      new ApiError(
+        400,
+        "invalid_pronouns",
+        "Pronouns must be at most 40 characters",
+      ),
+    );
+    await fill(wrapper, { pronouns: "she/her" });
+    await field(wrapper, "pronouns-form").trigger("submit");
+    await flushPromises();
+    expect(field(wrapper, "account-error").text()).toBe(
+      "Pronouns must be at most 40 characters.",
+    );
+    expect(account.account.pronouns).toBe("");
+  });
+
+  it("focuses the pronouns when opened for them (#307: the seat menu)", async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      const { wrapper, account } = mountModal({ signedIn: true });
+      account.openAccount({ focus: "pronouns" });
+      await flushPromises();
+      const input = field(wrapper, "pronouns").element;
+      expect(focus.mock.contexts).toContain(input);
+      // opened plainly, it doesn't
+      account.closeAccount();
+      await flushPromises();
+      focus.mockClear();
+      account.openAccount();
+      await flushPromises();
+      expect(focus.mock.contexts).not.toContain(
+        field(wrapper, "pronouns").element,
+      );
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
   it("changes the password, explaining a wrong current one", async () => {
     const { wrapper } = await openSettings();
     await fill(wrapper, {

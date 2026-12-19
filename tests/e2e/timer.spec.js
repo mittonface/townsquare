@@ -14,18 +14,12 @@ const {
   reload,
   shortcut,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 /** Save a screenshot when E2E_SCREENSHOTS names a directory. */
 async function shot(page, name) {

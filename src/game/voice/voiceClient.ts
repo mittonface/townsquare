@@ -42,6 +42,15 @@
 import { shallowReadonly, shallowRef, type Ref } from "vue";
 import type { VoiceView } from "../../../engine/index.ts";
 import type { VoiceTokenResult } from "../remoteClient.ts";
+import {
+  DEFAULT_MIC_PROCESSING,
+  PROCESSING_KEYS,
+  browserProcessing,
+  type AppliedProcessing,
+  type BrowserProcessing,
+  type MicProcessing,
+} from "./audioSettings.ts";
+import type { MicProcessingControls } from "./micProcessing.ts";
 
 // ------------------------------------------- the parts of LiveKit we use
 
@@ -95,7 +104,16 @@ export interface MediaTrackLike {
   detach(element?: HTMLMediaElement): HTMLMediaElement[];
 }
 
-export interface MicrophoneLike {
+/**
+ * A remote microphone (LiveKit's RemoteAudioTrack). With web audio mixing
+ * (index.ts) `setVolume` sets the track's gain node, so 0..2 works;
+ * without it, it sets the elements' `volume`, which can't go above 1.
+ */
+export type RemoteAudioTrackLike = MediaTrackLike & {
+  setVolume(volume: number): void;
+};
+
+export interface MicrophoneLike extends Partial<MicProcessingControls> {
   readonly isMuted: boolean;
   mute(): Promise<unknown>;
   unmute(): Promise<unknown>;
@@ -143,14 +161,26 @@ export interface VoiceDeps {
   token(): Promise<VoiceTokenResult>;
   /** A new, unconnected room. */
   createRoom(): Promise<RoomLike> | RoomLike;
-  /** The microphone, asking the browser's permission. */
-  createMicrophone(): Promise<MicrophoneLike>;
+  /**
+   * The microphone, asking the browser's permission, with the browser's
+   * processing set as given (#304, #305).
+   */
+  createMicrophone(processing: BrowserProcessing): Promise<MicrophoneLike>;
+  /** How the microphone is processed to start with (the saved settings). */
+  processing?: MicProcessing;
   /** The camera, asking the browser's permission (#129). */
   createCamera?(): Promise<CameraLike>;
   /** publishTrack options for the camera (simulcast layers, codec). */
   cameraOptions?(): Promise<object> | object;
   /** Where to put the <audio> elements of the speakers we hear. */
   audioContainer?: () => HTMLElement;
+  /**
+   * Remote audio plays through web audio (the room's `webAudioMix`, #306):
+   * gains up to 2 work and the elements stay muted. Otherwise it plays
+   * through the elements, whose volume can't go above 1 (and which iOS
+   * ignores), so 0 also mutes them. Defaults to false.
+   */
+  webAudio?: () => boolean;
   /** Delay before rejoining after attempt `n` (0-based). */
   retryDelayMs?: (attempt: number) => number;
 }
@@ -200,8 +230,19 @@ export interface VoiceState {
    * outside `view.voice.seeing`), and our own while it's published.
    */
   videos: Readonly<Record<string, MediaTrackLike>>;
-  /** Identities we hear whose microphone is muted, for the video captions. */
+  /**
+   * Identities in `hearing` whose microphone is muted: as last received,
+   * kept while we don't receive it (#303). The app hides them at night
+   * (index.ts `forViewer`).
+   */
   mutedMics: string[];
+  /**
+   * What the browser says it applies to our microphone (#304, #305): a
+   * switch it doesn't report is missing. Null without a microphone.
+   */
+  micProcessing: AppliedProcessing | null;
+  /** A change of the microphone's processing is being applied. */
+  micProcessingBusy: boolean;
 }
 
 const OFF: VoiceState = Object.freeze({
@@ -217,6 +258,8 @@ const OFF: VoiceState = Object.freeze({
   cameraError: null,
   videos: {},
   mutedMics: [],
+  micProcessing: null,
+  micProcessingBusy: false,
 });
 
 /**
@@ -256,6 +299,9 @@ export const voiceKey = (voice: VoiceView): string =>
     voice.hearing,
     voice.seeing,
   ]);
+
+const sameProcessing = (a: BrowserProcessing, b: BrowserProcessing | null) =>
+  !!b && PROCESSING_KEYS.every((key) => a[key] === b[key]);
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
@@ -316,7 +362,19 @@ export class VoiceClient {
   #deafened = false;
   /** Deafening muted a live microphone, which undeafening unmutes again. */
   #mutedByDeafen = false;
-  readonly #audio = new Set<HTMLMediaElement>();
+  /**
+   * The microphones we receive, by identity, and the <audio> element each
+   * plays through (null until it is first audible: see #playOrHold).
+   */
+  readonly #audio = new Map<
+    string,
+    { track: RemoteAudioTrackLike; element: HTMLMediaElement | null }
+  >();
+  /**
+   * The viewer's own playback gain for each person (#306), 0..2 (1 when
+   * absent). Local only: never sent anywhere. Kept across rejoins.
+   */
+  #volumes = new Map<string, number>();
   /**
    * Whose microphone we receive. At night `hearing` also names players who
    * are with a storyteller (so the view doesn't say who, #164); their allow
@@ -339,9 +397,21 @@ export class VoiceClient {
   #cameraRetries = 0;
   /** Identities the focus view shows large: their cameras at HIGH. */
   #focused = new Set<string>();
+  /** How they want the microphone processed (#304, #305). */
+  #processing: MicProcessing;
+  /** The browser switches last asked of the current microphone. */
+  #micSwitches: BrowserProcessing | null = null;
+  /** The input gain on the current microphone (100: none). */
+  #micGain = 100;
+  /** The current microphone is published (a gain can go on it). */
+  #micPublished = false;
+  /** Processing changes, one after another (#queueProcessing). */
+  #processingQueue: Promise<void> = Promise.resolve();
+  #processingRun = 0;
 
   constructor(deps: VoiceDeps) {
     this.#deps = deps;
+    this.#processing = { ...(deps.processing ?? DEFAULT_MIC_PROCESSING) };
     this.state = shallowReadonly(this.#state);
   }
 
@@ -511,6 +581,44 @@ export class VoiceClient {
     }
   }
 
+  /** How they want the microphone processed. */
+  get micProcessing(): Readonly<MicProcessing> {
+    return this.#processing;
+  }
+
+  /**
+   * Change how the microphone is processed (#304, #305): live, on the
+   * published track, without leaving the room or republishing. Without a
+   * microphone (listening only, or not in voice) the next one uses it.
+   * Resolves once applied; `state.micProcessing` then says what the
+   * browser did.
+   */
+  async setMicProcessing(processing: MicProcessing): Promise<void> {
+    this.#processing = { ...processing };
+    await this.#queueProcessing();
+  }
+
+  /**
+   * How loud each person plays for us (#306), in percent by identity (100
+   * when absent). Purely local playback gain: LiveKit, the server and
+   * everyone else see nothing of it. Applied at once to the microphones we
+   * receive, and to every one we receive later (a place change, a rejoin).
+   * Deafen still silences everyone (#gainFor).
+   */
+  setVolumes(volumes: Readonly<Record<string, number>>): void {
+    const next = new Map<string, number>();
+    for (const [id, percent] of Object.entries(volumes)) {
+      if (typeof percent !== "number" || !Number.isFinite(percent)) continue;
+      const gain = Math.min(2, Math.max(0, percent / 100));
+      if (gain !== 1) next.set(id, gain);
+    }
+    const changed = [
+      ...new Set([...next.keys(), ...this.#volumes.keys()]),
+    ].filter((id) => next.get(id) !== this.#volumes.get(id));
+    this.#volumes = next;
+    for (const id of changed) this.#applyGain(id);
+  }
+
   /** Stop everything; the client can't be used afterwards. */
   dispose(): void {
     this.leave();
@@ -554,7 +662,7 @@ export class VoiceClient {
     let micError: string | null = null;
     if (this.#useMic) {
       try {
-        this.#mic = await this.#deps.createMicrophone();
+        this.#mic = await this.#createMicrophone();
       } catch (e) {
         console.warn("No microphone", e);
         micError = "mic_denied";
@@ -611,6 +719,7 @@ export class VoiceClient {
       await this.#publishMicrophone(room);
       if (generation !== this.#generation) return;
       this.#set({ muted: this.#mic?.isMuted ?? true });
+      this.#setApplied(this.#mic?.appliedProcessing?.() ?? null);
     } else {
       this.#set({ muted: true });
     }
@@ -621,7 +730,7 @@ export class VoiceClient {
   /** Publish our microphone (asking for it if needed). */
   async #publishMicrophone(room: RoomLike): Promise<boolean> {
     try {
-      this.#mic ??= await this.#deps.createMicrophone();
+      this.#mic ??= await this.#createMicrophone();
     } catch (e) {
       console.warn("No microphone", e);
       this.#set({ error: "mic_denied" });
@@ -640,12 +749,83 @@ export class VoiceClient {
       // it went out allowed to nobody: now name it for our hearers
       this.#micSid = publication?.trackSid ?? null;
       this.#applyLists();
+      // a processor needs the track published, and every publish is a
+      // new track: put the input gain on (and any change made meanwhile)
+      this.#micPublished = true;
+      void this.#queueProcessing();
       return true;
     } catch (e) {
       console.warn("Couldn't publish the microphone", e);
       this.#set({ error: "unavailable" });
       return false;
     }
+  }
+
+  /** A new microphone, processed as they want now. */
+  async #createMicrophone(): Promise<MicrophoneLike> {
+    const switches = browserProcessing(this.#processing);
+    const mic = await this.#deps.createMicrophone(switches);
+    this.#micSwitches = switches;
+    this.#micGain = 100;
+    this.#micPublished = false;
+    return mic;
+  }
+
+  /**
+   * Bring the microphone in line with `#processing`, after any change
+   * already under way: changes never overlap (a restartTrack each could
+   * fight over the device), and a change superseded before its turn is
+   * skipped, so the latest wins.
+   */
+  #queueProcessing(): Promise<void> {
+    const run = ++this.#processingRun;
+    if (this.#mic) this.#set({ micProcessingBusy: true });
+    const next = this.#processingQueue
+      .then(() =>
+        run === this.#processingRun ? this.#syncProcessing() : undefined,
+      )
+      .catch((e) => console.warn("Couldn't change the microphone", e))
+      .finally(() => {
+        if (run === this.#processingRun)
+          this.#set({ micProcessingBusy: false });
+      });
+    this.#processingQueue = next;
+    return next;
+  }
+
+  async #syncProcessing(): Promise<void> {
+    const mic = this.#mic;
+    if (!mic) return;
+    const switches = browserProcessing(this.#processing);
+    let applied = mic.appliedProcessing?.() ?? null;
+    if (mic.setProcessing && !sameProcessing(switches, this.#micSwitches)) {
+      this.#micSwitches = switches;
+      try {
+        applied = await mic.setProcessing(switches);
+      } catch (e) {
+        console.warn("Couldn't change the microphone's processing", e);
+        applied = mic.appliedProcessing?.() ?? null;
+      }
+    }
+    // a microphone we've let go (left, rejoined) was replaced by one made
+    // with the latest settings
+    if (this.#mic !== mic) return;
+    this.#setApplied(applied);
+    const gain = this.#processing.inputGain;
+    if (this.#micPublished && mic.setInputGain && gain !== this.#micGain) {
+      await mic.setInputGain(gain);
+      if (this.#mic === mic) this.#micGain = gain;
+    }
+  }
+
+  /** Show what the browser applies, keeping the state if it's the same. */
+  #setApplied(applied: AppliedProcessing | null) {
+    const current = this.#state.value.micProcessing;
+    const same =
+      applied && current
+        ? PROCESSING_KEYS.every((key) => applied[key] === current[key])
+        : applied === current;
+    if (!same) this.#set({ micProcessing: applied });
   }
 
   /**
@@ -794,6 +974,7 @@ export class VoiceClient {
     }
     this.#filterSpeaking();
     this.#filterVideos();
+    this.#filterMutedMics();
   }
 
   #subscribe(participant: ParticipantLike) {
@@ -828,8 +1009,71 @@ export class VoiceClient {
     }
   }
 
+  /** Drop the mic-off flags of people we may no longer hear (#303). */
+  #filterMutedMics() {
+    const list = this.#state.value.mutedMics;
+    const kept = list.filter((id) => this.#mayHear(id));
+    if (kept.length !== list.length) this.#set({ mutedMics: kept });
+  }
+
   #applyDeafened() {
-    for (const element of this.#audio) element.muted = this.#deafened;
+    for (const id of this.#audio.keys()) this.#applyGain(id);
+  }
+
+  /**
+   * The gain someone's microphone plays at for us: 0 while deafened (deafen
+   * always wins), else their volume (#306): up to 2 with web audio, else
+   * up to 1.
+   */
+  #gainFor(identity: string): number {
+    if (this.#deafened) return 0;
+    const max = this.#webAudio() ? 2 : 1;
+    return Math.min(max, Math.max(0, this.#volumes.get(identity) ?? 1));
+  }
+
+  #webAudio(): boolean {
+    return this.#deps.webAudio?.() ?? false;
+  }
+
+  /** Play someone's microphone at their current gain. */
+  #applyGain(identity: string) {
+    const held = this.#audio.get(identity);
+    if (!held) return;
+    this.#setGain(held, this.#gainFor(identity));
+    this.#playOrHold(identity);
+  }
+
+  #setGain(
+    held: { track: RemoteAudioTrackLike; element: HTMLMediaElement | null },
+    gain: number,
+  ) {
+    held.track.setVolume(gain);
+    // without web audio the element plays: muting it is the sure silence
+    // (iOS ignores an element's volume). With web audio LiveKit keeps the
+    // elements muted and plays through the graph: never unmute them.
+    if (held.element && !this.#webAudio()) held.element.muted = gain === 0;
+  }
+
+  /**
+   * Attach a received microphone once it is audible. One we receive at
+   * gain 0 (deafened, or muted for us) stays unattached: with web audio a
+   * new track's gain node starts at 1 and only glides down to its volume,
+   * which would let a moment of a muted person through.
+   */
+  #playOrHold(identity: string) {
+    const held = this.#audio.get(identity);
+    if (!held || held.element || this.#gainFor(identity) === 0) return;
+    held.element = held.track.attach();
+    (this.#deps.audioContainer?.() ?? document.body).appendChild(held.element);
+  }
+
+  /** Stop playing someone's microphone. */
+  #dropAudio(identity: string) {
+    const held = this.#audio.get(identity);
+    if (!held) return;
+    this.#audio.delete(identity);
+    for (const element of held.track.detach()) element.remove();
+    held.element?.remove();
   }
 
   /** Shown speaking: ourselves, and people we may hear and do hear. */
@@ -898,10 +1142,15 @@ export class VoiceClient {
         this.#setMicMuted(p.identity, !!publication.isMuted);
         this.#receiving.add(p.identity);
         this.#filterSpeaking();
-        const element = track.attach();
-        element.muted = this.#deafened;
-        this.#audio.add(element);
-        (this.#deps.audioContainer?.() ?? document.body).appendChild(element);
+        // every subscription (the first, after a place change, after a
+        // rejoin) plays at the viewer's volume for them (#306), deafen
+        // included
+        const audioTrack = track as RemoteAudioTrackLike;
+        if (this.#audio.get(p.identity)?.track !== audioTrack) {
+          this.#dropAudio(p.identity);
+          this.#audio.set(p.identity, { track: audioTrack, element: null });
+        }
+        this.#applyGain(p.identity);
       },
     );
     room.on(
@@ -920,15 +1169,18 @@ export class VoiceClient {
           }
           return;
         }
-        for (const element of track.detach()) {
-          this.#audio.delete(element);
-          element.remove();
+        if (p && this.#audio.get(p.identity)?.track === track) {
+          this.#dropAudio(p.identity);
+        } else {
+          for (const element of track.detach()) element.remove();
         }
         if (p) this.#receiving.delete(p.identity);
-        if (p && live()) {
-          this.#setMicMuted(p.identity, false);
-          this.#filterSpeaking();
-        }
+        // their mic-off flag stays as last known while they're still in
+        // `hearing` (#303): at night a player pulled into a storyteller's
+        // chat stays in our lists (#164), and clearing the flag would show
+        // that they left. #filterMutedMics drops it when they leave the
+        // lists; TrackSubscribed sets it again when they come back.
+        if (p && live()) this.#filterSpeaking();
       },
     );
     for (const [event, muted] of [
@@ -938,10 +1190,12 @@ export class VoiceClient {
       room.on(event, (publication: PublicationLike, p?: ParticipantLike) => {
         if (!live() || !p || publication.kind !== "audio") return;
         if (p.identity === this.#ownIdentity()) return;
-        this.#setMicMuted(
-          p.identity,
-          muted && this.#mayHear(p.identity) && this.#receiving.has(p.identity),
-        );
+        // only for microphones we receive: a toggle by someone we don't
+        // (away with a storyteller, #164) leaves the last known flag (#303)
+        if (!this.#mayHear(p.identity) || !this.#receiving.has(p.identity)) {
+          return;
+        }
+        this.#setMicMuted(p.identity, muted);
       });
     }
     room.on(
@@ -1063,11 +1317,13 @@ export class VoiceClient {
     this.#mic?.stop();
     this.#mic = null;
     this.#micSid = null;
+    this.#micSwitches = null;
+    this.#micPublished = false;
+    this.#set({ micProcessing: null, micProcessingBusy: false });
     this.#camera?.stop();
     this.#camera = null;
     this.#cameraSid = null;
-    for (const element of this.#audio) element.remove();
-    this.#audio.clear();
+    for (const id of [...this.#audio.keys()]) this.#dropAudio(id);
     this.#receiving.clear();
     this.#roomSpeakers = [];
     const { cameraOn, videos, mutedMics } = this.#state.value;

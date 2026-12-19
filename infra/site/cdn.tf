@@ -146,8 +146,8 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 # --- Security headers ---------------------------------------------------------
 
 locals {
-  # index.html's inline Google Analytics snippet, allowed by its hash. If that
-  # snippet changes, re-apply so the hash follows (infra/README.md).
+  # index.html's inline scripts (none today), each allowed by its hash. If one
+  # is added or changes, re-apply so the hash follows (infra/README.md).
   inline_script_hashes = [
     for script in regexall("(?s)<script>(.*?)</script>", file("${path.module}/../../index.html")) :
     "'sha256-${base64sha256(script[0])}'"
@@ -155,8 +155,8 @@ locals {
 
   content_security_policy = join("; ", [
     "default-src 'self'",
-    # the app bundle, the inline gtag snippet and Google Analytics
-    "script-src 'self' ${join(" ", local.inline_script_hashes)} https://www.googletagmanager.com",
+    # the app bundle, and any inline script of index.html by hash
+    join(" ", concat(["script-src 'self'"], local.inline_script_hashes)),
     # Google Fonts' stylesheet; Font Awesome and Vue set inline styles
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
@@ -164,8 +164,7 @@ locals {
     "img-src 'self' data: blob: https:",
     "media-src 'self'",
     # the API and the WebSocket on this origin; custom scripts load from any
-    # HTTPS URL (EditionModal), which also covers Google Analytics and
-    # LiveKit's https:// checks; with voice, LiveKit's signalling WebSocket
+    # HTTPS URL (EditionModal), which also covers LiveKit's https:// checks; with voice, LiveKit's signalling WebSocket
     join(" ", concat(
       ["connect-src 'self' wss://${var.domain_name}"],
       local.livekit_enabled ? ["wss://${var.livekit_domain_name}"] : [],

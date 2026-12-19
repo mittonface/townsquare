@@ -185,6 +185,13 @@ describe("in a sandbox game", () => {
       expect(b).toMatchObject({ kind: "player", connected: true, bot: true });
       expect(b.avatar.src).toMatch(/^\/static\/avatars\/[a-z]+\.svg$/);
     }
+    // varied pronouns, some bots without (#307)
+    expect(added.slice(0, 4).map((b) => b.pronouns)).toEqual([
+      "she/her",
+      "he/him",
+      "they/them",
+      undefined,
+    ]);
     expect((await act(st, { kind: "addBots", count: 13 })).ok).toBe(false);
     expect((await act(st, { kind: "addBots", count: 12 })).ok).toBe(true);
   });

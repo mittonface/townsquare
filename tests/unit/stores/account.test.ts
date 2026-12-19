@@ -131,6 +131,27 @@ describe("useAccountStore: account changes", () => {
     expect(api.setDisplayName).toHaveBeenCalledWith("Alicia");
   });
 
+  it("sets and clears the pronouns (#307)", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    await store.setPronouns("they/them");
+    expect(store.account?.pronouns).toBe("they/them");
+    expect(api.setPronouns).toHaveBeenCalledWith("they/them");
+    await store.setPronouns("");
+    expect(store.account?.pronouns).toBe("");
+  });
+
+  it("opens the account window on a field (#307)", async () => {
+    const store = fresh({ signedIn: ALICE });
+    await store.load();
+    store.openAccount({ focus: "pronouns" });
+    expect(store.signInReason).toBe("account");
+    expect(store.accountFocus).toBe("pronouns");
+    store.closeAccount();
+    store.openAccount();
+    expect(store.accountFocus).toBeNull();
+  });
+
   it("changes the password", async () => {
     const store = fresh({ signedIn: ALICE });
     await store.load();

@@ -6,6 +6,7 @@
       placement.labelAbove ? 'label-above' : 'label-below',
     ]"
     data-test="seat"
+    :data-seat="seat"
     :data-mine="isMine ? 'true' : 'false'"
     :data-speaking="isSpeaking ? 'true' : 'false'"
     :data-hand="handRaised ? 'up' : 'down'"
@@ -333,8 +334,8 @@
         :data-unnamed="name ? 'false' : 'true'"
       >
         <span class="label-name" data-test="seat-label">{{ label }}</span>
-        <span class="pronouns" v-if="seatState.pronouns">{{
-          seatState.pronouns
+        <span class="pronouns" v-if="pronouns" data-test="seat-pronouns">{{
+          pronouns
         }}</span>
         <span v-else-if="canClaim" class="pronouns hint">Click to claim</span>
         <!-- beside the name, outside its text -->
@@ -344,6 +345,14 @@
           class="mic-off"
           data-test="seat-mic-off"
           aria-label="Microphone muted"
+        />
+        <!-- you muted them for yourself (#306): only you see it -->
+        <font-awesome-icon
+          v-if="isMutedByMe"
+          icon="volume-xmark"
+          class="muted-by-me"
+          data-test="seat-muted-by-me"
+          aria-label="Muted for you"
         />
       </button>
 
@@ -356,6 +365,13 @@
           v-if="isMenuOpen"
           @keydown.esc.stop="closeMenu()"
         >
+          <!-- how loud they play for you (#306): every occupied seat alike -->
+          <li v-if="showVolume" class="voice-volume" data-test="seat-volume">
+            <VoiceVolumeControl
+              :identity="seatState.occupant ?? ''"
+              :name="displayName"
+            />
+          </li>
           <li v-if="isMine">
             <button type="button" class="raise-hand" @click="raiseHand">
               <font-awesome-icon icon="hand" />
@@ -372,7 +388,9 @@
               Change Alignment
             </button>
           </li>
-          <li v-if="isStoryteller || isMine">
+          <!-- #307: your own seat's pronouns are your account's; the
+               storyteller notes an empty seat's -->
+          <li v-if="canChangePronouns">
             <button
               type="button"
               class="change-pronouns"
@@ -563,6 +581,7 @@ import {
   reminderToken,
   seatDisplayName,
   seatName,
+  seatPronouns,
   seatHandRaised,
   seatReminders,
   seatToken,
@@ -572,14 +591,18 @@ import {
   viewNightNumbers,
 } from "../game";
 import { useUiStore } from "../stores/ui";
+import { useAccountStore } from "../stores/account.ts";
 import { useVoice } from "../game/voice";
+import { useVoiceVolumes } from "../game/voice/volumes.ts";
 import { cardFit, cardSize, seatPlacement } from "../utils/seatLayout";
+import VoiceVolumeControl from "./VoiceVolumeControl.vue";
 
 export default {
   components: {
     AvatarImage,
     Token,
     VideoTile,
+    VoiceVolumeControl,
   },
   directives: { press },
   emits: ["trigger"],
@@ -588,9 +611,11 @@ export default {
     return {
       view: game.view,
       ui: useUiStore(),
+      account: useAccountStore(),
       speaking: useVoice().speaking,
       voiceState: useVoice().state,
       voiceAvailable: useVoice().available,
+      voiceVolumes: useVoiceVolumes().volumes,
       send: (command) => sendOrToast(game, command),
     };
   },
@@ -689,6 +714,18 @@ export default {
     displayName() {
       return seatDisplayName(this.view, this.seat);
     },
+    /** What shows under the name (#307): the occupant's, or the note. */
+    pronouns() {
+      return seatPronouns(this.view, this.seat);
+    },
+    /**
+     * Change Pronouns: your own seat opens your account's (signed in), the
+     * storyteller notes an empty seat's (#307). Nobody else's.
+     */
+    canChangePronouns() {
+      if (this.isMine) return this.account.signedIn;
+      return this.isStoryteller && !this.seatState.occupant;
+    },
     isMine() {
       return !!this.view.me && mySeat(this.view) === this.seat;
     },
@@ -725,6 +762,26 @@ export default {
     label() {
       if (this.name || this.seatState.occupant) return this.displayName;
       return `Seat ${this.view.public.seats.indexOf(this.seat) + 1}`;
+    },
+    /**
+     * The seat menu's volume control (#306): for whoever sits here, but you,
+     * while voice is on. Never from whether you hear them now: at night it
+     * looks the same for everyone, so it can't tell who is away.
+     */
+    showVolume() {
+      const o = this.occupant;
+      return (
+        this.voiceAvailable &&
+        !!o &&
+        !this.isMine &&
+        o.kind !== "spectator" &&
+        !o.bot
+      );
+    },
+    /** You muted them for yourself (#306). */
+    isMutedByMe() {
+      const id = this.seatState.occupant;
+      return !!id && !this.isMine && this.voiceVolumes[id] === 0;
     },
     isMicMuted() {
       const id = this.seatState.occupant;
@@ -941,9 +998,19 @@ export default {
       });
     },
     async changePronouns() {
-      if (!this.isStoryteller && !this.isMine) return;
+      if (!this.canChangePronouns) return;
+      if (this.isMine) {
+        // they're your account's (#307): edited in the account window
+        this.isMenuOpen = false;
+        // after the closing menu has given focus back to the name, so the
+        // account window takes it (and gives it back there on closing)
+        await this.$nextTick();
+        await this.$nextTick();
+        this.account.openAccount({ focus: "pronouns" });
+        return;
+      }
       const pronouns = await this.$dialog.prompt(
-        "Player pronouns",
+        "Pronouns for this seat",
         this.seatState.pronouns,
       );
       // only update pronouns if the prompt wasn't cancelled
@@ -1704,6 +1771,18 @@ li.move:not(.from) .player .overlay svg.move {
     font-size: 75%;
     color: #ff6b6b;
   }
+  // muted for you (#306), on the other side
+  &:has(.muted-by-me) {
+    padding-left: 1.3em;
+  }
+  .muted-by-me {
+    position: absolute;
+    left: 0.35em;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 75%;
+    color: #ffb36b;
+  }
 
   span {
     overflow: hidden;
@@ -1733,6 +1812,11 @@ li.move:not(.from) .player .overlay svg.move {
     font-size: 60%;
     line-height: 1;
     padding-bottom: 5px;
+    // free text (#307): one line, cut short with an ellipsis
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -1822,6 +1906,20 @@ li.move:not(.from) .player .overlay svg.move {
 
   .two-votes-icon {
     transform: rotate(60deg);
+  }
+
+  // the volume control (#306), set apart from the actions below it
+  li.voice-volume {
+    cursor: default;
+    min-width: 11em;
+    padding-bottom: 2px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+
+    &:last-child {
+      border-bottom: 0;
+      margin-bottom: 0;
+    }
   }
 }
 

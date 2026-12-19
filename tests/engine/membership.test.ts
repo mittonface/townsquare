@@ -164,3 +164,81 @@ describe("removeMember", () => {
     }
   });
 });
+
+describe("member pronouns (#307)", () => {
+  it("takes pronouns when the host adds a member, trimmed; none when empty", () => {
+    let s = seatedGame();
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p9", kind: "player", name: "Nine", pronouns: " she/her " },
+    });
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p8", kind: "player", name: "Eight", pronouns: "  " },
+    });
+    s = must(s, SYSTEM, {
+      type: "addMember",
+      member: { id: "p7", kind: "player", name: "Seven", pronouns: null },
+    });
+    expect(s.members.p9.pronouns).toBe("she/her");
+    expect("pronouns" in s.members.p8).toBe(false);
+    expect("pronouns" in s.members.p7).toBe(false);
+    expect("pronouns" in s.members.p1).toBe(false);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("lets the host change and clear pronouns, even mid-game at night", () => {
+    let s = seatedGame();
+    s = must(s, as("st"), { type: "setPhase", time: "night" });
+    const set = (pronouns: string) =>
+      (s = must(s, SYSTEM, {
+        type: "setMemberPronouns",
+        member: "spec",
+        pronouns,
+      }));
+    set(" they/them ");
+    expect(s.members.spec.pronouns).toBe("they/them");
+    expect(checkInvariants(s)).toEqual([]);
+    set("xe/xem");
+    expect(s.members.spec.pronouns).toBe("xe/xem");
+    set("");
+    expect("pronouns" in s.members.spec).toBe(false);
+    set("he/him");
+    set("   ");
+    expect("pronouns" in s.members.spec).toBe(false);
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("lets nobody in the game set anyone's pronouns, themselves included", () => {
+    const s = seatedGame();
+    for (const who of ["st", "p1", "spec"]) {
+      for (const member of ["p1", who]) {
+        const r = apply(s, as(who), {
+          type: "setMemberPronouns",
+          member,
+          pronouns: "x/y",
+        });
+        expect(r.ok, `${who} sets ${member}'s`).toBe(false);
+      }
+    }
+    expect(
+      apply(s, SYSTEM, {
+        type: "setMemberPronouns",
+        member: "zz",
+        pronouns: "x",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("keeps a member's pronouns apart from their seat's", () => {
+    let s = seatedGame();
+    s = must(s, SYSTEM, {
+      type: "setMemberPronouns",
+      member: "p1",
+      pronouns: "she/her",
+    });
+    expect(s.public.seatsById.s1.pronouns).toBe("");
+    s = must(s, as("p1"), { type: "claimSeat", seat: null });
+    expect(s.members.p1.pronouns).toBe("she/her");
+  });
+});

@@ -10,6 +10,7 @@ const {
   normalizePassword,
   passwordProblem,
   normalizeDisplayName,
+  normalizePronouns,
   shapeProblem,
 } = require("../../../server/accounts/inputs.js");
 const {
@@ -169,6 +170,44 @@ describe("normalizeDisplayName", () => {
   });
 });
 
+describe("normalizePronouns (#307)", () => {
+  it("trims and NFC-normalises free text of up to 40 characters", () => {
+    expect(normalizePronouns("  she/her  ")).toBe("she/her");
+    expect(normalizePronouns("e\u0301l")).toBe("\u00e9l");
+    expect(normalizePronouns("x".repeat(40))).toBe("x".repeat(40));
+    expect(normalizePronouns("😀".repeat(40))).toBe("😀".repeat(40));
+    expect(normalizePronouns("they 🏳️‍🌈")).toBe("they 🏳️‍🌈");
+    expect(normalizePronouns("<img src=x onerror=alert(1)>")).toBe(
+      "<img src=x onerror=alert(1)>",
+    );
+  });
+
+  it("treats empty or blank as none", () => {
+    expect(normalizePronouns("")).toBe("");
+    expect(normalizePronouns(" \t ")).toBe("");
+  });
+
+  it("refuses too long, invisible, control and format characters", () => {
+    expect(normalizePronouns("x".repeat(41))).toBe(null);
+    expect(normalizePronouns("😀".repeat(41))).toBe(null);
+    for (const bad of [
+      "she\nher",
+      "\u202Ehe/him",
+      "he\u200B/him",
+      "s\u200Dhe",
+      "\u2800",
+      "\u3164",
+      "x\u0000",
+      "\u00AD",
+    ]) {
+      expect(normalizePronouns(bad), JSON.stringify(bad)).toBe(null);
+    }
+    for (const notText of [null, undefined, 7, {}, ["she"]]) {
+      expect(normalizePronouns(notText)).toBe(null);
+    }
+  });
+});
+
 describe("shapeProblem", () => {
   it("wants a plain object with exactly the named string fields", () => {
     expect(shapeProblem({ a: "x" }, ["a"])).toBe(null);
@@ -181,6 +220,18 @@ describe("shapeProblem", () => {
     expect(shapeProblem(JSON.parse('{"a":"x","__proto__":{}}'), ["a"])).toMatch(
       /Unknown/,
     );
+  });
+
+  it("takes optional fields: any non-empty subset of them (#307)", () => {
+    const optional = ["a", "b"];
+    expect(shapeProblem({ a: "x" }, [], optional)).toBe(null);
+    expect(shapeProblem({ b: "" }, [], optional)).toBe(null);
+    expect(shapeProblem({ a: "x", b: "y" }, [], optional)).toBe(null);
+    expect(shapeProblem({}, [], optional)).toMatch(/at least one/);
+    expect(shapeProblem({ a: 1 }, [], optional)).toMatch(/string/);
+    expect(shapeProblem({ a: "x", c: "y" }, [], optional)).toMatch(/Unknown/);
+    // with nothing optional, an empty body is still fine
+    expect(shapeProblem({}, [])).toBe(null);
   });
 });
 

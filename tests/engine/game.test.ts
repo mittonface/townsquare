@@ -51,9 +51,10 @@ function playedGame(): GameState {
     responded: true,
   });
   s = must(s, st, { type: "setDead", seat: "s2", isDead: true });
-  s = must(s, st, { type: "setPronouns", seat: "s1", pronouns: "she/her" });
   s = must(s, st, { type: "removeSeat", seat: "s4" });
   s = must(s, st, { type: "addSeat", label: "Eve" }); // s5
+  // an empty seat's pronouns travel with the game (#307)
+  s = must(s, st, { type: "setPronouns", seat: "s5", pronouns: "she/her" });
   return s;
 }
 
@@ -155,6 +156,22 @@ describe("exportGame and importGame", () => {
     expect(s.public.seats.map((id) => s.public.seatsById[id].occupant)).toEqual(
       [null, null, null, null],
     );
+    expect(checkInvariants(s)).toEqual([]);
+  });
+
+  it("keeps an empty seat's pronouns, never an occupied one's (#307)", () => {
+    const exported = exportGame(playedGame());
+    // as an older export would carry them: typed for whoever sat there
+    exported.seats[0].pronouns = "he/him"; // p1's seat
+    exported.seats[1].occupant = "stranger";
+    exported.seats[1].pronouns = "xe/xem";
+    const s = must(seatedGame(), st, importGame(exported));
+    const { seatsById } = s.public;
+    expect(seatsById.s1.occupant).toBe("p1");
+    expect(seatsById.s1.pronouns).toBe("");
+    expect(seatsById.s2.occupant).toBeNull();
+    expect(seatsById.s2.pronouns).toBe("");
+    expect(seatsById.s5.pronouns).toBe("she/her");
     expect(checkInvariants(s)).toEqual([]);
   });
 

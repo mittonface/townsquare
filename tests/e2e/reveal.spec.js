@@ -19,19 +19,13 @@ const {
   seat,
   tokenMenu,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
 
 const NAMES = ["Alice", "Bob", "Cara", "Dan", "Eve"];
 const SHOTS = process.env.E2E_SCREENSHOTS;
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 /** Save a screenshot when E2E_SCREENSHOTS names a directory. */
 async function shot(page, name) {
@@ -138,7 +132,7 @@ test("the storyteller declares the winner and reveals the characters one by one,
 
   // a new game hides everything again
   await reveal.getByRole("button", { name: "Close" }).click();
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "game");
   await settings.locator('[data-test="new-game"]').click();
   await answerDialog(st, true);
   for (const player of [alice, bob]) {

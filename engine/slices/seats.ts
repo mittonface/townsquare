@@ -6,6 +6,7 @@ import {
   requireSeat,
   seatIndex,
   storyteller,
+  emptySeat,
   vacate,
   validId,
   validName,
@@ -201,8 +202,12 @@ export const seatSlice: Slice<SeatCommand> = {
       requireSeat(draft, seat);
       const occupant = draft.public.seatsById[seat].occupant;
       if (occupant && occupant !== me) reject("seat is taken");
+      if (occupant === me) return;
       vacate(draft, me);
       draft.public.seatsById[seat].occupant = me;
+      // an occupied seat shows its occupant's pronouns (#307): the note
+      // for whoever sat there before goes
+      draft.public.seatsById[seat].pronouns = "";
     },
   },
 
@@ -308,12 +313,17 @@ export const seatSlice: Slice<SeatCommand> = {
     },
   },
 
+  // a storyteller note for an empty seat (#307), like its label: an occupied
+  // seat shows its occupant's account pronouns, which nobody in the game
+  // sets (seatPronouns)
   setPronouns: {
     validate: command("setPronouns", { seat: validId, pronouns: validName }),
-    allowed: (state, actor, { seat }) =>
-      isStoryteller(state, actor) || occupies(state, actor, seat),
+    allowed: storyteller,
     apply({ draft, command: { seat, pronouns } }) {
       requireSeat(draft, seat);
+      if (draft.public.seatsById[seat].occupant !== null) {
+        reject("pronouns come from the player's account");
+      }
       draft.public.seatsById[seat].pronouns = pronouns.trim();
     },
   },
@@ -351,7 +361,7 @@ export const seatSlice: Slice<SeatCommand> = {
     allowed: storyteller,
     apply({ draft, command: { seat } }) {
       requireSeat(draft, seat);
-      draft.public.seatsById[seat].occupant = null;
+      emptySeat(draft, seat);
     },
   },
 

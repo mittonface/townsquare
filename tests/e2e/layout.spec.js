@@ -13,16 +13,10 @@ const {
   openPerson,
   reload,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 async function game(browser) {
   const st = await openPerson(browser);
@@ -154,7 +148,7 @@ test("players see the night order tabs only with the setting; storytellers alway
     panel.locator('[data-test="character-ability"]').first(),
   ).toBeVisible();
 
-  const settings = await openSettings(alice);
+  const settings = await openSettings(alice, "game");
   await settings.locator('[data-test="show-night-orders"]').click();
   await expect(rightTab(alice, "firstNight")).toBeVisible();
   await expect(rightTab(alice, "otherNights")).toBeVisible();

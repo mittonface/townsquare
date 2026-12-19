@@ -26,6 +26,7 @@
           class="focus-tile"
           :identity="person.id"
           :name="person.name"
+          :pronouns="person.pronouns"
           :speaking="speaking.has(person.id)"
           :mic-muted="isMicMuted(person.id)"
           :mirror="person.id === view.me?.id"
@@ -33,6 +34,13 @@
           <template #placeholder>
             <span class="initial">{{ initial(person.name) }}</span>
           </template>
+          <!-- how loud they play for you (#306); not your own tile -->
+          <VoiceVolumeButton
+            v-if="person.id !== view.me?.id"
+            class="focus-volume"
+            :identity="person.id"
+            :name="person.name"
+          />
         </VideoTile>
         <Token
           v-if="person.role"
@@ -54,6 +62,7 @@
 // on the way out. Shown only in a live game with voice; someone alone in a
 // chat or room sees just their own tile (#188).
 import VideoTile from "./VideoTile.vue";
+import VoiceVolumeButton from "./VoiceVolumeButton.vue";
 import Token from "./Token.vue";
 import { myLocation, places, seatToken, useGame } from "../game";
 import { useVoice } from "../game/voice";
@@ -63,7 +72,7 @@ export const ROOM_GRID_MAX = 6;
 const MOVE_MS = 450;
 
 export default {
-  components: { VideoTile, Token },
+  components: { VideoTile, VoiceVolumeButton, Token },
   setup() {
     const game = useGame();
     const voice = useVoice();
@@ -102,6 +111,7 @@ export default {
         return {
           id: m.id,
           name: m.name,
+          pronouns: m.pronouns ?? "",
           role: token?.role?.id ? token.role : null,
           alignment: token?.alignment ?? 0,
         };
@@ -259,6 +269,13 @@ function reducedMotion() {
 .count-7 .focus-person,
 .count-8 .focus-person {
   width: min(28vw, 30vh, 360px);
+}
+
+// the corner token sits top-left: the volume button goes top-right
+.focus-tile .focus-volume {
+  left: auto;
+  right: 6px;
+  top: 6px;
 }
 
 .initial {

@@ -48,7 +48,6 @@ grimoire" below) are the hosts:
 | `notify` | Plays the role sound for `to` (`reason`: `characterSent`, `promotion`, or `recall`, a storyteller's Recall to Town Square, which also asks them back). The server forwards it to that member's sockets only |
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
-| `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
 | `conversationsChanged` | `locations`: where every member now is (a conversation id, or `null` for the town square), spectators included. For the voice layer to recompute who hears whom. It reveals spectators, so it is never sent to clients; the server drops it for now and the offline grimoire ignores it |
 | `storytellerChanged` | Someone became a storyteller (promoted, or claiming the role). Public; the server logs it. Clients show `public.storytellerNotice`, which carries the same news |
 | `chatMessage`, `chatMessageRemoved` | A chat message was sent, or a storyteller removed one: the server records it in history (`game_messages`). They name private threads and spectators, so they are never sent to clients; the offline grimoire ignores them |
@@ -83,6 +82,20 @@ night). It lives on the member, so it reaches exactly the views the member does:
 spectator's to players (covered by the leak tests). Show `still` to viewers who prefer reduced
 motion (`src/components/AvatarImage.vue`).
 
+### Pronouns
+
+A member's `pronouns` (#307) are the account's: trimmed free text of 1 to `MAX_NAME` characters,
+or absent for none. The host passes them with `addMember` and applies changes with
+`setMemberPronouns` (`system` only, day or night; `""` removes them). Like avatars they live on the
+member, so a spectator's never reach players (covered by the leak tests).
+
+A seat's own `pronouns` are the storyteller's note for an **empty** seat (`setPronouns`, storyteller
+only, refused on an occupied seat), like its label. An occupied seat shows its occupant's account
+pronouns: `seatPronouns(state, seat)` is the occupant's `pronouns ?? ""` when occupied, else the
+seat's. Nobody in the game sets an occupant's pronouns. An occupied seat's own `pronouns` are always
+`""` (an invariant): `claimSeat` drops the note, `vacate` and `unseat` clear them, `importGame`
+keeps only an empty seat's, and `normalizeState` drops an occupied seat's from older saved states.
+
 ### Sandbox games and bots
 
 A **sandbox game** (#248) has `public.sandbox` set: only the host decides,
@@ -96,7 +109,7 @@ sandbox games out of history (`server/README.md`).
 
 | Slice | Commands |
 | --- | --- |
-| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `assignListener`, `pruneListeners` |
+| `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `setMemberPronouns`, `assignListener`, `pruneListeners` |
 | `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters`, `tellPlayer`, `clearTold` |
@@ -204,6 +217,17 @@ are never revealed, not even at the end of the game. Voice conversations have no
   `removed: true`, text `""`. Readers see that something was removed and the numbering has no
   silent gaps; the text is gone from the game (history keeps it, marked removed).
 - **A new game** (`resetGame`) starts with an empty chat.
+- **Envelopes (#333):** a neighbour message, and no other, also adds a public **whisper** to
+  `public.whispers`, which every view carries: `{ id, from, to, size }`, the sender's and
+  recipient's seats, a size bucket and the version it was sent at (clients fly an envelope between
+  the seats). Buckets by cleaned length (`whisperSize`): `small` up to 40 characters, `medium` up
+  to 160, `large` above. Never the text, its exact length or the thread. Messages to or from a
+  storyteller and the spectator room add none, by day or night, so nobody can tell a player is in
+  private contact with the storytellers. The newest `MAX_WHISPERS` (8) are kept; a removed seat
+  takes its whispers with it (`settleWhispers`) and `resetGame` empties the list. The leak tests
+  check that storyteller and spectator-room messages change nothing in anyone else's view but the
+  version, that same-bucket messages look identical to everyone else, and (a property) that only a
+  neighbour message adds a whisper, naming two adjacent seats.
 
 ### Voice
 

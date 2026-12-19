@@ -1,11 +1,13 @@
 /**
  * The cog menu's rows (#240): three tabs (New Game, During Game, App), each
  * a titled list of rows with a key badge or an icon. The menu renders them,
- * and App.vue's keyboard shortcuts run the same rows, so a badge and its key
- * always agree: a row's key works only when the row is shown and available.
+ * and App.vue's keyboard shortcuts run the same rows (see ./shortcuts.ts).
+ * A row's key comes from the keymap (#309), so a badge and its key always
+ * agree: a row's key works only when the row is shown and available.
  */
 import { computed, type ComputedRef } from "vue";
 import {
+  canMessageSomeone,
   invitable,
   isStoryteller,
   myHandRaised,
@@ -26,6 +28,8 @@ import { useUiStore } from "../../stores/ui.ts";
 import { usePanelTabs } from "../layout/tabs.ts";
 import { someoneAway } from "../../game/recall.ts";
 import type { RightPanel } from "../../utils/layout.ts";
+import { useKeymapStore } from "../../stores/keymap.ts";
+import { keyAriaName, keyLabel, type ActionId } from "../../utils/keymap.ts";
 
 export type MenuTabName = "new-game" | "during-game" | "app";
 
@@ -33,12 +37,14 @@ export interface MenuRow {
   /** Stable id: the row's `data-test` is `menu-item-<id>`. */
   id: string;
   label: string;
-  /** The key badge ("1", "N", "ENTER"), if the row has one. */
+  /** The keymap action this row runs on its key (#309), if any. */
+  action?: ActionId;
+  /** The key badge ("1", "N", "ENTER"), if the row's action has a key. */
   key?: string;
+  /** The badge's key as `aria-keyshortcuts` names it ("Enter", "N"). */
+  ariaKey?: string;
   /** An icon instead of a key badge. */
   icon?: string;
-  /** The key App.vue runs this row on (lower case), if it handles one. */
-  shortcut?: string;
   /** Shown to this viewer (storyteller-only rows are hidden from others). */
   shown: boolean;
   /** Greyed out when false: shown, but does nothing. */
@@ -70,6 +76,14 @@ export function useMenuRows(): {
   const layout = useLayoutStore();
   const account = useAccountStore();
   const session = useSession();
+  const keymap = useKeymapStore();
+  /** A row's action, and its key's badge as the keymap has it now. */
+  const bound = (action: ActionId) => {
+    const key = keymap.keyFor(action);
+    return key === null
+      ? { action }
+      : { action, key: keyLabel(key), ariaKey: keyAriaName(key) };
+  };
 
   const tabs = computed<MenuTab[]>(() => {
     const v = view.value;
@@ -93,8 +107,7 @@ export function useMenuRows(): {
           {
             id: "gather",
             label: "Gather Your Players",
-            key: "1",
-            shortcut: "1",
+            ...bound("gather"),
             shown: st,
             available: true,
             run: () => ui.toggleModal("gather"),
@@ -102,8 +115,7 @@ export function useMenuRows(): {
           {
             id: "edition",
             label: "Select Edition",
-            key: "2",
-            shortcut: "2",
+            ...bound("edition"),
             shown: st,
             available: true,
             run: () => ui.toggleModal("edition"),
@@ -111,8 +123,7 @@ export function useMenuRows(): {
           {
             id: "npcs",
             label: "Add NPCs",
-            key: "4",
-            shortcut: "4",
+            ...bound("npcs"),
             shown: st,
             available: true,
             run: () => ui.toggleModal("npc"),
@@ -120,8 +131,7 @@ export function useMenuRows(): {
           {
             id: "characters",
             label: "Select Characters",
-            key: "5",
-            shortcut: "5",
+            ...bound("characters"),
             shown: st,
             // the roles modal needs five players to choose for
             available: townStats(v).nonTravellers >= 5,
@@ -130,8 +140,7 @@ export function useMenuRows(): {
           {
             id: "reveal",
             label: "Reveal Grimoire",
-            key: "G",
-            shortcut: "g",
+            ...bound("reveal"),
             shown: st,
             // the reveal declares the winner first (if nobody has), then
             // shows the characters: greyed with none to show
@@ -160,8 +169,7 @@ export function useMenuRows(): {
           {
             id: "leave",
             label: "Leave Game",
-            key: "L",
-            shortcut: "l",
+            ...bound("leave"),
             shown: true,
             available: true,
             run: actions.leaveGame,
@@ -176,19 +184,20 @@ export function useMenuRows(): {
         rows: [
           {
             id: "private-chat",
-            // [Enter] is App.vue's own (it is guarded differently)
             label: "Request Private Chat",
-            key: "ENTER",
+            ...bound("private-chat"),
             shown: true,
-            available: ui.isInviting || invitable(v).length > 0,
+            // Enter's overlay (#309): voice invites, and text DMs where
+            // the chat rules (#112) allow them
+            available:
+              ui.isInviting || invitable(v).length > 0 || canMessageSomeone(v),
             pressed: ui.isInviting,
             run: () => (ui.isInviting = !ui.isInviting),
           },
           {
             id: "raise-hand",
-            // [Space] is App.vue's own (it leaves focused buttons alone)
             label: hand ? "Lower Hand" : "Raise Hand",
-            key: "SPACE",
+            ...bound("raise-hand"),
             shown: true,
             available: toggleHandCommand(v, live) !== null,
             pressed: hand,
@@ -197,8 +206,7 @@ export function useMenuRows(): {
           {
             id: "town-square",
             label: "Show Town Square",
-            key: "T",
-            shortcut: "t",
+            ...bound("town-square"),
             shown: true,
             // a town square needs seats to show
             available: seats > 0,
@@ -208,8 +216,7 @@ export function useMenuRows(): {
           {
             id: "phase",
             label: night ? "Go to Day Phase" : "Go to Night Phase",
-            key: "N",
-            shortcut: "n",
+            ...bound("phase"),
             shown: st,
             available: true,
             run: actions.togglePhase,
@@ -217,8 +224,7 @@ export function useMenuRows(): {
           {
             id: "character-sheet",
             label: "Character Sheet",
-            key: "C",
-            shortcut: "c",
+            ...bound("character-sheet"),
             shown: true,
             available: right.includes("characters"),
             pressed: layout.state.right === "characters",
@@ -227,8 +233,7 @@ export function useMenuRows(): {
           {
             id: "night-order",
             label: "Night Order Sheet",
-            key: "O",
-            shortcut: "o",
+            ...bound("night-order"),
             shown: true,
             available: scriptRoles(v).length > 0,
             run: actions.toggleNightOrder,
@@ -236,8 +241,7 @@ export function useMenuRows(): {
           {
             id: "vote-history",
             label: "Vote History",
-            key: "V",
-            shortcut: "v",
+            ...bound("vote-history"),
             shown: st,
             available: history.length > 0,
             run: () => ui.toggleModal("voteHistory"),
@@ -245,8 +249,7 @@ export function useMenuRows(): {
           {
             id: "recall",
             label: "Recall to Town Square",
-            key: "R",
-            shortcut: "r",
+            ...bound("recall"),
             shown: st,
             // greyed with nobody away (the storyteller sees every place)
             available: st && someoneAway(v),
@@ -255,8 +258,7 @@ export function useMenuRows(): {
           {
             id: "timer",
             label: "Set Timer",
-            key: "Z",
-            shortcut: "z",
+            ...bound("timer"),
             shown: st,
             available: true,
             run: () => ui.openTimer(),
@@ -273,7 +275,7 @@ export function useMenuRows(): {
             id: "fullscreen",
             // F11 is the browser's own; the row uses the Fullscreen API
             label: "Fullscreen",
-            key: "F11",
+            ...bound("fullscreen"),
             shown: true,
             available: fullscreen,
             run: actions.toggleFullscreen,
@@ -281,8 +283,7 @@ export function useMenuRows(): {
           {
             id: "settings",
             label: "Settings",
-            key: "Q",
-            shortcut: "q",
+            ...bound("settings"),
             shown: true,
             available: true,
             run: () => ui.toggleModal("settings"),
@@ -290,6 +291,7 @@ export function useMenuRows(): {
           {
             id: "reload",
             label: "Reload App",
+            ...bound("reload"),
             icon: "arrow-rotate-right",
             shown: true,
             available: true,
@@ -308,22 +310,6 @@ export function useMenuRows(): {
     ];
   });
   return { tabs, actions };
-}
-
-/**
- * The row for keyboard shortcut `key` (any case) that this viewer may use
- * now, if any.
- */
-export function shortcutRow(
-  tabs: readonly MenuTab[],
-  key: string,
-): MenuRow | undefined {
-  const k = key.toLocaleLowerCase();
-  for (const tab of tabs) {
-    const row = tab.rows.find((r) => r.shortcut === k);
-    if (row) return row.shown && row.available ? row : undefined;
-  }
-  return undefined;
 }
 
 /** What the rows do that is more than a line: shared with the old items. */

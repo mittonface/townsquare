@@ -13,16 +13,10 @@ const {
   openTextChat,
   seat,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 const bubble = (page, name) =>
   seat(page, name).locator('[data-test="seat-invite-voice"]');
@@ -157,6 +151,36 @@ test("Chat Requests are numbered in the order received", async ({
   await expect(
     rows.first().locator('[data-test="chat-request-order"]'),
   ).toHaveText("1");
+});
+
+test("a player accepts a chat request with its number key (#309)", async ({
+  browser,
+}) => {
+  const { alice, bob } = await aliceAndBob(browser);
+  const bobPanel = await openPlaces(bob);
+  await alice.locator("#app").press("Enter");
+  await bubble(alice, "Bob").click();
+  const request = bobPanel.locator('[data-test="chat-request-row"]');
+  await expect(request).toHaveCount(1);
+  // [2]: no second request; [1]: Alice's
+  await bob.locator("#app").press("2");
+  await expect(request).toHaveCount(1);
+  await bob.locator("#app").press("1");
+  await expect(request).toHaveCount(0);
+  await expect(here(bobPanel)).toHaveText("You're in Private chat 1");
+});
+
+test("Enter's overlay: the envelope opens the text chat with a neighbour", async ({
+  browser,
+}) => {
+  const { alice } = await aliceAndBob(browser);
+  await alice.locator("#app").press("Enter");
+  const envelope = seat(alice, "Bob").locator('[data-test="seat-message"]');
+  await expect(bubble(alice, "Bob")).toBeVisible();
+  await expect(envelope).toBeVisible();
+  await envelope.click();
+  await expect(bubble(alice, "Bob")).toHaveCount(0);
+  await expect(alice.locator('[data-test="chat-input"]')).toBeVisible();
 });
 
 test("the shortcuts are ignored while typing in a field", async ({

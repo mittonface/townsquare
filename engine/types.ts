@@ -54,6 +54,13 @@ export interface Member {
    */
   avatar?: Avatar;
   /**
+   * The account's pronouns (#307), set by the host: trimmed free text of 1
+   * to MAX_NAME characters; absent when the account has none. Like the
+   * avatar, seen by whoever may see the member, so a spectator's never
+   * reaches players.
+   */
+  pronouns?: string;
+  /**
    * A puppet player the host drives for testing (#248): only in sandbox
    * games (`public.sandbox`), added by the host, never by a command anyone
    * sends. Absent for everyone else.
@@ -228,6 +235,12 @@ export interface PublicState {
   /** Who last became a storyteller, for everyone to see. */
   storytellerNotice?: StorytellerNotice | null;
   /**
+   * The newest neighbour messages, as everyone may see them (#333): which
+   * seat wrote to which, and roughly how much. Never the text, its length,
+   * the thread or anything about other channels. See engine/slices/chat.ts.
+   */
+  whispers: Whisper[];
+  /**
    * A sandbox game (#248): set by the host when the game is created, for an
    * allow-listed account to test with puppet players (bots), and never
    * changed afterwards. Normal games are never sandboxes. The host keeps
@@ -240,6 +253,21 @@ export interface PublicState {
 export interface RevealedRole {
   roleId: RoleId;
   alignment: Alignment;
+}
+
+/** How big a neighbour message was, in buckets (`whisperSize` in chat.ts). */
+export type WhisperSize = "small" | "medium" | "large";
+
+/**
+ * A neighbour message, as everyone sees it (#333): clients fly an envelope
+ * from one seat to the other. Seats, not members, and nothing else.
+ */
+export interface Whisper {
+  /** The state version the message was sent at: tells whispers apart and orders them. */
+  id: number;
+  from: SeatId;
+  to: SeatId;
+  size: WhisperSize;
 }
 
 /** Someone became a storyteller: promoted, or claiming the role. */

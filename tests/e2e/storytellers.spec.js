@@ -21,6 +21,7 @@ const {
   seatMenu,
   sessionIndicator,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
 
 const NAMES = ["Alice", "Bob", "Carol", "Dave", "Eve"];
@@ -61,14 +62,7 @@ function toast(page, text) {
   return page.locator('[data-test="toast"]', { hasText: text });
 }
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 test("the storyteller invites a player to co-storytell, then steps down", async ({
   browser,
@@ -99,7 +93,7 @@ test("the storyteller invites a player to co-storytell, then steps down", async 
   await expectGrimoire(st, roles);
 
   // the original storyteller steps down from the menu
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "game");
   await expect(settings.locator('[data-test="storyteller"]')).toHaveCount(2);
   await closeSettings(st);
   const menu = await openMenu(st, "new-game");
@@ -183,7 +177,7 @@ test("the storyteller raises their hand with Space; everyone sees it on their ti
   }
 
   // Lower All Hands lowers the storyteller's too
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "game");
   await settings.locator('[data-test="lower-all-hands"]').click();
   for (const page of [st, alice]) {
     await expect(tile(page)).toHaveAttribute("data-hand", "down");

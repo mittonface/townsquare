@@ -164,7 +164,7 @@ Server to client:
 | `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
 | `{ t: "view", view, viewingAs? }` | The receiver's own `GameView` (in a sandbox game, a bot's while `viewingAs` names it): after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
-| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered, a storyteller's recall to the town square), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
+| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered, a storyteller's recall to the town square), only to the member it names. |
 | `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
 | `{ t: "error", code, message }` | A protocol error (below). |
 
@@ -181,10 +181,7 @@ can't name a different actor (#1). On success it sends each connected socket
 
 - `notify` goes only to its target member's sockets;
 - `voteClock` drives a single-shot timer per session that applies `tickVote`
-  as `system`, so the vote clock runs on the server;
-- `analytics` goes only to the socket that sent the command, so the browser
-  that acted reports it once (it adds day and night lengths to
-  `phase_change` from its own clock, see `src/game/analytics.ts`).
+  as `system`, so the vote clock runs on the server.
 
 A rejected command gets `result` with the engine's error and changes nothing.
 
@@ -341,6 +338,11 @@ changes reach live games at once:
   day or night. A member's `avatar` (`{ src, still }`, or absent) is in
   the views of everyone who may see the member, so a spectator's never
   reaches players.
+- **Pronouns** (`PATCH /api/me`, #307): the same way with
+  `setMemberPronouns`, day or night. A member's `pronouns` (a string, or
+  absent for none) follow the same visibility as the avatar: a spectator's
+  never reach players. A join corrects pronouns that changed while the
+  session wasn't loaded. They aren't written to game history.
 - **Logout** (`POST /api/logout`) closes every socket of that auth session
   (all its tabs) with `{ t: "error", code: "signed_out" }` and close code
   **4002**. The account's other devices stay connected.
@@ -408,7 +410,7 @@ and can see the game as any bot sees it. Only accounts in
   itself when the bot leaves or the storyteller steps down, and in a game
   that isn't a sandbox no socket gets any view but its own member's.
 - **Kept out of history and stats:** a sandbox game's `gameEnded` and chat
-  messages aren't written, and its analytics effects aren't forwarded.
+  messages aren't written.
   Closing empty sessions applies as usual (bots aren't connections).
 
 #### Presence and expiry
@@ -666,9 +668,9 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/register` | `{ email, password, displayName }` | `201 { id, email, displayName }` and the session cookie; `409 email_taken` |
 | `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
 | `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
-| `GET /api/me` | | `200 { id, email, displayName }`; `401 not_logged_in` |
+| `GET /api/me` | | `200 { id, email, displayName, avatar, pronouns }` (`pronouns` is `""` for none); `401 not_logged_in` |
 | `GET /api/sandbox` | | `200 { allowed }`: whether the account may host [sandbox games](#sandbox-games-and-bots) |
-| `PATCH /api/me` | `{ displayName }` | `200` the account; the member is renamed in every live game. `429` past the profile edit limit |
+| `PATCH /api/me` | any non-empty subset of `{ displayName, pronouns }` | `200` the account; the member's name and pronouns change in every live game. `pronouns` (#307) are free text of at most 40 characters, checked like display names; `""` clears them. One profile edit, however many fields. `400 invalid_display_name`, `invalid_pronouns`, `invalid_request` (unknown field, not a string, empty body); `429` past the profile edit limit |
 | `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `408 timeout` if the image takes over 30 s to arrive; `413 too_large`; `429` past the upload or profile edit limit; `503 avatars_unavailable` without storage, `503 busy` when both processing slots are taken |
 | `PUT /api/me/avatar` | `{ builtin }` | `200` the account; `400 invalid_avatar` for an unknown id; `429` past the profile edit limit |
 | `DELETE /api/me/avatar` | `{}` | `200` the account, with no avatar; `429` past the profile edit limit |
@@ -826,7 +828,8 @@ ADR 0002 section 7; the code is `server/accounts/export.js` and
 
 **`GET /api/me/export`** returns `{ exportVersion, account, avatar, sessions, games, chatMessages }`:
 
-- `account`: id, email, display name, created and updated times;
+- `account`: id, email, display name, pronouns (#307, `""` for none),
+  created and updated times;
 - `avatar`: null, the built-in (`kind`, `id`, URLs), or the upload: its
   URLs, `contentType` (`image/webp`), `data` (the image, base64) and, for
   an animation, `stillData` (its first frame);

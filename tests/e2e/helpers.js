@@ -211,13 +211,19 @@ async function closeMenu(page) {
 }
 
 /**
- * Open Settings ([Q], or App > Settings): everything the menu's lists don't
- * hold. Resolves to its content.
+ * Open App Settings ([Q], or App > Settings, #309), on `tab` ("general",
+ * "user", "chat", "game", "shortcuts", "advanced") if given. Resolves to its
+ * content: the tab's panel and the tab strip.
  */
-async function openSettings(page) {
+async function openSettings(page, tab) {
   const settings = page.locator('[data-test="settings"]');
   if (!(await settings.isVisible())) await shortcut(page, "q");
   await expect(settings).toBeVisible();
+  if (tab) {
+    const button = settings.locator(`[data-test="settings-tab-${tab}"]`);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-selected", "true");
+  }
   return settings;
 }
 
@@ -312,7 +318,7 @@ async function registerInForm(page, displayName) {
 
 /** Open the account settings from Settings. */
 async function openAccountSettings(page) {
-  const settings = await openSettings(page);
+  const settings = await openSettings(page, "user");
   await settings.locator('[data-test="account-menu"]').click();
   await expect(accountForm(page)).toBeVisible();
   return accountForm(page);
@@ -490,6 +496,26 @@ function receivedViews(page) {
     .map((message) => message.view);
 }
 
+/**
+ * For `test.afterEach`: close every browser context the test opened, then
+ * check that none of `openPerson`'s pages met a native dialog or an uncaught
+ * error. Every spec closes its contexts this way, so a test never inherits
+ * another test's pages (the browser is shared by the tests a worker runs) and
+ * is never blamed for them. A page not made by `openPerson` (e.g. from
+ * `context.newPage()`) records nothing: its `pageErrors` is Playwright's own
+ * method, not our list.
+ */
+async function closePeople(browser) {
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  const recorded = (key) =>
+    pages.flatMap((page) => (Array.isArray(page[key]) ? page[key] : []));
+  const nativeDialogs = recorded("nativeDialogs");
+  const pageErrors = recorded("pageErrors");
+  for (const context of browser.contexts()) await context.close();
+  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
+  expect(pageErrors, "no uncaught errors").toEqual([]);
+}
+
 module.exports = {
   PASSWORD,
   SESSION_TTL_MS,
@@ -499,6 +525,7 @@ module.exports = {
   openAccountSettings,
   uniqueSessionId,
   openPerson,
+  closePeople,
   appDialog,
   answerDialog,
   shortcut,

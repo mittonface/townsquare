@@ -12,7 +12,10 @@ const {
   receivedViews,
   toast,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
+
+test.afterEach(({ browser }) => closePeople(browser));
 
 /** A small animated GIF: three solid frames. */
 async function animatedGif() {

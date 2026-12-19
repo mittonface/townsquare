@@ -3,14 +3,17 @@ import fc from "fast-check";
 import {
   apply,
   checkInvariants,
+  chatLength,
+  cleanChatText,
   secretVoteToday,
   todaysBlock,
   view,
   viewToSend,
+  whisperSize,
 } from "../../engine/index.ts";
 import type { Command, GameState, GameView } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
-import { as, play, seatedGame, SYSTEM } from "./fixtures.ts";
+import { as, must, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
   commandArb,
@@ -23,6 +26,7 @@ import {
   MEMBERS,
   PLAYERS,
   avatarOf,
+  pronounsOf,
   seatArb,
 } from "./arbitraries/shared.ts";
 
@@ -58,6 +62,13 @@ function run(steps: Step[], each?: (state: GameState) => void): GameState {
       avatar: avatarOf(id),
     });
     if (r.ok) state = r.state;
+    // ...and pronouns (#307), their marker too
+    const p = apply(state, SYSTEM, {
+      type: "setMemberPronouns",
+      member: id,
+      pronouns: pronounsOf(id),
+    });
+    if (p.ok) state = p.state;
   }
   for (const id of PLAYERS) {
     const r = apply(state, as(id), notebookCommand(id));
@@ -177,9 +188,17 @@ function checkView(state: GameState, viewer: string) {
       AVATAR_KEYS[id],
     );
   }
-  // and the members it lists carry their own avatar, nobody else's
+  // ...nor their pronouns (#307), anywhere
+  for (const id of spectators) {
+    expect(everything, `pronouns of spectator ${id}`).not.toContain(
+      pronounsOf(id),
+    );
+  }
+  // and the members it lists carry their own avatar and pronouns, nobody
+  // else's
   for (const m of v.members) {
     expect(m.avatar ?? null).toEqual(state.members[m.id].avatar ?? null);
+    expect(m.pronouns ?? null).toEqual(state.members[m.id].pronouns ?? null);
   }
 
   checkChat(state, viewer, v);
@@ -312,6 +331,12 @@ function checkChat(state: GameState, viewer: string, v: GameView) {
     // CHAT-ST-<player> (their own) or CHAT-ST-<storyteller>-<player>
     if (channel === "ST") expect(who.at(-1), marker).toBe(viewer);
   }
+  // neighbour envelopes (#333): everyone's view holds the state's whispers,
+  // each exactly two seats, a bucket and an id
+  expect(v.public.whispers).toEqual(state.public.whispers);
+  for (const w of v.public.whispers) {
+    expect(Object.keys(w).sort()).toEqual(["from", "id", "size", "to"]);
+  }
   if (kind !== "spectator") {
     // not even a spectator's message elsewhere, or a hint the room exists
     const messages = Object.values(v.chat).flatMap((t) => t.messages);
@@ -441,6 +466,45 @@ describe("views never leak", () => {
     expect(
       view(state, "st").members.find((m) => m.id === "spec")?.avatar,
     ).toEqual(avatarOf("spec"));
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("shows players the pronouns of storytellers and players, never a spectator's (#307)", () => {
+    const state = run([]);
+    expect(state.members.spec.pronouns).toBe(pronounsOf("spec"));
+    for (const viewer of ["p1", "p2", "nobody"]) {
+      const v = view(state, viewer);
+      expect(
+        Object.fromEntries(v.members.map((m) => [m.id, m.pronouns])),
+      ).toEqual({
+        st: pronounsOf("st"),
+        p1: pronounsOf("p1"),
+        p2: pronounsOf("p2"),
+        p3: pronounsOf("p3"),
+      });
+      expect(JSON.stringify(v)).not.toContain(pronounsOf("spec"));
+    }
+    // the spectator sees their own; storytellers see everyone's
+    expect(view(state, "spec").me?.pronouns).toBe(pronounsOf("spec"));
+    expect(
+      view(state, "st").members.find((m) => m.id === "spec")?.pronouns,
+    ).toBe(pronounsOf("spec"));
+    for (const viewer of MEMBERS) checkView(state, viewer);
+  });
+
+  it("hides a player's pronouns once they step down to spectate (#307)", () => {
+    const state = run([
+      [as("st"), { type: "requestPromotion", member: "p1" }],
+      [as("p1"), { type: "respondToPromotion", request: "r5", accept: true }],
+      [as("p1"), { type: "stepDown" }],
+    ]);
+    expect(state.members.p1.kind).toBe("spectator");
+    expect(state.public.seatsById.s1.occupant).toBeNull();
+    for (const viewer of ["p2", "p3", "nobody"]) {
+      expect(JSON.stringify(view(state, viewer))).not.toContain(
+        pronounsOf("p1"),
+      );
+    }
     for (const viewer of MEMBERS) checkView(state, viewer);
   });
 
@@ -997,6 +1061,124 @@ describe("views never leak", () => {
       { numRuns: 200 },
     );
   });
+
+  // #333: a neighbour message leaves a public trace (public.whispers); a
+  // message to or from a storyteller, or in the spectator room, none at all
+  it("a message to or from a storyteller, or in the spectator room, changes nothing in anyone else's view but the version", () => {
+    for (const time of ["day", "night"] as const) {
+      const base = must(seatedGame(), as("st"), { type: "setPhase", time });
+      const sends: [string, Command, string[]][] = [
+        [
+          "p1",
+          { type: "sendMessage", channel: "storyteller", text: "CHAT-ST-p1" },
+          ["p1"],
+        ],
+        [
+          "st",
+          {
+            type: "sendMessage",
+            channel: "storyteller",
+            to: "p1",
+            text: "CHAT-ST-st-p1",
+          },
+          ["p1"],
+        ],
+        [
+          "spec",
+          {
+            type: "sendMessage",
+            channel: "spectators",
+            text: "CHAT-SPEC-spec",
+          },
+          ["spec"],
+        ],
+      ];
+      for (const [from, command, readers] of sends) {
+        const after = must(base, as(from), command);
+        expect(after.public.whispers).toEqual([]);
+        for (const viewer of ["p1", "p2", "p3", "spec", "nobody"]) {
+          if (readers.includes(viewer)) continue;
+          expect(
+            { ...view(after, viewer), version: 0 },
+            `${time}: ${from} -> ${viewer}`,
+          ).toEqual({ ...view(base, viewer), version: 0 });
+        }
+      }
+    }
+  });
+
+  it("a neighbour message shows everyone else its seats and bucket, never its text or length", () => {
+    const base = seatedGame();
+    const sent = (text: string) =>
+      must(base, as("p1"), {
+        type: "sendMessage",
+        channel: "neighbour",
+        to: "p2",
+        text,
+      });
+    // two texts of different lengths in the same bucket look exactly alike
+    // to everyone but the two players (and storytellers)
+    const a = sent("CHAT-DM-p1-p2 hi");
+    const b = sent(`CHAT-DM-p1-p2 ${"x".repeat(20)}`);
+    for (const viewer of ["p3", "spec", "nobody"]) {
+      expect(view(a, viewer), viewer).toEqual(view(b, viewer));
+      expect(view(a, viewer).public.whispers).toEqual([
+        { id: a.version, from: "s1", to: "s2", size: "small" },
+      ]);
+      // otherwise the view is as before, but for the version
+      const { public: pub, ...rest } = view(a, viewer);
+      const { public: pub0, ...rest0 } = view(base, viewer);
+      expect({ ...rest, version: 0 }).toEqual({ ...rest0, version: 0 });
+      expect({ ...pub, whispers: [] }).toEqual(pub0);
+      expect(JSON.stringify(view(a, viewer))).not.toContain("CHAT-DM");
+    }
+    // only the bucket tells a much longer one apart
+    const c = sent(`CHAT-DM-p1-p2 ${"x".repeat(200)}`);
+    expect(view(c, "p3").public.whispers[0].size).toBe("large");
+  });
+
+  it("for any command sequence, a whisper is only ever added by a neighbour message, naming two adjacent seats", () => {
+    let added = 0;
+    fc.assert(
+      fc.property(
+        fc.array(stepArb, { maxLength: 40, size: "max" }),
+        (steps) => {
+          play(seatedGame(), steps, (next, prev, [actor, command]) => {
+            const known = new Set(prev.public.whispers.map((w) => w.id));
+            const fresh = next.public.whispers.filter((w) => !known.has(w.id));
+            if (
+              command.type !== "sendMessage" ||
+              command.channel !== "neighbour"
+            ) {
+              expect(fresh, command.type).toEqual([]);
+              return;
+            }
+            expect(fresh).toHaveLength(1);
+            added++;
+            const [w] = fresh;
+            expect(w.id).toBe(next.version);
+            const { seats, seatsById } = prev.public;
+            const i = seats.indexOf(w.from);
+            const j = seats.indexOf(w.to);
+            expect(i).toBeGreaterThanOrEqual(0);
+            expect(j).toBeGreaterThanOrEqual(0);
+            expect(i).not.toBe(j);
+            // side by side around the circle (an empty seat isn't skipped)
+            const n = seats.length;
+            expect([(i + 1) % n, (i - 1 + n) % n]).toContain(j);
+            // the sender's seat to the recipient's
+            expect(actor).toEqual(as(seatsById[w.from].occupant!));
+            expect(seatsById[w.to].occupant).toBe(command.to);
+            expect(w.size).toBe(
+              whisperSize(chatLength(cleanChatText(command.text))),
+            );
+          });
+        },
+      ),
+      { numRuns: 300 },
+    );
+    expect(added).toBeGreaterThan(50);
+  }, 30_000);
 
   it("views are copies: changing one never changes the state", () => {
     const state = run([

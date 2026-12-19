@@ -268,28 +268,6 @@ describe("RemoteGameClient: effects", () => {
     });
     expect(onNotify).toHaveBeenCalledExactlyOnceWith(effect);
   });
-
-  it("reports analytics, timing day and night on its own clock", () => {
-    const track = vi.fn();
-    let now = 0;
-    client({ track, now: () => now });
-    welcome();
-    const effect = (event: string, params: Record<string, unknown>) =>
-      net.latest.receive({
-        t: "effect",
-        effect: { type: "analytics", event, params },
-      });
-    effect("nomination", { edition: "tb" });
-    expect(track).toHaveBeenLastCalledWith("nomination", { edition: "tb" });
-    effect("phase_change", { time: "night", nightNumber: 1 });
-    now += 61_000;
-    effect("phase_change", { time: "day", nightNumber: 1 });
-    expect(track).toHaveBeenLastCalledWith("night_end", {
-      duration: 61,
-      nightNumber: 1,
-    });
-    expect(track).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe("RemoteGameClient: ping", () => {

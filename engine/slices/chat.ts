@@ -16,6 +16,8 @@ import type {
   Member,
   MemberId,
   PublicState,
+  SeatId,
+  WhisperSize,
 } from "../types.ts";
 import { integer, literal, optional, refine, string } from "../validate.ts";
 
@@ -30,7 +32,8 @@ import { integer, literal, optional, refine, string } from "../validate.ts";
  * | `spectators` | spectators, storytellers | spectators, storytellers |
  *
  * Night changes nothing, and private threads are never revealed (not even
- * at the end of the game). Who reads what is decided in `mayReadThread`,
+ * at the end of the game). A neighbour message, and only one, also leaves
+ * a public trace (#333): `public.whispers` (see `whisperSize`). Who reads what is decided in `mayReadThread`,
  * which view.ts uses: a view holds only whole threads its viewer may read.
  */
 export type ChatCommand =
@@ -49,6 +52,34 @@ export const MAX_CHAT_TEXT = 500;
 export const MAX_THREAD_MESSAGES = 200;
 /** What a client may send before cleaning: room for padding and surrogates. */
 const MAX_RAW_TEXT = MAX_CHAT_TEXT * 4;
+
+/**
+ * Neighbour messages leave a public trace everyone sees (#333): clients fly
+ * an envelope from the sender's seat to the recipient's, sized by bucket.
+ * Only the two seats, the bucket and an id are public; never the text, its
+ * exact length or the thread. Messages to or from a storyteller and the
+ * spectator room leave none, so nobody can tell that a player is in private
+ * contact with the storytellers, by day or by night.
+ *
+ * The buckets, by length in characters (code points, after cleaning):
+ * `small` up to 40 (a word or a quick line), `medium` up to 160 (a few
+ * sentences), `large` above (up to MAX_CHAT_TEXT).
+ */
+export const WHISPER_SIZES: readonly { size: WhisperSize; upTo: number }[] = [
+  { size: "small", upTo: 40 },
+  { size: "medium", upTo: 160 },
+  { size: "large", upTo: Infinity },
+];
+
+/** The bucket of a message `length` characters long. */
+export const whisperSize = (length: number): WhisperSize =>
+  WHISPER_SIZES.find((b) => length <= b.upTo)!.size;
+
+/**
+ * The newest whispers kept: enough for clients that miss an update or two,
+ * few enough that the list says little about the past.
+ */
+export const MAX_WHISPERS = 8;
 
 const ID = `[A-Za-z0-9_-]{1,${MAX_ID}}`;
 /** Every well-formed thread id. */
@@ -155,6 +186,21 @@ export function mayReadThread(
     default:
       return false;
   }
+}
+
+/** The seat `member` sits in, or null. */
+const seatOf = (pub: PublicState, member: MemberId): SeatId | null =>
+  pub.seats.find((id) => pub.seatsById[id]?.occupant === member) ?? null;
+
+/**
+ * Keep whispers to seats that still exist (apply.ts runs it after every
+ * command): a removed seat takes its whispers with it.
+ */
+export function settleWhispers(state: GameState): void {
+  const pub = state.public;
+  const there = (seat: SeatId) => Object.hasOwn(pub.seatsById, seat);
+  if (pub.whispers.every((w) => there(w.from) && there(w.to))) return;
+  pub.whispers = pub.whispers.filter((w) => there(w.from) && there(w.to));
 }
 
 /**
@@ -273,6 +319,19 @@ export const chatSlice: Slice<ChatCommand> = {
         ...sent,
         phase: { ...sent.phase },
       });
+      // the public trace of a neighbour message (#333), and only of one
+      if (channel === "neighbour") {
+        const pub = draft.public;
+        pub.whispers.push({
+          id: draft.version + 1, // the version this command produces
+          from: seatOf(pub, sender.id)!,
+          to: seatOf(pub, to!)!,
+          size: whisperSize(chatLength(sent.text)),
+        });
+        if (pub.whispers.length > MAX_WHISPERS) {
+          pub.whispers.splice(0, pub.whispers.length - MAX_WHISPERS);
+        }
+      }
     },
   },
 

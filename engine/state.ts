@@ -53,6 +53,7 @@ export function createGame(
       timer: null,
       claimsOpen: false,
       storytellerNotice: null,
+      whispers: [],
       settings: {
         secretVote: false,
         twoVotesEnabled: false,
@@ -182,6 +183,20 @@ export function seatDisplayName(state: GameState, seat: SeatId): string {
       ? state.members[s.occupant]
       : null;
   return occupant?.name || s.label || "";
+}
+
+/**
+ * The pronouns to show for a seat (#307): an occupied seat shows its
+ * occupant's account pronouns ("" for none), an empty one the storyteller's
+ * note (`setPronouns`).
+ */
+export function seatPronouns(state: GameState, seat: SeatId): string {
+  if (!Object.hasOwn(state.public.seatsById, seat)) return "";
+  const s = state.public.seatsById[seat];
+  if (s.occupant === null) return s.pronouns;
+  return Object.hasOwn(state.members, s.occupant)
+    ? state.members[s.occupant].pronouns ?? ""
+    : "";
 }
 
 /**

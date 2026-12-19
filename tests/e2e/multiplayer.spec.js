@@ -30,6 +30,7 @@ const {
   roleName,
   passOutCharacters,
   receivedViews,
+  closePeople,
 } = require("./helpers");
 
 // the roles modal requires at least 5 (non-traveller) players
@@ -86,14 +87,7 @@ async function expectSeated(st, name) {
   await expect(chair).toHaveAttribute("data-connected", "true");
 }
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 test("players claim seats and only see their own distributed character", async ({
   browser,
@@ -210,9 +204,10 @@ test("a nomination and vote are seen consistently by all clients", async ({
 
   // the storyteller ends the game: everyone sees who won (and the history
   // is recorded on the server, which no client ever hears about)
-  await shortcut(st, "v");
+  // (with a modal open no shortcut runs, so Escape closes the history)
+  await shortcut(st, "Escape");
   await expect(st.getByRole("dialog")).toHaveCount(0);
-  const menu = await openSettings(st);
+  const menu = await openSettings(st, "game");
   await menu.getByText("End Game: Good Wins").click();
   await answerDialog(st, true);
   for (const page of everyone) {
@@ -278,7 +273,7 @@ test("raising a hand with Space votes, locks with the clock, and keeps a secret 
   }
 
   // a secret vote: Bob's hand shows to him and the storyteller only
-  const settings = await openSettings(st);
+  const settings = await openSettings(st, "game");
   await settings.locator('[data-test="secret-vote"]').click();
   await expect(settings.locator('[data-test="secret-vote"]')).toHaveAttribute(
     "aria-pressed",

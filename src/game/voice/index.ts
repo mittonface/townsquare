@@ -16,12 +16,14 @@
  */
 import {
   computed,
+  readonly,
   ref,
   shallowRef,
   watch,
   type ComputedRef,
   type Ref,
 } from "vue";
+import type { GameView } from "../../../engine/index.ts";
 import type { GameClient } from "../client.ts";
 import type { Session } from "../session.ts";
 import {
@@ -33,6 +35,16 @@ import {
   type VoiceDeps,
   type VoiceState,
 } from "./voiceClient.ts";
+import {
+  normalise,
+  readMicProcessing,
+  toConstraints,
+  writeMicProcessing,
+  type MicProcessing,
+} from "./audioSettings.ts";
+import { withProcessing, type LiveKitMicLike } from "./micProcessing.ts";
+import { hasSharedAudioContext, sharedAudioContext } from "./audioContext.ts";
+import { useVoiceVolumes, type VolumeTable } from "./volumes.ts";
 
 export {
   VoiceClient,
@@ -41,6 +53,12 @@ export {
   type VoiceState,
   type VoiceStatus,
 } from "./voiceClient.ts";
+export {
+  useVoiceVolumes,
+  VOLUME,
+  type VoiceVolumes,
+  type VolumeTable,
+} from "./volumes.ts";
 
 /** LiveKit's browser SDK, loaded on demand. */
 const livekit = () => import("livekit-client");
@@ -48,7 +66,11 @@ const livekit = () => import("livekit-client");
 /** The real LiveKit room, microphone and camera. */
 export const livekitDeps: Pick<
   VoiceDeps,
-  "createRoom" | "createMicrophone" | "createCamera" | "cameraOptions"
+  | "createRoom"
+  | "createMicrophone"
+  | "createCamera"
+  | "cameraOptions"
+  | "webAudio"
 > = {
   async createRoom() {
     const { Room } = await livekit();
@@ -57,12 +79,17 @@ export const livekitDeps: Pick<
     // adaptiveStream, whose visibility check could leave a card on screen
     // paused for good; dynacast stops encoding layers nobody takes.
     // Published tracks are stopped when we leave.
+    // Remote audio plays through one web audio context of ours (#306), so
+    // each person's volume can go to 200% (a gain node), on iOS too.
+    const audioContext = sharedAudioContext();
     return new Room({
       adaptiveStream: false,
       dynacast: true,
       stopLocalTrackOnUnpublish: true,
+      webAudioMix: audioContext ? { audioContext } : false,
     }) as unknown as RoomLike;
   },
+  webAudio: hasSharedAudioContext,
   async createCamera() {
     const { createLocalVideoTrack, VideoPresets } = await livekit();
     return (await createLocalVideoTrack({
@@ -81,15 +108,66 @@ export const livekitDeps: Pick<
       videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
     };
   },
-  async createMicrophone() {
+  async createMicrophone(processing) {
     const { createLocalAudioTrack } = await livekit();
-    return (await createLocalAudioTrack({
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    })) as unknown as MicrophoneLike;
+    // as they set it (#304, #305); changed live by setProcessing
+    const track = await createLocalAudioTrack(toConstraints(processing));
+    return withProcessing(
+      track as unknown as LiveKitMicLike,
+    ) as unknown as MicrophoneLike;
   },
 };
+
+/**
+ * Night privacy (#303): at night nobody but a storyteller may see anyone
+ * else's microphone status. A player the storyteller pulls into a private
+ * chat stops sending us their microphone, and any mic-off icon or speaking
+ * ring that changed then would say who is with the storyteller; so at
+ * night every other person's mic-off flag and speaking ring is hidden,
+ * whoever and wherever they are. Our own stay (`muted`, and our identity
+ * in `speaking`). Storytellers see where everyone is anyway, so they keep
+ * seeing them. They all come back at dawn.
+ */
+export function hidesOthersMics(
+  view: Pick<GameView, "public" | "me">,
+): boolean {
+  return view.public.phase.time === "night" && view.me?.kind !== "storyteller";
+}
+
+/**
+ * The voice state as the UI may show it to the viewer of `view`: the one
+ * place others' microphone status is hidden at night (`hidesOthersMics`).
+ * Every component reads `useVoice().state` and `.speaking`, which come
+ * from here.
+ */
+export function forViewer(
+  state: VoiceState,
+  view: Pick<GameView, "public" | "me" | "voice">,
+): VoiceState {
+  if (!hidesOthersMics(view)) return state;
+  const me = view.voice?.identity ?? null;
+  const speaking = state.speaking.filter((id) => id === me);
+  if (!state.mutedMics.length && speaking.length === state.speaking.length) {
+    return state;
+  }
+  return { ...state, mutedMics: [], speaking };
+}
+
+/**
+ * `state` and `speaking` for the UI, from the voice client's state and the
+ * game's view (`forViewer`).
+ */
+export function visibleVoice(
+  raw: Readonly<Ref<VoiceState>>,
+  view: Readonly<Ref<Pick<GameView, "public" | "me" | "voice">>>,
+): {
+  state: ComputedRef<VoiceState>;
+  speaking: ComputedRef<ReadonlySet<string>>;
+} {
+  const state = computed(() => forViewer(raw.value, view.value));
+  const speaking = computed(() => new Set(state.value.speaking));
+  return { state, speaking };
+}
 
 /** User gestures, which browsers require before the microphone and audio. */
 export interface Gesture {
@@ -126,8 +204,12 @@ export interface Voice {
   readonly available: ComputedRef<boolean>;
   /** Voice will start by itself on the next click or key press. */
   readonly waiting: ComputedRef<boolean>;
+  /** The voice client's state, as the UI may show it (`forViewer`). */
   readonly state: Readonly<Ref<VoiceState>>;
-  /** Identities speaking now that we may hear (and ourselves). */
+  /**
+   * Identities speaking now that we may hear (and ourselves); at night only
+   * ourselves, unless we are a storyteller (`forViewer`).
+   */
   readonly speaking: ComputedRef<ReadonlySet<string>>;
   /** Join (or rejoin, after voice stopped) now: call it from a click. */
   join(): Promise<void>;
@@ -144,6 +226,25 @@ export interface Voice {
   setFocused(identities: string[]): void;
   /** The cameras to show by identity (yours included while it's on). */
   readonly videos: ComputedRef<Readonly<Record<string, MediaTrackLike>>>;
+  /**
+   * How they want their microphone processed (#304, #305), saved in this
+   * browser. What the browser actually applies is `state.micProcessing`.
+   */
+  readonly micProcessing: Readonly<Ref<Readonly<MicProcessing>>>;
+  /**
+   * Save new processing settings and apply them to the live microphone,
+   * if any, without leaving voice. Works outside a game too.
+   */
+  setMicProcessing(processing: MicProcessing): Promise<void>;
+}
+
+/** The saved microphone processing: one for the app (#304, #305). */
+const processing = ref<MicProcessing>(readMicProcessing());
+
+/** Save the microphone processing; voice clients follow it. */
+function saveMicProcessing(next: MicProcessing): void {
+  processing.value = normalise(next);
+  writeMicProcessing(processing.value);
 }
 
 /** Where the camera choice is kept: this tab only (sessionStorage). */
@@ -175,13 +276,28 @@ export function createVoice(
   session: Session,
   deps: Partial<VoiceDeps> = {},
   gesture: Gesture = browserGesture,
+  volumes: Readonly<Ref<VolumeTable>> = useVoiceVolumes().volumes,
 ): Voice & { stop(): void } {
   const client = new VoiceClient({
     token: () => session.voiceToken(),
     ...livekitDeps,
+    processing: processing.value,
     ...deps,
   });
+  // a change of the saved processing goes to the live microphone
+  let applying = Promise.resolve();
+  const stopProcessing = watch(
+    processing,
+    (next) => {
+      applying = client.setMicProcessing(next);
+    },
+    { flush: "sync" },
+  );
   if (rememberedCamera()) void client.setCamera(true);
+  // the viewer's per-person volumes (#306), local only
+  const stopVolumes = watch(volumes, (v) => client.setVolumes(v), {
+    immediate: true,
+  });
   const available = computed(() => {
     const s = session.state.value;
     return s.mode === "remote" && s.connected && s.voice;
@@ -246,11 +362,12 @@ export function createVoice(
       }
     },
   );
-  const speaking = computed(() => new Set(client.state.value.speaking));
+  // what the UI may show: others' mic status hidden at night (#303)
+  const { state, speaking } = visibleVoice(client.state, game.view);
   const videos = computed(() => client.state.value.videos);
   return {
     available,
-    state: client.state,
+    state,
     waiting,
     speaking,
     join: () => {
@@ -267,11 +384,18 @@ export function createVoice(
     },
     setFocused: (ids) => client.setFocused(ids),
     videos,
+    micProcessing: readonly(processing),
+    setMicProcessing: (next) => {
+      saveMicProcessing(next);
+      return applying;
+    },
     stop() {
+      stopProcessing();
       stopView();
       stopAuto();
       unwait();
       stopSession();
+      stopVolumes();
       client.dispose();
     },
   };
@@ -299,6 +423,8 @@ const OFF_STATE = computed<VoiceState>(() => ({
   cameraError: null,
   videos: {},
   mutedMics: [],
+  micProcessing: null,
+  micProcessingBusy: false,
 }));
 
 const appVoice: Voice = {
@@ -313,6 +439,10 @@ const appVoice: Voice = {
   setCamera: (on) => current.value?.setCamera(on) ?? Promise.resolve(),
   setFocused: (ids) => current.value?.setFocused(ids),
   videos: computed(() => current.value?.videos.value ?? {}),
+  micProcessing: readonly(processing),
+  setMicProcessing: (next) =>
+    current.value?.setMicProcessing(next) ??
+    Promise.resolve(saveMicProcessing(next)),
 };
 
 /** The app's voice chat. Safe anywhere; off until `configureVoice()`. */

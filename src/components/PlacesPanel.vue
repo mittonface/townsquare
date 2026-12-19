@@ -117,7 +117,10 @@
               :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
               data-test="place-member"
               :title="isST(m) ? 'storyteller' : undefined"
-              >{{ m.name || "Unnamed" }}</span
+              >{{ m.name || "Unnamed"
+              }}<small v-if="m.pronouns" class="pronouns">
+                ({{ m.pronouns }})</small
+              ></span
             ></template
           >
           <span
@@ -229,7 +232,10 @@
                 :class="{ me: m.id === view.me?.id, storyteller: isST(m) }"
                 data-test="room-occupant"
                 :data-me="m.id === view.me?.id ? 'true' : 'false'"
-                >{{ m.name || "Unnamed" }}</span
+                >{{ m.name || "Unnamed"
+                }}<small v-if="m.pronouns" class="pronouns">
+                  ({{ m.pronouns }})</small
+                ></span
               ></template
             >
             <span
@@ -416,6 +422,12 @@ export default {
 </script>
 
 <style scoped lang="scss">
+// a member's pronouns (#307), subdued after the name
+.pronouns {
+  font-size: 85%;
+  opacity: 0.7;
+}
+
 @import "../vars.scss";
 
 .button:disabled {

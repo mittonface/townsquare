@@ -22,10 +22,10 @@ pull requests). Needs `npx playwright install chromium` once.
   directives, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
   `Permissions-Policy`, `Cross-Origin-Opener-Policy`;
 - the served CSP's `script-src` contains the SHA-256 of every inline script in
-  the served page (Terraform computes the hashes when applied, so editing the
-  Google Analytics snippet needs `terraform apply` as well as a deploy);
+  the served page, if any (Terraform computes the hashes when applied, so
+  editing an inline script needs `terraform apply` as well as a deploy);
 - the page loads in a browser with no CSP violations (console messages and
-  `securitypolicyviolation` events) and the inline snippet ran;
+  `securitypolicyviolation` events) and requests nothing from Google;
 - two fresh accounts are registered (`smoke+<random>@example.invalid`): one
   hosts a live game from the menu, the other joins by the share link, both
   show as connected; a WebSocket upgrade with a **foreign `Origin`** (and a

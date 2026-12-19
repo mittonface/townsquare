@@ -12,19 +12,13 @@ const {
   seats,
   shortcut,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
 
 // BLOCK_SHOTS=<dir>: also save a screenshot of the vote panel
 const SHOTS = process.env.BLOCK_SHOTS;
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 test("the vote panel tracks the block through a tie and a higher vote", async ({
   browser,

@@ -21,6 +21,10 @@ export const rows: MatrixRows<MembershipCommand> = {
     },
     ["system"],
   ],
+  setMemberPronouns: [
+    { type: "setMemberPronouns", member: "p1", pronouns: "they/them" },
+    ["system"],
+  ],
   removeMember: [{ type: "removeMember", member: "p1" }, ["system"]],
   assignListener: [
     { type: "assignListener", member: "spec", listener: "listener:abcdefgh" },
