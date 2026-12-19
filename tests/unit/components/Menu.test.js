@@ -153,6 +153,7 @@ describe("Menu: tabs and rows (#240)", () => {
       "Game State JSON [icon]",
       "Join Unofficial Discord [icon]",
       "Source Code [icon]",
+      "Third-Party Notices [icon]",
       "Logout [icon]",
     ]);
   });
@@ -198,7 +199,7 @@ describe("Menu: tabs and rows (#240)", () => {
       "Character Sheet [C]",
       "Night Order Sheet [O]",
     ]);
-    expect(await rows(wrapper, "app")).toHaveLength(8);
+    expect(await rows(wrapper, "app")).toHaveLength(9);
   });
 
   it("greys out the rows that aren't available", async () => {

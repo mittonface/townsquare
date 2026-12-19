@@ -1,6 +1,6 @@
 <template>
   <!-- Advanced (#309): developer-ish switches. The help links (Reference
-       Sheet, Game State JSON, Discord, Source Code) are in the cog menu's
+       Sheet, Game State JSON, Discord, Source Code, Third-Party Notices) are in the cog menu's
        App tab (#332). -->
   <ul class="rows">
     <ToggleRow
