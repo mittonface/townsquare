@@ -18,6 +18,11 @@ export interface Account {
   email: string;
   displayName: string;
   avatar: AccountAvatar | null;
+  /**
+   * Free text shown under the name in games (#307); "" for none. Everyone
+   * who may see the member sees them.
+   */
+  pronouns: string;
 }
 
 /** The image types an avatar upload may be (the server decodes it anyway). */
@@ -79,6 +84,8 @@ export interface AccountApi {
   login(input: { email: string; password: string }): Promise<Account>;
   logout(): Promise<void>;
   setDisplayName(displayName: string): Promise<Account>;
+  /** Set the pronouns (#307); "" clears them. */
+  setPronouns(pronouns: string): Promise<Account>;
   changePassword(input: {
     currentPassword: string;
     newPassword: string;
@@ -172,6 +179,7 @@ export function createAccountApi(
     logout: () => call<void>("POST", "/logout", {}),
     setDisplayName: (displayName) =>
       call<Account>("PATCH", "/me", { displayName }),
+    setPronouns: (pronouns) => call<Account>("PATCH", "/me", { pronouns }),
     changePassword: (input) => call<void>("POST", "/me/password", input),
     uploadAvatar: (image) =>
       call<Account>("POST", "/me/avatar", undefined, image),
@@ -268,6 +276,7 @@ export function describeError(
     case "invalid_email":
     case "invalid_password":
     case "invalid_display_name":
+    case "invalid_pronouns":
       // the server's message says what's wrong ("Password must be 8 to 128
       // characters", "This password is too common", ...)
       return error.message.endsWith(".") ? error.message : error.message + ".";

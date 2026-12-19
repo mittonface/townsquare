@@ -26,6 +26,7 @@
           class="focus-tile"
           :identity="person.id"
           :name="person.name"
+          :pronouns="person.pronouns"
           :speaking="speaking.has(person.id)"
           :mic-muted="isMicMuted(person.id)"
           :mirror="person.id === view.me?.id"
@@ -102,6 +103,7 @@ export default {
         return {
           id: m.id,
           name: m.name,
+          pronouns: m.pronouns ?? "",
           role: token?.role?.id ? token.role : null,
           alignment: token?.alignment ?? 0,
         };

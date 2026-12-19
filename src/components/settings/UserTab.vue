@@ -11,6 +11,12 @@
     </div>
     <div class="who">
       <strong>{{ account.account.displayName }}</strong>
+      <span
+        v-if="account.account.pronouns"
+        class="pronouns"
+        data-test="settings-pronouns"
+        >{{ account.account.pronouns }}</span
+      >
       <span class="email">{{ account.account.email }}</span>
     </div>
   </div>
@@ -20,7 +26,7 @@
         type="button"
         class="item"
         data-test="account-menu"
-        @click="openAccount"
+        @click="openAccount()"
       >
         <span class="label">
           Signed in as <em>{{ account.account.displayName }}</em>
@@ -30,12 +36,31 @@
         </span>
       </button>
     </li>
+    <li v-if="account.account" class="setting-row">
+      <button
+        type="button"
+        class="item"
+        data-test="change-pronouns"
+        @click="openAccount('pronouns')"
+      >
+        <span class="label">
+          Pronouns
+          <em v-if="account.account.pronouns">{{
+            account.account.pronouns
+          }}</em>
+          <em v-else class="none">none</em>
+        </span>
+        <span class="pill" aria-hidden="true">
+          <font-awesome-icon icon="venus-mars" />
+        </span>
+      </button>
+    </li>
     <ActionRow
       v-else-if="account.available"
       label="Sign In / Register"
       icon="user"
       test-id="sign-in-menu"
-      @run="openAccount"
+      @run="openAccount()"
     />
   </ul>
   <p v-if="!account.account && !account.available" class="empty">
@@ -52,10 +77,13 @@ import ActionRow from "./ActionRow.vue";
 const account = useAccountStore();
 const ui = useUiStore();
 
-/** The account form, in place of Settings (one modal at a time). */
-function openAccount() {
+/**
+ * The account form, in place of Settings (one modal at a time); `focus`
+ * opens it on a field (#307: the pronouns).
+ */
+function openAccount(focus?: "pronouns") {
   ui.toggleModal();
-  account.openAccount();
+  account.openAccount(focus ? { focus } : {});
 }
 </script>
 
@@ -88,5 +116,14 @@ function openAccount() {
     opacity: 0.7;
     overflow-wrap: anywhere;
   }
+  .pronouns {
+    opacity: 0.85;
+    font-style: italic;
+    overflow-wrap: anywhere;
+  }
+}
+
+.label .none {
+  opacity: 0.6;
 }
 </style>

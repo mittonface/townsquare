@@ -333,8 +333,8 @@
         :data-unnamed="name ? 'false' : 'true'"
       >
         <span class="label-name" data-test="seat-label">{{ label }}</span>
-        <span class="pronouns" v-if="seatState.pronouns">{{
-          seatState.pronouns
+        <span class="pronouns" v-if="pronouns" data-test="seat-pronouns">{{
+          pronouns
         }}</span>
         <span v-else-if="canClaim" class="pronouns hint">Click to claim</span>
         <!-- beside the name, outside its text -->
@@ -372,7 +372,9 @@
               Change Alignment
             </button>
           </li>
-          <li v-if="isStoryteller && !seatState.occupant">
+          <!-- #307: your own seat's pronouns are your account's; the
+               storyteller notes an empty seat's -->
+          <li v-if="canChangePronouns">
             <button
               type="button"
               class="change-pronouns"
@@ -563,6 +565,7 @@ import {
   reminderToken,
   seatDisplayName,
   seatName,
+  seatPronouns,
   seatHandRaised,
   seatReminders,
   seatToken,
@@ -572,6 +575,7 @@ import {
   viewNightNumbers,
 } from "../game";
 import { useUiStore } from "../stores/ui";
+import { useAccountStore } from "../stores/account.ts";
 import { useVoice } from "../game/voice";
 import { cardFit, cardSize, seatPlacement } from "../utils/seatLayout";
 
@@ -588,6 +592,7 @@ export default {
     return {
       view: game.view,
       ui: useUiStore(),
+      account: useAccountStore(),
       speaking: useVoice().speaking,
       voiceState: useVoice().state,
       voiceAvailable: useVoice().available,
@@ -688,6 +693,18 @@ export default {
     },
     displayName() {
       return seatDisplayName(this.view, this.seat);
+    },
+    /** What shows under the name (#307): the occupant's, or the note. */
+    pronouns() {
+      return seatPronouns(this.view, this.seat);
+    },
+    /**
+     * Change Pronouns: your own seat opens your account's (signed in), the
+     * storyteller notes an empty seat's (#307). Nobody else's.
+     */
+    canChangePronouns() {
+      if (this.isMine) return this.account.signedIn;
+      return this.isStoryteller && !this.seatState.occupant;
     },
     isMine() {
       return !!this.view.me && mySeat(this.view) === this.seat;
@@ -941,9 +958,19 @@ export default {
       });
     },
     async changePronouns() {
-      if (!this.isStoryteller && !this.isMine) return;
+      if (!this.canChangePronouns) return;
+      if (this.isMine) {
+        // they're your account's (#307): edited in the account window
+        this.isMenuOpen = false;
+        // after the closing menu has given focus back to the name, so the
+        // account window takes it (and gives it back there on closing)
+        await this.$nextTick();
+        await this.$nextTick();
+        this.account.openAccount({ focus: "pronouns" });
+        return;
+      }
       const pronouns = await this.$dialog.prompt(
-        "Player pronouns",
+        "Pronouns for this seat",
         this.seatState.pronouns,
       );
       // only update pronouns if the prompt wasn't cancelled
@@ -1733,6 +1760,11 @@ li.move:not(.from) .player .overlay svg.move {
     font-size: 60%;
     line-height: 1;
     padding-bottom: 5px;
+    // free text (#307): one line, cut short with an ellipsis
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

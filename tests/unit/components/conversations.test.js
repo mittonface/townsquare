@@ -60,6 +60,30 @@ describe("PlacesPanel", () => {
     expect(wrapper.find('[data-test="chat-leave"]').exists()).toBe(true);
   });
 
+  it("shows people's pronouns after their names in chats and rooms (#307)", () => {
+    let state = run(aliceAndBob(), [
+      "p3",
+      { type: "enterRoom", room: "tower" },
+    ]);
+    for (const [member, pronouns] of [
+      ["p2", "he/him"],
+      ["p3", "she/her"],
+    ]) {
+      state = must(
+        state,
+        { kind: "system" },
+        { type: "setMemberPronouns", member, pronouns },
+      );
+    }
+    const { wrapper } = mountWithGame(PlacesPanel, { state, me: "p1" });
+    expect(wrapper.find('[data-test="place-chat"]').find(".names").text()).toBe(
+      "Alice, Bob (he/him)",
+    );
+    expect(texts(wrapper, '[data-test="room-occupant"]')).toContain(
+      "Cara (she/her)",
+    );
+  });
+
   it("lists the five public rooms with who is in them; a click moves you there", async () => {
     const state = run(seatedGame(), [
       "p2",

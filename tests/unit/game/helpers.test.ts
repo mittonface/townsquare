@@ -5,6 +5,7 @@ import { voteCount, majority } from "../../../engine/votes.ts";
 import type { GameState } from "../../../engine/index.ts";
 import {
   isStoryteller,
+  memberPronouns,
   myHandRaised,
   mySeat,
   npcsInPlay,
@@ -13,6 +14,7 @@ import {
   scriptRoles,
   seatHandRaised,
   seatName,
+  seatPronouns,
   seatRole,
   townSquareCounts,
   toggleHandCommand,
@@ -74,6 +76,32 @@ describe("who am I", () => {
     expect(mySeat(view(s, "st"))).toBeNull();
     expect(mySeat(view(s, "spec"))).toBeNull();
     expect(mySeat(view(s, null))).toBeNull();
+  });
+});
+
+describe("seatPronouns and memberPronouns (#307)", () => {
+  it("shows the occupant's account pronouns, else an empty seat's note", () => {
+    let s = must(seatedGame(), SYSTEM, {
+      type: "setMemberPronouns",
+      member: "p2",
+      pronouns: "he/him",
+    });
+    s = must(s, SYSTEM, {
+      type: "setMemberPronouns",
+      member: "spec",
+      pronouns: "xe/xem",
+    });
+    s = must(s, as("st"), { type: "setPronouns", seat: "s4", pronouns: "any" });
+    const v = view(s, "p1");
+    expect(seatPronouns(v, "s1")).toBe("");
+    expect(seatPronouns(v, "s2")).toBe("he/him");
+    expect(seatPronouns(v, "s4")).toBe("any");
+    expect(seatPronouns(v, "missing")).toBe("");
+    expect(memberPronouns(v, "p2")).toBe("he/him");
+    expect(memberPronouns(v, null)).toBe("");
+    // a spectator's aren't in a player's view at all
+    expect(memberPronouns(v, "spec")).toBe("");
+    expect(memberPronouns(view(s, "st"), "spec")).toBe("xe/xem");
   });
 });
 
