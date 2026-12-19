@@ -203,6 +203,17 @@ are never revealed, not even at the end of the game. Voice conversations have no
   `removed: true`, text `""`. Readers see that something was removed and the numbering has no
   silent gaps; the text is gone from the game (history keeps it, marked removed).
 - **A new game** (`resetGame`) starts with an empty chat.
+- **Envelopes (#333):** a neighbour message, and no other, also adds a public **whisper** to
+  `public.whispers`, which every view carries: `{ id, from, to, size }`, the sender's and
+  recipient's seats, a size bucket and the version it was sent at (clients fly an envelope between
+  the seats). Buckets by cleaned length (`whisperSize`): `small` up to 40 characters, `medium` up
+  to 160, `large` above. Never the text, its exact length or the thread. Messages to or from a
+  storyteller and the spectator room add none, by day or night, so nobody can tell a player is in
+  private contact with the storytellers. The newest `MAX_WHISPERS` (8) are kept; a removed seat
+  takes its whispers with it (`settleWhispers`) and `resetGame` empties the list. The leak tests
+  check that storyteller and spectator-room messages change nothing in anyone else's view but the
+  version, that same-bucket messages look identical to everyone else, and (a property) that only a
+  neighbour message adds a whisper, naming two adjacent seats.
 
 ### Voice
 

@@ -1,7 +1,7 @@
 import { Rejected, type Handler } from "./core.ts";
 import { isAllowed } from "./permissions.ts";
 import { settleCameras } from "./slices/cameras.ts";
-import { settleChat } from "./slices/chat.ts";
+import { settleChat, settleWhispers } from "./slices/chat.ts";
 import { settleReveals } from "./slices/endgame.ts";
 import { registry } from "./slices/index.ts";
 import {
@@ -82,6 +82,8 @@ export function apply(
   // only a change of who is a member, or of their kind, can change that, so
   // every message isn't walked on every command (#158)
   if (membershipChanged(state, draft)) settleChat(draft);
+  // whispers (#333) name only seats that exist
+  settleWhispers(draft);
   // a camera switch names only current players
   settleCameras(draft);
   // and a raised hand only current storytellers' (#277)
