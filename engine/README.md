@@ -30,6 +30,7 @@ const myView = view(state, "p1"); // only what p1 may see
 | `state.ts` | `createGame()`, `emptyGrimoire()`, `emptyBallots()`, `resetSeatTokens(state)`, and small read-only queries shared by the slices (`kindOf`, `actorKind`, `isStorytellerMember`, `anyStoryteller`, `isNight`, `travellerRoleFor`), including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
+| `characterRules.ts` | Character rules (#349): a character in play turns a rule on by default (`CHARACTER_RULES`); `public.characterRules` says which are in play and on, `ruleActive(state or view, rule)` reads it, `settleCharacterRules` keeps it in step with the grimoire. The Matron's rule ends players' private chats |
 | `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Votes per seat (#359): `seatVoteWeight(state, seat)`. Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState` |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
@@ -128,6 +129,7 @@ game or the player role; `resetGame` and `importGame` clear it.
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
 | `telling` | `sendCharacters`, `tellPlayer`, `clearTold`, `showGrimoire`, `hideGrimoire`, `closeGrimoire` (and `settleShownGrimoires`, which `apply` runs after every command) |
 | `cameras` | `setCamerasOff`, `setCameraBlocked` (and `settleCameras`, which `apply` runs after every command) |
+| `characterRules` | `setCharacterRule` (and `settleRules`, which `apply` runs after every command: the rules follow the grimoire, then the game follows the rules that are on) |
 | `phase` | `setPhase`, `setSetting`, `setTimer`, `clearTimer` |
 | `picks` | `startPick`, `pick`, `tickPick`, `endPick` (and `settlePick`, which `apply` runs after every command) |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |

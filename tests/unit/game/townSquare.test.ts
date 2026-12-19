@@ -181,6 +181,7 @@ describe("the token menu (#290)", () => {
       boomdandyVote: false,
       roshambo: false,
       ugHat: null,
+      characterRule: false,
     });
     // no character in the grimoire: nothing to change the alignment of
     expect(tokenMenuItems(st, "s3")).toEqual({
@@ -191,6 +192,7 @@ describe("the token menu (#290)", () => {
       boomdandyVote: false,
       roshambo: false,
       ugHat: null,
+      characterRule: false,
     });
     // an empty seat can't nominate
     expect(tokenMenuItems(st, "s4").nominateSelf).toBe(false);
@@ -263,6 +265,7 @@ describe("the token menu (#290)", () => {
       boomdandyVote: false,
       roshambo: false,
       ugHat: null,
+      characterRule: false,
     });
     expect(hasTokenMenu(p1, "s1")).toBe(false);
     // their own guess: the character and its alignment
@@ -274,6 +277,7 @@ describe("the token menu (#290)", () => {
       boomdandyVote: false,
       roshambo: false,
       ugHat: null,
+      characterRule: false,
     });
     // no guess yet: a character only
     expect(tokenMenuItems(p1, "s4")).toEqual({
@@ -284,6 +288,7 @@ describe("the token menu (#290)", () => {
       boomdandyVote: false,
       roshambo: false,
       ugHat: null,
+      characterRule: false,
     });
     expect(canChangeSeatAlignment(p1, "s4")).toBe(false);
   });

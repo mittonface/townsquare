@@ -1,6 +1,7 @@
 import { Rejected, type Handler } from "./core.ts";
 import { isAllowed } from "./permissions.ts";
 import { settleCameras } from "./slices/cameras.ts";
+import { settleRules } from "./slices/characterRules.ts";
 import { settleChat, settleWhispers } from "./slices/chat.ts";
 import { settleReveals } from "./slices/endgame.ts";
 import { settleUgHat } from "./slices/seats.ts";
@@ -80,6 +81,9 @@ export function apply(
     throw e;
   }
   draft.version += 1;
+  // character rules follow the grimoire (#349), and the game the rules that
+  // are on: first, as the Matron's can end conversations, moving people
+  settleRules(draft);
   // listener ids of spectators who moved or left are retired (engine/voice.ts)
   syncListeners(draft);
   // chat never names someone who left the game, or a spectator to players:

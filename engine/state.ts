@@ -62,6 +62,7 @@ export function createGame(
         secretVote: false,
         twoVotesEnabled: false,
       },
+      characterRules: {},
       cameras: { off: false, blocked: [] },
       storytellerHands: [],
       sandbox,

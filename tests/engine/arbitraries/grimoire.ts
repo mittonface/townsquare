@@ -16,6 +16,15 @@ export const arbitraries: Weighted<GrimoireCommand>[] = [
     weight: 3,
   },
   {
+    // the Matron (#349), whose rule ends players' private chats
+    arbitrary: fc.record({
+      type: fc.constant("assignRole" as const),
+      seat: seatArb,
+      roleId: fc.constant("matron"),
+    }),
+    weight: 4,
+  },
+  {
     arbitrary: fc.record({
       type: fc.constant("addReminder" as const),
       seat: seatArb,

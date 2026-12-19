@@ -279,6 +279,14 @@ describe("ending it", () => {
     expect(s.public.pick?.picks).toEqual({});
   });
 
+  it("removing a Fiddler contender's seat ends it", () => {
+    const s = run(fiddlerGame(), [
+      ST,
+      { type: "removeSeat", seat: "s3", unseat: true },
+    ]);
+    expect(s.public.pick).toBeNull();
+  });
+
   it("clearing every seat ends it", () => {
     const s = run(boomdandyGame(), [ST, { type: "clearSeats" }]);
     expect(s.public.pick).toBeNull();

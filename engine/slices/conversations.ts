@@ -7,6 +7,7 @@ import {
   type Rule,
   type Slice,
 } from "../core.ts";
+import { ruleActive } from "../characterRules.ts";
 import {
   actorKind,
   anyStoryteller,
@@ -111,9 +112,18 @@ export function moveTo(
 }
 
 /**
+ * May players talk privately with each other? Not at night, nor while the
+ * Matron's rule is on (#349: "Players may not leave their seats to talk in
+ * private"). Either way they can always talk with a storyteller.
+ */
+export const playersMayTalk = (state: GameState): boolean =>
+  !isNight(state) && !ruleActive(state, "matron");
+
+/**
  * A conversation may go on while anyone is in it: someone left alone stays
- * until they leave (#188). At night only with a storyteller in it, or one
- * player waiting for a storyteller they invited (#132).
+ * until they leave (#188). At night (or under the Matron, #349) only with a
+ * storyteller in it, or one player waiting for a storyteller they invited
+ * (#132).
  */
 function canContinue(state: GameState, c: Conversation): boolean {
   const invites = state.conversations.invites.filter(
@@ -121,7 +131,7 @@ function canContinue(state: GameState, c: Conversation): boolean {
   );
   const waiting = c.members.length === 1 && invites.length > 0;
   if (c.members.length === 0) return false;
-  if (!isNight(state)) return true;
+  if (playersMayTalk(state)) return true;
   return (
     anyStoryteller(state, c.members) ||
     (waiting &&
@@ -139,7 +149,8 @@ function canContinue(state: GameState, c: Conversation): boolean {
  *   spectators return to the town square; spectators who became storytellers
  *   join the conversation they were listening to, now visibly
  * - invites and join requests that no longer apply are dropped, including,
- *   at night, every join request and every invite between two players
+ *   at night or under the Matron (#349), every join request and every
+ *   invite between two players
  * - conversations that can't continue end, and everyone in them (spectators
  *   included) returns to the town square
  * - members who left the game leave their public room; at night the rooms
@@ -170,18 +181,18 @@ export function settleConversations(state: GameState): void {
   const live = (id: ConversationId) => Object.hasOwn(talk.byId, id);
   const isIn = (id: ConversationId, member: MemberId) =>
     talk.byId[id].members.includes(member);
-  const night = isNight(state);
+  const limited = !playersMayTalk(state);
   talk.invites = talk.invites.filter(
     (i) =>
       live(i.conversation) &&
       isSpeaker(state, i.from) &&
       isSpeaker(state, i.to) &&
       !isIn(i.conversation, i.to) &&
-      (!night || anyStoryteller(state, [i.from, i.to])),
+      (!limited || anyStoryteller(state, [i.from, i.to])),
   );
   talk.joinRequests = talk.joinRequests.filter(
     (r) =>
-      !night &&
+      !limited &&
       live(r.conversation) &&
       kindOf(state, r.from) === "player" &&
       !isIn(r.conversation, r.from),
@@ -203,15 +214,16 @@ function endConversation(state: GameState, id: ConversationId): void {
 }
 
 /**
- * Storytellers any time; players by day, and at night only to invite
- * storytellers (#132: players can always talk to a storyteller).
+ * Storytellers any time; players by day, and at night (or under the Matron,
+ * #349) only to invite storytellers (#132: players can always talk to a
+ * storyteller).
  */
 const canStart: Rule<{ with: MemberId[] }> = (state, actor, command) => {
   const kind = actorKind(state, actor);
   if (kind === "storyteller") return true;
   if (kind !== "player") return false;
   return (
-    !isNight(state) ||
+    playersMayTalk(state) ||
     command.with.every((id) => isStorytellerMember(state, id))
   );
 };
@@ -304,11 +316,11 @@ export const conversationSlice: Slice<ConversationCommand> = {
     },
   },
 
-  // Players only, by day: storytellers and spectators enter without asking.
+  // Players only, by day (not under the Matron, #349): storytellers and spectators enter without asking.
   requestToJoin: {
     validate: command("requestToJoin", { conversation: validId }),
     allowed: (state, actor) =>
-      actorKind(state, actor) === "player" && !isNight(state),
+      actorKind(state, actor) === "player" && playersMayTalk(state),
     apply({ draft, actor, command: { conversation } }) {
       const me = actorId(actor);
       const c = requireConversation(draft, conversation);

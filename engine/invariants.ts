@@ -26,7 +26,8 @@ import {
   THREAD_PATTERN,
   WHISPER_SIZES,
 } from "./slices/chat.ts";
-import { isRoom } from "./slices/conversations.ts";
+import { isRoom, playersMayTalk } from "./slices/conversations.ts";
+import { CHARACTER_RULE_IDS, ruleInPlay } from "./characterRules.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
@@ -400,6 +401,23 @@ export function checkInvariants(state: GameState): string[] {
     check(typeof value === "boolean", `setting ${key}`);
   }
   check(Object.keys(pub.settings).length === 2, "unknown settings");
+  // character rules (#349): exactly the rules whose character is in play
+  const rules = pub.characterRules;
+  check(typeof rules === "object" && rules !== null, "characterRules");
+  for (const [rule, on] of Object.entries(rules ?? {})) {
+    check(
+      (CHARACTER_RULE_IDS as string[]).includes(rule),
+      `unknown character rule ${rule}`,
+    );
+    check(typeof on === "boolean", `character rule ${rule}`);
+  }
+  for (const rule of CHARACTER_RULE_IDS) {
+    const listed = has(rules ?? {}, rule);
+    check(
+      ruleInPlay(state, rule) === listed,
+      `character rule ${rule} ${listed ? "without" : "missing for"} its character`,
+    );
+  }
   check(typeof pub.cameras.off === "boolean", "cameras.off");
   check(
     new Set(pub.cameras.blocked).size === pub.cameras.blocked.length,
@@ -629,7 +647,8 @@ function checkVoiceListeners(
  * Everyone is in exactly one place (the town square or one conversation);
  * conversations list only storytellers and players and follow the rules;
  * invites and join requests point at live conversations and never involve a
- * spectator; at night every conversation has a storyteller.
+ * spectator; at night (and under the Matron, #349) every conversation has a
+ * storyteller, and players don't invite each other or ask to join.
  */
 function checkConversations(
   state: GameState,
@@ -638,6 +657,7 @@ function checkConversations(
   const { members, spectatorLocations } = state;
   const { byId, invites, joinRequests } = state.conversations;
   const night = state.public.phase.time === "night";
+  const limited = !playersMayTalk(state);
   const kind = (id: string) => (has(members, id) ? members[id].kind : null);
   const speaker = (id: string) =>
     kind(id) === "storyteller" || kind(id) === "player";
@@ -661,7 +681,7 @@ function checkConversations(
     }
     // someone left alone stays until they leave (#188)
     check(c.members.length >= 1, `conversation ${id} is empty`);
-    if (night) {
+    if (limited) {
       // or a player waiting for the storyteller they invited (#132)
       const waitingForST =
         c.members.length === 1 &&
@@ -670,7 +690,7 @@ function checkConversations(
         );
       check(
         c.members.some((m) => kind(m) === "storyteller") || waitingForST,
-        `conversation ${id} has no storyteller at night`,
+        `conversation ${id} has no storyteller at night or under the Matron`,
       );
     }
   }
@@ -699,17 +719,17 @@ function checkConversations(
     check(speaker(i.from), `invite ${i.id} from ${i.from}`);
     check(speaker(i.to), `invite ${i.id} to ${i.to}`);
     check(placed.get(i.to) !== i.conversation, `invite ${i.id}: already there`);
-    if (night) {
+    if (limited) {
       check(
         kind(i.from) === "storyteller" || kind(i.to) === "storyteller",
-        `invite ${i.id} at night`,
+        `invite ${i.id} between players at night or under the Matron`,
       );
     }
   }
   for (const r of joinRequests) {
     check(!ids.has(r.id), `duplicate request id ${r.id}`);
     ids.add(r.id);
-    check(!night, `join request ${r.id} at night`);
+    check(!limited, `join request ${r.id} at night or under the Matron`);
     check(has(byId, r.conversation), `join request ${r.id}: no conversation`);
     check(kind(r.from) === "player", `join request ${r.id} from ${r.from}`);
     check(placed.get(r.from) !== r.conversation, `join ${r.id}: already there`);
