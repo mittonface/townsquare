@@ -1,1 +1,0 @@
-- The God of Ug's Ug hat: the storyteller gives or passes it from the God of Ug's token in the NPCS panel (then a seat) or from a seat's token menu, and can take it off; everyone sees it on the wearer's seat, and the wearer votes twice without losing a second vote they have for another reason (#359)

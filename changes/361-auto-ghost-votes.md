@@ -1,1 +1,0 @@
-- A dead player's ghost vote is spent automatically when a vote they voted in is recorded (not for exiles, or a nomination closed without recording it); the storyteller can still restore it by hand, and the vote panel reminds a dead player that voting uses their ghost vote (#361)
