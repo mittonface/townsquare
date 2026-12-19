@@ -81,7 +81,9 @@ export const GOD_OF_UG = "godofug";
  *   cleared for every seat when `settings.twoVotesEnabled` is turned off;
  * - the Ug hat (`public.ugHat`, #359): its wearer votes twice while wearing
  *   it, whatever `twoVotesEnabled` says (giving the hat turns it on, for the
- *   storyteller's convenience; turning it off leaves the hat's vote alone).
+ *   storyteller's convenience; turning it off leaves the hat's vote alone);
+ * - a Banshee killed by the Demon (`public.bansheeKilled`, #351), likewise
+ *   apart from `twoVotesEnabled`.
  *
  * `castVote` (a ballot of 2 needs 2 here), the invariants and the clients'
  * vote buttons all read this, never `hasTwoVotes` alone. Public state only,
@@ -93,8 +95,37 @@ export function seatVoteWeight(
 ): 1 | 2 {
   const s = state.public.seatsById[seat];
   if (!s) return 1;
-  return s.hasTwoVotes || state.public.ugHat === seat ? 2 : 1;
+  return s.hasTwoVotes ||
+    state.public.ugHat === seat ||
+    isBansheeKilled(state, seat)
+    ? 2
+    : 1;
 }
+
+// --------------------------------------------------------------- the Banshee (#351)
+
+/** The Banshee (experimental Townsfolk). */
+export const BANSHEE = "banshee";
+
+/**
+ * Whether the storyteller said `seat`'s Banshee was killed by the Demon
+ * (#351): public state, set only by `setBansheeKilled`, never derived from
+ * the grimoire, so a view answers the same as the state.
+ */
+export const isBansheeKilled = (
+  state: Pick<GameData, "public">,
+  seat: SeatId,
+): boolean => (state.public.bansheeKilled ?? []).includes(seat);
+
+/**
+ * Whether `seat` votes while dead without vote tokens: it never spends a
+ * ghost vote, and can vote on every nomination. A Banshee killed by the
+ * Demon (#351). Public state only, so clients can tell too.
+ */
+export const ghostVoteExempt = (
+  state: Pick<GameData, "public">,
+  seat: SeatId,
+): boolean => isBansheeKilled(state, seat);
 
 // ------------------------------------------------------------ ghost votes (#361)
 
@@ -105,14 +136,14 @@ export function seatVoteWeight(
  * (`cannotVote` in slices/voting.ts) except on an exile.
  *
  * The exemption hook: rules that let the dead vote without spending a
- * token add their case here, e.g. a Banshee killed by the Demon (#351) or
- * the Voudon's rules (#350). It takes the whole state, grimoire included,
- * because an exemption can hang on a hidden character; so it is the
- * engine's call alone, never a view's.
+ * token add their case here, e.g. a Banshee killed by the Demon (#351,
+ * `ghostVoteExempt`, public) or the Voudon's rules (#350). It takes the
+ * whole state, grimoire included, because an exemption can hang on a
+ * hidden character; so it is the engine's call alone, never a view's.
  */
 export function spendsGhostVote(state: GameState, seat: SeatId): boolean {
   const s = state.public.seatsById[seat];
-  return !!s?.isDead;
+  return !!s?.isDead && !ghostVoteExempt(state, seat);
 }
 
 /**

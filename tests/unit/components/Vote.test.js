@@ -200,7 +200,10 @@ describe("Vote (player)", () => {
     expect(client.view.value.ballots.votes[seats[0]]).toBe(0);
   });
 
-  it("offers x2 only to a seat with two votes", async () => {
+  /** The 0 | 1 | 2 control's button for `n` votes (#351). */
+  const count = (wrapper, n) => wrapper.find(`[data-test="vote-count-${n}"]`);
+
+  it("offers a 0 | 1 | 2 choice, not Hand UP, to a seat with two votes (#351)", async () => {
     const state = must(nominated(), as("st"), {
       type: "setSetting",
       key: "twoVotesEnabled",
@@ -215,11 +218,24 @@ describe("Vote (player)", () => {
     const { wrapper, client } = mountWithGame(Vote, { state: two, me: "p1" });
     client.act(as("st"), { type: "startVote", countdown: false });
     await nextTick();
-    await click(wrapper, "x2");
+    expect(button(wrapper, "Hand UP")).toBeUndefined();
+    expect(button(wrapper, "x2")).toBeUndefined();
+    expect(count(wrapper, 0).attributes("aria-checked")).toBe("true");
+    await count(wrapper, 2).trigger("click");
+    await nextTick();
     expect(client.view.value.ballots.votes[s1]).toBe(2);
+    expect(count(wrapper, 2).attributes("aria-checked")).toBe("true");
+    expect(count(wrapper, 0).attributes("aria-checked")).toBe("false");
+    await count(wrapper, 1).trigger("click");
+    await nextTick();
+    expect(client.view.value.ballots.votes[s1]).toBe(1);
+    await count(wrapper, 0).trigger("click");
+    await nextTick();
+    expect(client.view.value.ballots.votes[s1]).toBe(0);
+    expect(wrapper.text()).toContain("[Space] steps 0 → 1 → 2");
   });
 
-  it("offers x2 to the Ug hat's wearer (#359)", async () => {
+  it("offers 2 votes to the Ug hat's wearer (#359)", async () => {
     let state = must(seatedGame(), as("st"), {
       type: "addNpc",
       roleId: "godofug",
@@ -238,13 +254,35 @@ describe("Vote (player)", () => {
     });
     client.act(as("st"), { type: "startVote", countdown: false });
     await nextTick();
-    await click(wrapper, "x2");
+    await count(wrapper, 2).trigger("click");
+    await nextTick();
     expect(client.view.value.ballots.votes[s1]).toBe(2);
   });
 
-  it("offers no x2 to a seat with one vote", async () => {
+  it("offers 2 votes to a dead Banshee killed by the Demon, without the ghost vote warning (#351)", async () => {
+    const [s1] = seatedGame().public.seats;
+    const state = must(seatedGame(), as("st"), {
+      type: "setBansheeKilled",
+      seat: s1,
+      killed: true,
+      announce: true,
+    });
+    const { wrapper, client } = mountWithGame(Vote, {
+      state: nominated(state),
+      me: "p1",
+    });
+    client.act(as("st"), { type: "startVote", countdown: false });
+    await nextTick();
+    expect(wrapper.find('[data-test="ghost-vote"]').exists()).toBe(false);
+    await count(wrapper, 2).trigger("click");
+    await nextTick();
+    expect(client.view.value.ballots.votes[s1]).toBe(2);
+  });
+
+  it("offers no 0 | 1 | 2 choice to a seat with one vote", async () => {
     const { wrapper } = mountWithGame(Vote, { state: nominated(), me: "p1" });
-    expect(button(wrapper, "x2")).toBeUndefined();
+    expect(wrapper.find('[data-test="vote-count"]').exists()).toBe(false);
+    expect(button(wrapper, "Hand UP")).toBeTruthy();
   });
 
   it("votes with the arrow keys through vote(boolean)", async () => {

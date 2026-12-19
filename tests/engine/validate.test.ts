@@ -579,6 +579,18 @@ const cases: Cases = {
     ],
     invalid: [{ type: "setUgHat" }, { type: "setUgHat", seat: 3 }],
   },
+  setBansheeKilled: {
+    valid: [
+      { type: "setBansheeKilled", seat: "s1", killed: true },
+      { type: "setBansheeKilled", seat: "s1", killed: true, announce: false },
+      { type: "setBansheeKilled", seat: "s1", killed: false },
+    ],
+    invalid: [
+      { type: "setBansheeKilled", seat: "s1" },
+      { type: "setBansheeKilled", seat: null, killed: true },
+      { type: "setBansheeKilled", seat: "s1", killed: true, announce: "yes" },
+    ],
+  },
   markSeat: {
     valid: [
       { type: "markSeat", seat: null },

@@ -213,6 +213,12 @@
                 }}
               </button>
             </li>
+            <BansheeMenuItems
+              v-if="tokenItems.banshee"
+              :seat="seat"
+              :item="tokenItems.banshee"
+              @close="closeTokenMenu"
+            />
             <li v-if="tokenItems.nominateSelf">
               <button
                 type="button"
@@ -300,7 +306,7 @@
           class="has-vote"
           data-test="seat-ghost-vote"
           v-if="seatState.isDead && !seatState.ghostVoteUsed"
-          v-press="isStoryteller && !ui.isPublic"
+          v-press="isStoryteller && !ui.isPublic && !isBanshee"
           :aria-label="`${displayName} has a ghost vote: mark it used`"
           @click="setGhostVoteUsed(true)"
           title="Ghost vote"
@@ -327,6 +333,17 @@
           role="img"
           :aria-label="`${displayName} wears the Ug hat: votes twice`"
           title="Wears the Ug hat: votes twice"
+        />
+
+        <!-- A Banshee killed by the Demon (#351): public, so everyone sees it -->
+        <font-awesome-icon
+          icon="ghost"
+          class="banshee"
+          data-test="seat-banshee"
+          v-if="isBanshee"
+          role="img"
+          :aria-label="`${displayName}, the Banshee, was killed by the Demon: votes twice, even dead`"
+          title="The Banshee, killed by the Demon: votes twice, even dead"
         />
 
         <!-- Overlay icons; only the one in play can be focused -->
@@ -460,7 +477,7 @@
           <li v-if="isMine">
             <button type="button" class="raise-hand" @click="raiseHand">
               <font-awesome-icon icon="hand" />
-              Raise Hand
+              {{ handLabel }}
             </button>
           </li>
           <li v-if="canChangeAlignment">
@@ -677,6 +694,9 @@ import {
   seatVotes,
   sendOrToast,
   ugHatWearer,
+  handLabel,
+  isBansheeKilled,
+  toggleHandCommand,
   useGame,
   viewCanStillVote,
   viewNightNumbers,
@@ -693,11 +713,13 @@ import {
 } from "../utils/seatLayout";
 import VoiceVolumeControl from "./VoiceVolumeControl.vue";
 import PickSeat from "./PickSeat.vue";
+import BansheeMenuItems from "./BansheeMenuItems.vue";
 
 export default {
   components: {
     AvatarImage,
     CharacterRuleToggle,
+    BansheeMenuItems,
     Token,
     VideoTile,
     VoiceVolumeControl,
@@ -767,7 +789,7 @@ export default {
       const { isDead, ghostVoteUsed } = this.seatState;
       const name = this.label;
       if (!isDead) return `${name} is alive: mark them dead`;
-      if (this.ui.isPublic && !ghostVoteUsed) {
+      if (this.ui.isPublic && !ghostVoteUsed && !this.isBanshee) {
         return `${name} is dead: mark their ghost vote used`;
       }
       return `${name} is dead: mark them alive`;
@@ -798,6 +820,14 @@ export default {
     /** How many votes this seat has: a second vote, or the Ug hat (#359). */
     votes() {
       return seatVotes(this.view, this.seat);
+    },
+    /** Killed by the Demon as the Banshee (#351): never spends a ghost vote. */
+    /** The seat menu's Raise Hand: what it does next (#351). */
+    handLabel() {
+      return handLabel(this.view);
+    },
+    isBanshee() {
+      return isBansheeKilled(this.view, this.seat);
     },
     wearsUgHat() {
       return ugHatWearer(this.view) === this.seat;
@@ -1084,6 +1114,11 @@ export default {
       this.focusToken();
       this.$emit("trigger", ["setUgHat", wear]);
     },
+    /** Close the token menu after one of its entries (#351's, say). */
+    closeTokenMenu() {
+      this.focusToken();
+      this.$emit("trigger", ["closeTokenMenu"]);
+    },
     /** Token menu: this seat nominates itself. */
     nominateSelf() {
       this.focusToken();
@@ -1132,13 +1167,11 @@ export default {
     },
     cssUrl,
     getImage,
+    /** Raise or lower the hand; a seat with two votes steps 0, 1, 2 (#351). */
     async raiseHand() {
       if (!this.isMine) return;
-      await this.send({
-        type: "raiseHand",
-        seat: this.seat,
-        raised: !this.handRaised,
-      });
+      const command = toggleHandCommand(this.view, false);
+      if (command) await this.send(command);
     },
     async changeAlignment() {
       if (!this.isStoryteller) {
@@ -1195,7 +1228,7 @@ export default {
       if (this.ui.isPublic) {
         if (!isDead) {
           await this.send({ type: "setDead", seat, isDead: true });
-        } else if (ghostVoteUsed) {
+        } else if (ghostVoteUsed || this.isBanshee) {
           if (await this.setGhostVoteUsed(false)) {
             await this.send({ type: "setDead", seat, isDead: false });
           }
@@ -1211,6 +1244,8 @@ export default {
     },
     async setGhostVoteUsed(used) {
       if (!this.isStoryteller) return false;
+      // a Banshee killed by the Demon never spends it (#351)
+      if (used && this.isBanshee) return false;
       return this.send({ type: "setGhostVoteUsed", seat: this.seat, used });
     },
     async setTwoVotes(hasTwoVotes, closeMenu = false) {
@@ -1689,6 +1724,18 @@ li.move:not(.from) .player .overlay svg.move {
   color: #e0b04c;
   filter: drop-shadow(0 0 3px black);
   transform: rotate(-20deg);
+  pointer-events: auto;
+}
+
+/****** A Banshee killed by the Demon (#351): public, in every view ********/
+.player .banshee {
+  position: absolute;
+  top: -12%;
+  right: -8%;
+  z-index: 4;
+  font-size: 150%;
+  color: #d8e6f0;
+  filter: drop-shadow(0 0 4px #5aa0d8);
   pointer-events: auto;
 }
 

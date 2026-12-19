@@ -4,6 +4,7 @@
  * docs/design/ui-engine-migration.md for which old store getter each replaces.
  */
 import { roleOf } from "../../engine/scripts.ts";
+import { seatVoteWeight } from "../../engine/votes.ts";
 import type {
   Alignment,
   Command,
@@ -86,7 +87,39 @@ export function toggleHandCommand(
     return live ? { type: "raiseStorytellerHand", raised } : null;
   }
   const seat = mySeat(view);
-  return seat ? { type: "raiseHand", seat, raised } : null;
+  if (!seat) return null;
+  // a seat with two votes (#351) steps through its ballots instead
+  const next = nextHandVote(view);
+  if (next !== null) return { type: "vote", seat, value: next };
+  return { type: "raiseHand", seat, raised };
+}
+
+/**
+ * The ballot the viewer's [Space] / Raise Hand casts next when their seat
+ * has two votes and a nomination is open (#351): 0, then 1, then 2, then 0
+ * again. Null otherwise: a seat with one vote raises and lowers its hand
+ * (#291).
+ */
+export function nextHandVote(view: GameView): 0 | 1 | 2 | null {
+  const seat = mySeat(view);
+  if (!seat || !view.public.nomination || isStoryteller(view)) return null;
+  if (seatVoteWeight(view, seat) < 2) return null;
+  const current = view.ballots.votes[seat] ?? 0;
+  return current === 0 ? 1 : current === 1 ? 2 : 0;
+}
+
+/**
+ * What [Space] / Raise Hand does next, for its menu entries: "Raise Hand"
+ * or "Lower Hand", and for a seat with two votes during a nomination
+ * (#351) which ballot: "Raise Hand (1 vote)", "Raise Hand (2 votes)",
+ * then "Lower Hand".
+ */
+export function handLabel(view: GameView): string {
+  const next = nextHandVote(view);
+  if (next === 1) return "Raise Hand (1 vote)";
+  if (next === 2) return "Raise Hand (2 votes)";
+  if (next === 0) return "Lower Hand";
+  return myHandRaised(view) ? "Lower Hand" : "Raise Hand";
 }
 
 /**

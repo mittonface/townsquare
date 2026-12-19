@@ -181,6 +181,29 @@ export function checkInvariants(state: GameState): string[] {
     pub.ugHat === null || pub.npcs.includes(GOD_OF_UG),
     "an Ug hat without the God of Ug",
   );
+  // a Banshee killed by the Demon (#351): seats that exist, once each,
+  // never with a spent ghost vote (they never spend one)
+  check(Array.isArray(pub.bansheeKilled), "bansheeKilled");
+  check(
+    new Set(pub.bansheeKilled).size === pub.bansheeKilled.length,
+    "a Banshee listed twice",
+  );
+  for (const seat of pub.bansheeKilled) {
+    check(seatExists(seat), `Banshee ${seat} isn't a seat`);
+    check(
+      !seatsById[seat]?.ghostVoteUsed,
+      `Banshee ${seat} spent a ghost vote`,
+    );
+  }
+  const announced = pub.bansheeAnnounced;
+  check(
+    announced === null ||
+      (Number.isInteger(announced.version) &&
+        announced.version >= 1 &&
+        announced.version <= state.version &&
+        pub.bansheeKilled.length > 0),
+    "bansheeAnnounced",
+  );
   const nomination = pub.nomination;
   if (nomination) {
     check(seatExists(nomination.nominator), "nominator isn't a seat");
