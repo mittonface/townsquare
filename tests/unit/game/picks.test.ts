@@ -65,9 +65,15 @@ describe("starting a pick vote from the app", () => {
     const v = view(game(), "st");
     expect(npcMenuItems(v, "fiddler")).toEqual({
       pick: "fiddler",
+      restoreVotes: false,
       remove: true,
     });
-    expect(npcMenuItems(v, "angel")).toEqual({ pick: null, remove: true });
+    expect(npcMenuItems(v, "angel")).toEqual({
+      pick: null,
+      restoreVotes: false,
+      remove: true,
+    });
+    expect(npcMenuItems(v, "ferryman").restoreVotes).toBe(true);
     // players get no menu
     expect(hasNpcMenu(view(game(), "p1"), "fiddler")).toBe(false);
   });

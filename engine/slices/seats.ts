@@ -46,6 +46,9 @@ export type SeatCommand =
   | { type: "clearSeats" }
   | { type: "setPronouns"; seat: SeatId; pronouns: string }
   | { type: "setGhostVoteUsed"; seat: SeatId; used: boolean }
+  // the Ferryman's final day (#357): every dead seat's ghost vote comes back
+  // at once; `announce` tells everyone (public.ghostVotesRestored)
+  | { type: "restoreGhostVotes"; announce: boolean }
   | { type: "setTwoVotes"; seat: SeatId; hasTwoVotes: boolean }
   | { type: "markSeat"; seat: SeatId | null }
   // the member stays; only the seat is freed
@@ -334,6 +337,20 @@ export const seatSlice: Slice<SeatCommand> = {
     apply({ draft, command: { seat, used } }) {
       requireSeat(draft, seat);
       draft.public.seatsById[seat].ghostVoteUsed = used;
+    },
+  },
+
+  restoreGhostVotes: {
+    validate: command("restoreGhostVotes", { announce: boolean }),
+    allowed: storyteller,
+    apply({ draft, command: { announce } }) {
+      for (const seat of draft.public.seats) {
+        const s = draft.public.seatsById[seat];
+        if (s.isDead) s.ghostVoteUsed = false;
+      }
+      if (announce) {
+        draft.public.ghostVotesRestored = { version: draft.version + 1 };
+      }
     },
   },
 

@@ -241,6 +241,12 @@ export interface PublicState {
    * games saved before claims existed.
    */
   claimsOpen?: boolean;
+  /**
+   * The storyteller last announced giving back the dead's vote tokens (the
+   * Ferryman, #357); `version` is the state version it happened at, to tell
+   * announcements apart.
+   */
+  ghostVotesRestored?: { version: number } | null;
   /** Who last became a storyteller, for everyone to see. */
   storytellerNotice?: StorytellerNotice | null;
   /**

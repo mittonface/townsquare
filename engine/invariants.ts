@@ -345,6 +345,13 @@ export function checkInvariants(state: GameState): string[] {
     );
   }
 
+  const restored = pub.ghostVotesRestored;
+  check(
+    restored == null ||
+      (Number.isInteger(restored.version) && restored.version >= 1),
+    "ghostVotesRestored",
+  );
+
   // whispers (#333, slices/chat.ts): seats that exist, a bucket and an id,
   // nothing else, newest last
   check(Array.isArray(pub.whispers), "whispers");
@@ -668,6 +675,18 @@ export function checkTransition(
   command: Command,
 ): string[] {
   const problems: string[] = [];
+  if (command.type === "restoreGhostVotes") {
+    // the Ferryman (#357): every dead seat's vote token is back, the living's
+    // are as they were
+    for (const seat of prev.public.seats) {
+      const was = prev.public.seatsById[seat].ghostVoteUsed;
+      const dead = next.public.seatsById[seat]?.isDead;
+      if (next.public.seatsById[seat]?.ghostVoteUsed !== (dead ? false : was)) {
+        problems.push(`seat ${seat}'s ghost vote wasn't restored as it should`);
+      }
+    }
+    return problems;
+  }
   if (command.type !== "endNomination" || !prev.public.nomination) {
     return problems;
   }
