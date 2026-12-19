@@ -42,8 +42,58 @@ test.skip(
   "set E2E_LIVEKIT_URL to a LiveKit server to run the voice tests",
 );
 
-/** getUserMedia returns a tone, so headless browsers have a microphone. */
+/**
+ * getUserMedia returns a tone, so headless browsers have a microphone; and
+ * the web audio graph is watched, as remote voices play through it (#306:
+ * LiveKit's webAudioMix keeps the <audio> elements muted and plays each
+ * voice through its own gain node). `window.__voiceGains()` gives the gain
+ * each live remote voice reaches the speakers at.
+ */
 function fakeMicrophone() {
+  const edges = new Map();
+  const sources = [];
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (to, ...rest) {
+    if (!edges.has(this)) edges.set(this, new Set());
+    edges.get(this).add(to);
+    return connect.call(this, to, ...rest);
+  };
+  const disconnect = AudioNode.prototype.disconnect;
+  AudioNode.prototype.disconnect = function (to, ...rest) {
+    if (to instanceof AudioNode) edges.get(this)?.delete(to);
+    else edges.delete(this);
+    return disconnect.call(this, to, ...rest);
+  };
+  const createSource = AudioContext.prototype.createMediaStreamSource;
+  AudioContext.prototype.createMediaStreamSource = function (stream) {
+    const node = createSource.call(this, stream);
+    sources.push({ node, stream, context: this });
+    return node;
+  };
+  /** The gain from `node` to the speakers (0 when it doesn't reach them). */
+  const reach = (node, destination, seen = new Set()) => {
+    if (node === destination) return 1;
+    if (seen.has(node)) return 0;
+    seen.add(node);
+    const own = node instanceof GainNode ? node.gain.value : 1;
+    let best = 0;
+    for (const to of edges.get(node) ?? []) {
+      best = Math.max(best, reach(to, destination, seen));
+    }
+    return own * best;
+  };
+  window.__voiceGains = () =>
+    sources
+      .filter(
+        ({ stream, context }) =>
+          context.state === "running" &&
+          stream.getAudioTracks().some((t) => t.readyState === "live"),
+      )
+      .map(({ node, context }) => reach(node, context.destination))
+      .filter((gain) => gain > 0.01)
+      .map((gain) => Math.round(gain * 100) / 100)
+      .sort();
+
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = async (constraints) => {
     if (!constraints || !constraints.audio) return real(constraints);
@@ -103,16 +153,17 @@ function playing(page) {
   );
 }
 
-/** The speakers this page plays out loud: live and not muted. */
-function audible(page) {
-  return page.evaluate(
-    () =>
-      [...document.querySelectorAll("audio")].filter(
-        (a) =>
-          !a.muted &&
-          a.srcObject?.getAudioTracks().some((t) => t.readyState === "live"),
-      ).length,
-  );
+/**
+ * The gains this page plays its speakers at, out loud (through the web
+ * audio graph, #306), sorted.
+ */
+function gains(page) {
+  return page.evaluate(() => window.__voiceGains());
+}
+
+/** How many speakers this page plays out loud. */
+async function audible(page) {
+  return (await gains(page)).length;
 }
 
 /** Wait until the page is in voice. */
@@ -449,4 +500,87 @@ test("the microphone's processing changes live, without leaving voice (#304, #30
     "150%",
   );
   for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
+});
+
+test("each person's volume is for the listener only, and kept (#306)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice", voiceOptions);
+  const bob = await joinByLink(browser, link, "Bob", voiceOptions);
+  await claimSeat(alice, "Alice");
+  await claimSeat(bob, "Bob");
+  for (const page of [st, alice, bob]) {
+    await inVoice(page);
+    await expect.poll(() => gains(page)).toEqual([1, 1]);
+  }
+
+  // Alice turns Bob up to 200% from his seat menu: only her playback changes
+  const bobSeat = seat(alice, "Bob");
+  await bobSeat.locator('[data-test="seat-name"]').click();
+  const control = bobSeat.locator('[data-test="seat-volume"]');
+  await expect(control).toBeVisible();
+  await control.locator('[data-test="voice-volume-slider"]').fill("200");
+  await expect(control.locator('[data-test="voice-volume-reset"]')).toHaveText(
+    "200%",
+  );
+  await expect.poll(() => gains(alice)).toEqual([1, 2]);
+  // the menu stays open while she adjusts
+  await expect(bobSeat.locator('[data-test="seat-menu"]')).toBeVisible();
+
+  // and mutes him for herself: she hears only the storyteller
+  await control.locator('[data-test="voice-volume-mute"]').click();
+  await expect.poll(() => gains(alice)).toEqual([1]);
+  await expect(bobSeat.locator('[data-test="seat-muted-by-me"]')).toBeVisible();
+  // Bob and the storyteller hear everyone as before, and see nothing of it
+  await expect.poll(() => gains(bob)).toEqual([1, 1]);
+  await expect.poll(() => gains(st)).toEqual([1, 1]);
+  await expect(
+    seat(st, "Bob").locator('[data-test="seat-muted-by-me"]'),
+  ).toHaveCount(0);
+  // and nothing of it went to the game server
+  expect(JSON.stringify(alice.wsFrames)).not.toMatch(/volume/i);
+
+  // unmuted: back to 200%. Deafen still silences everyone, and undeafening
+  // brings each volume back
+  await control.locator('[data-test="voice-volume-mute"]').click();
+  await expect.poll(() => gains(alice)).toEqual([1, 2]);
+  const deafen = alice.locator('[data-test="voice-deafen"]');
+  await deafen.click();
+  await expect.poll(() => gains(alice)).toEqual([]);
+  await deafen.click();
+  await expect.poll(() => gains(alice)).toEqual([1, 2]);
+
+  // a place change: Alice takes Bob aside, and he keeps his volume
+  if (!(await control.isVisible())) {
+    await bobSeat.locator('[data-test="seat-name"]').click();
+  }
+  await control.locator('[data-test="voice-volume-slider"]').fill("50");
+  await expect.poll(() => gains(alice)).toEqual([0.5, 1]);
+  await startChat(alice, ["Bob"]);
+  await answerChatInvite(bob);
+  await expect.poll(() => gains(alice)).toEqual([0.5]);
+  // back to the square (Bob, left alone, stays until he leaves too: #188)
+  await (await openPlaces(alice)).locator('[data-test="chat-leave"]').click();
+  await expect.poll(() => gains(alice)).toEqual([1]);
+  await (await openPlaces(bob)).locator('[data-test="chat-leave"]').click();
+  await expect.poll(() => gains(alice)).toEqual([0.5, 1]);
+
+  // a reload: remembered, and applied once voice is back (at a click)
+  await alice.reload();
+  await expectConnected(alice, { storyteller: false });
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveCount(1);
+  await alice.mouse.click(640, 700);
+  await inVoice(alice);
+  await expect.poll(() => gains(alice)).toEqual([0.5, 1]);
+  await expect(
+    seat(alice, "Bob").locator('[data-test="seat-muted-by-me"]'),
+  ).toHaveCount(0);
+
+  for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
 });

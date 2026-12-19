@@ -43,6 +43,8 @@ import {
   type MicProcessing,
 } from "./audioSettings.ts";
 import { withProcessing, type LiveKitMicLike } from "./micProcessing.ts";
+import { hasSharedAudioContext, sharedAudioContext } from "./audioContext.ts";
+import { useVoiceVolumes, type VolumeTable } from "./volumes.ts";
 
 export {
   VoiceClient,
@@ -51,6 +53,12 @@ export {
   type VoiceState,
   type VoiceStatus,
 } from "./voiceClient.ts";
+export {
+  useVoiceVolumes,
+  VOLUME,
+  type VoiceVolumes,
+  type VolumeTable,
+} from "./volumes.ts";
 
 /** LiveKit's browser SDK, loaded on demand. */
 const livekit = () => import("livekit-client");
@@ -58,7 +66,11 @@ const livekit = () => import("livekit-client");
 /** The real LiveKit room, microphone and camera. */
 export const livekitDeps: Pick<
   VoiceDeps,
-  "createRoom" | "createMicrophone" | "createCamera" | "cameraOptions"
+  | "createRoom"
+  | "createMicrophone"
+  | "createCamera"
+  | "cameraOptions"
+  | "webAudio"
 > = {
   async createRoom() {
     const { Room } = await livekit();
@@ -67,12 +79,17 @@ export const livekitDeps: Pick<
     // adaptiveStream, whose visibility check could leave a card on screen
     // paused for good; dynacast stops encoding layers nobody takes.
     // Published tracks are stopped when we leave.
+    // Remote audio plays through one web audio context of ours (#306), so
+    // each person's volume can go to 200% (a gain node), on iOS too.
+    const audioContext = sharedAudioContext();
     return new Room({
       adaptiveStream: false,
       dynacast: true,
       stopLocalTrackOnUnpublish: true,
+      webAudioMix: audioContext ? { audioContext } : false,
     }) as unknown as RoomLike;
   },
+  webAudio: hasSharedAudioContext,
   async createCamera() {
     const { createLocalVideoTrack, VideoPresets } = await livekit();
     return (await createLocalVideoTrack({
@@ -259,6 +276,7 @@ export function createVoice(
   session: Session,
   deps: Partial<VoiceDeps> = {},
   gesture: Gesture = browserGesture,
+  volumes: Readonly<Ref<VolumeTable>> = useVoiceVolumes().volumes,
 ): Voice & { stop(): void } {
   const client = new VoiceClient({
     token: () => session.voiceToken(),
@@ -276,6 +294,10 @@ export function createVoice(
     { flush: "sync" },
   );
   if (rememberedCamera()) void client.setCamera(true);
+  // the viewer's per-person volumes (#306), local only
+  const stopVolumes = watch(volumes, (v) => client.setVolumes(v), {
+    immediate: true,
+  });
   const available = computed(() => {
     const s = session.state.value;
     return s.mode === "remote" && s.connected && s.voice;
@@ -373,6 +395,7 @@ export function createVoice(
       stopAuto();
       unwait();
       stopSession();
+      stopVolumes();
       client.dispose();
     },
   };

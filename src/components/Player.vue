@@ -346,6 +346,14 @@
           data-test="seat-mic-off"
           aria-label="Microphone muted"
         />
+        <!-- you muted them for yourself (#306): only you see it -->
+        <font-awesome-icon
+          v-if="isMutedByMe"
+          icon="volume-xmark"
+          class="muted-by-me"
+          data-test="seat-muted-by-me"
+          aria-label="Muted for you"
+        />
       </button>
 
       <transition name="fold">
@@ -357,6 +365,13 @@
           v-if="isMenuOpen"
           @keydown.esc.stop="closeMenu()"
         >
+          <!-- how loud they play for you (#306): every occupied seat alike -->
+          <li v-if="showVolume" class="voice-volume" data-test="seat-volume">
+            <VoiceVolumeControl
+              :identity="seatState.occupant ?? ''"
+              :name="displayName"
+            />
+          </li>
           <li v-if="isMine">
             <button type="button" class="raise-hand" @click="raiseHand">
               <font-awesome-icon icon="hand" />
@@ -578,13 +593,16 @@ import {
 import { useUiStore } from "../stores/ui";
 import { useAccountStore } from "../stores/account.ts";
 import { useVoice } from "../game/voice";
+import { useVoiceVolumes } from "../game/voice/volumes.ts";
 import { cardFit, cardSize, seatPlacement } from "../utils/seatLayout";
+import VoiceVolumeControl from "./VoiceVolumeControl.vue";
 
 export default {
   components: {
     AvatarImage,
     Token,
     VideoTile,
+    VoiceVolumeControl,
   },
   directives: { press },
   emits: ["trigger"],
@@ -597,6 +615,7 @@ export default {
       speaking: useVoice().speaking,
       voiceState: useVoice().state,
       voiceAvailable: useVoice().available,
+      voiceVolumes: useVoiceVolumes().volumes,
       send: (command) => sendOrToast(game, command),
     };
   },
@@ -743,6 +762,26 @@ export default {
     label() {
       if (this.name || this.seatState.occupant) return this.displayName;
       return `Seat ${this.view.public.seats.indexOf(this.seat) + 1}`;
+    },
+    /**
+     * The seat menu's volume control (#306): for whoever sits here, but you,
+     * while voice is on. Never from whether you hear them now: at night it
+     * looks the same for everyone, so it can't tell who is away.
+     */
+    showVolume() {
+      const o = this.occupant;
+      return (
+        this.voiceAvailable &&
+        !!o &&
+        !this.isMine &&
+        o.kind !== "spectator" &&
+        !o.bot
+      );
+    },
+    /** You muted them for yourself (#306). */
+    isMutedByMe() {
+      const id = this.seatState.occupant;
+      return !!id && !this.isMine && this.voiceVolumes[id] === 0;
     },
     isMicMuted() {
       const id = this.seatState.occupant;
@@ -1732,6 +1771,18 @@ li.move:not(.from) .player .overlay svg.move {
     font-size: 75%;
     color: #ff6b6b;
   }
+  // muted for you (#306), on the other side
+  &:has(.muted-by-me) {
+    padding-left: 1.3em;
+  }
+  .muted-by-me {
+    position: absolute;
+    left: 0.35em;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 75%;
+    color: #ffb36b;
+  }
 
   span {
     overflow: hidden;
@@ -1855,6 +1906,20 @@ li.move:not(.from) .player .overlay svg.move {
 
   .two-votes-icon {
     transform: rotate(60deg);
+  }
+
+  // the volume control (#306), set apart from the actions below it
+  li.voice-volume {
+    cursor: default;
+    min-width: 11em;
+    padding-bottom: 2px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+
+    &:last-child {
+      border-bottom: 0;
+      margin-bottom: 0;
+    }
   }
 }
 
