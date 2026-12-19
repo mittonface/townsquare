@@ -58,6 +58,7 @@ import {
   type MicProcessing,
 } from "./audioSettings.ts";
 import type { MicEffects, MicProcessingControls } from "./micProcessing.ts";
+import { micCapture, type DeviceKind, type InputKind } from "./devices.ts";
 
 // ------------------------------------------- the parts of LiveKit we use
 
@@ -125,6 +126,17 @@ export interface MicrophoneLike extends Partial<MicProcessingControls> {
   mute(): Promise<unknown>;
   unmute(): Promise<unknown>;
   stop(): void;
+  /**
+   * The captured track (with our gain on it, if any): the private setup
+   * (#308) previews a clone of it rather than capture the device again.
+   */
+  readonly mediaStreamTrack?: MediaStreamTrack;
+  /**
+   * Capture again with these options (LiveKit's restartTrack): a new device
+   * (#308) swapped in under the same sender, so the same track sid and no
+   * new publication; the mute stays as it was.
+   */
+  restartTrack?(options?: object): Promise<unknown>;
 }
 
 /** Our camera: a local track we publish and can show ourselves. */
@@ -154,6 +166,12 @@ export interface RoomLike {
     ): Promise<{ trackSid?: string } | undefined | void>;
     unpublishTrack(track: MicrophoneLike, stop?: boolean): Promise<unknown>;
   };
+  /** Play remote audio through another output (#308; Chromium only). */
+  switchActiveDevice?(
+    kind: string,
+    deviceId: string,
+    exact?: boolean,
+  ): Promise<boolean>;
   connect(url: string, token: string, options: object): Promise<void>;
   disconnect(): Promise<void>;
   startAudio(): Promise<void>;
@@ -170,13 +188,25 @@ export interface VoiceDeps {
   createRoom(): Promise<RoomLike> | RoomLike;
   /**
    * The microphone, asking the browser's permission, with the browser's
-   * processing set as given (#304, #305).
+   * processing set as given (#304, #305), on the chosen device if any
+   * (#308; the system default if it isn't there).
    */
-  createMicrophone(processing: BrowserProcessing): Promise<MicrophoneLike>;
+  createMicrophone(
+    processing: BrowserProcessing,
+    deviceId?: string,
+  ): Promise<MicrophoneLike>;
   /** How the microphone is processed to start with (the saved settings). */
   processing?: MicProcessing;
-  /** The camera, asking the browser's permission (#129). */
-  createCamera?(): Promise<CameraLike>;
+  /**
+   * The camera, asking the browser's permission (#129), on the chosen
+   * device if any (#308), as createMicrophone.
+   */
+  createCamera?(deviceId?: string): Promise<CameraLike>;
+  /**
+   * restartTrack options for the camera on a device that must be had
+   * (#308); none: the system default.
+   */
+  cameraCapture?(deviceId: string | undefined): Promise<object> | object;
   /** publishTrack options for the camera (simulcast layers, codec). */
   cameraOptions?(): Promise<object> | object;
   /** Where to put the <audio> elements of the speakers we hear. */
@@ -461,6 +491,14 @@ export class VoiceClient {
   /** Processing changes, one after another (#queueProcessing). */
   #processingQueue: Promise<void> = Promise.resolve();
   #processingRun = 0;
+  /** The devices to use (#308): none for a kind is the system default. */
+  readonly #devices: Partial<Record<DeviceKind, string>> = {};
+  /** The device the current microphone was captured from. */
+  #micDevice: string | undefined;
+  /** The device the current camera was captured from. */
+  #cameraDevice: string | undefined;
+  /** The camera is paused for the setup's preview (#308, iOS). */
+  #cameraPaused = false;
 
   constructor(deps: VoiceDeps) {
     this.#deps = deps;
@@ -552,15 +590,16 @@ export class VoiceClient {
    * (the browser prompts the first time). Resolves once connected, or
    * with `state.error` set.
    */
-  async join(): Promise<void> {
+  async join({ muted = false }: { muted?: boolean } = {}): Promise<void> {
     if (!this.#voice) return;
     this.#wanted = true;
     this.#rejoins = 0;
     this.#role = this.#voice.canPublish;
     this.#useMic = this.#voice.canPublish;
-    // deafened people start with the microphone muted too
-    this.#wantMuted = this.#deafened;
-    this.#mutedByDeafen = this.#deafened;
+    // deafened people start with the microphone muted too; joining muted
+    // (#308) stays muted when they undeafen
+    this.#wantMuted = this.#deafened || muted;
+    this.#mutedByDeafen = this.#deafened && !muted;
     this.#set({ error: null });
     await this.#join();
   }
@@ -730,6 +769,69 @@ export class VoiceClient {
     ].filter((id) => next.get(id) !== this.#volumes.get(id));
     this.#volumes = next;
     for (const id of changed) this.#applyGain(id);
+  }
+
+  /** The device used for `kind` (undefined: the system default). */
+  device(kind: DeviceKind): string | undefined {
+    return this.#devices[kind];
+  }
+
+  /**
+   * Use another microphone, camera or speakers (#308), or the system
+   * default (undefined). A live microphone or camera is captured again from
+   * it and swapped in under the same sender: the same track sid and
+   * permissions, nothing published or unpublished, and the microphone's
+   * mute and push to talk as they were. Every later capture (a rejoin, the
+   * camera coming back at dawn) uses it too. Resolves false if the device
+   * couldn't be used: the one before stays.
+   */
+  async setDevice(
+    kind: DeviceKind,
+    deviceId: string | undefined,
+  ): Promise<boolean> {
+    const previous = this.#devices[kind];
+    if (deviceId) this.#devices[kind] = deviceId;
+    else delete this.#devices[kind];
+    let ok: boolean;
+    if (kind === "audiooutput") ok = await this.#applyOutput();
+    else if (kind === "audioinput") ok = await this.#queueMicSwitch();
+    else ok = await this.#switchCamera();
+    // put the one before back, unless another choice came meanwhile
+    if (!ok && this.#devices[kind] === deviceId) {
+      if (previous) this.#devices[kind] = previous;
+      else delete this.#devices[kind];
+    }
+    return ok;
+  }
+
+  /**
+   * Our live microphone or camera track, for the setup's private preview
+   * (#308) to clone; null when there is none.
+   */
+  liveTrack(kind: InputKind): MediaStreamTrack | null {
+    const track = kind === "audioinput" ? this.#mic : this.#camera;
+    return track?.mediaStreamTrack ?? null;
+  }
+
+  /**
+   * Pause our published camera, or resume it (#308): on iOS previewing
+   * another camera stops the live one, so the setup pauses it first.
+   * Others see it paused (muted), as while reconnecting; nothing is
+   * unpublished.
+   */
+  async setCameraPaused(paused: boolean): Promise<void> {
+    if (paused === this.#cameraPaused) return;
+    this.#cameraPaused = paused;
+    const camera = this.#camera;
+    if (!camera || this.#cameraBusy) return;
+    try {
+      if (paused) await camera.mute();
+      else if (this.#state.value.status === "on") await camera.unmute();
+    } catch (e) {
+      console.warn("Couldn't pause or resume the camera", e);
+    }
+    // a camera chosen while paused
+    if (!paused) await this.#switchCamera();
   }
 
   /** Stop everything; the client can't be used afterwards. */
@@ -921,6 +1023,7 @@ export class VoiceClient {
     void room.startAudio().catch(() => {});
     this.#rejoins = 0;
     this.#set({ status: "on", error: micError });
+    if (this.#devices.audiooutput) void this.#applyOutput();
 
     if (this.#mic && current.canPublish) {
       // a rejoin keeps the person's mute choice; push to talk goes out
@@ -970,6 +1073,10 @@ export class VoiceClient {
       // made meanwhile)
       this.#micPublished = true;
       void this.#queueProcessing();
+      // a device chosen while it was being asked for (#308)
+      if (this.#micDevice !== this.#devices.audioinput) {
+        void this.#queueMicSwitch();
+      }
       return true;
     } catch (e) {
       console.warn("Couldn't publish the microphone", e);
@@ -981,8 +1088,10 @@ export class VoiceClient {
   /** A new microphone, processed as they want now. */
   async #createMicrophone(): Promise<MicrophoneLike> {
     const switches = browserSwitches(this.#processing, this.#enhancedFailed);
-    const mic = await this.#deps.createMicrophone(switches);
+    const device = this.#devices.audioinput;
+    const mic = await this.#deps.createMicrophone(switches, device);
     this.#micSwitches = switches;
+    this.#micDevice = device;
     this.#micEffects = NO_EFFECTS;
     this.#micPublished = false;
     return mic;
@@ -1083,6 +1192,108 @@ export class VoiceClient {
   }
 
   /**
+   * Move the microphone to the chosen device (#308), in turn with the
+   * processing changes: two restarts at once could fight over the device.
+   */
+  #queueMicSwitch(): Promise<boolean> {
+    const run = this.#processingQueue.then(() => this.#switchMic());
+    this.#processingQueue = run.then(
+      () => {},
+      () => {},
+    );
+    return run.catch((e) => {
+      console.warn("Couldn't switch the microphone", e);
+      return false;
+    });
+  }
+
+  async #switchMic(): Promise<boolean> {
+    const mic = this.#mic;
+    const device = this.#devices.audioinput;
+    if (!mic?.restartTrack || device === this.#micDevice) return true;
+    const before = this.#micDevice;
+    // the full set of constraints: a restart replaces them all, and the
+    // processing must stay as it is
+    const switches =
+      this.#micSwitches ??
+      browserSwitches(this.#processing, this.#enhancedFailed);
+    let ok = true;
+    try {
+      await mic.restartTrack(micCapture(switches, device, true));
+      this.#micDevice = device;
+    } catch (e) {
+      console.warn("Couldn't switch the microphone", e);
+      ok = false;
+      // LiveKit let go of the old capture first: take it up again
+      try {
+        await mic.restartTrack(micCapture(switches, before));
+      } catch (again) {
+        console.warn("Couldn't get the microphone back", again);
+      }
+    }
+    if (this.#mic === mic) {
+      // a restarted track keeps its mute, but a push-to-talk press or
+      // release meanwhile must win: match the wish again (#303)
+      await this.#syncMic();
+      this.#setApplied(mic.appliedProcessing?.() ?? null);
+    }
+    return ok;
+  }
+
+  /** restartTrack options for the camera on `device`. */
+  async #cameraCapture(device: string | undefined): Promise<object> {
+    return (
+      (await this.#deps.cameraCapture?.(device)) ??
+      (device ? { deviceId: { exact: device } } : {})
+    );
+  }
+
+  /**
+   * Move the camera to the chosen device (#308). A camera being published,
+   * or paused, takes it when that's done.
+   */
+  async #switchCamera(): Promise<boolean> {
+    const camera = this.#camera;
+    const device = this.#devices.videoinput;
+    if (!camera?.restartTrack || this.#cameraBusy || this.#cameraPaused) {
+      return true;
+    }
+    if (device === this.#cameraDevice) return true;
+    const before = this.#cameraDevice;
+    try {
+      await camera.restartTrack(await this.#cameraCapture(device));
+      this.#cameraDevice = device;
+      return true;
+    } catch (e) {
+      console.warn("Couldn't switch the camera", e);
+      try {
+        await camera.restartTrack(await this.#cameraCapture(before));
+      } catch (again) {
+        console.warn("Couldn't get the camera back", again);
+      }
+      return false;
+    }
+  }
+
+  /** Play remote voices through the chosen speakers (#308). */
+  async #applyOutput(): Promise<boolean> {
+    const room = this.#room;
+    if (!room?.switchActiveDevice || this.#state.value.status !== "on") {
+      return true;
+    }
+    try {
+      await room.switchActiveDevice(
+        "audiooutput",
+        this.#devices.audiooutput ?? "default",
+      );
+      return true;
+    } catch (e) {
+      console.warn("Couldn't switch the speakers", e);
+      return false;
+    }
+  }
+
+  /**
    * Publish or unpublish our camera to match what they want and what the
    * game allows (`canPublishVideo`). The server takes the camera out of our
    * grant whenever it isn't allowed, so this is the polite half: it stops
@@ -1104,8 +1315,10 @@ export class VoiceClient {
     const generation = this.#generation;
     let camera: CameraLike | null = null;
     try {
+      const device = this.#devices.videoinput;
       try {
-        camera = await this.#deps.createCamera();
+        camera = await this.#deps.createCamera(device);
+        this.#cameraDevice = device;
       } catch (e) {
         console.warn("No camera", e);
         this.#wantCamera = false;
@@ -1151,6 +1364,9 @@ export class VoiceClient {
     const still =
       this.#wantCamera && !!this.#voice?.canPublishVideo && this.#room === room;
     if (this.#camera && !still) await this.#stopCamera();
+    // or chose another camera (#308), or paused it for the setup's preview
+    else if (this.#camera && this.#cameraPaused) await this.#camera.mute();
+    else if (this.#camera) await this.#switchCamera();
   }
 
   /**
@@ -1500,7 +1716,7 @@ export class VoiceClient {
       // the wish: the allow list is out again, so follow it now
       this.#set({ status: "on" });
       void this.#syncMic();
-      void this.#camera?.unmute();
+      if (!this.#cameraPaused) void this.#camera?.unmute();
     });
     room.on(EVENTS.Disconnected, (reason?: number) => {
       if (!live()) return;

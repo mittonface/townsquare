@@ -69,7 +69,7 @@ function storage(): Storage | null {
   }
 }
 
-function readPrefs(): Record<string, unknown> {
+export function readPrefs(): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(
       storage()?.getItem(VOICE_PREFS_KEY) ?? "null",
@@ -130,7 +130,7 @@ export function writeMicProcessing(p: MicProcessing): void {
 }
 
 /** Store the voice preferences (none: the key goes). Never throws. */
-function writePrefs(prefs: Record<string, unknown>): void {
+export function writePrefs(prefs: Record<string, unknown>): void {
   try {
     if (Object.keys(prefs).length) {
       storage()?.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));

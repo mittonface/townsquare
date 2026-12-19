@@ -882,3 +882,205 @@ test("push to talk: the microphone sends only while held (#303)", async ({
 
   for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
 });
+
+/**
+ * As fakeMicrophone (a 440 Hz tone), and what goes out is counted: every
+ * peer connection, every track LiveKit adds to one (a publication), and
+ * every track swapped in under a sender (a device switch or restart).
+ */
+function countPublishing() {
+  window.__pcs = 0;
+  window.__added = 0;
+  window.__replacedTracks = 0;
+  const Real = window.RTCPeerConnection;
+  window.RTCPeerConnection = function (...args) {
+    window.__pcs++;
+    return new Real(...args);
+  };
+  window.RTCPeerConnection.prototype = Real.prototype;
+  const addTransceiver = Real.prototype.addTransceiver;
+  Real.prototype.addTransceiver = function (...args) {
+    if (args[0] && typeof args[0] !== "string") window.__added++;
+    return addTransceiver.apply(this, args);
+  };
+  const addTrack = Real.prototype.addTrack;
+  Real.prototype.addTrack = function (...args) {
+    window.__added++;
+    return addTrack.apply(this, args);
+  };
+  const replace = RTCRtpSender.prototype.replaceTrack;
+  RTCRtpSender.prototype.replaceTrack = function (track) {
+    window.__replacedTracks++;
+    return replace.call(this, track);
+  };
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    if (!constraints || !constraints.audio) return real(constraints);
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    oscillator.frequency.value = 440;
+    const destination = context.createMediaStreamDestination();
+    oscillator.connect(destination);
+    oscillator.start();
+    return destination.stream;
+  };
+}
+
+const counted = (page) =>
+  page.evaluate(() => ({
+    pcs: window.__pcs,
+    added: window.__added,
+    replaced: window.__replacedTracks,
+  }));
+
+/** The setup's microphone level, 0..100. */
+const micLevel = async (setup) =>
+  Number(
+    await setup
+      .locator('[data-test="setup-mic-level"]')
+      .getAttribute("aria-valuenow"),
+  );
+
+const SHOTS = process.env.E2E_SCREENSHOTS;
+
+test("the private setup comes before voice the first time (#308)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: countPublishing,
+    mediaSetupDone: false,
+  });
+  await inVoice(st);
+
+  // joining the game would join voice: the setup comes first, before any
+  // connection to LiveKit, and nothing is sent
+  const setup = alice.locator('[data-test="media-setup"]');
+  await expect(setup).toBeVisible();
+  await expect(setup).toHaveAttribute("data-mode", "join");
+  const status = alice.locator('[data-test="voice-status"]');
+  await expect(status).toHaveAttribute("data-status", "off");
+  await expect(status).toHaveText("Set up your microphone to join");
+  // the microphone (already allowed) previews at once, privately
+  await expect.poll(() => micLevel(setup)).toBeGreaterThan(10);
+  expect(await counted(alice)).toMatchObject({ pcs: 0, added: 0 });
+  if (SHOTS) await alice.screenshot({ path: `${SHOTS}/setup-join.png` });
+
+  // "Join muted": in voice, and muted to everyone from the start
+  await setup.locator('[data-test="setup-join-muted"]').click();
+  await expect(setup).toBeHidden();
+  await inVoice(alice);
+  await expect(alice.locator('[data-test="voice-mute"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await claimSeat(alice, "Alice");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  await expect(seat(st, "Alice")).not.toHaveAttribute("data-speaking", "true");
+
+  // remembered: a reload goes straight back into voice
+  await alice.reload();
+  await expectConnected(alice, { storyteller: false });
+  await alice.mouse.click(640, 700);
+  await inVoice(alice);
+  await expect(setup).toBeHidden();
+  for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
+});
+
+test("the setup mid-game previews privately, and Apply switches the mic in place (#308)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: countPublishing,
+  });
+  await claimSeat(alice, "Alice");
+  for (const page of [st, alice]) await inVoice(page);
+  await expect.poll(() => playing(st)).toBe(1);
+  // Alice mutes: the others see her muted, not speaking
+  const mute = alice.locator('[data-test="voice-mute"]');
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+  // mark the storyteller's <audio> for Alice: a republish would replace it
+  await st.evaluate(() =>
+    document.querySelectorAll("audio").forEach((a) => (a.dataset.before = "1")),
+  );
+  const before = await counted(alice);
+
+  // the setup, from App Settings' Chat tab: the meter moves (a clone of her
+  // muted microphone), while the others still get nothing
+  const settings = await openSettings(alice, "chat");
+  await settings.locator('[data-test="run-media-setup"]').click();
+  const setup = alice.locator('[data-test="media-setup"]');
+  await expect(setup).toHaveAttribute("data-mode", "settings");
+  await expect(setup.locator('[data-test="media-setup-live"]')).toContainText(
+    "your microphone is muted",
+  );
+  await expect.poll(() => micLevel(setup)).toBeGreaterThan(10);
+  const loopback = setup.locator('[data-test="setup-loopback"]');
+  await loopback.click();
+  await expect(loopback).toHaveAttribute("aria-pressed", "true");
+  // another microphone, previewed but not applied
+  await setup
+    .locator('[data-test="setup-mic-device"]')
+    .selectOption({ label: "Fake Audio Input 1" });
+  await expect.poll(() => micLevel(setup)).toBeGreaterThan(10);
+  await alice.waitForTimeout(1000);
+  expect(await counted(alice)).toEqual(before);
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "false");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  if (SHOTS) await alice.screenshot({ path: `${SHOTS}/setup-live.png` });
+
+  // Apply: the live microphone moves to it under the same sender, still
+  // muted; nothing published again
+  await setup.locator('[data-test="setup-apply"]').click();
+  await expect(setup.locator('[data-test="setup-apply"]')).toBeDisabled();
+  await expect
+    .poll(async () => (await counted(alice)).replaced)
+    .toBeGreaterThan(before.replaced);
+  const after = await counted(alice);
+  expect(after.added).toBe(before.added);
+  expect(after.pcs).toBe(before.pcs);
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  await setup.locator('[data-test="setup-close"]').click();
+  await expect(setup).toBeHidden();
+
+  // and she's heard on that same track when she unmutes
+  await closeSettings(alice);
+  await mute.click();
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+  expect(
+    await st.evaluate(
+      () => document.querySelectorAll("audio:not([data-before])").length,
+    ),
+  ).toBe(0);
+  expect((await counted(alice)).added).toBe(before.added);
+  for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
+});

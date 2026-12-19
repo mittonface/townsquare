@@ -41,6 +41,7 @@
       <GameResultBanner />
       <TimerModal />
       <StorytellersModal />
+      <MediaSetupModal />
       <StorytellerNotices />
       <ConversationNotices />
       <LeftDock />
@@ -62,6 +63,7 @@ import {
   defineAsyncComponent,
   onBeforeUnmount,
   onMounted,
+  watch,
 } from "vue";
 import {
   canMessageSomeone,
@@ -161,6 +163,9 @@ const TimerModal = defineAsyncComponent(
 const StorytellersModal = defineAsyncComponent(
   () => import("@/components/modals/StorytellersModal.vue"),
 );
+const MediaSetupModal = defineAsyncComponent(
+  () => import("@/components/modals/MediaSetupModal.vue"),
+);
 
 export default {
   components: {
@@ -175,6 +180,7 @@ export default {
     GameResultBanner,
     TimerModal,
     StorytellersModal,
+    MediaSetupModal,
     AppDialog,
     GameStateModal,
     SettingsModal,
@@ -220,6 +226,15 @@ export default {
       });
     });
     onBeforeUnmount(() => unbindPushToTalk());
+    // the first time someone who may speak joins voice in this browser, the
+    // private microphone and camera setup shows first (#308): voice waits
+    watch(
+      () => useVoice().setupNeeded.value,
+      (needed) => {
+        if (needed) ui.openMediaSetup("join");
+      },
+      { immediate: true },
+    );
     return {
       shortcuts: useShortcuts(useMenuRows().tabs),
       landingShown,
