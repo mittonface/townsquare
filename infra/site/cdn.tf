@@ -155,8 +155,11 @@ locals {
 
   content_security_policy = join("; ", [
     "default-src 'self'",
-    # the app bundle, and any inline script of index.html by hash
-    join(" ", concat(["script-src 'self'"], local.inline_script_hashes)),
+    # the app bundle, and any inline script of index.html by hash.
+    # 'wasm-unsafe-eval' lets the page compile WebAssembly (only that: no
+    # eval() or new Function()), for the enhanced noise suppression's RNNoise
+    # (#304), whose AudioWorklet module is a same-origin file under 'self'
+    join(" ", concat(["script-src 'self' 'wasm-unsafe-eval'"], local.inline_script_hashes)),
     # Google Fonts' stylesheet; Font Awesome and Vue set inline styles
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",

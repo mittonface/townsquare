@@ -52,12 +52,12 @@ import type { VoiceTokenResult } from "../remoteClient.ts";
 import {
   DEFAULT_MIC_PROCESSING,
   PROCESSING_KEYS,
-  browserProcessing,
+  browserSwitches,
   type AppliedProcessing,
   type BrowserProcessing,
   type MicProcessing,
 } from "./audioSettings.ts";
-import type { MicProcessingControls } from "./micProcessing.ts";
+import type { MicEffects, MicProcessingControls } from "./micProcessing.ts";
 
 // ------------------------------------------- the parts of LiveKit we use
 
@@ -251,6 +251,11 @@ export interface VoiceState {
   /** A change of the microphone's processing is being applied. */
   micProcessingBusy: boolean;
   /**
+   * Enhanced noise suppression (#304) is wanted but couldn't load or
+   * start here, so the browser's noise suppression stands in.
+   */
+  enhancedNoiseFailed: boolean;
+  /**
    * Push to talk (#303): the microphone sends only while held. Local only,
    * kept across leaving and rejoining.
    */
@@ -274,6 +279,7 @@ const OFF: VoiceState = Object.freeze({
   mutedMics: [],
   micProcessing: null,
   micProcessingBusy: false,
+  enhancedNoiseFailed: false,
   pushToTalk: false,
   talking: false,
 });
@@ -315,6 +321,15 @@ export const voiceKey = (voice: VoiceView): string =>
     voice.hearing,
     voice.seeing,
   ]);
+
+/** No steps of ours on the microphone: no processor. */
+const NO_EFFECTS: MicEffects = Object.freeze({
+  inputGain: 100,
+  denoise: false,
+});
+
+const sameEffects = (a: MicEffects, b: MicEffects) =>
+  a.inputGain === b.inputGain && a.denoise === b.denoise;
 
 const sameProcessing = (a: BrowserProcessing, b: BrowserProcessing | null) =>
   !!b && PROCESSING_KEYS.every((key) => a[key] === b[key]);
@@ -434,9 +449,14 @@ export class VoiceClient {
   #processing: MicProcessing;
   /** The browser switches last asked of the current microphone. */
   #micSwitches: BrowserProcessing | null = null;
-  /** The input gain on the current microphone (100: none). */
-  #micGain = 100;
-  /** The current microphone is published (a gain can go on it). */
+  /** Our steps on the current microphone (none: gain 100, no RNNoise). */
+  #micEffects: MicEffects = NO_EFFECTS;
+  /**
+   * Enhanced noise suppression couldn't load or start: the browser's
+   * stands in, until they turn it off and on again (a new try).
+   */
+  #enhancedFailed = false;
+  /** The current microphone is published (a processor can go on it). */
   #micPublished = false;
   /** Processing changes, one after another (#queueProcessing). */
   #processingQueue: Promise<void> = Promise.resolve();
@@ -684,6 +704,9 @@ export class VoiceClient {
    * browser did.
    */
   async setMicProcessing(processing: MicProcessing): Promise<void> {
+    // turning enhanced noise suppression off forgets a failure, so turning
+    // it on again tries again
+    if (!processing.enhancedNoiseSuppression) this.#setEnhancedFailed(false);
     this.#processing = { ...processing };
     await this.#queueProcessing();
   }
@@ -943,7 +966,8 @@ export class VoiceClient {
       this.#micSid = publication?.trackSid ?? null;
       this.#applyLists();
       // a processor needs the track published, and every publish is a
-      // new track: put the input gain on (and any change made meanwhile)
+      // new track: put our gain and noise suppression on (and any change
+      // made meanwhile)
       this.#micPublished = true;
       void this.#queueProcessing();
       return true;
@@ -956,10 +980,10 @@ export class VoiceClient {
 
   /** A new microphone, processed as they want now. */
   async #createMicrophone(): Promise<MicrophoneLike> {
-    const switches = browserProcessing(this.#processing);
+    const switches = browserSwitches(this.#processing, this.#enhancedFailed);
     const mic = await this.#deps.createMicrophone(switches);
     this.#micSwitches = switches;
-    this.#micGain = 100;
+    this.#micEffects = NO_EFFECTS;
     this.#micPublished = false;
     return mic;
   }
@@ -989,7 +1013,46 @@ export class VoiceClient {
   async #syncProcessing(): Promise<void> {
     const mic = this.#mic;
     if (!mic) return;
-    const switches = browserProcessing(this.#processing);
+    const effects: MicEffects = {
+      inputGain: this.#processing.inputGain,
+      denoise: this.#processing.enhancedNoiseSuppression,
+    };
+    // never a moment with no noise suppression: RNNoise goes on before the
+    // browser's goes off, and the browser's back on before RNNoise goes
+    if (effects.denoise) {
+      await this.#syncEffects(mic, effects);
+      if (this.#mic === mic) await this.#syncSwitches(mic);
+    } else {
+      await this.#syncSwitches(mic);
+      if (this.#mic === mic) await this.#syncEffects(mic, effects);
+    }
+  }
+
+  /**
+   * Our steps on the microphone (#304, #305): one processor, which needs
+   * the track published, so a new microphone gets it after publishing.
+   */
+  async #syncEffects(mic: MicrophoneLike, effects: MicEffects): Promise<void> {
+    if (!this.#micPublished || !mic.setEffects) return;
+    if (sameEffects(effects, this.#micEffects)) return;
+    const result = await mic.setEffects(effects);
+    // a microphone we've let go was replaced by one made with the latest
+    if (this.#mic !== mic) return;
+    // what was asked, so a failure isn't retried until they ask again
+    this.#micEffects = effects;
+    if (effects.denoise) this.#setEnhancedFailed(result.failed);
+  }
+
+  #setEnhancedFailed(failed: boolean) {
+    this.#enhancedFailed = failed;
+    if (this.#state.value.enhancedNoiseFailed !== failed) {
+      this.#set({ enhancedNoiseFailed: failed });
+    }
+  }
+
+  /** The browser's switches on the microphone. */
+  async #syncSwitches(mic: MicrophoneLike): Promise<void> {
+    const switches = browserSwitches(this.#processing, this.#enhancedFailed);
     let applied = mic.appliedProcessing?.() ?? null;
     if (mic.setProcessing && !sameProcessing(switches, this.#micSwitches)) {
       this.#micSwitches = switches;
@@ -1007,11 +1070,6 @@ export class VoiceClient {
     // with the latest settings
     if (this.#mic !== mic) return;
     this.#setApplied(applied);
-    const gain = this.#processing.inputGain;
-    if (this.#micPublished && mic.setInputGain && gain !== this.#micGain) {
-      await mic.setInputGain(gain);
-      if (this.#mic === mic) this.#micGain = gain;
-    }
   }
 
   /** Show what the browser applies, keeping the state if it's the same. */

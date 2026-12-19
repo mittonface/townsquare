@@ -12,6 +12,8 @@ import {
   supportedProcessing,
   toConstraints,
   unmet,
+  browserSwitches,
+  enhancedNoiseSuppressionSupported,
   writeMicProcessing,
   writePushToTalk,
 } from "@/game/voice/audioSettings";
@@ -26,6 +28,7 @@ const off = {
   noiseSuppression: false,
   autoGainControl: false,
   inputGain: 150,
+  enhancedNoiseSuppression: true,
 };
 
 describe("saving", () => {
@@ -35,6 +38,7 @@ describe("saving", () => {
       noiseSuppression: true,
       autoGainControl: true,
       inputGain: 100,
+      enhancedNoiseSuppression: false,
     });
   });
 
@@ -65,6 +69,7 @@ describe("saving", () => {
         echoCancellation: "no",
         noiseSuppression: false,
         inputGain: "loud",
+        enhancedNoiseSuppression: 1,
       }),
     );
     expect(readMicProcessing()).toEqual({
@@ -108,6 +113,33 @@ describe("constraints", () => {
       autoGainControl: false,
       voiceIsolation: false,
     });
+  });
+
+  it("turn the browser's noise suppression off while ours runs (#304), and back on if ours failed", () => {
+    const enhanced = {
+      ...DEFAULT_MIC_PROCESSING,
+      enhancedNoiseSuppression: true,
+    };
+    expect(browserSwitches(enhanced)).toEqual({
+      echoCancellation: true,
+      noiseSuppression: false,
+      autoGainControl: true,
+    });
+    expect(browserSwitches(enhanced, true).noiseSuppression).toBe(true);
+    // their own choice stands without ours, or when ours failed
+    expect(browserSwitches(DEFAULT_MIC_PROCESSING).noiseSuppression).toBe(true);
+    expect(
+      browserSwitches({ ...enhanced, noiseSuppression: false }, true)
+        .noiseSuppression,
+    ).toBe(false);
+    expect(toConstraints(browserSwitches(enhanced)).voiceIsolation).toBe(false);
+  });
+
+  it("know whether enhanced noise suppression can run (AudioWorklet and WebAssembly)", () => {
+    vi.stubGlobal("AudioWorkletNode", class {});
+    expect(enhancedNoiseSuppressionSupported()).toBe(true);
+    vi.stubGlobal("AudioWorkletNode", undefined);
+    expect(enhancedNoiseSuppressionSupported()).toBe(false);
   });
 
   it("read back only what the browser reports, and compare only that", () => {

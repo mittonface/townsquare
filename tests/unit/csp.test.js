@@ -64,8 +64,43 @@ describe("the CSP in infra/site/cdn.tf", () => {
       "cdn.tf's inline_script_hashes declaration",
     ).toBeTruthy();
     expect(declaration[3]).toBe("../../index.html");
-    expect(cdn).toMatch(/"script-src 'self'"\], local\.inline_script_hashes\)/);
+    expect(cdn).toMatch(
+      /"script-src 'self' 'wasm-unsafe-eval'"\], local\.inline_script_hashes\)/,
+    );
   });
+
+  it("lets the page compile WebAssembly (RNNoise, #304), but never eval", () => {
+    const scriptSrc = cdn.match(/"(script-src [^"]*)"/)[1];
+    expect(scriptSrc.split(" ")).toContain("'wasm-unsafe-eval'");
+    expect(scriptSrc.split(" ")).not.toContain("'unsafe-eval'");
+    // the worklet is a file on this origin: no blob: or data: scripts
+    expect(scriptSrc).not.toMatch(/blob:|data:/);
+    expect(cdn).toMatch(/"worker-src 'self'"/);
+  });
+
+  // dist/ exists after `npm run build`
+  it.skipIf(!fs.existsSync(path.join(root, "dist/assets")))(
+    "the build serves RNNoise's worklet and WebAssembly as files of their own, outside the main bundle",
+    () => {
+      const assets = fs.readdirSync(path.join(root, "dist/assets"));
+      const worklet = assets.filter((f) => /^workletProcessor-.*\.js$/.test(f));
+      expect(
+        worklet,
+        "the RNNoise worklet, under script-src 'self'",
+      ).toHaveLength(1);
+      expect(
+        assets.filter((f) => /^rnnoise(_simd)?-.*\.wasm$/.test(f)),
+      ).toHaveLength(2);
+      const html = fs.readFileSync(path.join(root, "dist/index.html"), "utf8");
+      const entry = html.match(/src="\/assets\/(index-[^"]+\.js)"/)[1];
+      const main = fs.readFileSync(
+        path.join(root, "dist/assets", entry),
+        "utf8",
+      );
+      expect(main).not.toContain("rnnoise_process_frame");
+      expect(main).not.toContain("RnnoiseWorkletNode");
+    },
+  );
 
   const pages = [
     ["index.html", path.join(root, "index.html")],
