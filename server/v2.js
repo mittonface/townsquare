@@ -6,8 +6,8 @@
 // Every socket was authenticated during the upgrade (server.js): it carries
 // the account behind its session cookie (ADR 0002). The member a socket joins
 // as is that account (hub/accounts.js). Account changes reach live games
-// through renameAccount(), setAccountAvatar(), revokeSessions() and
-// removeAccount().
+// through renameAccount(), setAccountAvatar(), setAccountPronouns(),
+// revokeSessions() and removeAccount().
 //
 // Each active session lives in memory and is written through to the
 // SessionStore after every change. Node runs everything below on one thread,
@@ -358,6 +358,15 @@ function createHub({
      */
     setAccountAvatar(account) {
       accounts.setAccountAvatar(account);
+    },
+
+    /**
+     * An account's pronouns changed (#307, PATCH /api/me): show them in
+     * every live session it is in, at once, day or night. Sessions that
+     * aren't loaded are corrected when the account next joins.
+     */
+    setAccountPronouns(account) {
+      accounts.setAccountPronouns(account);
     },
 
     /**

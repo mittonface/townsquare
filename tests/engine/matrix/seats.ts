@@ -24,8 +24,8 @@ export const rows: MatrixRows<SeatCommand> = {
   ],
   clearSeats: [{ type: "clearSeats" }, ["storyteller"]],
   setPronouns: [
-    { type: "setPronouns", seat: "s1", pronouns: "they/them" },
-    ["storyteller", "ownSeatPlayer"],
+    { type: "setPronouns", seat: "s4", pronouns: "they/them" },
+    ["storyteller"],
   ],
   setGhostVoteUsed: [
     { type: "setGhostVoteUsed", seat: "s1", used: true },

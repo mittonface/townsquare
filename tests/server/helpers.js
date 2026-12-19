@@ -30,10 +30,17 @@ export const TEST_COOKIE = "test-account";
 export function testAccounts() {
   const byToken = new Map();
   return {
-    /** A new account; `cookie` is the Cookie header that authenticates as it. */
-    create(displayName = "Someone") {
+    /**
+     * A new account; `cookie` is the Cookie header that authenticates as it.
+     * `pronouns` (#307) are the account's, as /api/me has them.
+     */
+    create(displayName = "Someone", { pronouns } = {}) {
       const token = crypto.randomBytes(16).toString("hex");
-      const account = { id: crypto.randomUUID(), displayName };
+      const account = {
+        id: crypto.randomUUID(),
+        displayName,
+        ...(pronouns === undefined ? {} : { pronouns }),
+      };
       byToken.set(token, account);
       return { ...account, token, cookie: `${TEST_COOKIE}=${token}` };
     },

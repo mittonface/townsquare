@@ -92,7 +92,7 @@ it to the wrong viewer.
 
 | Partition | Contents | Who sees it |
 | --- | --- | --- |
-| **Public** | Script, seats (name, pronouns, alive/dead, ghost vote, hand raised), Travellers' characters, Fabled/Loric in play, phase, nominations, votes, vote history (if allowed), conversations | Everyone (spectators are filtered out of what players see) |
+| **Public** | Script, seats (name, pronouns of empty seats, alive/dead, ghost vote, hand raised), Travellers' characters, Fabled/Loric in play, phase, nominations, votes, vote history (if allowed), conversations | Everyone (spectators are filtered out of what players see) |
 | **Storyteller grimoire** | Every seat's character and alignment, reminders, bluffs, storyteller notes, night progress | **Storytellers only**, until a storyteller **reveals the grimoire** at the end of the game; then everyone, read-only |
 | **Told to player X** | The character X was given, and anything else a storyteller explicitly sent X | X and storytellers |
 | **Player X's notebook** | X's own grimoire: guesses, tokens and notes about other players | **Only X, not even storytellers** |

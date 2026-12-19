@@ -108,8 +108,20 @@ export const requireMember = (state: GameState, member: MemberId): void => {
 export const actorId = (actor: Actor): MemberId =>
   actor.kind === "member" ? actor.id : reject("a member is required");
 
+/**
+ * Empty a seat (the seat itself stays). Pronouns typed for the person who
+ * sat there leave with them (#307), so the next person to claim the seat
+ * doesn't inherit them.
+ */
+export const emptySeat = (state: GameState, seat: SeatId): void => {
+  const s = state.public.seatsById[seat];
+  if (s.occupant === null) return;
+  s.occupant = null;
+  s.pronouns = "";
+};
+
 /** Leave whatever seat the member occupies (the seat itself stays). */
 export const vacate = (state: GameState, member: MemberId): void => {
   const seat = seatOf(state, member);
-  if (seat) state.public.seatsById[seat].occupant = null;
+  if (seat) emptySeat(state, seat);
 };

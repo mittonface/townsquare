@@ -4,7 +4,7 @@
 // behind (#158).
 const WebSocket = require("ws");
 const { CLOSE_CODES, ERROR_CODES } = require("../../engine/protocol.ts");
-const { memberAvatar } = require("./accounts");
+const { memberAvatar, memberPronouns } = require("./accounts");
 
 /** How long a revoked auth session's key is remembered (see revoke). */
 const REVOKED_MEMORY = 60 * 1000;
@@ -101,6 +101,7 @@ function createSockets({ logger, count, now, maxBacklog, socketsPerAccount }) {
         id: auth.account.id,
         displayName: auth.account.displayName,
         avatar: memberAvatar(auth.account.avatar),
+        pronouns: memberPronouns(auth.account.pronouns),
       };
       ws.sessionKey = auth.sessionKey;
       index(byAccount, ws.account.id, ws);

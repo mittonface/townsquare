@@ -78,4 +78,19 @@ describe("normalizeState", () => {
     normalizeState(old);
     expect(old).toEqual(copy);
   });
+
+  it("drops the pronouns typed for an occupied seat, keeps an empty one's (#307)", () => {
+    let s = must(seatedGame(), as("st"), {
+      type: "setPronouns",
+      seat: "s4",
+      pronouns: "they/them",
+    });
+    // as an engine from before #307 let the occupant type them
+    s = structuredClone(s);
+    s.public.seatsById.s1.pronouns = "she/her";
+    const state = normalizeState(s);
+    expect(state.public.seatsById.s1.pronouns).toBe("");
+    expect(state.public.seatsById.s4.pronouns).toBe("they/them");
+    expect(checkInvariants(state)).toEqual([]);
+  });
 });

@@ -101,6 +101,15 @@ export function checkInvariants(state: GameState): string[] {
       member.avatar === undefined || validAvatar(member.avatar).ok,
       `member ${id} avatar`,
     );
+    // pronouns (#307): absent, or trimmed text of 1 to MAX_NAME characters
+    check(
+      member.pronouns === undefined ||
+        (typeof member.pronouns === "string" &&
+          member.pronouns.length >= 1 &&
+          member.pronouns.length <= MAX_NAME &&
+          member.pronouns === member.pronouns.trim()),
+      `member ${id} pronouns`,
+    );
     // bots (#248) exist only in sandbox games
     check(member.bot === undefined || member.bot === true, `member ${id} bot`);
     check(!member.bot || pub.sandbox === true, `bot ${id} outside a sandbox`);
@@ -121,6 +130,11 @@ export function checkInvariants(state: GameState): string[] {
     check(!n || Number(n) < state.nextId, `seat ${id} is not below nextId`);
     check(seat.label.length <= MAX_NAME, `seat ${id} label is too long`);
     check(seat.pronouns.length <= MAX_NAME, `seat ${id} pronouns too long`);
+    // an occupied seat shows its occupant's account pronouns (#307)
+    check(
+      seat.occupant === null || seat.pronouns === "",
+      `seat ${id} is occupied but has pronouns`,
+    );
     for (const flag of [
       "isDead",
       "ghostVoteUsed",

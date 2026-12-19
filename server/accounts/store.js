@@ -66,6 +66,7 @@ function toAccount(row) {
       email: row.email,
       displayName: row.display_name,
       avatar: toAvatar(row.avatar),
+      pronouns: row.pronouns ?? "",
     }
   );
 }
@@ -85,7 +86,7 @@ function createAccountStore(pool, now = Date.now) {
         `INSERT INTO accounts (email, email_normalized, password_hash, display_name)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (email_normalized) DO NOTHING
-         RETURNING id, email, display_name, avatar`,
+         RETURNING id, email, display_name, avatar, pronouns`,
         [email, normalized, passwordHash, displayName],
       );
       return toAccount(rows[0]) || null;
@@ -94,7 +95,7 @@ function createAccountStore(pool, now = Date.now) {
     /** The account and its password hash, by normalised email; or null. */
     async findByEmail(normalized, db = pool) {
       const { rows } = await db.query(
-        `SELECT id, email, display_name, avatar, password_hash FROM accounts
+        `SELECT id, email, display_name, avatar, pronouns, password_hash FROM accounts
          WHERE email_normalized = $1`,
         [normalized],
       );
@@ -112,13 +113,37 @@ function createAccountStore(pool, now = Date.now) {
       return rows[0]?.password_hash ?? null;
     },
 
-    async setDisplayName(accountId, displayName) {
+    /**
+     * Change the account's display name and/or pronouns (#307; "" for
+     * none); a field left undefined stays as it is. Resolves to the
+     * updated account and the one it replaced, or null if there is no such
+     * account.
+     */
+    async setProfile(accountId, { displayName, pronouns }) {
       const { rows } = await pool.query(
-        `UPDATE accounts SET display_name = $2, updated_at = now()
-         WHERE id = $1 RETURNING id, email, display_name, avatar`,
-        [accountId, displayName],
+        `UPDATE accounts a
+         SET display_name = COALESCE($2, a.display_name),
+             pronouns = CASE WHEN $3::text IS NULL THEN a.pronouns
+                             ELSE NULLIF($3, '') END,
+             updated_at = now()
+         FROM (SELECT id, display_name, pronouns FROM accounts
+               WHERE id = $1 FOR UPDATE) old
+         WHERE a.id = old.id
+         RETURNING a.id, a.email, a.display_name, a.avatar, a.pronouns,
+                   old.display_name AS previous_display_name,
+                   old.pronouns AS previous_pronouns`,
+        [accountId, displayName ?? null, pronouns ?? null],
       );
-      return toAccount(rows[0]) || null;
+      const row = rows[0];
+      if (!row) return null;
+      return {
+        account: toAccount(row),
+        previous: toAccount({
+          ...row,
+          display_name: row.previous_display_name,
+          pronouns: row.previous_pronouns,
+        }),
+      };
     },
 
     /**
@@ -131,7 +156,7 @@ function createAccountStore(pool, now = Date.now) {
         `UPDATE accounts a SET avatar = $2, updated_at = now()
          FROM (SELECT id, avatar FROM accounts WHERE id = $1 FOR UPDATE) old
          WHERE a.id = old.id
-         RETURNING a.id, a.email, a.display_name, a.avatar,
+         RETURNING a.id, a.email, a.display_name, a.avatar, a.pronouns,
                    old.avatar AS previous`,
         [accountId, avatar],
       );
@@ -199,7 +224,7 @@ function createAccountStore(pool, now = Date.now) {
       if (!isWellFormedToken(token)) return null;
       const t = now();
       const { rows } = await pool.query(
-        `SELECT a.id, a.email, a.display_name, a.avatar, s.last_seen_at,
+        `SELECT a.id, a.email, a.display_name, a.avatar, a.pronouns, s.last_seen_at,
                 s.created_at
          FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
          WHERE s.token_hash = $1 AND s.expires_at > $2 AND s.created_at > $3`,

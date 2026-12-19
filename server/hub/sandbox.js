@@ -19,6 +19,9 @@
 //   sandbox games).
 const crypto = require("crypto");
 const { BUILTIN_AVATARS, builtinAvatarUrl } = require("../../engine/index.ts");
+
+/** Bots' pronouns (#307), in turn; "" is none. */
+const BOT_PRONOUNS = ["she/her", "he/him", "they/them", "", "she/they", "any"];
 const { MAX_BOTS } = require("../../engine/protocol.ts");
 const { SYSTEM } = require("./sessions");
 
@@ -139,6 +142,8 @@ function createSandbox({
           kind: "player",
           name,
           avatar: { src: url, still: url },
+          // varied pronouns (#307), and some without, so testers see both
+          pronouns: BOT_PRONOUNS[(n - 1) % BOT_PRONOUNS.length],
           bot: true,
         },
       });

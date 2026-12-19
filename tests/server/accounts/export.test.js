@@ -64,6 +64,11 @@ describeDb("GET /api/me/export", () => {
       headers: { "User-Agent": "BobsSecretBrowser/1.0" },
     });
     carol = await register(server, { displayName: "Carol" });
+    // pronouns (#307), which are exported
+    await server.api("PATCH", "/api/me", {
+      body: { pronouns: "she/her" },
+      cookie: alice.token,
+    });
     // a notebook key, which must never be exported
     await db.pool.query(
       `UPDATE accounts SET notebook_key = '\\xdeadbeefcafe0123',
@@ -332,6 +337,7 @@ describeDb("GET /api/me/export", () => {
       expect(res.status).toBe(200);
       expect(res.json.games).toEqual([]);
       expect(res.json.account.displayName).toBe("Dan");
+      expect(res.json.account.pronouns).toBe("");
       expect(res.json.sessions).toHaveLength(1);
     });
   });

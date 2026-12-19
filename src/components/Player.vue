@@ -372,7 +372,7 @@
               Change Alignment
             </button>
           </li>
-          <li v-if="isStoryteller || isMine">
+          <li v-if="isStoryteller && !seatState.occupant">
             <button
               type="button"
               class="change-pronouns"

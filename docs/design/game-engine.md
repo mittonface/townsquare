@@ -181,8 +181,9 @@ acting on their own seat.
 | Script | `loadScript`, `setEdition` | ST |
 | Seats | `addSeat` (empty, unnamed), `addSeats`, `setSeatCount` (adds at the end, or removes empty seats from the end), `removeEmptySeat` (the last empty seat), `removeSeat` (an occupied one only with `unseat: true`), `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats` | ST |
 | Seat details | `setSeatLabel` | ST |
-| Seat details | `setPronouns` | ST; self |
+| Seat details | `setPronouns` (empty seats only, #307: an occupied seat shows its occupant's account pronouns, `seatPronouns`) | ST |
 | Names | `setMemberName` | system (the host applies an account's new display name, even mid-game); nobody in the game can rename anyone |
+| Pronouns | `setMemberPronouns` | system (the host applies an account's pronouns, #307, day or night); nobody in the game sets anyone's |
 | Membership | `removeMember` | system (account deletion, or taking someone out of a live game): vacates the seat, removes their told info, notebook and requests |
 | Seat status | `setDead`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` | ST |
 | Hand | `raiseHand` (during a nomination it is the seat's vote, by the rules of `vote`, #291) | ST; self |

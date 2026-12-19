@@ -95,6 +95,7 @@ describeDb("accounts API", () => {
         email,
         displayName: "Ann",
         avatar: null,
+        pronouns: "",
       });
       const regToken = tokenOf(reg);
       expect(regToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -177,6 +178,48 @@ describeDb("accounts API", () => {
         body: { displayName: "Lee" },
       });
       expect(anonymous.status).toBe(401);
+    });
+
+    it("sets, changes and clears pronouns, alone or with the display name (#307)", async () => {
+      const { token, account } = await register(server, {
+        displayName: "Pat",
+      });
+      expect(account.pronouns).toBe("");
+      const patch = (body) => api("PATCH", "/api/me", { body, cookie: token });
+      const stored = async () =>
+        (
+          await db.pool.query("SELECT pronouns FROM accounts WHERE id = $1", [
+            account.id,
+          ])
+        ).rows[0].pronouns;
+
+      let res = await patch({ pronouns: "  they/them " });
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({ ...account, pronouns: "they/them" });
+      expect(await stored()).toBe("they/them");
+      expect((await api("GET", "/api/me", { cookie: token })).json).toEqual(
+        res.json,
+      );
+      // the name alone leaves the pronouns as they are
+      res = await patch({ displayName: "Patrick" });
+      expect(res.json).toEqual({
+        ...account,
+        displayName: "Patrick",
+        pronouns: "they/them",
+      });
+      // both at once
+      res = await patch({ displayName: "Pat", pronouns: "he/him" });
+      expect(res.json).toEqual({ ...account, pronouns: "he/him" });
+      // emoji (with their joiners) are fine, as in names
+      res = await patch({ pronouns: "any 🏳️‍🌈" });
+      expect(res.json.pronouns).toBe("any 🏳️‍🌈");
+      // 40 characters, counted as code points
+      res = await patch({ pronouns: "😀".repeat(40) });
+      expect(res.status).toBe(200);
+      // "" (or only spaces) clears them: stored as null
+      res = await patch({ pronouns: "   " });
+      expect(res.json).toEqual(account);
+      expect(await stored()).toBeNull();
     });
 
     it("changes the password, rotates this session and revokes every other one", async () => {
@@ -633,6 +676,47 @@ describeDb("accounts API", () => {
       });
       expect(res.status).toBe(400);
       expect(res.json.error).toBe("invalid_display_name");
+    });
+
+    it.each([
+      ["41 characters", "x".repeat(41)],
+      ["a newline", "she\nher"],
+      ["invisible (the braille blank)", "⠀"],
+      ["a bidi override", "\u202Ehe/him"],
+      ["a zero-width space", "she\u200B/her"],
+      ["a zero-width joiner outside an emoji", "s\u200Dhe"],
+      ["not a string", 7],
+      ["null", null],
+    ])("refuses pronouns that are %s (#307)", async (_, pronouns) => {
+      const { token } = await register(server);
+      const res = await api("PATCH", "/api/me", {
+        body: { pronouns },
+        cookie: token,
+      });
+      expect(res.status).toBe(400);
+      if (typeof pronouns === "string") {
+        expect(res.json.error).toBe("invalid_pronouns");
+        expect(res.json.message).toMatch(/at most 40/);
+      }
+      expect(
+        (await api("GET", "/api/me", { cookie: token })).json.pronouns,
+      ).toBe("");
+    });
+
+    it("refuses an empty profile change, unknown fields and a bad name with good pronouns (#307)", async () => {
+      const { token, account } = await register(server);
+      for (const body of [
+        {},
+        { pronouns: "she/her", email: "x@y.z" },
+        { displayName: "", pronouns: "she/her" },
+        [],
+      ]) {
+        const res = await api("PATCH", "/api/me", { body, cookie: token });
+        expect(res.status, JSON.stringify(body)).toBe(400);
+      }
+      expect((await api("GET", "/api/me", { cookie: token })).json).toEqual(
+        account,
+      );
     });
 
     it("refuses an invisible or bidi display name on a rename too", async () => {
