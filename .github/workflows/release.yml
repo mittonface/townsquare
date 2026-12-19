@@ -1,0 +1,376 @@
+# Versioned releases and the public self-host image (#324, epic #318).
+#
+# When a release branch (release/YYYY-MM-DD-HHMM, cut from develop) merges
+# to main:
+#
+#   plan      works out the version from the merged branch: release/
+#             2026-12-19-0243 is version 2026.12.19-0243, tag
+#             v2026.12.19-0243. A push to main that is not a release merge
+#             (a hotfix) publishes nothing.
+#   image     builds the all-in-one self-host image (deploy/Dockerfile: the
+#             app, API and WebSockets in one container, #325) natively on an
+#             amd64 and an arm64 runner, starts each and checks it answers,
+#             then pushes it to GHCR by digest.
+#   manifest  joins the two into one multi-arch image,
+#             ghcr.io/<owner>/townsquare:v2026.12.19-0243 and :latest.
+#   release   tags the merge commit and makes a GitHub Release whose text is
+#             CHANGELOG.md's "### Version 2026.12.19-0243" section (written
+#             by npm run changelog:release on the release branch,
+#             changes/README.md).
+#
+# Production is not touched: deploy.yml still builds its own ARM64 server
+# image and pushes it to ECR.
+#
+# Pull requests and Run workflow only build and check the image, never push
+# it (dry run). So that pull requests stay fast, a pull request into develop
+# builds it only when it changes what the image is made from (deploy/, the
+# server's dependencies, this file); a release pull request into main always
+# does, and also checks that CHANGELOG.md has the release's section.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  # superseded pull request runs only; a release on main always finishes
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOCKERFILE: deploy/Dockerfile
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Release plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # the pull request a merge commit came from
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      build: ${{ steps.plan.outputs.build }}
+      push: ${{ steps.plan.outputs.push }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      image: ${{ steps.plan.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+          summary() { printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"; }
+          # GHCR names are lower case
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          out image "$image"
+
+          # release/YYYY-MM-DD-HHMM -> YYYY.MM.DD-HHMM (as
+          # scripts/changelog-release.mjs versionOf)
+          version_of() {
+            if [[ "$1" =~ ^release/([0-9]{4})-([0-9]{2})-([0-9]{2})-([0-9]{4})$ ]]; then
+              echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}-${BASH_REMATCH[4]}"
+            fi
+          }
+
+          release=false build=false branch=""
+          case "$EVENT" in
+            push)
+              # the merged pull request's branch; the merge commit's message
+              # ("Merge pull request #N from owner/release/...") if the API
+              # has nothing
+              branch=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+                --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].head.ref // empty' \
+                || true)
+              if [ -z "$branch" ]; then
+                branch=$(git log -1 --format=%s \
+                  | sed -nE 's#^Merge pull request \#[0-9]+ from [^/]+/(release/.+)$#\1#p')
+              fi
+              version=$(version_of "$branch")
+              if [ -n "$version" ]; then
+                release=true build=true
+              else
+                echo "::notice title=Not a release::$GITHUB_SHA is not a merged release/YYYY-MM-DD-HHMM branch (${branch:-no pull request found}): no tag, GitHub Release or image."
+              fi
+              ;;
+            pull_request)
+              version=$(version_of "$HEAD_REF")
+              if [ "$BASE_REF" = main ]; then
+                build=true
+              else
+                files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+                if grep -E '^(deploy/|\.github/workflows/release\.yml$|server/package(-lock)?\.json$|package-lock\.json$|assets\.lock\.json$|scripts/fetch-assets\.mjs$)' \
+                    <<<"$files" >/dev/null; then
+                  build=true
+                fi
+              fi
+              ;;
+            *)
+              build=true
+              ;;
+          esac
+          version=${version:-dry-run}
+
+          # the self-host image's Dockerfile comes with #325
+          if [ "$build" = true ] && [ ! -f "$DOCKERFILE" ]; then
+            echo "::notice title=No self-host image yet::$DOCKERFILE does not exist on this commit: nothing to build."
+            build=false
+          fi
+
+          # a release pull request: the GitHub Release text it will make
+          if [ "$EVENT" = pull_request ] && [ "$BASE_REF" = main ] && [ "$version" != dry-run ]; then
+            if notes=$(node scripts/changelog-release.mjs --notes "$version"); then
+              summary "### Release notes for v$version" "" "$notes"
+            else
+              echo "::warning title=No release notes::CHANGELOG.md has no \"### Version $version\" section: run npm run changelog:release on this branch (changes/README.md). Without it the GitHub Release links to CHANGELOG.md instead."
+            fi
+          fi
+
+          push=false
+          if [ "$release" = true ] && [ "$build" = true ]; then push=true; fi
+          out release "$release"
+          out build "$build"
+          out push "$push"
+          out version "$version"
+          out tag "v$version"
+          summary "### Release plan" "" \
+            "| | |" "| --- | --- |" \
+            "| Version | \`v$version\` |" \
+            "| Tag and GitHub Release | $release |" \
+            "| Build the image | $build |" \
+            "| Push to \`$image\` | $push |"
+
+  image:
+    name: Image (${{ matrix.arch }})
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    # native runners for each architecture: no QEMU emulation
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push by digest, only on a release
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      IMAGE: ${{ needs.plan.outputs.image }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PUSH: ${{ needs.plan.outputs.push }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Labels
+        id: labels
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          {
+            echo "labels<<EOF"
+            echo "org.opencontainers.image.title=townsquare"
+            echo "org.opencontainers.image.description=Blood on the Clocktower town square: the app, game server and accounts in one container"
+            echo "org.opencontainers.image.source=$SOURCE"
+            echo "org.opencontainers.image.url=$SOURCE"
+            echo "org.opencontainers.image.licenses=GPL-3.0"
+            echo "org.opencontainers.image.version=$TAG"
+            echo "org.opencontainers.image.revision=$GITHUB_SHA"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # into the runner's Docker, to start it below
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ env.DOCKERFILE }}
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          provenance: false
+          tags: townsquare:check
+          labels: ${{ steps.labels.outputs.labels }}
+          cache-from: type=gha,scope=selfhost-${{ matrix.arch }}
+          cache-to: type=gha,scope=selfhost-${{ matrix.arch }},mode=max
+
+      # The image starts as a self-hoster would run it (no database: live
+      # games without accounts) and serves the app and /healthz.
+      - name: Check it starts and serves the app
+        run: |
+          docker run -d --name townsquare -p 8001:8001 \
+            -e ALLOWED_ORIGINS=http://localhost:8001 -e TRUST_PROXY=1 \
+            townsquare:check
+          ok=false
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:8001/healthz >/dev/null 2>&1; then ok=true; break; fi
+            sleep 1
+          done
+          if [ "$ok" = true ]; then
+            type=$(curl -fsS -o /dev/null -w '%{content_type}' http://localhost:8001/)
+            spa=$(curl -fsS -o /dev/null -w '%{http_code}' http://localhost:8001/some/page)
+            echo "/: $type; /some/page: $spa"
+            [[ "$type" == text/html* ]] && [ "$spa" = 200 ] || ok=false
+          fi
+          docker logs townsquare
+          docker rm -f townsquare >/dev/null
+          if [ "$ok" != true ]; then
+            echo "::error::the image did not start, or did not serve the app and /healthz"
+            exit 1
+          fi
+
+      - name: Log in to GHCR
+        if: env.PUSH == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: docker login ghcr.io -u "$ACTOR" --password-stdin <<<"$TOKEN"
+
+      # the same build (cached above), pushed by digest; the manifest job
+      # names the multi-arch image
+      - name: Push by digest
+        id: push
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ env.DOCKERFILE }}
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          labels: ${{ steps.labels.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=selfhost-${{ matrix.arch }}
+
+      - name: Save the digest
+        if: env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        if: env.PUSH == 'true'
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  manifest:
+    name: Multi-arch image to GHCR
+    needs: [plan, image]
+    if: needs.plan.outputs.push == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    env:
+      IMAGE: ${{ needs.plan.outputs.image }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: docker login ghcr.io -u "$ACTOR" --password-stdin <<<"$TOKEN"
+
+      - name: Tag the multi-arch image
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          sources=()
+          for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          if [ "${#sources[@]}" -ne 2 ]; then
+            echo "::error::expected 2 digests (amd64, arm64), got ${#sources[@]}"
+            exit 1
+          fi
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:org.opencontainers.image.description=Blood on the Clocktower town square: the app, game server and accounts in one container" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-3.0" \
+            -t "$IMAGE:$TAG" -t "$IMAGE:latest" "${sources[@]}"
+          docker buildx imagetools inspect "$IMAGE:$TAG"
+          # shellcheck disable=SC2016 # Markdown backticks, not a command
+          printf '### Image\n\n`docker pull %s:%s` (also `:latest`), linux/amd64 and linux/arm64.\n' \
+            "$IMAGE" "$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Tag and GitHub Release
+    needs: [plan, manifest]
+    # after the image when there is one, so a Release's image exists; still
+    # tagged when this commit has no self-host image to build
+    if: >-
+      always() && needs.plan.outputs.release == 'true' &&
+      (needs.manifest.result == 'success' || needs.manifest.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the tag and the GitHub Release
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      PUSHED: ${{ needs.plan.outputs.push }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release notes
+        env:
+          CHANGELOG_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/CHANGELOG.md
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          if ! node scripts/changelog-release.mjs --notes "$VERSION" > "$notes"; then
+            echo "::warning::CHANGELOG.md has no \"### Version $VERSION\" section"
+            echo "See [CHANGELOG.md]($CHANGELOG_URL)." > "$notes"
+          fi
+          if [ "$PUSHED" = true ]; then
+            # shellcheck disable=SC2016 # Markdown backticks, not a command
+            printf '\n### Docker image\n\n```\ndocker pull %s:%s\n```\n\nlinux/amd64 and linux/arm64; also tagged `latest`. The image includes the official character art, which belongs to The Pandemonium Institute: check its community-content terms before you host it.\n' \
+              "$IMAGE" "$TAG" >> "$notes"
+          fi
+          echo "NOTES=$notes" >> "$GITHUB_ENV"
+
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # a re-run finds the Release already made
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::$TAG already has a GitHub Release: left as it is."
+            exit 0
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes-file "$NOTES" --latest
+          printf '### GitHub Release\n\n[%s](%s/%s/releases/tag/%s)\n' \
+            "$TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"
