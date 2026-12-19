@@ -13,6 +13,7 @@ import type {
   GameView,
   Member,
   Grimoire,
+  GrimoireSnapshot,
   MemberId,
   MemberKind,
   Notebook,
@@ -76,6 +77,7 @@ function buildView(
     public: copy(state.public),
     ballots: ballotsFor(state, viewer, kind, copy),
     grimoire: grimoireFor(state, isST, copy),
+    shownGrimoire: shownGrimoireFor(state, viewer, kind, copy),
     told: toldFor(state, viewer, kind, copy),
     notebook: notebookFor(state, viewer, copy),
     requests: requestsFor(state, viewer, isST, copy),
@@ -231,6 +233,28 @@ function grimoireFor(
   if (!state.grimoire.revealed) return null;
   // revealed at the end of the game, but vote history stays storyteller-only
   return { ...copy(state.grimoire), voteHistory: [] };
+}
+
+/**
+ * The Grimoire a storyteller is showing the viewer (#353): only a player's
+ * own, and only the snapshot (characters, alignments, reminders, bluffs),
+ * never when or in which seat it was shown. Everyone else gets null,
+ * storytellers included, so no other view changes while it's shown.
+ */
+function shownGrimoireFor(
+  state: GameState,
+  viewer: MemberId | null,
+  kind: MemberKind,
+  copy: Copy,
+): GrimoireSnapshot | null {
+  if (kind !== "player" || viewer === null) return null;
+  if (!Object.hasOwn(state.shownGrimoires, viewer)) return null;
+  const { roles, reminders, bluffs } = state.shownGrimoires[viewer].grimoire;
+  return {
+    roles: copy(roles),
+    reminders: copy(reminders),
+    bluffs: copy(bluffs),
+  };
 }
 
 function toldFor(

@@ -706,6 +706,23 @@ const cases: Cases = {
     valid: [{ type: "clearTold" }],
     invalid: [{ type: "clearTold", member: "p1" }],
   },
+  showGrimoire: {
+    valid: [{ type: "showGrimoire", seat: "s1" }],
+    invalid: [
+      { type: "showGrimoire" },
+      { type: "showGrimoire", seat: "" },
+      { type: "showGrimoire", seat: "__proto__" },
+      { type: "showGrimoire", seat: "s1", member: "p1" },
+    ],
+  },
+  hideGrimoire: {
+    valid: [{ type: "hideGrimoire", seat: "s1" }],
+    invalid: [{ type: "hideGrimoire" }, { type: "hideGrimoire", seat: 1 }],
+  },
+  closeGrimoire: {
+    valid: [{ type: "closeGrimoire" }],
+    invalid: [{ type: "closeGrimoire", member: "p2" }],
+  },
   // phase
   setPhase: {
     valid: [

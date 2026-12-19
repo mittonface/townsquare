@@ -65,6 +65,7 @@ export function createGame(
     ballots: emptyBallots(),
     grimoire: emptyGrimoire(),
     told: {},
+    shownGrimoires: {},
     notebooks: {},
     requests: [],
     conversations: { byId: {}, invites: [], joinRequests: [] },

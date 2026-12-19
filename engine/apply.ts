@@ -4,6 +4,7 @@ import { settleCameras } from "./slices/cameras.ts";
 import { settleChat, settleWhispers } from "./slices/chat.ts";
 import { settleReveals } from "./slices/endgame.ts";
 import { registry } from "./slices/index.ts";
+import { settleShownGrimoires } from "./slices/telling.ts";
 import {
   settleStorytellerHands,
   settleStorytellerNotice,
@@ -92,6 +93,8 @@ export function apply(
   settleStorytellerNotice(draft);
   // revealed characters follow the grimoire (#242)
   settleReveals(draft);
+  // a Grimoire shown to a player (#353) ends at dawn or when they leave the seat
+  settleShownGrimoires(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

@@ -101,6 +101,7 @@ export const endgameSlice: Slice<EndgameCommand> = {
       }
       draft.grimoire = emptyGrimoire();
       draft.told = {};
+      draft.shownGrimoires = {};
       draft.ballots = emptyBallots();
       draft.public.nomination = null;
       draft.public.markedSeat = null;

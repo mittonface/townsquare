@@ -223,6 +223,27 @@ export function canStartNomination(view: GameView): boolean {
   );
 }
 
+/**
+ * The characters who see the Grimoire (#353): the Spy (each night) and the
+ * Widow (their first night). Their token menu offers Show Grimoire. The
+ * engine's `showGrimoire` takes any occupied seat, for house rules.
+ */
+export const SEES_GRIMOIRE: readonly RoleId[] = ["spy", "widow"];
+
+/**
+ * Does this seat's token menu offer Show and Hide Grimoire (#353)? The
+ * storyteller's, on an occupied seat whose character in the grimoire sees
+ * it (SEES_GRIMOIRE). Both are always offered together: no view says
+ * whether the Grimoire is being shown, so Hide is there either way.
+ */
+export function canShowGrimoire(view: GameView, seat: SeatId): boolean {
+  if (!isStoryteller(view) || !view.public.seatsById[seat]?.occupant) {
+    return false;
+  }
+  const roleId = view.grimoire?.roles[seat]?.roleId;
+  return !!roleId && SEES_GRIMOIRE.includes(roleId);
+}
+
 /** What a seat's token menu (#290) offers this viewer. */
 export interface TokenMenuItems {
   /** Change Character: the role modal. */
@@ -231,6 +252,8 @@ export interface TokenMenuItems {
   alignment: boolean;
   /** Nominate Self: the storyteller, for an occupied seat. */
   nominateSelf: boolean;
+  /** Show Grimoire and Hide Grimoire (#353): the Spy's and the Widow's. */
+  showGrimoire: boolean;
 }
 
 export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
@@ -239,13 +262,49 @@ export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
     alignment: canChangeSeatAlignment(view, seat),
     nominateSelf:
       canStartNomination(view) && !!view.public.seatsById[seat]?.occupant,
+    showGrimoire: canShowGrimoire(view, seat),
   };
 }
 
 /** Does clicking this seat's token open a menu at all? */
 export function hasTokenMenu(view: GameView, seat: SeatId): boolean {
-  const items = tokenMenuItems(view, seat);
-  return items.character || items.alignment || items.nominateSelf;
+  return Object.values(tokenMenuItems(view, seat)).some(Boolean);
+}
+
+/** One seat of a Grimoire shown to this player (#353). */
+export interface ShownGrimoireSeat {
+  id: SeatId;
+  name: string;
+  isDead: boolean;
+  role: RoleDefinition | null;
+  alignment: Alignment;
+  reminders: Reminder[];
+}
+
+/**
+ * The Grimoire a storyteller is showing this player (#353), seat by seat in
+ * seating order (names and deaths as they are now, characters and reminders
+ * as shown), with the Demon bluffs. Null when nothing is shown.
+ */
+export function shownGrimoire(view: GameView): {
+  seats: ShownGrimoireSeat[];
+  bluffs: (RoleDefinition | null)[];
+} | null {
+  const shown = view.shownGrimoire;
+  if (!shown) return null;
+  const seats = view.public.seats.map((id) => {
+    const entry = Object.hasOwn(shown.roles, id) ? shown.roles[id] : null;
+    return {
+      id,
+      name: seatDisplayName(view, id),
+      isDead: view.public.seatsById[id].isDead,
+      role: (entry && roleById(view, entry.roleId)) || null,
+      alignment: entry?.alignment ?? 0,
+      reminders: Object.hasOwn(shown.reminders, id) ? shown.reminders[id] : [],
+    };
+  });
+  const bluffs = shown.bluffs.map((id) => roleById(view, id) ?? null);
+  return { seats, bluffs };
 }
 
 /** What a click on a seat's token does (#290). */

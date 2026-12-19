@@ -203,6 +203,29 @@
                 Nominate Self
               </button>
             </li>
+            <!-- the Spy and the Widow see the Grimoire (#353) -->
+            <template v-if="tokenItems.showGrimoire">
+              <li>
+                <button
+                  type="button"
+                  data-test="token-menu-show-grimoire"
+                  @click="setGrimoireShown(true)"
+                >
+                  <font-awesome-icon icon="book-open" />
+                  Show Grimoire
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  data-test="token-menu-hide-grimoire"
+                  @click="setGrimoireShown(false)"
+                >
+                  <font-awesome-icon icon="eye-slash" />
+                  Hide Grimoire
+                </button>
+              </li>
+            </template>
           </ul>
         </transition>
 
@@ -962,6 +985,26 @@ export default {
     nominateSelf() {
       this.focusToken();
       this.$emit("trigger", ["nominateSelf"]);
+    },
+    /**
+     * Token menu: Show Grimoire (a snapshot, refreshed by showing it again)
+     * or Hide Grimoire, to this seat's player (#353). Only the storyteller
+     * who did it sees the toast; nobody else's view changes.
+     */
+    async setGrimoireShown(shown) {
+      this.focusToken();
+      this.$emit("trigger", ["closeTokenMenu"]);
+      const ok = await this.send({
+        type: shown ? "showGrimoire" : "hideGrimoire",
+        seat: this.seat,
+      });
+      if (ok) {
+        this.$dialog.toast(
+          shown
+            ? `Showing the Grimoire to ${this.label}`
+            : `The Grimoire is hidden from ${this.label}`,
+        );
+      }
     },
     formatNightReminder,
     cssUrl,

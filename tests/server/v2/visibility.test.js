@@ -80,6 +80,30 @@ describe("what each client receives", () => {
     expect(all).not.toContain("NOTE-");
   });
 
+  it("the Grimoire shown to one player (#353) reaches only them: nobody else gets a frame", async () => {
+    const { st, a, b, spec } = game;
+    await st.must({ type: "setPhase", time: "night" });
+    await Promise.all([st, a, b, spec].map((c) => c.settled()));
+    const before = [st, b, spec].map((c) => c.raw.length);
+    const v = await st.must({ type: "showGrimoire", seat: game.seats[0] });
+    const shown = await a.viewAt(v.version);
+    expect(shown.shownGrimoire.roles[game.seats[1]].roleId).toBe("GRIM-b");
+    expect(shown.shownGrimoire.reminders[game.seats[1]][0].text).toBe("REM-b");
+    expect(shown.grimoire).toBeNull();
+    await Promise.all([st, b, spec].map((c) => c.settled()));
+    // b and the spectator receive nothing at all; the storyteller only the
+    // command's result (and its pong)
+    expect(b.raw.length - before[1]).toBe(1); // the pong
+    expect(spec.raw.length - before[2]).toBe(1);
+    const stFrames = st.raw.slice(before[0]).map((t) => JSON.parse(t).t);
+    expect(stFrames).toEqual(["result", "pong"]);
+    for (const c of [b, spec]) expect(wire(c)).not.toContain("GRIM-");
+    // closing it: still only a's view changes
+    const closed = await a.must({ type: "closeGrimoire" });
+    expect(closed.shownGrimoire).toBeNull();
+    await st.must({ type: "setPhase", time: "day" });
+  });
+
   it("everyone sees the grimoire once it is revealed", async () => {
     const { st, a } = game;
     const v = await st.must({ type: "revealGrimoire" });
