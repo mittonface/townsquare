@@ -392,14 +392,19 @@ describe("Vote (player)", () => {
     expect(client.view.value.ballots.votes).toEqual({ [s1]: 1 });
   });
 
-  it("shows the count again once a secret vote is idle", () => {
+  it("shows players no count of a secret vote, even before it starts (#356)", () => {
     const base = must(nominated(), as("st"), {
       type: "setSetting",
       key: "secretVote",
       value: true,
     });
     const { wrapper } = mountWithGame(Vote, { state: base, me: "p1" });
-    expect(wrapper.text()).toContain("in favor");
+    expect(wrapper.text()).not.toContain("in favor");
+    expect(wrapper.text()).toContain("The vote is secret");
+    // the storyteller sees it
+    expect(mountWithGame(Vote, { state: base }).wrapper.text()).toContain(
+      "in favor",
+    );
   });
 });
 
@@ -519,6 +524,48 @@ describe("Vote: the block (#297)", () => {
       status: "On the block: Bob (3)",
       outcome: "Result: Not enough: Bob stays on the block",
     });
+  });
+
+  it("shows players no thresholds or block at all while the Organ Grinder's rule is on (#356)", () => {
+    // an open vote earlier today put Bob on the block
+    let state = recorded(seatedGame(), "s2", ["s1", "s2", "s3"]);
+    state = st(state, {
+      type: "assignRole",
+      seat: "s4",
+      roleId: "organgrinder",
+    });
+    state = st(state, { type: "nominate", nominator: "s1", nominee: "s3" });
+    for (const me of ["p1", "spec"]) {
+      const { wrapper } = mountWithGame(Vote, { state, me });
+      expect(lines(wrapper)).toEqual({
+        needs: null,
+        status: "Today's votes are secret",
+        outcome: null,
+      });
+      expect(wrapper.text()).not.toContain("majority is");
+      expect(wrapper.find('[data-test="vote-secret-note"]').exists()).toBe(
+        false,
+      );
+    }
+    // the storyteller sees it all, and that it's secret to players
+    const storyteller = mountWithGame(Vote, { state }).wrapper;
+    expect(lines(storyteller)).toMatchObject({
+      needs: "3 votes to tie, 4 to execute",
+      status: "On the block: Bob (3)",
+    });
+    expect(storyteller.text()).toContain("majority is 2");
+    expect(storyteller.find('[data-test="vote-secret-note"]').exists()).toBe(
+      true,
+    );
+    // switched off: back to the open panel
+    const off = st(state, {
+      type: "setCharacterRule",
+      rule: "organGrinder",
+      on: false,
+    });
+    expect(
+      lines(mountWithGame(Vote, { state: off, me: "p1" }).wrapper).status,
+    ).toBe("On the block: Bob (3)");
   });
 
   it("starts over on a new day", () => {

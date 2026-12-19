@@ -1,7 +1,7 @@
 import { mayReadThread } from "./slices/chat.ts";
 import { seatOf } from "./state.ts";
 import { voiceFor } from "./voice.ts";
-import { secretVoteToday, todaysBlock } from "./votes.ts";
+import { blockHidden, todaysBlock, votesSecret } from "./votes.ts";
 import type {
   Ballots,
   Block,
@@ -17,6 +17,7 @@ import type {
   MemberId,
   MemberKind,
   Notebook,
+  PublicState,
   Request,
   RoomId,
   ToldInfo,
@@ -74,7 +75,7 @@ function buildView(
     members: Object.values(state.members)
       .filter((m) => isST || m.kind !== "spectator" || m.id === viewer)
       .map((x) => copy(x)),
-    public: copy(state.public),
+    public: publicFor(state, viewer, isST, copy),
     ballots: ballotsFor(state, viewer, kind, copy),
     grimoire: grimoireFor(state, isST, copy),
     shownGrimoire: shownGrimoireFor(state, viewer, kind, copy),
@@ -198,13 +199,53 @@ function roomOccupantsFor(
   return out;
 }
 
+/**
+ * The public state as `viewer` sees it. Storytellers see it as it is.
+ * While votes are secret (`votesSecret`: the Secret Vote setting or the
+ * Organ Grinder's hidden rule, #356), anyone else sees the setting on and
+ * no marked seat, so the Organ Grinder's secret votes look exactly like
+ * the setting's. And a vote token a secret vote spent today
+ * (`grimoire.secretGhostVotes`) shows unspent to them until nightfall,
+ * except to the player in that seat, who knows they voted.
+ *
+ * Copies only what it changes: with `share`, the rest is the state's own.
+ */
+function publicFor(
+  state: GameState,
+  viewer: MemberId | null,
+  isST: boolean,
+  copy: Copy,
+): PublicState {
+  const pub = copy(state.public);
+  if (isST) return pub;
+  const secret = votesSecret(state);
+  const mySeat = viewer ? seatOf(state, viewer) : undefined;
+  const unspent = state.grimoire.secretGhostVotes.filter((s) => s !== mySeat);
+  if (!secret && !unspent.length) return pub;
+  let seatsById = pub.seatsById;
+  if (unspent.length) {
+    seatsById = { ...seatsById };
+    for (const seat of unspent) {
+      seatsById[seat] = { ...seatsById[seat], ghostVoteUsed: false };
+    }
+  }
+  return secret
+    ? {
+        ...pub,
+        seatsById,
+        markedSeat: null,
+        settings: { ...pub.settings, secretVote: true },
+      }
+    : { ...pub, seatsById };
+}
+
 function ballotsFor(
   state: GameState,
   viewer: MemberId | null,
   kind: MemberKind,
   copy: Copy,
 ): Ballots {
-  if (kind === "storyteller" || !state.public.settings.secretVote) {
+  if (kind === "storyteller" || !votesSecret(state)) {
     return copy(state.ballots);
   }
   // secret vote: a player sees only their own seat's vote
@@ -222,10 +263,11 @@ function ballotsFor(
  * else (no ballots, voters or earlier days). Computed rather than stored, so
  * it can't drift from the history (cleared, imported, a new day). Players
  * never see a secret vote's total, so after a secret vote today they don't
- * see the block either.
+ * see the block either; nor at all while votes are secret (#356), so the
+ * vote panel shows no thresholds (`blockHidden`, engine/votes.ts).
  */
 function blockFor(state: GameState, isST: boolean): Block | null {
-  if (!isST && secretVoteToday(state)) return null;
+  if (!isST && blockHidden(state)) return null;
   return todaysBlock(state);
 }
 
@@ -237,7 +279,12 @@ function grimoireFor(
   if (isST) return copy(state.grimoire);
   if (!state.grimoire.revealed) return null;
   // revealed at the end of the game, but vote history stays storyteller-only
-  return { ...copy(state.grimoire), voteHistory: [] };
+  return {
+    ...copy(state.grimoire),
+    voteHistory: [],
+    characterRules: {},
+    secretGhostVotes: [],
+  };
 }
 
 /**

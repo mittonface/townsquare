@@ -11,12 +11,15 @@ import {
   isExile,
   majority,
   voteCount,
+  votesSecret,
   type BlockOutcome,
 } from "../../engine/votes.ts";
 import { isStoryteller, mySeat, seatName, seatRole } from "./helpers.ts";
 import { viewCanStillVote } from "./viewQueries.ts";
 
-export { MAX_SPEED_MS, MIN_SPEED_MS };
+// votes secret to players now (#356): a player's view says so in
+// `settings.secretVote`; a storyteller's also counts the Organ Grinder
+export { MAX_SPEED_MS, MIN_SPEED_MS, votesSecret };
 
 /** The step the speed buttons change the time per player by. */
 export const SPEED_STEP_MS = 100;
@@ -80,17 +83,13 @@ export function spendsMyGhostVote(view: GameView): boolean {
 
 /**
  * Whether the vote count may be shown to this viewer: always to the
- * storyteller; to players unless the vote is secret, or while nothing has
- * started yet.
+ * storyteller; to players unless votes are secret. Not even before the
+ * clock starts (#356): a player's view holds only their own ballot, so its
+ * count would be theirs alone, and wrong.
  */
 export function canSeeTally(view: GameView, isStoryteller: boolean): boolean {
-  const nomination = view.public.nomination;
-  if (!nomination) return false;
-  return (
-    isStoryteller ||
-    !view.public.settings.secretVote ||
-    (!nomination.inProgress && nomination.lockedUpTo < 1)
-  );
+  if (!view.public.nomination) return false;
+  return isStoryteller || !votesSecret(view);
 }
 
 /** The new time per player after pressing a speed button, or null when out of range. */

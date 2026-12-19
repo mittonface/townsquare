@@ -35,6 +35,15 @@ export function normalizeState(saved: GameState): GameState {
   if (!isObject(state.chat)) state.chat = {};
   // roshambo (#352): none under way
   if (!isObject(state.roshamboChoices)) state.roshamboChoices = {};
+  const grimoire = state.grimoire;
+  if (isObject(grimoire)) {
+    // hidden character rules (#356): settleCharacterRules fills them in on
+    // the next command; no secret vote has spent a token yet
+    if (!isObject(grimoire.characterRules)) grimoire.characterRules = {};
+    if (!Array.isArray(grimoire.secretGhostVotes)) {
+      grimoire.secretGhostVotes = [];
+    }
+  }
   const pub = state.public;
   if (isObject(pub)) {
     pub.result ??= null;

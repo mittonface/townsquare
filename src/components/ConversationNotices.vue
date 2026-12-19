@@ -50,10 +50,12 @@ export default {
         const was = activeRules(before);
         const now = activeRules(after);
         for (const rule of now.filter((r) => !was.includes(r))) {
-          dialog.toast(CHARACTER_RULE_TEXT[rule].turnedOn, TOAST);
+          const text = CHARACTER_RULE_TEXT[rule].turnedOn;
+          if (text) dialog.toast(text, TOAST);
         }
         for (const rule of was.filter((r) => !now.includes(r))) {
-          dialog.toast(CHARACTER_RULE_TEXT[rule].turnedOff, TOAST);
+          const text = CHARACTER_RULE_TEXT[rule].turnedOff;
+          if (text) dialog.toast(text, TOAST);
         }
       }
       if (roomClosedAtNightfall(before, after)) {

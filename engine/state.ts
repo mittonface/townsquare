@@ -21,6 +21,8 @@ export const emptyGrimoire = (): Grimoire => ({
   nightProgress: {},
   voteHistory: [],
   revealed: false,
+  characterRules: {},
+  secretGhostVotes: [],
 });
 
 export const emptyBallots = (): Ballots => ({ votes: {} });

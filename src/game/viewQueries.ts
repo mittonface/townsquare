@@ -53,6 +53,8 @@ export function viewNightOrder(view: GameView): NightOrder {
     nightProgress: {},
     voteHistory: [],
     revealed: false,
+    characterRules: {},
+    secretGhostVotes: [],
   };
   return nightOrder(asState({ ...view, grimoire: noGrimoire }));
 }

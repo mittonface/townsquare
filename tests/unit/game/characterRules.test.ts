@@ -76,8 +76,38 @@ describe("character rules in the app (#349)", () => {
   it("tells players without naming the character", () => {
     for (const text of Object.values(CHARACTER_RULE_TEXT)) {
       for (const line of [text.notice, text.turnedOn, text.turnedOff]) {
-        expect(line).not.toMatch(/matron/i);
+        expect(line ?? "").not.toMatch(/matron|organ|grinder/i);
       }
     }
+  });
+
+  it("puts the Organ Grinder's switch on its token (#356), and tells nobody", () => {
+    const state = must(seatedGame(), as("st"), {
+      type: "assignRole",
+      seat: "s4",
+      roleId: "organgrinder",
+    });
+    const st = view(state, "st");
+    expect(seatCharacterRule(st, "s4")).toEqual({
+      rule: "organGrinder",
+      on: true,
+    });
+    expect(tokenMenuItems(st, "s4").characterRule).toBe(true);
+    // a hidden rule: no notice or toast, for players or storytellers
+    expect(activeRules(st)).toEqual([]);
+    const p1 = view(state, "p1");
+    expect(seatCharacterRule(p1, "s4")).toBeNull();
+    expect(activeRules(p1)).toEqual([]);
+    expect(CHARACTER_RULE_TEXT.organGrinder.notice).toBeNull();
+
+    const off = must(state, as("st"), {
+      type: "setCharacterRule",
+      rule: "organGrinder",
+      on: false,
+    });
+    expect(seatCharacterRule(view(off, "st"), "s4")).toEqual({
+      rule: "organGrinder",
+      on: false,
+    });
   });
 });

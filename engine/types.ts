@@ -432,6 +432,20 @@ export interface Grimoire {
   nightProgress: Record<SeatId, Record<RoleId, boolean>>; // today: hasResponded
   voteHistory: VoteRecord[];
   revealed: boolean;
+  /**
+   * Hidden character rules (#356, engine/characterRules.ts): an entry per
+   * hidden rule whose character is in play, true while it's on. Never in a
+   * player's view, not even a revealed grimoire's.
+   */
+  characterRules: CharacterRules;
+  /**
+   * Dead seats whose vote token a secret vote spent today (#356, #361):
+   * players and spectators see those tokens unspent (but each their own)
+   * until night falls, so a secret vote doesn't show who voted. Kept to
+   * seats whose token is still spent (settleSecretGhostVotes). Never in a
+   * player's view.
+   */
+  secretGhostVotes: SeatId[];
 }
 
 /**

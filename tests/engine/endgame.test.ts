@@ -36,6 +36,8 @@ describe("resetGame", () => {
       nightProgress: {},
       voteHistory: [],
       revealed: false,
+      characterRules: {},
+      secretGhostVotes: [],
     });
     expect(s.told).toEqual({});
     expect(s.ballots).toEqual({ votes: {} });

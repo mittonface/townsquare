@@ -365,7 +365,9 @@ export default {
     /** What the rules on now (#349) mean for players, without naming characters. */
     ruleNotices() {
       if (this.view.me?.kind !== "player") return [];
-      return activeRules(this.view).map((r) => CHARACTER_RULE_TEXT[r].notice);
+      return activeRules(this.view).flatMap(
+        (r) => CHARACTER_RULE_TEXT[r].notice ?? [],
+      );
     },
   },
   data() {

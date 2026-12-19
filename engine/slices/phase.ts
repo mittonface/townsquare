@@ -29,6 +29,8 @@ export const phaseSlice: Slice<PhaseCommand> = {
       const phase = draft.public.phase;
       if (phase.time === time) return;
       phase.time = time;
+      // the day's secretly spent vote tokens show to everyone now (#356)
+      draft.grimoire.secretGhostVotes = [];
       if (time === "night") {
         phase.number += 1;
         draft.grimoire.nightProgress = {};

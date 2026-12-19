@@ -276,6 +276,8 @@ export const gameSlice: Slice<GameCommand> = {
       draft.grimoire.reminders = g.reminders;
       draft.grimoire.bluffs = g.bluffs;
       draft.grimoire.nightProgress = g.nightProgress;
+      // its seats' vote tokens show as imported, to everyone (#356)
+      draft.grimoire.secretGhostVotes = [];
       // an imported grimoire is never public until revealed again
       draft.grimoire.revealed = false;
       // nor still shown to anyone as it was before (#353)

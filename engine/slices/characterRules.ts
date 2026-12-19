@@ -4,6 +4,7 @@ import {
   CHARACTER_RULES,
   ruleActive,
   ruleInPlay,
+  rulesOf,
   settleCharacterRules,
   type CharacterRuleId,
 } from "../characterRules.ts";
@@ -27,6 +28,8 @@ export type CharacterRuleCommand = {
  * Bring the character rules in line with the grimoire, then the game in line
  * with the rules that are on. Runs after every command (apply).
  * - Matron: private chats between players end (settleConversations).
+ * - Organ Grinder: nothing to settle; votes are secret while it's on
+ *   (`votesSecret`, engine/votes.ts), which views and voting read.
  */
 export function settleRules(state: GameState): void {
   settleCharacterRules(state);
@@ -47,7 +50,8 @@ export const characterRuleSlice: Slice<CharacterRuleCommand> = {
           `the ${roleOf(draft.public.script, role)?.name ?? role} isn't in play`,
         );
       }
-      draft.public.characterRules[rule] = on;
+      // a hidden rule (the Organ Grinder) in the grimoire, never public
+      rulesOf(draft, rule)![rule] = on;
     },
   },
 };
