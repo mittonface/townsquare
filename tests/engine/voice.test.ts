@@ -646,7 +646,7 @@ describe("voice: properties", () => {
     const seen = { assigned: 0, retired: 0, promotedListener: 0 };
     for (const steps of fc.sample(
       fc.array(voiceSteps, { maxLength: 50, size: "max" }),
-      { numRuns: 200, seed: 7 },
+      { numRuns: 300, seed: 7 },
     )) {
       const seq = states(steps);
       if (seq.some((s) => s.voiceListeners.some((e) => e.member)))
@@ -658,7 +658,9 @@ describe("voice: properties", () => {
         seen.promotedListener++;
       }
     }
-    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
+    for (const [what, count] of Object.entries(seen)) {
+      expect(count, what).toBeGreaterThan(10);
+    }
   });
 
   it("every member viewer gets lists; nobody else does", () => {
