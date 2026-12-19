@@ -22,6 +22,7 @@ import {
   seatName,
   seatRole,
 } from "./helpers.ts";
+import { canStartBoomdandyVote } from "./picks.ts";
 
 /** Shown instead of a name on a seat with no occupant and no label. */
 export const EMPTY_SEAT_NAME = "Empty seat";
@@ -213,13 +214,15 @@ export function canChangeSeatAlignment(view: GameView, seat: SeatId): boolean {
 
 /**
  * Can the viewer start a nomination from the token menu (#290)? Only the
- * storyteller (the engine's rule), in the day, with no nomination open.
+ * storyteller (the engine's rule), in the day, with no nomination or pick
+ * vote (#355) open.
  */
 export function canStartNomination(view: GameView): boolean {
   return (
     isStoryteller(view) &&
     view.public.phase.time === "day" &&
-    !view.public.nomination
+    !view.public.nomination &&
+    !view.public.pick
   );
 }
 
@@ -254,6 +257,8 @@ export interface TokenMenuItems {
   nominateSelf: boolean;
   /** Show Grimoire and Hide Grimoire (#353): the Spy's and the Widow's. */
   showGrimoire: boolean;
+  /** Start Boomdandy vote (#355): the storyteller, on the Boomdandy. */
+  boomdandyVote: boolean;
 }
 
 export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
@@ -263,6 +268,7 @@ export function tokenMenuItems(view: GameView, seat: SeatId): TokenMenuItems {
     nominateSelf:
       canStartNomination(view) && !!view.public.seatsById[seat]?.occupant,
     showGrimoire: canShowGrimoire(view, seat),
+    boomdandyVote: canStartBoomdandyVote(view, seat),
   };
 }
 

@@ -47,6 +47,7 @@ grimoire" below) are the hosts:
 | --- | --- |
 | `notify` | Plays the role sound for `to` (`reason`: `characterSent`, `promotion`, or `recall`, a storyteller's Recall to Town Square, which also asks them back). The server forwards it to that member's sockets only |
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
+| `pickClock` | The pick vote's countdown (#355): one single-shot timer that applies `tickPick` as `system`, on the server |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
 | `conversationsChanged` | `locations`: where every member now is (a conversation id, or `null` for the town square), spectators included. For the voice layer to recompute who hears whom. It reveals spectators, so it is never sent to clients; the server drops it for now and the offline grimoire ignores it |
 | `storytellerChanged` | Someone became a storyteller (promoted, or claiming the role). Public; the server logs it. Clients show `public.storytellerNotice`, which carries the same news |
@@ -128,6 +129,7 @@ game or the player role; `resetGame` and `importGame` clear it.
 | `telling` | `sendCharacters`, `tellPlayer`, `clearTold`, `showGrimoire`, `hideGrimoire`, `closeGrimoire` (and `settleShownGrimoires`, which `apply` runs after every command) |
 | `cameras` | `setCamerasOff`, `setCameraBlocked` (and `settleCameras`, which `apply` runs after every command) |
 | `phase` | `setPhase`, `setSetting`, `setTimer`, `clearTimer` |
+| `picks` | `startPick`, `pick`, `tickPick`, `endPick` (and `settlePick`, which `apply` runs after every command) |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |
 | `script` | `setEdition`, `loadScript`, `addNpc`, `removeNpc` |
 | `endgame` | `revealGrimoire`, `revealSeat`, `endGame`, `resetGame` (and `settleReveals`, which `apply` runs after every command) |
@@ -273,6 +275,31 @@ its own (`server/hub/protocol.js`), and answers every `ping` with its clock (`{ 
 from which clients work out their offset to it. Everyone then counts down to the same `endsAt`,
 whatever their own clock says, after a reload too. Nothing clears the timer at zero: clients show
 "Time's up" for a few seconds after `endsAt` (`src/game/timer.ts`), then nothing.
+
+### Pick votes
+
+One "pick a player with a countdown" mechanism (#355, #358, `slices/picks.ts`) for the
+**Boomdandy**'s pointing vote and the **Fiddler**'s pick-a-winner vote. `public.pick` is
+`{ kind, candidates, picks, remaining }`; only the wording (the app's `src/game/picks.ts`)
+differs between the kinds.
+
+- **Starting:** `startPick { kind, contenders? }` (storytellers, by day, with no nomination open).
+  The Boomdandy's candidates are the living seats then; the Fiddler's are its two `contenders`
+  (two different seats, in seating order). Sending it again starts over: the picks clear and the
+  countdown is back at 10. `public.picksRun` records each kind started this game (the app shows
+  the Fiddler "used"); `resetGame` empties it. `nominate` is refused while a pick vote is open.
+- **Picking:** `pick { seat, target }` by the player in `seat`, living or dead; `target` must be
+  a candidate, or null for nobody. Storytellers and spectators don't pick. Picks are public and
+  live, as pointing at the table is: nothing about them is secret.
+- **Countdown:** `startPick` returns a `pickClock` effect; the host sends `tickPick` (as
+  `system`) a second later, once per number, `remaining` going 10 down to 1, then 0: the picks
+  lock (`pick` is refused). A tick with nothing counting down is ignored.
+- **Result:** `pickTally(pick)` gives every candidate's count, the highest, the most picked
+  (`top`) and whether it's a tie. The engine never acts on it: the storyteller marks the death
+  or declares the winner, then closes it with `endPick` (which also cancels a running one).
+- **Settling** (`settlePick`, run by `apply` after every command): nightfall ends it; a removed
+  seat stops being a candidate or a picker; a seat left empty picks nobody; with no candidate
+  left it ends.
 
 ### Voting rules
 

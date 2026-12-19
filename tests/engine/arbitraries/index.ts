@@ -11,6 +11,7 @@ import * as grimoire from "./grimoire.ts";
 import * as membership from "./membership.ts";
 import * as notebook from "./notebook.ts";
 import * as phase from "./phase.ts";
+import * as picks from "./picks.ts";
 import * as script from "./script.ts";
 import * as seats from "./seats.ts";
 import * as storytellers from "./storytellers.ts";
@@ -38,6 +39,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...grimoire.arbitraries,
   ...telling.arbitraries,
   ...phase.arbitraries,
+  ...picks.arbitraries,
   ...voting.arbitraries,
   ...script.arbitraries,
   ...endgame.arbitraries,

@@ -28,6 +28,7 @@ import {
 } from "./slices/chat.ts";
 import { isRoom } from "./slices/conversations.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
+import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
 import { isExile, spendsGhostVote } from "./votes.ts";
 import type { ChatChannel, Command, GameState, MemberKind } from "./types.ts";
@@ -202,6 +203,47 @@ export function checkInvariants(state: GameState): string[] {
       check(seatsById[seat]?.hasTwoVotes, `seat ${seat} voted twice`);
     }
   }
+
+  // the pick vote (#355, #358)
+  const pick = pub.pick;
+  if (pick) {
+    check(PICK_KINDS.includes(pick.kind), `pick kind ${pick.kind}`);
+    check(!pub.nomination, "a pick vote during a nomination");
+    check(pub.phase.time === "day", "a pick vote at night");
+    check(
+      Number.isInteger(pick.remaining) &&
+        pick.remaining >= 0 &&
+        pick.remaining <= PICK_SECONDS,
+      "pick countdown out of range",
+    );
+    check(pick.candidates.length > 0, "a pick vote with no candidates");
+    check(
+      new Set(pick.candidates).size === pick.candidates.length,
+      "duplicate pick candidates",
+    );
+    check(pick.candidates.every(seatExists), "a pick candidate isn't a seat");
+    check(
+      pick.kind !== "fiddler" || pick.candidates.length === 2,
+      "the Fiddler needs two contenders",
+    );
+    for (const [picker, target] of Object.entries(pick.picks)) {
+      check(seatExists(picker), `a pick by missing seat ${picker}`);
+      check(
+        seatsById[picker]?.occupant != null,
+        `a pick by empty seat ${picker}`,
+      );
+      check(
+        pick.candidates.includes(target),
+        `seat ${picker} picked ${target}`,
+      );
+    }
+  }
+  check(
+    Array.isArray(pub.picksRun) &&
+      pub.picksRun.every((k) => PICK_KINDS.includes(k)) &&
+      new Set(pub.picksRun).size === pub.picksRun.length,
+    "picksRun",
+  );
 
   // grimoire
   for (const [seat, entry] of Object.entries(grimoire.roles)) {

@@ -99,6 +99,10 @@ export const endgameSlice: Slice<EndgameCommand> = {
       if (draft.public.nomination) {
         effects.push({ type: "voteClock", action: "cancel" });
       }
+      // and the pick vote's countdown with the pick vote (#355)
+      if (draft.public.pick) {
+        effects.push({ type: "pickClock", action: "cancel" });
+      }
       draft.grimoire = emptyGrimoire();
       draft.told = {};
       draft.shownGrimoires = {};
@@ -109,6 +113,8 @@ export const endgameSlice: Slice<EndgameCommand> = {
       draft.public.result = null;
       draft.public.revealedRoles = {};
       draft.public.timer = null;
+      draft.public.pick = null;
+      draft.public.picksRun = [];
       draft.gameNumber += 1;
       draft.chat = {}; // each game its own chat (history has the old one)
       draft.public.whispers = [];

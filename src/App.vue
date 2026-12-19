@@ -22,8 +22,10 @@
     <template v-else>
       <transition name="blur">
         <Intro v-if="!view.public.seats.length"></Intro>
-        <TownInfo v-else-if="!view.public.nomination"></TownInfo>
-        <Vote v-else ref="vote"></Vote>
+        <Vote v-else-if="view.public.nomination" ref="vote"></Vote>
+        <!-- the pick vote (#355, #358): never with a nomination -->
+        <PickVote v-else-if="view.public.pick || ui.pickSetup"></PickVote>
+        <TownInfo v-else></TownInfo>
       </transition>
       <TownSquare></TownSquare>
       <FocusView />
@@ -110,6 +112,9 @@ const ReferenceModal = defineAsyncComponent(
   () => import("./components/modals/ReferenceModal.vue"),
 );
 const Vote = defineAsyncComponent(() => import("./components/Vote.vue"));
+const PickVote = defineAsyncComponent(
+  () => import("./components/PickVote.vue"),
+);
 const NightOrderModal = defineAsyncComponent(
   () => import("./components/modals/NightOrderModal.vue"),
 );
@@ -194,6 +199,7 @@ export default {
     NpcModal,
     NightOrderModal,
     Vote,
+    PickVote,
     ReferenceModal,
     Intro,
     Landing,

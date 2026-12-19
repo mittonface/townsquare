@@ -1,5 +1,5 @@
 // The hub's own timed changes to a session, each made as the system: the
-// vote clock's ticks, opening the storyteller role to claims when no
+// vote clock's and the pick vote's (#355) ticks, opening the storyteller role to claims when no
 // storyteller has been connected for a while (ADR 0001 section 3), and
 // dropping retired listener ids (#161).
 const { SYSTEM } = require("./sessions");
@@ -57,6 +57,35 @@ function createClocks({
     if (session.voteTimer === null) return;
     timers.clearTimeout(session.voteTimer);
     session.voteTimer = null;
+  }
+
+  /**
+   * The pick vote's countdown (#355): one pending tick per session, like
+   * the vote clock's, applying tickPick.
+   */
+  function schedulePickTick(session, afterMs) {
+    cancelPickTick(session);
+    if (isClosed()) return;
+    session.pickTimer = timers.setTimeout(
+      timerBody(
+        "pick",
+        session,
+        () => {
+          session.pickTimer = null;
+          if (!current(session)) return;
+          changeAndPublish(session, SYSTEM, { type: "tickPick" });
+        },
+        // no further ticks: the storyteller can still restart or close it
+        () => cancelPickTick(session),
+      ),
+      afterMs,
+    );
+  }
+
+  function cancelPickTick(session) {
+    if (!session.pickTimer) return;
+    timers.clearTimeout(session.pickTimer);
+    session.pickTimer = null;
   }
 
   /**
@@ -125,6 +154,8 @@ function createClocks({
 
   return {
     scheduleTick,
+    schedulePickTick,
+    cancelPickTick,
     cancelTick,
     watchStorytellers,
     schedulePrune,
@@ -132,6 +163,7 @@ function createClocks({
     /** Stop every clock of `session` (it is closing, or the hub is). */
     stop(session) {
       cancelTick(session);
+      cancelPickTick(session);
       cancelGrace(session);
       timers.clearTimeout(session.pruneTimer);
       session.pruneTimer = null;

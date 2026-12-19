@@ -118,6 +118,7 @@ export const votingSlice: Slice<VotingCommand> = {
       requireSeat(draft, nominator);
       requireSeat(draft, nominee);
       if (draft.public.nomination) reject("a nomination is already open");
+      if (draft.public.pick) reject("close the pick vote first");
       draft.public.nomination = {
         nominator,
         nominee,

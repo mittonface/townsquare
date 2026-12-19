@@ -16,6 +16,7 @@ import type { GrimoireCommand } from "./slices/grimoire.ts";
 import type { MembershipCommand } from "./slices/membership.ts";
 import type { NotebookCommand } from "./slices/notebook.ts";
 import type { PhaseCommand } from "./slices/phase.ts";
+import type { PickCommand } from "./slices/picks.ts";
 import type { ScriptCommand } from "./slices/script.ts";
 import type { SeatCommand } from "./slices/seats.ts";
 import type { StorytellerCommand } from "./slices/storytellers.ts";
@@ -220,6 +221,14 @@ export interface PublicState {
   /** The storytellers' countdown (#245), or null when none is set. */
   timer: Timer | null;
   /**
+   * A pick-a-player vote with a countdown (#355, #358), or null when none
+   * is open: public and live, like pointing at the table
+   * (engine/slices/picks.ts). Never open with a nomination, nor at night.
+   */
+  pick: PickVote | null;
+  /** The kinds of pick vote started this game (the Fiddler shows "used"). */
+  picksRun: PickKind[];
+  /**
    * The characters revealed to everyone at the end of the game (#242): the
    * grimoire's entry for each seat a storyteller revealed (revealSeat), or
    * for every seat once the whole grimoire is (revealGrimoire). Kept equal
@@ -247,6 +256,28 @@ export interface PublicState {
    * sandbox games out of history.
    */
   sandbox: boolean;
+}
+
+/**
+ * Which pick vote (#355, #358): the Boomdandy's pointing (any living seat
+ * can be picked; the most picked dies) or the Fiddler's (one of two
+ * contenders; the most picked wins). Only the wording differs.
+ */
+export type PickKind = "boomdandy" | "fiddler";
+
+/**
+ * A pick vote (engine/slices/picks.ts): every seated player picks one of the
+ * `candidates` and may change it until the countdown ends. Everyone sees
+ * every pick, as everyone sees who points at whom at the table.
+ */
+export interface PickVote {
+  kind: PickKind;
+  /** The seats that may be picked, in seating order. */
+  candidates: SeatId[];
+  /** Each picker's seat to the seat it picks; a seat not here picks nobody. */
+  picks: Record<SeatId, SeatId>;
+  /** The countdown: 10 down to 1, then 0, when the picks lock. */
+  remaining: number;
 }
 
 /** A seat's character as revealed to everyone (#242). */
@@ -616,6 +647,7 @@ export type Command =
   | GrimoireCommand
   | TellingCommand
   | PhaseCommand
+  | PickCommand
   | VotingCommand
   | ScriptCommand
   | EndgameCommand
@@ -640,6 +672,9 @@ export type Effect =
     }
   | { type: "voteClock"; action: "schedule"; afterMs: number } // then send tickVote
   | { type: "voteClock"; action: "cancel" }
+  // the pick vote's countdown (#355): one single-shot timer, then send tickPick
+  | { type: "pickClock"; action: "schedule"; afterMs: number }
+  | { type: "pickClock"; action: "cancel" }
   | { type: "analytics"; event: string; params: Record<string, unknown> }
   // someone became a storyteller (promotion or claim); public
   | ({ type: "storytellerChanged" } & Omit<StorytellerNotice, "version">)

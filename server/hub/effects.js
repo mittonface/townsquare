@@ -9,7 +9,7 @@
  * @param {{write: Function, chatMessage?: Function, chatMessageRemoved?: Function} | null} options.history
  *   writes to the database (server/history); none in memory mode
  * @param {(ws: object, message: object) => void} options.send (sockets.js)
- * @param {{scheduleTick: Function, cancelTick: Function}} options.clocks
+ * @param {{scheduleTick: Function, cancelTick: Function, schedulePickTick: Function, cancelPickTick: Function}} options.clocks
  */
 function createEffects({ logger, count, history, send, clocks }) {
   /**
@@ -34,6 +34,13 @@ function createEffects({ logger, count, history, send, clocks }) {
             clocks.scheduleTick(session, effect.afterMs);
           } else {
             clocks.cancelTick(session);
+          }
+          break;
+        case "pickClock":
+          if (effect.action === "schedule") {
+            clocks.schedulePickTick(session, effect.afterMs);
+          } else {
+            clocks.cancelPickTick(session);
           }
           break;
         case "gameEnded":

@@ -5,6 +5,7 @@ import { settleChat, settleWhispers } from "./slices/chat.ts";
 import { settleReveals } from "./slices/endgame.ts";
 import { registry } from "./slices/index.ts";
 import { settleShownGrimoires } from "./slices/telling.ts";
+import { settlePick } from "./slices/picks.ts";
 import {
   settleStorytellerHands,
   settleStorytellerNotice,
@@ -91,6 +92,8 @@ export function apply(
   settleStorytellerHands(draft);
   // and the storyteller notice only a current storyteller
   settleStorytellerNotice(draft);
+  // the pick vote (#355) names only seats that exist, ends at nightfall
+  settlePick(draft);
   // revealed characters follow the grimoire (#242)
   settleReveals(draft);
   // a Grimoire shown to a player (#353) ends at dawn or when they leave the seat

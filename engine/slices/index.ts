@@ -14,6 +14,7 @@ import { grimoireSlice } from "./grimoire.ts";
 import { membershipSlice } from "./membership.ts";
 import { notebookSlice } from "./notebook.ts";
 import { phaseSlice } from "./phase.ts";
+import { pickSlice } from "./picks.ts";
 import { scriptSlice } from "./script.ts";
 import { seatSlice } from "./seats.ts";
 import { storytellerSlice } from "./storytellers.ts";
@@ -27,6 +28,7 @@ export const slices = {
   grimoire: grimoireSlice,
   telling: tellingSlice,
   phase: phaseSlice,
+  picks: pickSlice,
   voting: votingSlice,
   script: scriptSlice,
   endgame: endgameSlice,
@@ -45,6 +47,7 @@ export const registry: { [T in CommandType]: CommandSpec<CommandOf<T>> } = {
   ...grimoireSlice,
   ...tellingSlice,
   ...phaseSlice,
+  ...pickSlice,
   ...votingSlice,
   ...scriptSlice,
   ...endgameSlice,
