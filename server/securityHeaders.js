@@ -9,18 +9,31 @@ const crypto = require("crypto");
 const HSTS = "max-age=63072000; includeSubDomains";
 
 /**
- * index.html's inline scripts, as cdn.tf finds them:
- * regexall("(?s)<script>(.*?)</script>", ...). A <script> with attributes
- * is not matched, so it is not allowed (tests/unit/csp.test.js).
+ * The CSP hash sources of index.html's inline scripts, found exactly as
+ * cdn.tf finds them: regexall("(?s)<script>(.*?)</script>", ...), the
+ * text between each literal "<script>" and the next "</script>". Nothing
+ * else is allowed, as in production (a <script> with attributes or in
+ * another case is blocked; tests/unit/csp.test.js keeps index.html to
+ * this form). This only hashes our own page: it is not a filter.
  */
-const INLINE_SCRIPT = /<script>([\s\S]*?)<\/script>/g;
-
-/** The CSP hash sources of an HTML page's inline scripts. */
 function inlineScriptHashes(html) {
-  return [...String(html).matchAll(INLINE_SCRIPT)].map(
-    ([, body]) =>
+  const text = String(html);
+  const open = "<script>";
+  const close = "</script>";
+  const hashes = [];
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf(open, from);
+    if (start === -1) break;
+    const end = text.indexOf(close, start + open.length);
+    if (end === -1) break;
+    const body = text.slice(start + open.length, end);
+    hashes.push(
       `'sha256-${crypto.createHash("sha256").update(body, "utf8").digest("base64")}'`,
-  );
+    );
+    from = end + close.length;
+  }
+  return hashes;
 }
 
 /**
