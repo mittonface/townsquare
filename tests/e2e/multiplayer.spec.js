@@ -302,6 +302,52 @@ test("raising a hand with Space votes, locks with the clock, and keeps a secret 
   }
 });
 
+test("a dead player's vote spends their ghost vote, for everyone to see (#361)", async ({
+  browser,
+}) => {
+  const { st, alice, bob } = await setupGame(browser);
+  const everyone = [st, alice, bob];
+  const panel = (page) => page.locator('[data-test="vote"]');
+  const ghostVote = (page) =>
+    seat(page, "Alice").locator('[data-test="seat-ghost-vote"]');
+
+  // Alice dies: her seat shows a ghost vote
+  const shroud = seat(st, "Alice").locator('[data-test="seat-shroud"]');
+  await shroud.focus();
+  await st.keyboard.press(" ");
+  await expect(shroud).toHaveAccessibleName(/Alice is dead/);
+  for (const page of everyone) await expect(ghostVote(page)).toBeVisible();
+
+  // Carol nominates Eve; the panel reminds Alice what her vote costs
+  await seatMenu(st, "Carol", "Nomination");
+  await seat(st, "Eve").locator('[data-test="seat-nominate"]').click();
+  await expect(panel(alice)).toContainText("This uses your ghost vote");
+  await expect(panel(bob)).not.toContainText("This uses your ghost vote");
+  await panel(alice).getByText("Hand UP").click();
+  await expect(panel(st)).toContainText(/1 vote\s+in favor/);
+  // nothing is spent while the vote runs
+  for (const page of everyone) await expect(ghostVote(page)).toBeVisible();
+
+  await panel(st).getByText("Start", { exact: true }).click();
+  await expect(panel(st).getByText("Restart", { exact: true })).toBeVisible({
+    timeout: 20 * 1000,
+  });
+  await panel(st).getByText("Close", { exact: true }).click();
+
+  // recorded: the ghost vote is spent, and everyone sees it at once
+  for (const page of everyone) {
+    await expect(panel(page)).toHaveCount(0);
+    await expect(ghostVote(page)).toHaveCount(0);
+    await expect(seat(page, "Alice").locator(".player")).toHaveClass(/no-vote/);
+  }
+
+  // so on the next execution she can't vote
+  await seatMenu(st, "Dave", "Nomination");
+  await seat(st, "Carol").locator('[data-test="seat-nominate"]').click();
+  await expect(panel(alice)).toContainText(/Dave\s+nominated\s+Carol/);
+  await expect(panel(alice).getByText("Hand UP")).toHaveCount(0);
+});
+
 test("the storyteller reloads mid-game and keeps seats and characters (#49)", async ({
   browser,
 }) => {

@@ -19,8 +19,10 @@ import type {
 import {
   canStillVote,
   countedSeats,
+  ghostVotesSpent,
   isExile,
   majority,
+  spendsGhostVote,
   voteCount,
 } from "../votes.ts";
 
@@ -59,17 +61,18 @@ const open = (draft: GameState): Nomination =>
 
 /**
  * The ghost vote rule (`canVote` in the old Vote.vue): a dead seat that has
- * used its ghost vote can't vote, except on an exile (Travellers are public).
- * Storytellers can still set any seat's vote.
+ * used its ghost vote can't vote, except on an exile (Travellers are public)
+ * or when it is exempt from vote tokens (`spendsGhostVote`). Storytellers
+ * can still set any seat's vote.
  */
 const cannotVote = (
   state: GameState,
   seat: SeatId,
   nomination: Nomination,
-): boolean => {
-  const { isDead, ghostVoteUsed } = state.public.seatsById[seat];
-  return isDead && ghostVoteUsed && !isExile(state, nomination.nominee);
-};
+): boolean =>
+  state.public.seatsById[seat].ghostVoteUsed &&
+  spendsGhostVote(state, seat) &&
+  !isExile(state, nomination.nominee);
 
 /**
  * Sets `seat`'s ballot in the open nomination by the rules of `vote`: a seat
@@ -253,6 +256,14 @@ export const votingSlice: Slice<VotingCommand> = {
   // end or `record` says so. Allowed at any point, finished or not; a
   // nomination open when night falls is simply ended by the storyteller.
   // Seats can't be removed mid-vote (see seats.ts).
+  //
+  // Recording an execution vote spends the ghost vote of every dead seat
+  // whose counted vote was 1 or 2 (#361), in this same command; a nomination
+  // closed unrecorded spends nothing. The storyteller can restore a token by
+  // hand (`setGhostVoteUsed`). The spent token is public at once, secret vote
+  // or not, as a physical token is: it shows that a dead player voted, never
+  // how anyone else did (an Organ Grinder rule, #356, may hide it from
+  // players until the day ends).
   endNomination: {
     validate: command("endNomination", {
       at: optional(integer({ min: 0, max: MAX_TIMESTAMP })),
@@ -262,7 +273,12 @@ export const votingSlice: Slice<VotingCommand> = {
     apply({ draft, effects, command: { at, record } }) {
       const nomination = open(draft);
       const finished = nomination.lockedUpTo > draft.public.seats.length;
-      if (record ?? finished) addRecord(draft, nomination, at);
+      if (record ?? finished) {
+        for (const seat of ghostVotesSpent(draft)) {
+          draft.public.seatsById[seat].ghostVoteUsed = true;
+        }
+        addRecord(draft, nomination, at);
+      }
       draft.public.nomination = null;
       draft.ballots = { votes: {} };
       effects.push({ type: "voteClock", action: "cancel" });

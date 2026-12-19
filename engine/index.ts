@@ -1,5 +1,5 @@
 export { apply, validateCommand, MAX_SEATS } from "./apply.ts";
-export { checkInvariants } from "./invariants.ts";
+export { checkInvariants, checkTransition } from "./invariants.ts";
 export { normalizeState } from "./normalize.ts";
 export { view, viewToSend } from "./view.ts";
 export {
@@ -27,7 +27,9 @@ export {
   blockOutcome,
   blockStatus,
   dayBlocks,
+  ghostVotesSpent,
   secretVoteToday,
+  spendsGhostVote,
   todaysBlock,
 } from "./votes.ts";
 export type { BlockOutcome, BlockStatus, DayBlock } from "./votes.ts";

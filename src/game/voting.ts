@@ -56,6 +56,20 @@ export function canIVote(view: GameView): boolean {
 }
 
 /**
+ * Whether the viewer's vote would spend their ghost vote (#361): their seat
+ * is dead with its ghost vote unused, and the nominee isn't a Traveller.
+ * The engine spends it when the vote is recorded; this only warns. (A seat
+ * exempt from vote tokens, e.g. a Banshee (#351), can't be told from the
+ * view yet, so it is warned too.)
+ */
+export function spendsMyGhostVote(view: GameView): boolean {
+  const seat = mySeat(view);
+  if (!seat || !view.public.nomination) return false;
+  const { isDead, ghostVoteUsed } = view.public.seatsById[seat];
+  return isDead && !ghostVoteUsed && !isNomineeTraveller(view);
+}
+
+/**
  * Whether the vote count may be shown to this viewer: always to the
  * storyteller; to players unless the vote is secret, or while nothing has
  * started yet.
