@@ -8,10 +8,14 @@ import {
   appliedFrom,
   clampGain,
   readMicProcessing,
+  readPushToTalk,
   supportedProcessing,
   toConstraints,
   unmet,
+  browserSwitches,
+  enhancedNoiseSuppressionSupported,
   writeMicProcessing,
+  writePushToTalk,
 } from "@/game/voice/audioSettings";
 
 afterEach(() => {
@@ -24,6 +28,7 @@ const off = {
   noiseSuppression: false,
   autoGainControl: false,
   inputGain: 150,
+  enhancedNoiseSuppression: true,
 };
 
 describe("saving", () => {
@@ -33,6 +38,7 @@ describe("saving", () => {
       noiseSuppression: true,
       autoGainControl: true,
       inputGain: 100,
+      enhancedNoiseSuppression: false,
     });
   });
 
@@ -63,6 +69,7 @@ describe("saving", () => {
         echoCancellation: "no",
         noiseSuppression: false,
         inputGain: "loud",
+        enhancedNoiseSuppression: 1,
       }),
     );
     expect(readMicProcessing()).toEqual({
@@ -108,6 +115,33 @@ describe("constraints", () => {
     });
   });
 
+  it("turn the browser's noise suppression off while ours runs (#304), and back on if ours failed", () => {
+    const enhanced = {
+      ...DEFAULT_MIC_PROCESSING,
+      enhancedNoiseSuppression: true,
+    };
+    expect(browserSwitches(enhanced)).toEqual({
+      echoCancellation: true,
+      noiseSuppression: false,
+      autoGainControl: true,
+    });
+    expect(browserSwitches(enhanced, true).noiseSuppression).toBe(true);
+    // their own choice stands without ours, or when ours failed
+    expect(browserSwitches(DEFAULT_MIC_PROCESSING).noiseSuppression).toBe(true);
+    expect(
+      browserSwitches({ ...enhanced, noiseSuppression: false }, true)
+        .noiseSuppression,
+    ).toBe(false);
+    expect(toConstraints(browserSwitches(enhanced)).voiceIsolation).toBe(false);
+  });
+
+  it("know whether enhanced noise suppression can run (AudioWorklet and WebAssembly)", () => {
+    vi.stubGlobal("AudioWorkletNode", class {});
+    expect(enhancedNoiseSuppressionSupported()).toBe(true);
+    vi.stubGlobal("AudioWorkletNode", undefined);
+    expect(enhancedNoiseSuppressionSupported()).toBe(false);
+  });
+
   it("read back only what the browser reports, and compare only that", () => {
     const applied = appliedFrom({
       echoCancellation: true,
@@ -134,5 +168,55 @@ describe("constraints", () => {
       noiseSuppression: false,
       autoGainControl: false,
     });
+  });
+});
+
+describe("push to talk (#303)", () => {
+  afterEach(() => localStorage.clear());
+
+  it("is off unless saved on, and stores nothing when off", () => {
+    localStorage.clear();
+    expect(readPushToTalk()).toBe(false);
+    writePushToTalk(true);
+    expect(readPushToTalk()).toBe(true);
+    expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+      pushToTalk: true,
+    });
+    writePushToTalk(false);
+    expect(localStorage.getItem(VOICE_PREFS_KEY)).toBeNull();
+  });
+
+  it("shares the voice preferences with the processing, each keeping the other's", () => {
+    localStorage.setItem(
+      VOICE_PREFS_KEY,
+      JSON.stringify({ micDevice: "abc", noiseSuppression: false }),
+    );
+    writePushToTalk(true);
+    writeMicProcessing({ ...DEFAULT_MIC_PROCESSING, echoCancellation: false });
+    expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+      micDevice: "abc",
+      echoCancellation: false,
+      pushToTalk: true,
+    });
+    writePushToTalk(false);
+    expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+      micDevice: "abc",
+      echoCancellation: false,
+    });
+  });
+
+  it("reads junk as off, and never throws", () => {
+    for (const junk of ["{", "[]", "null", '{"pushToTalk":"yes"}']) {
+      localStorage.setItem(VOICE_PREFS_KEY, junk);
+      expect(readPushToTalk()).toBe(false);
+    }
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    expect(readPushToTalk()).toBe(false);
+    expect(() => writePushToTalk(true)).not.toThrow();
   });
 });

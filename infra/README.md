@@ -386,6 +386,13 @@ one is never cancelled (concurrency group `deploy-production`).
     `index.html`, computed from the file at apply time; there are none today):
     the bundle only. **If an inline script is added or changes, the next
     deploy re-applies the hash**; the plan comment shows the CSP change.
+    `'wasm-unsafe-eval'` lets the page compile WebAssembly, and nothing else
+    (no `eval()` or `new Function()`): the enhanced noise suppression
+    (#304) runs RNNoise as WebAssembly in an AudioWorklet. The worklet module
+    and the `.wasm` are files in `assets/` on this origin (no `blob:` or
+    `data:` URLs), loaded only when someone turns it on. Without it the
+    toggle says it couldn't start, and the browser's noise suppression stays
+    on.
   - `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`: Font Awesome
     and Vue set inline styles; Google Fonts' stylesheet.
   - `font-src 'self' https://fonts.gstatic.com`.

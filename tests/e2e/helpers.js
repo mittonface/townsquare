@@ -59,6 +59,19 @@ function uniqueSessionId() {
   return `e2e${random}`;
 }
 
+/** In the page, before the app loads: the setup (#308) was done here. */
+function markMediaSetupDone() {
+  try {
+    const key = "townsquare.voicePrefs";
+    const prefs = JSON.parse(localStorage.getItem(key) || "{}");
+    if (!prefs.setupDone) {
+      localStorage.setItem(key, JSON.stringify({ ...prefs, setupDone: true }));
+    }
+  } catch {
+    // no storage: the setup shows
+  }
+}
+
 /**
  * Open the app in a fresh, isolated browser context (one per person), at
  * `url` (a share link, or "/" by default), signed in to a new account named
@@ -71,7 +84,10 @@ function uniqueSessionId() {
  * frame the page receives on a WebSocket in `page.wsFrames`. `permissions`
  * are granted to the context on top of the clipboard, and `initScript` runs
  * before the page's own scripts (e.g. a fake microphone). `viewport` overrides the
- * window size (e.g. a phone's).
+ * window size (e.g. a phone's). `csp` is a Content-Security-Policy for the
+ * app's pages, like the one CloudFront adds in production (vite preview adds
+ * none). `mediaSetupDone: false` leaves the private microphone and camera
+ * setup (#308) to show before voice first starts.
  */
 async function openPerson(
   browser,
@@ -81,6 +97,8 @@ async function openPerson(
     permissions = [],
     initScript = null,
     viewport = null,
+    csp = null,
+    mediaSetupDone = true,
   } = {},
 ) {
   // hosting copies the player link to the clipboard
@@ -88,6 +106,23 @@ async function openPerson(
     permissions: ["clipboard-read", "clipboard-write", ...permissions],
     ...(viewport ? { viewport } : {}),
   });
+  if (csp) {
+    // as a <meta>, once the page is parsed: it governs what loads after
+    // (the bundle itself is same-origin anyway). A header would need the
+    // page served by route.fulfill, which Chromium's local network access
+    // checks then treat as public and bar from localhost.
+    await context.addInitScript((policy) => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const meta = document.createElement("meta");
+        meta.httpEquiv = "Content-Security-Policy";
+        meta.content = policy;
+        document.head.prepend(meta);
+      });
+    }, csp);
+  }
+  // the private microphone and camera setup (#308) shows before voice
+  // first starts; tests other than its own have done it already
+  if (mediaSetupDone) await context.addInitScript(markMediaSetupDone);
   if (initScript) await context.addInitScript(initScript);
   const account = name === null ? null : await createAccount(context, name);
   // keep tests hermetic: only talk to localhost (no analytics, web fonts, ...)

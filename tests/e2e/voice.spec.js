@@ -15,6 +15,8 @@
 // Each page's microphone is a 440 Hz oscillator (Chromium's fake capture
 // device doesn't resolve for audio in headless macOS: see
 // spikes/livekit/RESULTS.md), so everyone is always "speaking".
+const fs = require("node:fs");
+const path = require("node:path");
 const { test, expect } = require("@playwright/test");
 const {
   addPlayers,
@@ -505,6 +507,190 @@ test("the microphone's processing changes live, without leaving voice (#304, #30
   for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
 });
 
+/**
+ * The production CSP (infra/site/cdn.tf) for a local run: its fixed
+ * directives as written there (script-src, worker-src, default-src, ...),
+ * with connect-src opened for the local game server and LiveKit, and
+ * without upgrade-insecure-requests (all http here).
+ */
+function productionCsp({ wasm = true } = {}) {
+  const cdn = fs.readFileSync(
+    path.join(__dirname, "../../infra/site/cdn.tf"),
+    "utf8",
+  );
+  const policy = cdn.slice(cdn.indexOf("content_security_policy = join"));
+  const fixed = [
+    ...policy.matchAll(/"((?:[a-z]+-src|base-uri|form-action) [^"$]*)"/g),
+  ]
+    .map((m) => m[1])
+    .filter((d) => !d.startsWith("connect-src"))
+    .map((d) => (wasm ? d : d.replace(" 'wasm-unsafe-eval'", "")));
+  expect(fixed.join("; ")).toContain("script-src 'self'");
+  return [...fixed, "connect-src 'self' ws: wss: http: https:"].join("; ");
+}
+
+/**
+ * recordMicrophone, and every AudioWorkletNode made, every CSP violation,
+ * and the track LiveKit last sends (the processor's output, once on).
+ */
+function recordEnhanced() {
+  const Real = window.AudioWorkletNode;
+  window.AudioWorkletNode = class extends Real {
+    constructor(context, name, options) {
+      super(context, name, options);
+      (window.__worklets ||= []).push(name);
+      this.addEventListener("processorerror", () =>
+        (window.__workletErrors ||= []).push(name),
+      );
+    }
+  };
+  window.__cspViolations = [];
+  document.addEventListener("securitypolicyviolation", (e) =>
+    window.__cspViolations.push(`${e.violatedDirective} ${e.blockedURI}`),
+  );
+  const replace = RTCRtpSender.prototype.replaceTrack;
+  RTCRtpSender.prototype.replaceTrack = function (track) {
+    if (track?.kind === "audio") window.__sent = track;
+    return replace.call(this, track);
+  };
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    const stream = await real(constraints);
+    if (constraints && constraints.audio) {
+      (window.__micTracks ||= []).push(stream.getAudioTracks()[0]);
+    }
+    return stream;
+  };
+}
+
+/** The browser's noise suppression on Alice's live microphone. */
+const browserNoise = (page) =>
+  page.evaluate(
+    () =>
+      window.__micTracks.findLast((t) => t.readyState === "live")?.getSettings()
+        .noiseSuppression,
+  );
+
+test("enhanced noise suppression loads RNNoise under the production CSP, and stands in for the browser's (#304)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: recordEnhanced,
+    csp: productionCsp(),
+  });
+  const requests = [];
+  alice.on("request", (r) => requests.push(new URL(r.url()).pathname));
+  await claimSeat(alice, "Alice");
+  for (const page of [st, alice]) await inVoice(page);
+  await expect.poll(() => playing(st)).toBe(1);
+  // off by default: nothing of RNNoise downloaded
+  expect(requests.filter((p) => /rnnoise|workletProcessor/.test(p))).toEqual(
+    [],
+  );
+  expect(await browserNoise(alice)).toBe(true);
+
+  const settings = await openSettings(alice, "chat");
+  const enhanced = settings.locator('[data-test="voice-enhanced-noise"]');
+  await expect(enhanced).toHaveAttribute("aria-pressed", "false");
+  await enhanced.click();
+  await expect(enhanced).toHaveAttribute("aria-pressed", "true");
+  // the worklet runs: its module loaded from this origin (a node can only
+  // be made once it registered), its WebAssembly fetched and compiled. A
+  // node again if the browser's switch restarts the track: LiveKit
+  // restarts the processor on the new one. (Playwright doesn't report a
+  // worklet's own requests.)
+  const worklets = () => alice.evaluate(() => window.__worklets || []);
+  await expect.poll(async () => (await worklets()).length).toBeGreaterThan(0);
+  expect(new Set(await worklets())).toEqual(
+    new Set(["@sapphi-red/web-noise-suppressor/rnnoise"]),
+  );
+  expect(
+    requests.some((p) => /\/assets\/rnnoise(_simd)?-.*\.wasm$/.test(p)),
+  ).toBe(true);
+  // and the browser's own is off, so the voice isn't suppressed twice
+  await expect.poll(() => browserNoise(alice)).toBe(false);
+  const noise = settings.locator('[data-test="voice-noise"]');
+  await expect(noise).toBeDisabled();
+  await expect(
+    settings.locator('[data-test="voice-noise-replaced"]'),
+  ).toBeVisible();
+  await expect(
+    settings.locator('[data-test="voice-enhanced-noise-failed"]'),
+  ).toHaveCount(0);
+  // what goes out is the chain's output, and it carries sound (a worklet
+  // that failed to compile would send exact silence)
+  const level = () =>
+    alice.evaluate(async () => {
+      const track = window.__sent;
+      if (!track || track.readyState !== "live") return 0;
+      const context = new AudioContext();
+      const analyser = context.createAnalyser();
+      context
+        .createMediaStreamSource(new MediaStream([track]))
+        .connect(analyser);
+      const data = new Float32Array(analyser.fftSize);
+      let peak = 0;
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        analyser.getFloatTimeDomainData(data);
+        for (const v of data) peak = Math.max(peak, Math.abs(v));
+      }
+      await context.close();
+      return peak;
+    });
+  await expect.poll(level, { timeout: 15000 }).toBeGreaterThan(0);
+
+  // off again: the browser's comes back, and the processor goes
+  await enhanced.click();
+  await expect.poll(() => browserNoise(alice)).toBe(true);
+  await expect(noise).toBeEnabled();
+  await closeSettings(alice);
+
+  // still in voice, still heard: nothing republished
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
+  await expect.poll(() => playing(st)).toBe(1);
+  expect(await alice.evaluate(() => window.__cspViolations)).toEqual([]);
+  expect(await alice.evaluate(() => window.__workletErrors || [])).toEqual([]);
+  for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
+});
+
+test("enhanced noise suppression that can't start (a CSP without 'wasm-unsafe-eval') leaves the browser's on (#304)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: recordEnhanced,
+    csp: productionCsp({ wasm: false }),
+  });
+  await claimSeat(alice, "Alice");
+  for (const page of [st, alice]) await inVoice(page);
+  const settings = await openSettings(alice, "chat");
+  await settings.locator('[data-test="voice-enhanced-noise"]').click();
+  await expect(
+    settings.locator('[data-test="voice-enhanced-noise-failed"]'),
+  ).toBeVisible();
+  // no worklet sending silence, and the browser's noise suppression stays
+  expect(await alice.evaluate(() => window.__worklets || [])).toEqual([]);
+  expect(await browserNoise(alice)).toBe(true);
+  await expect(settings.locator('[data-test="voice-noise"]')).toBeEnabled();
+  await closeSettings(alice);
+  await expect(alice.locator('[data-test="voice-status"]')).toHaveText("Live");
+  await expect.poll(() => playing(st)).toBe(1);
+});
+
 test("each person's volume is for the listener only, and kept (#306)", async ({
   browser,
 }) => {
@@ -586,4 +772,315 @@ test("each person's volume is for the listener only, and kept (#306)", async ({
   ).toHaveCount(0);
 
   for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
+});
+
+test("push to talk: the microphone sends only while held (#303)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const alice = await joinByLink(browser, link, "Alice", voiceOptions);
+  const bob = await joinByLink(browser, link, "Bob", voiceOptions);
+  await claimSeat(alice, "Alice");
+  await claimSeat(bob, "Bob");
+  for (const page of [st, alice, bob]) await inVoice(page);
+  // an open mic (the 440 Hz tone): Bob is speaking
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+
+  // Bob turns on Push To Talk in Settings' Chat tab: muted while idle
+  const settings = await openSettings(bob, "chat");
+  const toggle = settings.locator('[data-test="push-to-talk"]');
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await closeSettings(bob);
+  const mic = bob.locator('[data-test="voice-mute"]');
+  const status = bob.locator('[data-test="voice-status"]');
+  await expect(mic).toHaveAttribute("data-ptt", "true");
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  await expect(status).toHaveText("Push to talk");
+  await expect(bob.locator('[data-test="voice-ptt"]')).toHaveText("hold .");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+  // to everyone else Bob just looks muted
+  await expect(
+    seat(alice, "Bob").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  // the same published track: no new microphone asked for
+  expect(await bob.evaluate(() => window.__micRequests)).toBe(1);
+
+  // [.] held: Bob talks, and Alice sees it
+  await bob.keyboard.down(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "true");
+  await expect(bob.locator('[data-test="voice-ptt"]')).toHaveText("Talking…");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+  await expect(
+    seat(alice, "Bob").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(0);
+  await bob.keyboard.up(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+
+  // the window losing focus mid-hold lets go at once
+  await bob.keyboard.down(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "true");
+  await bob.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(mic).toHaveAttribute("data-transmitting", "false", {
+    timeout: 1000,
+  });
+  await bob.keyboard.up(".");
+
+  // the mic button is held with the mouse
+  const box = await mic.boundingBox();
+  await bob.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await bob.mouse.down();
+  await expect(mic).toHaveAttribute("data-transmitting", "true");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+  await bob.mouse.up();
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  expect(await bob.evaluate(() => window.__micRequests)).toBe(1);
+
+  // deafen wins: held while deafened, nothing is sent
+  await bob.locator('[data-test="voice-deafen"]').click();
+  await bob.keyboard.down(".");
+  await expect(mic).toHaveAttribute("data-transmitting", "false");
+  await bob.keyboard.up(".");
+  await bob.locator('[data-test="voice-deafen"]').click();
+
+  // kept across a reload: back in voice (at a click) still push to talk,
+  // and muted to the others
+  await bob.reload();
+  await expectConnected(bob, { storyteller: false });
+  await bob.mouse.click(640, 700);
+  await inVoice(bob);
+  await expect(status).toHaveText("Push to talk");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+
+  // and turned off: back to the open mic it had
+  const again = await openSettings(bob, "chat");
+  await again.locator('[data-test="push-to-talk"]').click();
+  await closeSettings(bob);
+  await expect(status).toHaveText("Live");
+  await expect(seat(alice, "Bob")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+
+  for (const page of [st, alice, bob]) expect(page.pageErrors).toEqual([]);
+});
+
+/**
+ * As fakeMicrophone (a 440 Hz tone), and what goes out is counted: every
+ * peer connection, every track LiveKit adds to one (a publication), and
+ * every track swapped in under a sender (a device switch or restart).
+ */
+function countPublishing() {
+  window.__pcs = 0;
+  window.__added = 0;
+  window.__replacedTracks = 0;
+  const Real = window.RTCPeerConnection;
+  window.RTCPeerConnection = function (...args) {
+    window.__pcs++;
+    return new Real(...args);
+  };
+  window.RTCPeerConnection.prototype = Real.prototype;
+  const addTransceiver = Real.prototype.addTransceiver;
+  Real.prototype.addTransceiver = function (...args) {
+    if (args[0] && typeof args[0] !== "string") window.__added++;
+    return addTransceiver.apply(this, args);
+  };
+  const addTrack = Real.prototype.addTrack;
+  Real.prototype.addTrack = function (...args) {
+    window.__added++;
+    return addTrack.apply(this, args);
+  };
+  const replace = RTCRtpSender.prototype.replaceTrack;
+  RTCRtpSender.prototype.replaceTrack = function (track) {
+    window.__replacedTracks++;
+    return replace.call(this, track);
+  };
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    if (!constraints || !constraints.audio) return real(constraints);
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    oscillator.frequency.value = 440;
+    const destination = context.createMediaStreamDestination();
+    oscillator.connect(destination);
+    oscillator.start();
+    return destination.stream;
+  };
+}
+
+const counted = (page) =>
+  page.evaluate(() => ({
+    pcs: window.__pcs,
+    added: window.__added,
+    replaced: window.__replacedTracks,
+  }));
+
+/** The setup's microphone level, 0..100. */
+const micLevel = async (setup) =>
+  Number(
+    await setup
+      .locator('[data-test="setup-mic-level"]')
+      .getAttribute("aria-valuenow"),
+  );
+
+const SHOTS = process.env.E2E_SCREENSHOTS;
+
+test("the private setup comes before voice the first time (#308)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: countPublishing,
+    mediaSetupDone: false,
+  });
+  await inVoice(st);
+
+  // joining the game would join voice: the setup comes first, before any
+  // connection to LiveKit, and nothing is sent
+  const setup = alice.locator('[data-test="media-setup"]');
+  await expect(setup).toBeVisible();
+  await expect(setup).toHaveAttribute("data-mode", "join");
+  const status = alice.locator('[data-test="voice-status"]');
+  await expect(status).toHaveAttribute("data-status", "off");
+  await expect(status).toHaveText("Set up your microphone to join");
+  // the microphone (already allowed) previews at once, privately
+  await expect.poll(() => micLevel(setup)).toBeGreaterThan(10);
+  expect(await counted(alice)).toMatchObject({ pcs: 0, added: 0 });
+  if (SHOTS) await alice.screenshot({ path: `${SHOTS}/setup-join.png` });
+
+  // "Join muted": in voice, and muted to everyone from the start
+  await setup.locator('[data-test="setup-join-muted"]').click();
+  await expect(setup).toBeHidden();
+  await inVoice(alice);
+  await expect(alice.locator('[data-test="voice-mute"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await claimSeat(alice, "Alice");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  await expect(seat(st, "Alice")).not.toHaveAttribute("data-speaking", "true");
+
+  // remembered: a reload goes straight back into voice
+  await alice.reload();
+  await expectConnected(alice, { storyteller: false });
+  await alice.mouse.click(640, 700);
+  await inVoice(alice);
+  await expect(setup).toBeHidden();
+  for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
+});
+
+test("the setup mid-game previews privately, and Apply switches the mic in place (#308)", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser, "/", {
+    name: "Storyteller",
+    ...voiceOptions,
+  });
+  const link = await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const alice = await joinByLink(browser, link, "Alice", {
+    permissions: ["microphone"],
+    initScript: countPublishing,
+  });
+  await claimSeat(alice, "Alice");
+  for (const page of [st, alice]) await inVoice(page);
+  await expect.poll(() => playing(st)).toBe(1);
+  // Alice mutes: the others see her muted, not speaking
+  const mute = alice.locator('[data-test="voice-mute"]');
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "false", {
+    timeout: 15_000,
+  });
+  // mark the storyteller's <audio> for Alice: a republish would replace it
+  await st.evaluate(() =>
+    document.querySelectorAll("audio").forEach((a) => (a.dataset.before = "1")),
+  );
+  const before = await counted(alice);
+
+  // the setup, from App Settings' Chat tab: the meter moves (a clone of her
+  // muted microphone), while the others still get nothing
+  const settings = await openSettings(alice, "chat");
+  await settings.locator('[data-test="run-media-setup"]').click();
+  const setup = alice.locator('[data-test="media-setup"]');
+  await expect(setup).toHaveAttribute("data-mode", "settings");
+  await expect(setup.locator('[data-test="media-setup-live"]')).toContainText(
+    "your microphone is muted",
+  );
+  await expect.poll(() => micLevel(setup)).toBeGreaterThan(10);
+  const loopback = setup.locator('[data-test="setup-loopback"]');
+  await loopback.click();
+  await expect(loopback).toHaveAttribute("aria-pressed", "true");
+  // another microphone, previewed but not applied
+  await setup
+    .locator('[data-test="setup-mic-device"]')
+    .selectOption({ label: "Fake Audio Input 1" });
+  await expect.poll(() => micLevel(setup)).toBeGreaterThan(10);
+  await alice.waitForTimeout(1000);
+  expect(await counted(alice)).toEqual(before);
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "false");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  if (SHOTS) await alice.screenshot({ path: `${SHOTS}/setup-live.png` });
+
+  // Apply: the live microphone moves to it under the same sender, still
+  // muted; nothing published again
+  await setup.locator('[data-test="setup-apply"]').click();
+  await expect(setup.locator('[data-test="setup-apply"]')).toBeDisabled();
+  await expect
+    .poll(async () => (await counted(alice)).replaced)
+    .toBeGreaterThan(before.replaced);
+  const after = await counted(alice);
+  expect(after.added).toBe(before.added);
+  expect(after.pcs).toBe(before.pcs);
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    seat(st, "Alice").locator('[data-test="seat-mic-off"]'),
+  ).toHaveCount(1);
+  await setup.locator('[data-test="setup-close"]').click();
+  await expect(setup).toBeHidden();
+
+  // and she's heard on that same track when she unmutes
+  await closeSettings(alice);
+  await mute.click();
+  await expect(seat(st, "Alice")).toHaveAttribute("data-speaking", "true", {
+    timeout: 15_000,
+  });
+  expect(
+    await st.evaluate(
+      () => document.querySelectorAll("audio:not([data-before])").length,
+    ),
+  ).toBe(0);
+  expect((await counted(alice)).added).toBe(before.added);
+  for (const page of [st, alice]) expect(page.pageErrors).toEqual([]);
 });

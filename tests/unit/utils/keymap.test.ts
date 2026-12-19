@@ -57,6 +57,19 @@ describe("the keymap's actions", () => {
       settings: "q",
       shortcuts: "/",
       reload: null,
+      // moved from Settings (#332): no default key
+      "copy-link": null,
+      "send-characters": null,
+      "end-game-good": null,
+      "end-game-evil": null,
+      "new-game": null,
+      storytellers: null,
+      "lower-all-hands": null,
+      "secret-vote": null,
+      "two-votes": null,
+      "cameras-allowed": null,
+      reference: null,
+      "game-state": null,
     });
   });
 
@@ -64,11 +77,23 @@ describe("the keymap's actions", () => {
     expect(allClashes()).toEqual([]);
   });
 
-  it("never puts a default on a fixed key, and has no hold action yet", () => {
+  it("never puts a default on a fixed key", () => {
     for (const a of ACTIONS) {
       if (a.defaultKey) expect(isAssignable(a.defaultKey)).toBe(true);
-      expect(a.hold).toBeFalsy();
     }
+  });
+
+  it("has one hold action: Mute Mic / Push-to-Talk on [.], rebindable (#303)", () => {
+    const holds = ACTIONS.filter((a) => a.hold);
+    expect(holds.map((a) => a.id)).toEqual(["mute"]);
+    expect(holds[0]).toMatchObject({
+      label: "Mute Mic / Push-to-Talk",
+      defaultKey: ".",
+      contexts: [],
+      rebindable: true,
+    });
+    expect(keyFor("mute", { mute: "m" })).toBe("m");
+    expect(resolveAction("m", player, { mute: "m" })?.id).toBe("mute");
   });
 
   it("keeps F11 the browser's: fixed, and never run by the app", () => {

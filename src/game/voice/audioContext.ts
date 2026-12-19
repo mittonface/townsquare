@@ -22,26 +22,26 @@ const GESTURES = ["pointerup", "touchend", "click", "keydown"] as const;
 type AudioContextCtor = new (options?: AudioContextOptions) => AudioContext;
 
 /**
- * The shared context, created on first use (after the gesture that joins
- * voice); null where web audio is missing, and voice then plays through
- * the elements, at most 100%.
+ * A new AudioContext, resumed on any gesture while it isn't
+ * running; null where web audio is missing. `release` stops the resuming
+ * (the shared context never does).
  */
-export function sharedAudioContext(): AudioContext | null {
-  if (context !== undefined) return context;
-  context = null;
+export function newAudioContext(
+  options: AudioContextOptions = {},
+): { context: AudioContext; release: () => void } | null {
   if (typeof window === "undefined") return null;
   const Ctor: AudioContextCtor | undefined =
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: AudioContextCtor })
       .webkitAudioContext;
   if (!Ctor) return null;
+  let ctx: AudioContext;
   try {
-    context = new Ctor({ latencyHint: "interactive" });
+    ctx = new Ctor({ latencyHint: "interactive", ...options });
   } catch (e) {
     console.warn("No web audio", e);
     return null;
   }
-  const ctx = context;
   const resume = () => {
     if (ctx.state !== "running" && ctx.state !== "closed") {
       void ctx.resume().catch(() => {});
@@ -50,7 +50,25 @@ export function sharedAudioContext(): AudioContext | null {
   for (const e of GESTURES) {
     window.addEventListener(e, resume, { capture: true, passive: true });
   }
-  return ctx;
+  return {
+    context: ctx,
+    release: () => {
+      for (const e of GESTURES) {
+        window.removeEventListener(e, resume, { capture: true });
+      }
+    },
+  };
+}
+
+/**
+ * The shared context, created on first use (after the gesture that joins
+ * voice); null where web audio is missing, and voice then plays through
+ * the elements, at most 100%.
+ */
+export function sharedAudioContext(): AudioContext | null {
+  if (context !== undefined) return context;
+  context = newAudioContext()?.context ?? null;
+  return context;
 }
 
 /** The shared context exists (remote audio plays through web audio). */

@@ -16,7 +16,7 @@ const files = (dir) =>
  * Every icon name the app's source asks font-awesome-icon for, as
  * "prefix name": static `icon="x"`, the quoted names in a bound
  * `:icon="…"` (`['fab', 'x']` is a brand), `icon: "x"` (StatusBlock's
- * phases) and the values of an `…ICONS = { … }` map (the panel tabs).
+ * phases), `icon: ["fab", "x"]` (the cog menu's link rows) and the values of an `…ICONS = { … }` map (the panel tabs).
  */
 function usedIcons() {
   const used = new Map(); // "fas x" -> first file using it
@@ -38,6 +38,11 @@ function usedIcons() {
     for (const [, name] of text.matchAll(/\bicon: "([a-z0-9-]+)"/g)) {
       add("fas", name, file);
     }
+    for (const [, prefix, name] of text.matchAll(
+      /\bicon: \["(fas|fab)", "([a-z0-9-]+)"\]/g,
+    )) {
+      add(prefix, name, file);
+    }
     for (const [, body] of text.matchAll(/ICONS\b[^=]*=\s*{([^}]*)}/g)) {
       for (const [, name] of body.matchAll(/"([a-z0-9-]+)"/g)) {
         add("fas", name, file);
@@ -55,7 +60,7 @@ describe("Font Awesome icons (#165)", () => {
     for (const key of [
       "fas gear", // icon="…"
       "fas square-check", // :icon="['fas', … ? 'square-check' : 'square']"
-      "fab discord", // :icon="['fab', 'discord']"
+      "fab discord", // icon: ["fab", "discord"]
       "fas hourglass-half", // icon: "…"
       "fas mask", // LEFT_ICONS
       "fas down-left-and-up-right-to-center", // :icon="… ? … : …"

@@ -55,8 +55,9 @@ export interface ActionDef {
    */
   native?: boolean;
   /**
-   * A hold action (push-to-talk, #303): keydown starts it and keyup ends
-   * it, instead of acting on keyup. None yet.
+   * Also a hold action (push to talk, #303): while push to talk is on,
+   * keydown starts it and keyup ends it (src/game/voice/pushToTalk.ts);
+   * otherwise it acts on keyup like any other.
    */
   hold?: boolean;
 }
@@ -85,6 +86,12 @@ export const ACTION_IDS = [
   "npcs",
   "characters",
   "reveal",
+  "copy-link",
+  "send-characters",
+  "end-game-good",
+  "end-game-evil",
+  "new-game",
+  "storytellers",
   "leave",
   // During Game
   "private-chat",
@@ -101,6 +108,10 @@ export const ACTION_IDS = [
   "vote-history",
   "recall",
   "timer",
+  "lower-all-hands",
+  "secret-vote",
+  "two-votes",
+  "cameras-allowed",
   // Voice
   "deafen",
   "mute",
@@ -110,6 +121,8 @@ export const ACTION_IDS = [
   "settings",
   "shortcuts",
   "reload",
+  "reference",
+  "game-state",
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -123,6 +136,20 @@ export const ACTIONS: readonly ActionDef[] = [
   action("npcs", "Add NPCs", "new-game", "4", ["storyteller"]),
   action("characters", "Select Characters", "new-game", "5", ["storyteller"]),
   action("reveal", "Reveal Grimoire", "new-game", "g", ["storyteller"]),
+  // the storyteller's actions that were in Settings (#332): no default
+  // key (#240 gives them none); the Shortcuts tab can bind them
+  action("copy-link", "Copy Player Link", "new-game", null),
+  action("send-characters", "Send Characters", "new-game", null, [
+    "storyteller",
+  ]),
+  action("end-game-good", "End Game: Good Wins", "new-game", null, [
+    "storyteller",
+  ]),
+  action("end-game-evil", "End Game: Evil Wins", "new-game", null, [
+    "storyteller",
+  ]),
+  action("new-game", "New Game", "new-game", null, ["storyteller"]),
+  action("storytellers", "Storytellers", "new-game", null, ["storyteller"]),
   action("leave", "Leave Game", "new-game", "l"),
   action("private-chat", "Request Private Chat", "during-game", "enter"),
   // a player's pending chat requests, oldest first; storytellers keep their
@@ -155,9 +182,15 @@ export const ACTIONS: readonly ActionDef[] = [
     "storyteller",
   ]),
   action("timer", "Set Timer", "during-game", "z", ["storyteller"]),
+  action("lower-all-hands", "Lower All Hands", "during-game", null, [
+    "storyteller",
+  ]),
+  action("secret-vote", "Secret Vote", "during-game", null, ["storyteller"]),
+  action("two-votes", "Voting Twice", "during-game", null, ["storyteller"]),
+  action("cameras-allowed", "Cameras", "during-game", null, ["storyteller"]),
   action("deafen", "Deafen Voice Chat", "voice", "d"),
-  // a toggle until push-to-talk (#303) makes it a hold action
-  action("mute", "Mute Mic", "voice", "."),
+  // toggles mute with an open mic; held to talk in push to talk (#303)
+  action("mute", "Mute Mic / Push-to-Talk", "voice", ".", [], { hold: true }),
   action("camera", "Toggle Camera", "voice", ","),
   action("fullscreen", "Fullscreen", "app", "f11", [], {
     rebindable: false,
@@ -166,6 +199,8 @@ export const ACTIONS: readonly ActionDef[] = [
   action("settings", "Settings", "app", "q"),
   action("shortcuts", "Shortcuts", "app", "/"),
   action("reload", "Reload App", "app", null),
+  action("reference", "Reference Sheet", "app", null),
+  action("game-state", "Game State JSON", "app", null),
 ];
 
 const BY_ID = new Map(ACTIONS.map((a) => [a.id, a]));

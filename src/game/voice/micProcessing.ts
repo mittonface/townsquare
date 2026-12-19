@@ -19,7 +19,7 @@ import {
   type AppliedProcessing,
   type BrowserProcessing,
 } from "./audioSettings.ts";
-import { GainProcessor } from "./gainProcessor.ts";
+import { MicChain, type Denoiser, type MicChainOptions } from "./micChain.ts";
 
 /** The parts of livekit-client's LocalAudioTrack used here. */
 export interface LiveKitMicLike {
@@ -31,9 +31,38 @@ export interface LiveKitMicLike {
   readonly constraints: MediaTrackConstraints;
   applyConstraints(constraints: object): Promise<void>;
   restartTrack(options?: object): Promise<void>;
-  setProcessor(processor: GainProcessor): Promise<void>;
+  setProcessor(processor: MicChain): Promise<void>;
   stopProcessor(): Promise<void>;
   getProcessor(): unknown;
+}
+
+/** Our own steps on the microphone (#304, #305). */
+export interface MicEffects {
+  /** Input gain, percent (100: none). */
+  inputGain: number;
+  /** Enhanced noise suppression (RNNoise). */
+  denoise: boolean;
+}
+
+/** What `setEffects` did about enhanced noise suppression. */
+export interface EffectsResult {
+  /** RNNoise is running on the microphone. */
+  denoising: boolean;
+  /** It was asked for but couldn't load or start here. */
+  failed: boolean;
+}
+
+let denoiser: Promise<Denoiser> | null = null;
+
+/**
+ * RNNoise, loaded on first use and then kept (denoiser.ts, its own chunk:
+ * nobody who leaves enhanced noise suppression off downloads it). A
+ * failure is forgotten, so turning it on again tries again.
+ */
+function loadDenoiserOnce(): Promise<Denoiser> {
+  denoiser ??= import("./denoiser.ts").then((m) => m.loadDenoiser());
+  denoiser.catch(() => (denoiser = null));
+  return denoiser;
 }
 
 /** What a microphone offers the voice client to change its processing. */
@@ -46,11 +75,15 @@ export interface MicProcessingControls {
   /** What the browser says it applies now. */
   appliedProcessing(): AppliedProcessing;
   /**
-   * Our input gain, percent (#305). Needs the track published (LiveKit
-   * gives processors the room's AudioContext); 100 takes the processor off,
-   * so the usual path has no Web Audio step.
+   * Our own steps: input gain (#305) and enhanced noise suppression
+   * (#304), as one processor (LiveKit takes one per track). Needs the
+   * track published (LiveKit gives processors the room's AudioContext).
+   * With gain 100 and no noise suppression there's no processor, so the
+   * usual path has no Web Audio step. RNNoise is loaded only when asked
+   * for; if it can't load or start, the gain goes on alone and the result
+   * says it failed.
    */
-  setInputGain(percent: number): Promise<void>;
+  setEffects(effects: MicEffects): Promise<EffectsResult>;
 }
 
 /**
@@ -59,7 +92,13 @@ export interface MicProcessingControls {
  */
 export function withProcessing<T extends LiveKitMicLike>(
   track: T,
-  createGain: (percent: number) => GainProcessor = (p) => new GainProcessor(p),
+  {
+    createChain = (options) => new MicChain(options),
+    loadDenoiser = loadDenoiserOnce,
+  }: {
+    createChain?: (options: MicChainOptions) => MicChain;
+    loadDenoiser?: () => Promise<Denoiser>;
+  } = {},
 ): T & MicProcessingControls {
   const read = (): AppliedProcessing => {
     try {
@@ -68,7 +107,7 @@ export function withProcessing<T extends LiveKitMicLike>(
       return {};
     }
   };
-  let gain: GainProcessor | null = null;
+  let chain: MicChain | null = null;
 
   const controls: MicProcessingControls = {
     appliedProcessing: read,
@@ -104,23 +143,54 @@ export function withProcessing<T extends LiveKitMicLike>(
       return applied;
     },
 
-    async setInputGain(percent) {
-      const value = clampGain(percent);
-      if (value === 100) {
-        if (gain) {
-          gain = null;
-          await track.stopProcessor();
+    async setEffects({ inputGain, denoise }) {
+      const percent = clampGain(inputGain);
+      let denoiser: Denoiser | null = null;
+      let failed = false;
+      if (denoise) {
+        try {
+          denoiser = await loadDenoiser();
+        } catch (e) {
+          console.warn("Couldn't load enhanced noise suppression", e);
+          failed = true;
         }
-        return;
       }
-      if (gain && track.getProcessor() === gain) {
-        gain.setGain(value);
-        return;
+      try {
+        await apply(percent, denoiser);
+      } catch (e) {
+        if (!denoiser) throw e;
+        // RNNoise wouldn't start here (its worklet, or our 48 kHz
+        // context): keep the gain alone
+        console.warn("Couldn't start enhanced noise suppression", e);
+        failed = true;
+        denoiser = null;
+        await apply(percent, null);
       }
-      const next = createGain(value);
-      await track.setProcessor(next);
-      gain = next;
+      return { denoising: !!denoiser, failed };
     },
   };
+
+  /** Make our processor what's asked: none, or a chain with these steps. */
+  async function apply(percent: number, denoiser: Denoiser | null) {
+    // LiveKit drops a processor with a stopped track: ours may be gone
+    if (chain && track.getProcessor() !== chain) chain = null;
+    if (percent === 100 && !denoiser) {
+      // nothing of ours to do: no processor, no Web Audio step
+      if (chain) {
+        chain = null;
+        await track.stopProcessor();
+      }
+      return;
+    }
+    if (chain && chain.denoiser === denoiser) {
+      chain.setGain(percent);
+      return;
+    }
+    // a new chain: LiveKit sets it up, then swaps it in for the old one
+    // (whose processor stays if this one fails to start)
+    const next = createChain({ gain: percent, denoiser });
+    await track.setProcessor(next);
+    chain = next;
+  }
   return Object.assign(track, controls);
 }

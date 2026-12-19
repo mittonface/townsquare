@@ -11,7 +11,7 @@
       type="button"
       class="voice-button"
       data-test="voice-rejoin"
-      title="Rejoin voice chat"
+      :title="setupNeeded ? 'Set up your microphone' : 'Rejoin voice chat'"
       @click="join"
     >
       <font-awesome-icon :icon="isSpeaker ? 'microphone' : 'headphones'" />
@@ -31,6 +31,16 @@
     >
       {{ statusText }}
     </span>
+    <!-- push to talk (#303): outside the live region, so a screen reader
+         isn't told of every press -->
+    <span
+      v-if="pttHint"
+      class="voice-ptt"
+      :class="{ talking: state.talking }"
+      data-test="voice-ptt"
+      :data-talking="state.talking ? 'true' : 'false'"
+      >{{ pttHint }}</span
+    >
     <span v-if="status !== 'off'" class="voice-place" data-test="voice-place">{{
       placeText
     }}</span>
@@ -46,6 +56,9 @@
 import { myLocation, placeName, useGame } from "../game";
 import { useVoice } from "../game/voice";
 import { dialog } from "../utils/dialog";
+import { useKeymapStore } from "../stores/keymap.ts";
+import { useUiStore } from "../stores/ui";
+import { keyLabel } from "../utils/keymap.ts";
 
 const ERRORS = {
   mic_denied:
@@ -69,8 +82,11 @@ export default {
       view: game.view,
       available: voice.available,
       waiting: voice.waiting,
+      setupNeeded: voice.setupNeeded,
       voiceState: voice.state,
       voice,
+      keymap: useKeymapStore(),
+      ui: useUiStore(),
     };
   },
   computed: {
@@ -99,18 +115,27 @@ export default {
       switch (this.status) {
         case "off":
           if (this.waiting) return "Voice starts when you click";
+          // the private setup (#308) shows before voice first starts
+          if (this.setupNeeded) return "Set up your microphone to join";
           return this.stopped ? "Voice off" : "";
         case "connecting":
           return "Joining…";
         case "reconnecting":
           return "Reconnecting…";
         default:
-          return this.state.canPublish
-            ? this.state.muted
-              ? "Muted"
-              : "Live"
-            : "Listening";
+          if (!this.state.canPublish) return "Listening";
+          if (this.state.pushToTalk) return "Push to talk";
+          return this.state.muted ? "Muted" : "Live";
       }
+    },
+    /** Push to talk: how to talk, or that you are (#303). */
+    pttHint() {
+      if (this.status !== "on" || !this.state.canPublish) return "";
+      if (!this.state.pushToTalk) return "";
+      if (this.state.talking) return "Talking…";
+      if (this.state.deafened) return "";
+      const key = this.keymap.keyFor("mute");
+      return key ? `hold ${keyLabel(key)}` : "";
     },
   },
   watch: {
@@ -120,6 +145,7 @@ export default {
   },
   methods: {
     join() {
+      if (this.setupNeeded) return this.ui.openMediaSetup("join");
       return this.voice.join();
     },
   },
@@ -170,6 +196,18 @@ export default {
   opacity: 0.7;
   text-shadow: 0 0 3px black;
   white-space: nowrap;
+}
+
+.voice-ptt {
+  font-size: 65%;
+  opacity: 0.7;
+  text-shadow: 0 0 3px black;
+  white-space: nowrap;
+
+  &.talking {
+    opacity: 1;
+    color: #6dff8a;
+  }
 }
 
 .voice-status {

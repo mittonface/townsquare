@@ -12,6 +12,7 @@ export const MODALS = [
   "npc",
   "gameState",
   "gather",
+  "mediaSetup",
   "messages",
   "nightOrder",
   "reference",
@@ -20,6 +21,7 @@ export const MODALS = [
   "role",
   "roles",
   "settings",
+  "storytellers",
   "timer",
   "voteHistory",
 ] as const;
@@ -35,6 +37,12 @@ export const SETTINGS_TABS = [
   "advanced",
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+/**
+ * How the private microphone and camera setup (#308) is open: "join"
+ * before voice first starts (its buttons join), "settings" any other time.
+ */
+export type MediaSetupMode = "join" | "settings";
 
 /** Boolean preferences and the localStorage key each is saved under ("1" or absent). */
 const FLAGS = {
@@ -145,6 +153,8 @@ export const useUiStore = defineStore("ui", () => {
   const isTutorialHidden = ref(read(FLAGS.isTutorialHidden) !== null);
   /** The tab App Settings shows (#309): kept while the page is open. */
   const settingsTab = ref<SettingsTab>("general");
+  /** How the microphone and camera setup (#308) is open. */
+  const mediaSetupMode = ref<MediaSetupMode>("settings");
   const modals = reactive(
     Object.fromEntries(MODALS.map((name) => [name, false])) as Record<
       ModalName,
@@ -213,6 +223,7 @@ export const useUiStore = defineStore("ui", () => {
     isTutorialHidden,
     modals,
     settingsTab,
+    mediaSetupMode,
     toggleModal,
     /**
      * Open App Settings (closing every other modal), on `tab` if given, or
@@ -227,6 +238,14 @@ export const useUiStore = defineStore("ui", () => {
      * Grimoire", G): who won, then each seat's character. Shows nothing to
      * anyone else.
      */
+    /**
+     * Open the private microphone and camera setup (#308), closing every
+     * other modal.
+     */
+    openMediaSetup(mode: MediaSetupMode = "settings") {
+      mediaSetupMode.value = mode;
+      openModal("mediaSetup");
+    },
     openReveal: () => openModal("reveal"),
     closeReveal: () => (modals.reveal = false),
     /**

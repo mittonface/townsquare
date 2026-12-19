@@ -78,11 +78,9 @@
 
       <div class="footer">
         This project is free and open source and can be found on
-        <a href="https://github.com/nicholas-eden/townsquare" target="_blank"
-          >GitHub</a
-        >. It is not affiliated with The Pandemonium Institute. "Blood on the
-        Clocktower" is a trademark of Steven Medway and The Pandemonium
-        Institute.
+        <a :href="sourceUrl" target="_blank">GitHub</a>. It is not affiliated
+        with The Pandemonium Institute. "Blood on the Clocktower" is a trademark
+        of Steven Medway and The Pandemonium Institute.
       </div>
     </div>
     <img src="../assets/community-created-content.webp" alt="" class="ccc" />
@@ -93,6 +91,7 @@
 import { hostFromLanding, joinFromLanding, landing } from "../game/landing.ts";
 import { useSession } from "../game/session.ts";
 import { useAccountStore } from "../stores/account.ts";
+import { SOURCE_URL } from "../utils/links";
 import { generateSessionId } from "../utils/sessionId";
 import SignInForm from "./SignInForm.vue";
 
@@ -103,7 +102,12 @@ import SignInForm from "./SignInForm.vue";
 export default {
   components: { SignInForm },
   setup() {
-    return { account: useAccountStore(), landing, session: useSession() };
+    return {
+      account: useAccountStore(),
+      landing,
+      session: useSession(),
+      sourceUrl: SOURCE_URL,
+    };
   },
   data() {
     return {

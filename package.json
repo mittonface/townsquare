@@ -2,7 +2,8 @@
   "name": "townsquare",
   "version": "2.22.8",
   "description": "Blood on the Clocktower Town Square",
-  "author": "Steffen Baumgart",
+  "author": "Town Square contributors",
+  "homepage": "https://play.ottawaplaysbotc.com",
   "scripts": {
     "serve": "npm run fetch-assets && vite",
     "build": "npm run fetch-assets && vite build",
@@ -29,6 +30,7 @@
     "@fortawesome/free-brands-svg-icons": "^7.3.1",
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/vue-fontawesome": "^3.3.3",
+    "@sapphi-red/web-noise-suppressor": "0.4.2",
     "livekit-client": "^2.26.3",
     "pinia": "^4.1.0",
     "sass": "^1.69.5",

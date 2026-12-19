@@ -16,6 +16,11 @@ export interface MicProcessing {
   autoGainControl: boolean;
   /** Our gain on the microphone, percent: 100 leaves it as it is. */
   inputGain: number;
+  /**
+   * Our own noise suppression (#304): RNNoise in an AudioWorklet, loaded
+   * only when on. While it runs, the browser's is off (`browserSwitches`).
+   */
+  enhancedNoiseSuppression: boolean;
 }
 
 /** The browser's own processing: the three getUserMedia switches. */
@@ -43,6 +48,7 @@ export const DEFAULT_MIC_PROCESSING: Readonly<MicProcessing> = Object.freeze({
   noiseSuppression: true,
   autoGainControl: true,
   inputGain: 100,
+  enhancedNoiseSuppression: false,
 });
 
 /** The input gain slider: 0 to 200 % (#305). */
@@ -63,7 +69,7 @@ function storage(): Storage | null {
   }
 }
 
-function readPrefs(): Record<string, unknown> {
+export function readPrefs(): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(
       storage()?.getItem(VOICE_PREFS_KEY) ?? "null",
@@ -94,6 +100,9 @@ export function normalise(value: unknown): MicProcessing {
     if (typeof v[key] === "boolean") out[key] = v[key];
   }
   if (typeof v.inputGain === "number") out.inputGain = clampGain(v.inputGain);
+  if (typeof v.enhancedNoiseSuppression === "boolean") {
+    out.enhancedNoiseSuppression = v.enhancedNoiseSuppression;
+  }
   return out;
 }
 
@@ -109,10 +118,19 @@ export function readMicProcessing(): MicProcessing {
 export function writeMicProcessing(p: MicProcessing): void {
   const prefs = readPrefs();
   const next = normalise(p);
-  for (const key of [...PROCESSING_KEYS, "inputGain"] as const) {
+  for (const key of [
+    ...PROCESSING_KEYS,
+    "inputGain",
+    "enhancedNoiseSuppression",
+  ] as const) {
     if (next[key] === DEFAULT_MIC_PROCESSING[key]) delete prefs[key];
     else prefs[key] = next[key];
   }
+  writePrefs(prefs);
+}
+
+/** Store the voice preferences (none: the key goes). Never throws. */
+export function writePrefs(prefs: Record<string, unknown>): void {
   try {
     if (Object.keys(prefs).length) {
       storage()?.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
@@ -131,6 +149,35 @@ export function browserProcessing(p: BrowserProcessing): BrowserProcessing {
     noiseSuppression: p.noiseSuppression,
     autoGainControl: p.autoGainControl,
   };
+}
+
+/**
+ * The browser switches to ask for, given what they want (#304). While our
+ * enhanced noise suppression runs, the browser's own is off: two
+ * suppressors in a row eat quiet speech and add warble, and RNNoise would
+ * only see what the browser's left. If ours couldn't start
+ * (`enhancedFailed`), the browser's stays as they set it.
+ */
+export function browserSwitches(
+  p: MicProcessing,
+  enhancedFailed = false,
+): BrowserProcessing {
+  const enhanced = p.enhancedNoiseSuppression && !enhancedFailed;
+  return {
+    ...browserProcessing(p),
+    noiseSuppression: p.noiseSuppression && !enhanced,
+  };
+}
+
+/**
+ * Our enhanced noise suppression can run here: AudioWorklet and
+ * WebAssembly. (It may still fail to load, e.g. under a stricter CSP.)
+ */
+export function enhancedNoiseSuppressionSupported(): boolean {
+  return (
+    typeof AudioWorkletNode !== "undefined" &&
+    typeof WebAssembly !== "undefined"
+  );
 }
 
 /**
@@ -186,4 +233,20 @@ export function supportedProcessing(): Record<ProcessingKey, boolean> {
   const out = {} as Record<ProcessingKey, boolean>;
   for (const key of PROCESSING_KEYS) out[key] = !supported || !!supported[key];
   return out;
+}
+
+/** Push to talk (#303), as saved (off unless saved on). Never throws. */
+export function readPushToTalk(): boolean {
+  return readPrefs().pushToTalk === true;
+}
+
+/**
+ * Save push to talk, keeping the other voice preferences; off isn't
+ * stored. Never throws.
+ */
+export function writePushToTalk(on: boolean): void {
+  const prefs = readPrefs();
+  if (on) prefs.pushToTalk = true;
+  else delete prefs.pushToTalk;
+  writePrefs(prefs);
 }

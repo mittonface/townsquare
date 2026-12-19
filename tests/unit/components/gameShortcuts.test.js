@@ -26,6 +26,11 @@ vi.mock("@/game/voice/index.ts", async (original) => {
       setMuted: (muted) => voice.calls.push(["muted", muted]),
       setDeafened: (deafened) => voice.calls.push(["deafened", deafened]),
       setCamera: (on) => voice.calls.push(["camera", on]),
+      pushToTalk: voice.ptt,
+      setTalking: (held, options) =>
+        voice.calls.push(
+          options?.immediate ? ["talking", held, "now"] : ["talking", held],
+        ),
     }),
   };
 });
@@ -33,6 +38,7 @@ vi.mock("@/game/voice/index.ts", async (original) => {
 beforeEach(() => {
   localStorage.clear();
   voice.on = ref(true);
+  voice.ptt = ref(false);
   voice.state = ref({
     status: "on",
     muted: false,
@@ -138,6 +144,88 @@ describe("the voice keys", () => {
     expect(voice.calls).toEqual([]);
     await press(wrapper, "x");
     expect(voice.calls).toEqual([["deafened", true]]);
+  });
+});
+
+describe("[.] in push to talk (#303)", () => {
+  const key = (type, init, target = window) =>
+    target.dispatchEvent(
+      new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }),
+    );
+  /** Held and let go the way a person does: keydown, then keyup on #app. */
+  const hold = async (wrapper, k, code) => {
+    const app = wrapper.find("#app").element;
+    key("keydown", { key: k, code }, app);
+    await flush();
+    key("keyup", { key: k, code }, app);
+    await flush();
+  };
+
+  beforeEach(() => {
+    voice.ptt.value = true;
+  });
+
+  it("is held to talk, and its keyup doesn't toggle mute", async () => {
+    const { wrapper } = mountApp({ state: seatedGame(), me: "p1" });
+    await hold(wrapper, ".", "Period");
+    expect(voice.calls).toEqual([
+      ["talking", true],
+      ["talking", false],
+    ]);
+  });
+
+  it("is held on its rebound key, set in the Shortcuts tab's store", async () => {
+    const { wrapper } = mountApp({ state: seatedGame(), me: "p1" });
+    useKeymapStore().rebind("mute", "m");
+    await hold(wrapper, ".", "Period");
+    expect(voice.calls).toEqual([]);
+    await hold(wrapper, "m", "KeyM");
+    expect(voice.calls).toEqual([
+      ["talking", true],
+      ["talking", false],
+    ]);
+  });
+
+  it("isn't held while typing or in a modal, but is always let go", async () => {
+    const { wrapper, ui } = mountApp({ state: seatedGame(), me: "p1" });
+    const input = document.createElement("input");
+    wrapper.find("#app").element.appendChild(input);
+    key("keydown", { key: ".", code: "Period" }, input);
+    ui.openSettings();
+    key("keydown", { key: ".", code: "Period" });
+    await flush();
+    expect(voice.calls).toEqual([]);
+
+    ui.toggleModal();
+    await flush();
+    key("keydown", { key: ".", code: "Period" });
+    ui.openSettings();
+    key("keyup", { key: ".", code: "Period" }, input);
+    await flush();
+    expect(voice.calls).toEqual([
+      ["talking", true],
+      ["talking", false],
+    ]);
+  });
+
+  it("lets go at once when the window loses focus", async () => {
+    mountApp({ state: seatedGame(), me: "p1" });
+    key("keydown", { key: ".", code: "Period" });
+    window.dispatchEvent(new Event("blur"));
+    await flush();
+    expect(voice.calls).toEqual([
+      ["talking", true],
+      ["talking", false, "now"],
+    ]);
+  });
+
+  it("stops listening when the app unmounts", async () => {
+    const { wrapper } = mountApp({ state: seatedGame(), me: "p1" });
+    wrapper.unmount();
+    mounted.length = 0;
+    voice.calls = [];
+    key("keydown", { key: ".", code: "Period" });
+    expect(voice.calls).toEqual([]);
   });
 });
 

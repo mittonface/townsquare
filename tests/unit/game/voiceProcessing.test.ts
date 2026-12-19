@@ -21,6 +21,7 @@ import {
   type BrowserProcessing,
   type MicProcessing,
 } from "@/game/voice/audioSettings";
+import type { MicEffects } from "@/game/voice/micProcessing";
 
 class FakeRoom implements RoomLike {
   readonly remoteParticipants = new Map();
@@ -88,8 +89,12 @@ class FakeMic implements MicrophoneLike {
     this.applied = { ...p };
     return this.appliedProcessing();
   }
-  async setInputGain(pct: number) {
-    log.push(`gain ${pct}`);
+  /** Enhanced noise suppression won't load or start here. */
+  denoiseFails = false;
+  async setEffects({ inputGain, denoise }: MicEffects) {
+    log.push(`gain ${inputGain}${denoise ? " rnnoise" : ""}`);
+    const failed = denoise && this.denoiseFails;
+    return { denoising: denoise && !failed, failed };
   }
 }
 
@@ -109,6 +114,8 @@ let rooms: FakeRoom[];
 let mics: FakeMic[];
 /** createMicrophone refuses this many more times. */
 let refusals: number;
+/** New microphones can't start enhanced noise suppression. */
+let denoiseBroken: boolean;
 
 function setup(view: VoiceView, processing?: MicProcessing) {
   const client = new VoiceClient({
@@ -130,6 +137,7 @@ function setup(view: VoiceView, processing?: MicProcessing) {
         throw new Error("NotAllowedError");
       }
       const mic = new FakeMic(p);
+      mic.denoiseFails = denoiseBroken;
       mics.push(mic);
       return mic;
     },
@@ -154,6 +162,7 @@ beforeEach(() => {
   rooms = [];
   mics = [];
   refusals = 0;
+  denoiseBroken = false;
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -355,6 +364,144 @@ describe("the input gain (#305)", () => {
   });
 });
 
+describe("enhanced noise suppression (#304)", () => {
+  const enhanced = {
+    ...DEFAULT_MIC_PROCESSING,
+    enhancedNoiseSuppression: true,
+  };
+  const process = (p: BrowserProcessing) => `process ${JSON.stringify(p)}`;
+
+  it("isn't loaded or put on unless wanted", async () => {
+    const client = setup(player());
+    await client.join();
+    await flush();
+    expect(log.filter((l) => l.startsWith("gain"))).toEqual([]);
+  });
+
+  it("starts a microphone with the browser's noise suppression off, and goes on after publishing", async () => {
+    const client = setup(player(), enhanced);
+    await client.join();
+    await flush();
+    expect(mics[0].created).toEqual(switches(noNS));
+    expect(log.indexOf("gain 100 rnnoise")).toBeGreaterThan(
+      log.indexOf("publish"),
+    );
+    // the switches were right from the start: nothing restarted
+    expect(log.filter((l) => l.startsWith("process"))).toEqual([]);
+    expect(client.state.value.enhancedNoiseFailed).toBe(false);
+  });
+
+  it("turned on live: RNNoise goes on before the browser's goes off", async () => {
+    const client = setup(player());
+    await client.join();
+    await flush();
+    log = [];
+    await client.setMicProcessing(enhanced);
+    expect(log).toEqual([
+      "gain 100 rnnoise",
+      process(switches(noNS)),
+      "processed",
+    ]);
+    expect(rooms[0].published).toEqual([mics[0]]);
+  });
+
+  it("turned off live: the browser's comes back on before RNNoise goes", async () => {
+    const client = setup(player(), enhanced);
+    await client.join();
+    await flush();
+    log = [];
+    await client.setMicProcessing({ ...DEFAULT_MIC_PROCESSING });
+    expect(log).toEqual([
+      process(switches(DEFAULT_MIC_PROCESSING)),
+      "processed",
+      "gain 100",
+    ]);
+  });
+
+  it("with the gain: one processor carrying both", async () => {
+    const client = setup(player(), { ...enhanced, inputGain: 150 });
+    await client.join();
+    await flush();
+    expect(log.filter((l) => l.startsWith("gain"))).toEqual([
+      "gain 150 rnnoise",
+    ]);
+  });
+
+  it("keeps the browser's noise suppression off when they had it off anyway", async () => {
+    const client = setup(player(), noNS);
+    await client.join();
+    await flush();
+    log = [];
+    await client.setMicProcessing({ ...noNS, enhancedNoiseSuppression: true });
+    expect(log).toEqual(["gain 100 rnnoise"]);
+  });
+
+  it("when it can't start, the browser's stands in, and it says so; off and on tries again", async () => {
+    const client = setup(player());
+    await client.join();
+    await flush();
+    mics[0].denoiseFails = true;
+    log = [];
+    await client.setMicProcessing(enhanced);
+    // the browser's noise suppression was never turned off
+    expect(log).toEqual(["gain 100 rnnoise"]);
+    expect(client.state.value.enhancedNoiseFailed).toBe(true);
+    // a gain change doesn't try it again
+    log = [];
+    await client.setMicProcessing({ ...enhanced, inputGain: 120 });
+    expect(log).toEqual(["gain 120 rnnoise"]);
+    // off: no failure to show; on again: a new try
+    await client.setMicProcessing({ ...DEFAULT_MIC_PROCESSING });
+    expect(client.state.value.enhancedNoiseFailed).toBe(false);
+    mics[0].denoiseFails = false;
+    log = [];
+    await client.setMicProcessing(enhanced);
+    expect(log).toEqual([
+      "gain 100 rnnoise",
+      process(switches(noNS)),
+      "processed",
+    ]);
+    expect(client.state.value.enhancedNoiseFailed).toBe(false);
+  });
+
+  it("failing on a new microphone (made with the browser's off) turns the browser's back on", async () => {
+    denoiseBroken = true;
+    const client = setup(player(), enhanced);
+    await client.join();
+    await flush();
+    expect(mics[0].created).toEqual(switches(noNS));
+    expect(
+      log.filter((l) => /^(publish|gain|process)/.test(l) || l === "processed"),
+    ).toEqual([
+      "publish",
+      "gain 100 rnnoise",
+      process(switches(DEFAULT_MIC_PROCESSING)),
+      "processed",
+    ]);
+    expect(client.state.value.enhancedNoiseFailed).toBe(true);
+    // the next microphone starts with the browser's on
+    client.leave();
+    await client.join();
+    await flush();
+    expect(mics[1].created).toEqual(switches(DEFAULT_MIC_PROCESSING));
+  });
+
+  it("goes on again after a rejoin", async () => {
+    vi.useFakeTimers();
+    const client = setup(player(), enhanced);
+    await client.join();
+    await vi.advanceTimersByTimeAsync(0);
+    log = [];
+    rooms[0].emit(EVENTS.Disconnected, 0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mics).toHaveLength(2);
+    expect(log.filter((l) => l === "publish" || l.startsWith("gain"))).toEqual([
+      "publish",
+      "gain 100 rnnoise",
+    ]);
+  });
+});
+
 describe("useVoice (index.ts)", () => {
   afterEach(() => useVoice().setMicProcessing({ ...DEFAULT_MIC_PROCESSING }));
 
@@ -398,7 +545,8 @@ describe("useVoice (index.ts)", () => {
       },
     );
     try {
-      await voice.join();
+      // as after the private setup (#308): join with the mic on
+      await voice.join({ muted: false });
       expect(created).toEqual([switches(noNS)]);
       await voice.setMicProcessing({ ...noNS, echoCancellation: false });
       expect(voice.state.value.micProcessing).toMatchObject({
@@ -408,5 +556,69 @@ describe("useVoice (index.ts)", () => {
     } finally {
       voice.stop();
     }
+  });
+
+  describe("push to talk (#303)", () => {
+    afterEach(() => useVoice().setPushToTalk(false));
+
+    const start = () =>
+      createVoice(
+        {
+          view: shallowRef({
+            public: { phase: { time: "day", number: 1 } },
+            me: null,
+            voice: player(),
+          }),
+        } as unknown as GameClient,
+        {
+          state: shallowRef({ mode: "offline", connected: false }),
+          voiceToken: async () => ({
+            ok: true,
+            url: "ws://lk",
+            token: "jwt",
+            identity: "p1",
+          }),
+        } as unknown as Session,
+        {
+          createRoom: () => new FakeRoom(),
+          createMicrophone: async (p) => {
+            const mic = new FakeMic(p);
+            mics.push(mic);
+            return mic;
+          },
+          audioContainer: () => document.createElement("div"),
+        },
+      );
+
+    it("is saved in this browser, outside a game too, keeping the processing", async () => {
+      await useVoice().setMicProcessing(noNS);
+      await useVoice().setPushToTalk(true);
+      expect(useVoice().pushToTalk.value).toBe(true);
+      expect(JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)!)).toEqual({
+        noiseSuppression: false,
+        pushToTalk: true,
+      });
+    });
+
+    it("starts a voice client in push to talk as saved, and follows a change", async () => {
+      await useVoice().setPushToTalk(true);
+      const voice = start();
+      try {
+        expect(voice.state.value.pushToTalk).toBe(true);
+        await voice.join({ muted: false });
+        expect(mics.at(-1)!.isMuted).toBe(true);
+        await voice.setTalking(true);
+        expect(mics.at(-1)!.isMuted).toBe(false);
+        await voice.setTalking(false, { immediate: true });
+        expect(mics.at(-1)!.isMuted).toBe(true);
+        await voice.setPushToTalk(false);
+        expect(voice.pushToTalk.value).toBe(false);
+        expect(voice.state.value.pushToTalk).toBe(false);
+        expect(mics.at(-1)!.isMuted).toBe(false);
+        expect(localStorage.getItem(VOICE_PREFS_KEY)).toBeNull();
+      } finally {
+        voice.stop();
+      }
+    });
   });
 });

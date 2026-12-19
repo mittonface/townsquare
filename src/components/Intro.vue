@@ -16,11 +16,9 @@
       on the top right.<br />
       <div class="footer">
         This project is free and open source and can be found on
-        <a href="https://github.com/nicholas-eden/townsquare" target="_blank"
-          >GitHub</a
-        >. It is not affiliated with The Pandemonium Institute. "Blood on the
-        Clocktower" is a trademark of Steven Medway and The Pandemonium
-        Institute.
+        <a :href="sourceUrl" target="_blank">GitHub</a>. It is not affiliated
+        with The Pandemonium Institute. "Blood on the Clocktower" is a trademark
+        of Steven Medway and The Pandemonium Institute.
       </div>
     </div>
     <img src="../assets/community-created-content.webp" alt="" class="ccc" />
@@ -38,10 +36,11 @@
 <script lang="ts">
 import { defineComponent } from "vue";
 import { useUiStore } from "../stores/ui";
+import { SOURCE_URL } from "../utils/links";
 
 export default defineComponent({
   setup() {
-    return { ui: useUiStore() };
+    return { ui: useUiStore(), sourceUrl: SOURCE_URL };
   },
   data() {
     return {

@@ -49,11 +49,7 @@
       >.<br />
       <br />
       To play with your own homebrew characters, please read
-      <a
-        href="https://github.com/nicholas-eden/townsquare#custom-character-support"
-        target="_blank"
-        >the documentation</a
-      >
+      <a :href="docsUrl" target="_blank">the documentation</a>
       on how to write a custom character JSON object.
       <b>Only load JSON files from sources that you trust!</b>
       <h3>Some popular custom scripts:</h3>
@@ -128,6 +124,7 @@ import editionJSON from "../../../engine/reference/editions.json";
 import { editionUrl } from "../../utils/assets";
 import { sendOrToast, splitScript, useGame } from "../../game";
 import { useUiStore } from "../../stores/ui";
+import { CUSTOM_CHARACTER_DOCS_URL } from "../../utils/links.ts";
 import { press } from "../../utils/press.ts";
 import Modal from "./Modal.vue";
 
@@ -143,6 +140,7 @@ export default {
     const game = useGame();
     return {
       ui: useUiStore(),
+      docsUrl: CUSTOM_CHARACTER_DOCS_URL,
       send: (command) => sendOrToast(game, command),
     };
   },

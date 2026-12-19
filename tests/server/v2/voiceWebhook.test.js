@@ -48,13 +48,18 @@ beforeAll(async () => {
 afterAll(() => srv.stop());
 
 /** A webhook body for `identity` joining `room`, signed with `secret`. */
-async function webhook(room, identity, { secret = SECRET, sign = true } = {}) {
+async function webhook(
+  room,
+  identity,
+  { secret = SECRET, sign = true, padding } = {},
+) {
   const body = JSON.stringify({
     event: "participant_joined",
     room: { name: room },
     participant: { identity },
     id: "EV_1",
     createdAt: String(Math.floor(Date.now() / 1000)),
+    ...(padding && { padding }),
   });
   const headers = { "Content-Type": "application/webhook+json" };
   if (sign) {
@@ -114,15 +119,17 @@ describe("the voice webhook", () => {
   });
 
   it("refuses a body over 64 KB with 413, unread", async () => {
-    rooms.removeParticipant.mockClear();
-    const res = await fetch(base, {
-      method: "POST",
-      body: "x".repeat(64 * 1024 + 1),
-      headers: { "Content-Type": "application/webhook+json" },
+    // a correctly signed webhook that would remove "oscar" if it were read.
+    // Only "oscar" is checked: the periodic sweep (every 200 ms) removes
+    // "intruder" and "kept-token" whenever it runs, which may be during this
+    // request.
+    const res = await webhook("hook", "oscar", {
+      padding: "x".repeat(64 * 1024),
     });
     expect(res.status).toBe(413);
     expect(res.headers.get("connection")).toBe("close");
-    expect(rooms.removeParticipant).not.toHaveBeenCalled();
+    await drain();
+    expect(rooms.removeParticipant).not.toHaveBeenCalledWith("hook", "oscar");
   });
 
   it("the periodic sweep removes whoever may not be in the room", async () => {

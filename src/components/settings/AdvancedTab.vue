@@ -1,5 +1,7 @@
 <template>
-  <!-- Advanced (#309): developer-ish switches, then the help links. -->
+  <!-- Advanced (#309): developer-ish switches. The help links (Reference
+       Sheet, Game State JSON, Discord, Source Code) are in the cog menu's
+       App tab (#332). -->
   <ul class="rows">
     <ToggleRow
       label="Mock Assignments"
@@ -8,34 +10,10 @@
       @toggle="ui.toggleMockAssignments()"
     />
   </ul>
-  <h4>Help</h4>
-  <ul class="rows">
-    <ActionRow
-      label="Reference Sheet"
-      icon="address-card"
-      @run="ui.toggleModal('reference')"
-    />
-    <ActionRow
-      label="Game State JSON"
-      icon="file-code"
-      @run="ui.toggleModal('gameState')"
-    />
-    <ActionRow
-      label="Join Unofficial Discord"
-      :icon="['fab', 'discord']"
-      href="https://discord.gg/botc"
-    />
-    <ActionRow
-      label="Source Code"
-      :icon="['fab', 'github']"
-      href="https://github.com/nicholas-eden/townsquare"
-    />
-  </ul>
 </template>
 
 <script setup lang="ts">
 import { useUiStore } from "../../stores/ui";
-import ActionRow from "./ActionRow.vue";
 import ToggleRow from "./ToggleRow.vue";
 
 const ui = useUiStore();

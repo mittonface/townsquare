@@ -104,10 +104,13 @@ export function useShortcuts(tabs: ComputedRef<MenuTab[]>) {
         available: on,
         run: () => voice.setDeafened(!state.deafened),
       },
+      // a toggle with an open mic; in push to talk the key is held to talk
+      // instead (src/game/voice/pushToTalk.ts), so its keyup does nothing
       mute: {
         available:
           on &&
           state.canPublish &&
+          !voice.pushToTalk.value &&
           (state.status === "on" || state.status === "reconnecting"),
         run: () => voice.setMuted(!state.muted),
       },
