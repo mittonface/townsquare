@@ -220,7 +220,7 @@ everything players receive: conversations list only storytellers and players, an
 locations are a storyteller-only partition.
 
 **`apply` returns effects** instead of performing side effects itself: `notify` (the
-role-notification sound), `analytics` (today's `gtag` calls), `gameEnded` and
+role-notification sound), `gameEnded` and
 `conversationsChanged` (everyone's location, for the voice layer to recompute LiveKit
 subscriptions; it reveals spectators, so like `gameEnded` it is never sent to clients). The engine
 stays pure; the browser or server performs the effects.

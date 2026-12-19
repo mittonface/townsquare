@@ -164,7 +164,7 @@ Server to client:
 | `{ t: "welcome", protocol, session, me, voice }` | The join worked; `me` is the engine `Member`; `voice` is whether the server has voice. A `view` follows. |
 | `{ t: "view", view, viewingAs? }` | The receiver's own `GameView` (in a sandbox game, a bot's while `viewingAs` names it): after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
-| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered, a storyteller's recall to the town square), only to the member it names; or an `analytics` effect, only to the socket whose command caused it. |
+| `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered, a storyteller's recall to the town square), only to the member it names. |
 | `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
 | `{ t: "error", code, message }` | A protocol error (below). |
 
@@ -181,10 +181,7 @@ can't name a different actor (#1). On success it sends each connected socket
 
 - `notify` goes only to its target member's sockets;
 - `voteClock` drives a single-shot timer per session that applies `tickVote`
-  as `system`, so the vote clock runs on the server;
-- `analytics` goes only to the socket that sent the command, so the browser
-  that acted reports it once (it adds day and night lengths to
-  `phase_change` from its own clock, see `src/game/analytics.ts`).
+  as `system`, so the vote clock runs on the server.
 
 A rejected command gets `result` with the engine's error and changes nothing.
 
@@ -408,7 +405,7 @@ and can see the game as any bot sees it. Only accounts in
   itself when the bot leaves or the storyteller steps down, and in a game
   that isn't a sandbox no socket gets any view but its own member's.
 - **Kept out of history and stats:** a sandbox game's `gameEnded` and chat
-  messages aren't written, and its analytics effects aren't forwarded.
+  messages aren't written.
   Closing empty sessions applies as usual (bots aren't connections).
 
 #### Presence and expiry

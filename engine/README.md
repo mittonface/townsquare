@@ -48,7 +48,6 @@ grimoire" below) are the hosts:
 | `notify` | Plays the role sound for `to` (`reason`: `characterSent`, `promotion`, or `recall`, a storyteller's Recall to Town Square, which also asks them back). The server forwards it to that member's sockets only |
 | `voteClock` | One single-shot timer that applies `tickVote` as `system`: in the browser offline, on the server live |
 | `gameEnded` | The server writes game history from it (phase 5). It holds the characters, so it is never sent to clients, and the offline grimoire ignores it |
-| `analytics` | `src/game/analytics.ts` reports it, turning `phase_change` into `day_end` / `night_end` with a duration from its own clock. The server forwards it to the socket that sent the command |
 | `conversationsChanged` | `locations`: where every member now is (a conversation id, or `null` for the town square), spectators included. For the voice layer to recompute who hears whom. It reveals spectators, so it is never sent to clients; the server drops it for now and the offline grimoire ignores it |
 | `storytellerChanged` | Someone became a storyteller (promoted, or claiming the role). Public; the server logs it. Clients show `public.storytellerNotice`, which carries the same news |
 | `chatMessage`, `chatMessageRemoved` | A chat message was sent, or a storyteller removed one: the server records it in history (`game_messages`). They name private threads and spectators, so they are never sent to clients; the offline grimoire ignores them |

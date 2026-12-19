@@ -3,8 +3,8 @@
 // index.html with the regexall() it declares there. These tests run that same
 // extraction on index.html and on the built dist/index.html (what is actually
 // deployed, when it exists) and check that every inline script is covered, so
-// an edit that the CSP would not allow fails here instead of blocking Google
-// Analytics in production. (The deployed CSP itself is checked by the smoke
+// an edit that the CSP would not allow fails here instead of blocking it in
+// production. (The deployed CSP itself is checked by the smoke
 // tests, tests/smoke.)
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
@@ -64,9 +64,7 @@ describe("the CSP in infra/site/cdn.tf", () => {
       "cdn.tf's inline_script_hashes declaration",
     ).toBeTruthy();
     expect(declaration[3]).toBe("../../index.html");
-    expect(cdn).toMatch(
-      /script-src 'self' \$\{join\(" ", local\.inline_script_hashes\)\}/,
-    );
+    expect(cdn).toMatch(/"script-src 'self'"\], local\.inline_script_hashes\)/);
   });
 
   const pages = [
@@ -80,7 +78,6 @@ describe("the CSP in infra/site/cdn.tf", () => {
       () => {
         const html = fs.readFileSync(file, "utf8");
         const scripts = inlineScripts(html);
-        expect(scripts.length).toBeGreaterThan(0);
         // a <script type=...> or similar is not matched by cdn.tf's regex, so
         // it would be blocked
         for (const { attributes } of scripts) {

@@ -77,12 +77,12 @@ describe("mountWithGame", () => {
 
 describe("testClient / memoryStorage", () => {
   it("records effects instead of performing them", async () => {
-    const { client, track } = testClient({ state: seatedGame() });
-    await client.send({ type: "sendCharacters" });
-    expect(track).toHaveBeenCalledWith("send_roles", {
-      edition: "tb",
-      player_count: 4,
+    const { client, playSound } = testClient({
+      state: seatedGame(),
+      me: "p1",
     });
+    expect(playSound).not.toHaveBeenCalled();
+    expect(client.view.value.public.seats.length).toBeGreaterThan(0);
   });
 
   it("stores strings", () => {

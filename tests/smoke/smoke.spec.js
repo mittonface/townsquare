@@ -127,7 +127,6 @@ test.describe("the deployment", () => {
       .find((d) => d.startsWith("script-src "));
     expect(scriptSrc).toBeTruthy();
     const scripts = inlineScripts(await res.text());
-    expect(scripts.length).toBeGreaterThan(0);
     for (const script of scripts) {
       expect(
         scriptSrc,
@@ -160,12 +159,14 @@ test.describe("the deployment", () => {
     page.on("pageerror", (error) =>
       problems.push(`pageerror: ${error.message}`),
     );
+    const requested = [];
+    page.on("request", (request) => requested.push(request.url()));
 
     await page.goto("/");
     await expect(page.locator("#app")).toBeVisible();
     await page.waitForLoadState("networkidle");
-    // the analytics snippet ran: gtag() is defined by the inline script
-    expect(await page.evaluate(() => typeof window.gtag)).toBe("function");
+    // no third-party analytics: the page requests nothing from Google
+    expect(requested.filter((u) => /google/i.test(u))).toEqual([]);
     problems.push(...(await page.evaluate(() => window.__cspViolations)));
     expect(problems).toEqual([]);
   });
