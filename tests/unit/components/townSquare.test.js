@@ -697,6 +697,28 @@ describe("RoleModal", () => {
     expect(client.view.value.grimoire.bluffs).toEqual(["chef", "monk", null]);
   });
 
+  it("offers in-play characters as bluffs when the Pope is in play", async () => {
+    const state = must(grimoireGame(), st, { type: "addNpc", roleId: "pope" });
+    const { wrapper, client, ui } = mountModal(
+      { seat: null, bluff: 1 },
+      { state },
+    );
+    await open(wrapper, ui);
+    expect(wrapper.find(".tokens .token.imp").exists()).toBe(true);
+    expect(wrapper.find(".tokens .token.washerwoman").exists()).toBe(true);
+    expect(wrapper.findAll('[data-test="role-in-play"]')).toHaveLength(2);
+    expect(
+      wrapper.find(".tokens .token.monk").element.parentElement.textContent,
+    ).not.toContain("in play");
+    await wrapper.find(".tokens .token.washerwoman").trigger("click");
+    await flush();
+    expect(client.view.value.grimoire.bluffs).toEqual([
+      "chef",
+      "washerwoman",
+      null,
+    ]);
+  });
+
   it("picks the single search match with Enter", async () => {
     const { wrapper, client, ui } = mountModal({ seat: "s3" });
     await open(wrapper, ui);
