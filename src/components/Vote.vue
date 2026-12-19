@@ -32,7 +32,14 @@
         in favor
       </template>
       <template v-else> The vote is secret </template>
-      <em>(majority is {{ tally.majority }})</em>
+      <!-- no thresholds while votes are secret to this viewer (#356) -->
+      <em v-if="needs">(majority is {{ tally.majority }})</em>
+      <div v-if="isStoryteller && secretToPlayers" data-test="vote-secret-note">
+        <small
+          >Secret to players: their own vote only, no tally, block or
+          mark</small
+        >
+      </div>
       <div v-if="block" class="block">
         <div data-test="vote-block-status">{{ block.status }}</div>
         <div
@@ -272,6 +279,7 @@ import {
   viewBlock,
   viewVoteTally,
   voteArrows,
+  votesSecret,
 } from "../game";
 import { useUiStore } from "../stores/ui";
 
@@ -307,6 +315,10 @@ export default {
       return /** @type {import("../game").VoteTally} */ (
         viewVoteTally(this.view)
       );
+    },
+    /** Votes are secret to players now (#356): the setting or the Organ Grinder. */
+    secretToPlayers() {
+      return votesSecret(this.view);
     },
     showTally() {
       return canSeeTally(this.view, this.isStoryteller);

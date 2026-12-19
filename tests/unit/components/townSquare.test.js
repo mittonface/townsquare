@@ -695,6 +695,23 @@ describe("Player: seat status (storyteller)", () => {
     const { wrapper } = mountSeat(state);
     expect(wrapper.find(".player").classes()).toContain("marked");
   });
+
+  it("hides the mark from players while the Organ Grinder's rule is on (#356)", () => {
+    let state = must(seatedGame(), st, { type: "markSeat", seat: "s1" });
+    state = must(state, st, {
+      type: "assignRole",
+      seat: "s4",
+      roleId: "organgrinder",
+    });
+    const player = mountWithGame(Player, {
+      state,
+      props: { seat: "s1" },
+      me: "p2",
+    }).wrapper;
+    expect(player.find(".player").classes()).not.toContain("marked");
+    const storyteller = mountSeat(state).wrapper;
+    expect(storyteller.find(".player").classes()).toContain("marked");
+  });
 });
 
 describe("RoleModal", () => {

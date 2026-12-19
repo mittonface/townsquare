@@ -27,7 +27,11 @@ import {
   WHISPER_SIZES,
 } from "./slices/chat.ts";
 import { isRoom, playersMayTalk } from "./slices/conversations.ts";
-import { CHARACTER_RULE_IDS, ruleInPlay } from "./characterRules.ts";
+import {
+  CHARACTER_RULE_IDS,
+  CHARACTER_RULES,
+  ruleInPlay,
+} from "./characterRules.ts";
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
@@ -424,21 +428,45 @@ export function checkInvariants(state: GameState): string[] {
     check(typeof value === "boolean", `setting ${key}`);
   }
   check(Object.keys(pub.settings).length === 2, "unknown settings");
-  // character rules (#349): exactly the rules whose character is in play
-  const rules = pub.characterRules;
-  check(typeof rules === "object" && rules !== null, "characterRules");
-  for (const [rule, on] of Object.entries(rules ?? {})) {
-    check(
-      (CHARACTER_RULE_IDS as string[]).includes(rule),
-      `unknown character rule ${rule}`,
-    );
-    check(typeof on === "boolean", `character rule ${rule}`);
+  // character rules (#349): exactly the rules whose character is in play,
+  // a public rule's in public state and a hidden rule's (#356) in the
+  // grimoire, never the other way round
+  for (const [where, rules] of [
+    ["public", pub.characterRules],
+    ["grimoire", grimoire.characterRules],
+  ] as const) {
+    check(typeof rules === "object" && rules !== null, `${where} rules`);
+    for (const [rule, on] of Object.entries(rules ?? {})) {
+      check(
+        (CHARACTER_RULE_IDS as string[]).includes(rule),
+        `unknown character rule ${rule}`,
+      );
+      check(typeof on === "boolean", `character rule ${rule}`);
+    }
   }
   for (const rule of CHARACTER_RULE_IDS) {
-    const listed = has(rules ?? {}, rule);
+    const hidden = CHARACTER_RULES[rule].hidden;
+    const listed = has((hidden ? grimoire : pub).characterRules ?? {}, rule);
     check(
       ruleInPlay(state, rule) === listed,
       `character rule ${rule} ${listed ? "without" : "missing for"} its character`,
+    );
+    check(
+      !has((hidden ? pub : grimoire).characterRules ?? {}, rule),
+      `character rule ${rule} kept in the wrong place`,
+    );
+  }
+  // vote tokens a secret vote spent today (#356): still spent, once each
+  const secretSpent = grimoire.secretGhostVotes;
+  check(Array.isArray(secretSpent), "secretGhostVotes");
+  check(
+    new Set(secretSpent).size === secretSpent.length,
+    "a secretly spent vote token listed twice",
+  );
+  for (const seat of secretSpent) {
+    check(
+      seatExists(seat) && pub.seatsById[seat].ghostVoteUsed,
+      `secretly spent vote token of ${seat} isn't spent`,
     );
   }
   check(typeof pub.cameras.off === "boolean", "cameras.off");

@@ -26,6 +26,7 @@ import {
   seatVoteWeight,
   spendsGhostVote,
   voteCount,
+  votesSecret,
 } from "../votes.ts";
 
 export const COUNTDOWN_MS = 4000;
@@ -267,10 +268,12 @@ export const votingSlice: Slice<VotingCommand> = {
   // Recording an execution vote spends the ghost vote of every dead seat
   // whose counted vote was 1 or 2 (#361), in this same command; a nomination
   // closed unrecorded spends nothing. The storyteller can restore a token by
-  // hand (`setGhostVoteUsed`). The spent token is public at once, secret vote
-  // or not, as a physical token is: it shows that a dead player voted, never
-  // how anyone else did (an Organ Grinder rule, #356, may hide it from
-  // players until the day ends).
+  // hand (`setGhostVoteUsed`). The spent token is public at once, as a
+  // physical token is: it shows that a dead player voted, never how anyone
+  // else did. While votes are secret (`votesSecret`: the Secret Vote setting
+  // or the Organ Grinder, #356) it shows to players and spectators only at
+  // nightfall (`grimoire.secretGhostVotes`, engine/view.ts), each player
+  // seeing their own at once.
   endNomination: {
     validate: command("endNomination", {
       at: optional(integer({ min: 0, max: MAX_TIMESTAMP })),
@@ -281,8 +284,10 @@ export const votingSlice: Slice<VotingCommand> = {
       const nomination = open(draft);
       const finished = nomination.lockedUpTo > draft.public.seats.length;
       if (record ?? finished) {
+        const secret = votesSecret(draft);
         for (const seat of ghostVotesSpent(draft)) {
           draft.public.seatsById[seat].ghostVoteUsed = true;
+          if (secret) draft.grimoire.secretGhostVotes.push(seat);
         }
         addRecord(draft, nomination, at);
       }
@@ -292,6 +297,24 @@ export const votingSlice: Slice<VotingCommand> = {
     },
   },
 };
+
+/**
+ * Vote tokens a secret vote spent today (#356) stay hidden from players
+ * only while they're spent: one the storyteller gives back (by hand, the
+ * Ferryman) or that a new game, an import or a removed seat clears drops
+ * out. Nightfall reveals them all (setPhase). Runs after every command.
+ */
+export function settleSecretGhostVotes(draft: GameState): void {
+  const { seatsById } = draft.public;
+  const list = draft.grimoire.secretGhostVotes;
+  const kept = list.filter(
+    (seat, i) =>
+      Object.hasOwn(seatsById, seat) &&
+      seatsById[seat].ghostVoteUsed &&
+      list.indexOf(seat) === i,
+  );
+  if (kept.length !== list.length) draft.grimoire.secretGhostVotes = kept;
+}
 
 function addRecord(draft: GameState, nomination: Nomination, at?: number) {
   const name = (seat: SeatId) => seatDisplayName(draft, seat);
@@ -323,7 +346,7 @@ function addRecord(draft: GameState, nomination: Nomination, at?: number) {
     count: voteCount(draft),
     majority: majority(draft, exile),
     kind: exile ? "exile" : "execution",
-    secret: draft.public.settings.secretVote,
+    secret: votesSecret(draft),
     ...(at === undefined ? {} : { at }),
   });
 }

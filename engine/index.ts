@@ -23,6 +23,7 @@ export { createGame, seatDisplayName, seatPronouns } from "./state.ts";
 export { gameRecord, playerResult, resolveAlignment } from "./result.ts";
 export { exportGame } from "./slices/game.ts";
 export {
+  blockHidden,
   blockNeeds,
   blockOutcome,
   blockStatus,
@@ -36,6 +37,7 @@ export {
   secretVoteToday,
   spendsGhostVote,
   todaysBlock,
+  votesSecret,
 } from "./votes.ts";
 export type { BlockOutcome, BlockStatus, DayBlock } from "./votes.ts";
 export { PUBLIC_ROOMS, isRoom } from "./slices/conversations.ts";

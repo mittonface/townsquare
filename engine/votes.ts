@@ -5,6 +5,7 @@
  * counts), 1 means voting has just begun, and `seatCount + 1` means every
  * seat is locked and the vote is finished.
  */
+import { ruleActive } from "./characterRules.ts";
 import type {
   Block,
   GameData,
@@ -242,6 +243,30 @@ export function secretVoteToday(
     (r) => r.day === day && r.secret && r.kind === "execution",
   );
 }
+
+// ---------------------------------------------------- secret votes (#356)
+
+/**
+ * Whether votes are secret now: the storytellers' Secret Vote setting, or
+ * the Organ Grinder's rule (#356, engine/characterRules.ts), which is
+ * hidden. Players see the two alike: a player's view carries this as its
+ * `settings.secretVote` (engine/view.ts), and its grimoire is null, so this
+ * answers the same on the state, a storyteller's view and a player's.
+ *
+ * While votes are secret, players and spectators see their own ballot only,
+ * no block or thresholds (`blockHidden`), no marked seat, and no vote token
+ * a secret vote spent today but their own (`Grimoire.secretGhostVotes`).
+ */
+export const votesSecret = (data: Pick<GameData, "public" | "grimoire">) =>
+  data.public.settings.secretVote || ruleActive(data, "organGrinder");
+
+/**
+ * Whether players and spectators are kept from today's block (and so from
+ * the thresholds the vote panel derives from it): while votes are secret,
+ * all day, and after a secret execution vote today (its total is secret).
+ */
+export const blockHidden = (data: Pick<GameData, "public" | "grimoire">) =>
+  votesSecret(data) || secretVoteToday(data);
 
 /** Today's block, and what the next execution nomination needs. */
 export interface BlockStatus extends Block {

@@ -8,6 +8,7 @@ import { settleReveals } from "./slices/endgame.ts";
 import { settleUgHat } from "./slices/seats.ts";
 import { registry } from "./slices/index.ts";
 import { settleShownGrimoires } from "./slices/telling.ts";
+import { settleSecretGhostVotes } from "./slices/voting.ts";
 import { settlePick } from "./slices/picks.ts";
 import { settleRoshambo } from "./slices/roshambo.ts";
 import {
@@ -111,6 +112,8 @@ export function apply(
   settleUgHat(draft);
   // a Banshee killed by the Demon (#351) names only seats that exist
   settleBanshees(draft);
+  // a vote token a secret vote spent stays hidden only while spent (#356)
+  settleSecretGhostVotes(draft);
   // whatever the command, the voice layer hears when anyone moves
   const where = locations(draft);
   if (JSON.stringify(where) !== JSON.stringify(locations(state))) {

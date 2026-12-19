@@ -30,8 +30,8 @@ const myView = view(state, "p1"); // only what p1 may see
 | `state.ts` | `createGame()`, `emptyGrimoire()`, `emptyBallots()`, `resetSeatTokens(state)`, and small read-only queries shared by the slices (`kindOf`, `actorKind`, `isStorytellerMember`, `anyStoryteller`, `isNight`, `travellerRoleFor`), including `seatDisplayName(state, seat)` (the occupant's member name, else the seat's label, else `""`), `locationOf(state, member)` and `locations(state)` (a conversation id, or `null` for the town square) |
 | `view.ts` | Builds each viewer's view from whole partitions: **the security boundary** |
 | `avatars.ts` | Member avatars (#150): `Avatar`, `BUILTIN_AVATARS`, the URL shapes and `validAvatar`, `avatarFromStored` (an account's stored value to URLs) |
-| `characterRules.ts` | Character rules (#349): a character in play turns a rule on by default (`CHARACTER_RULES`); `public.characterRules` says which are in play and on, `ruleActive(state or view, rule)` reads it, `settleCharacterRules` keeps it in step with the grimoire. The Matron's rule ends players' private chats |
-| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Votes per seat (#359): `seatVoteWeight(state, seat)`. Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState` |
+| `characterRules.ts` | Character rules (#349): a character in play turns a rule on by default (`CHARACTER_RULES`); `public.characterRules` says which public rules are in play and on, `grimoire.characterRules` the hidden ones (`hidden: true`, #356: players see only their effect), `ruleActive(state or view, rule)` reads either, `settleCharacterRules` keeps them in step with the grimoire. The Matron's rule ends players' private chats; the Organ Grinder's (hidden) makes votes secret (`votesSecret` in votes.ts) |
+| `votes.ts` | Vote order maths, and who is on the block (#297); takes any `GameData` (a `GameState` or a `GameView`). Votes per seat (#359): `seatVoteWeight(state, seat)`. Ghost votes (#361): `spendsGhostVote(state, seat)` and `ghostVotesSpent(state)` take a full `GameState`. Secret votes (#356): `votesSecret` (the Secret Vote setting or the Organ Grinder's hidden rule; the same answer on a player's view) and `blockHidden` |
 | `reference/` | Official roles, editions, jinxes and night sheet (JSON synced from upstream) and typed accessors, `clean()` |
 | `scripts.ts` | Custom script parsing; `roleOf`, `isTraveller`, `isNpc`, `otherTravellers` for the script in play |
 | `protocol.ts` | The live session wire messages (`/v2`), shared by the server and the app; see `server/README.md` |
@@ -337,8 +337,10 @@ differs between the kinds.
   `votes.ts`), in the same command. An exile, a nomination closed unrecorded, a vote that never
   counted (its seat not locked when an early end was recorded) and a hand raised then lowered
   spend nothing. The storyteller restores a token by hand (`setGhostVoteUsed`). The spent token
-  is public at once, secret vote or not, as a physical token is: it shows that a dead player
-  voted, nothing more (the leak tests check this). **Exemptions** go in
+  is public at once, as a physical token is: it shows that a dead player voted, nothing more.
+  While votes are secret (#356) the seat goes in `grimoire.secretGhostVotes`, and players and
+  spectators see its token unspent (its own player excepted) until the phase changes (the leak
+  tests check this). **Exemptions** go in
   `spendsGhostVote(state, seat)`, the one place that says whether a seat votes with a ghost vote:
   an exempt dead seat neither spends nor is refused for a spent token (a Banshee killed by the
   Demon, #351; the Voudon's rules, #350). It reads the whole state, since an exemption can hang

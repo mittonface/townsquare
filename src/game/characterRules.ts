@@ -7,6 +7,7 @@ import {
   CHARACTER_RULE_IDS,
   CHARACTER_RULES,
   ruleActive,
+  rulesOf,
   type CharacterRuleId,
 } from "../../engine/characterRules.ts";
 import type { GameView, SeatId } from "../../engine/index.ts";
@@ -24,11 +25,15 @@ export interface CharacterRuleText {
   turnOff: RuleSwitch;
   /** The switch while the rule is off (it turns it on). */
   turnOn: RuleSwitch;
-  /** Players' notice while the rule is on. Doesn't name the character. */
-  notice: string;
-  /** Players' toasts when it turns on and off. */
-  turnedOn: string;
-  turnedOff: string;
+  /**
+   * Players' notice while the rule is on, and their toasts when it turns
+   * on and off. Never name the character. Null for a hidden rule (the Organ
+   * Grinder's, #356): players never learn it's on, only its effect, which
+   * has its own notice (the vote panel's "Today's votes are secret").
+   */
+  notice: string | null;
+  turnedOn: string | null;
+  turnedOff: string | null;
 }
 
 export const CHARACTER_RULE_TEXT: Record<CharacterRuleId, CharacterRuleText> = {
@@ -40,6 +45,13 @@ export const CHARACTER_RULE_TEXT: Record<CharacterRuleId, CharacterRuleText> = {
     turnedOn:
       "Private chats between players are off: player-only chats ended. You can still talk privately with the storyteller.",
     turnedOff: "Private chats between players are allowed again.",
+  },
+  organGrinder: {
+    turnOff: { label: "Stop secret votes", icon: "eye" },
+    turnOn: { label: "Make votes secret", icon: "eye-slash" },
+    notice: null,
+    turnedOn: null,
+    turnedOff: null,
   },
 };
 
@@ -60,8 +72,9 @@ export function seatCharacterRule(
 ): SeatRule | null {
   const roleId = view.grimoire?.roles[seat]?.roleId;
   if (!roleId || view.me?.kind !== "storyteller") return null;
-  const rules = view.public.characterRules;
   for (const rule of CHARACTER_RULE_IDS) {
+    // a hidden rule's entry is in the grimoire (#356)
+    const rules = rulesOf(view, rule) ?? {};
     if (CHARACTER_RULES[rule].role === roleId && Object.hasOwn(rules, rule)) {
       return { rule, on: rules[rule] === true };
     }
@@ -69,6 +82,11 @@ export function seatCharacterRule(
   return null;
 }
 
-/** The rules on now, for players' notices. */
+/**
+ * The public rules on now, for players' notices. Never a hidden rule (#356):
+ * nobody is told about it, not even a storyteller in a notice meant for all.
+ */
 export const activeRules = (view: GameView): CharacterRuleId[] =>
-  CHARACTER_RULE_IDS.filter((rule) => ruleActive(view, rule));
+  CHARACTER_RULE_IDS.filter(
+    (rule) => !CHARACTER_RULES[rule].hidden && ruleActive(view, rule),
+  );
