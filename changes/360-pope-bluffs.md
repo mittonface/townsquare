@@ -1,0 +1,1 @@
+- With the Pope in play, the storyteller can pick Demon bluffs that are characters already in play, and the picker tags them "in play" (#360)
