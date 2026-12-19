@@ -113,6 +113,11 @@ export function writeMicProcessing(p: MicProcessing): void {
     if (next[key] === DEFAULT_MIC_PROCESSING[key]) delete prefs[key];
     else prefs[key] = next[key];
   }
+  writePrefs(prefs);
+}
+
+/** Store the voice preferences (none: the key goes). Never throws. */
+function writePrefs(prefs: Record<string, unknown>): void {
   try {
     if (Object.keys(prefs).length) {
       storage()?.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
@@ -186,4 +191,20 @@ export function supportedProcessing(): Record<ProcessingKey, boolean> {
   const out = {} as Record<ProcessingKey, boolean>;
   for (const key of PROCESSING_KEYS) out[key] = !supported || !!supported[key];
   return out;
+}
+
+/** Push to talk (#303), as saved (off unless saved on). Never throws. */
+export function readPushToTalk(): boolean {
+  return readPrefs().pushToTalk === true;
+}
+
+/**
+ * Save push to talk, keeping the other voice preferences; off isn't
+ * stored. Never throws.
+ */
+export function writePushToTalk(on: boolean): void {
+  const prefs = readPrefs();
+  if (on) prefs.pushToTalk = true;
+  else delete prefs.pushToTalk;
+  writePrefs(prefs);
 }

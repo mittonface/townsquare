@@ -14,7 +14,32 @@
         :icon="state.deafened ? 'volume-xmark' : 'volume-high'"
       />
     </button>
+    <!-- push to talk (#303): held to talk, not a toggle -->
     <button
+      v-if="pushToTalk"
+      type="button"
+      class="toggle ptt"
+      :class="{ transmitting: state.talking }"
+      data-test="voice-mute"
+      data-ptt="true"
+      :data-transmitting="state.talking ? 'true' : 'false'"
+      :aria-pressed="state.talking"
+      :aria-label="micLabel"
+      :title="micLabel"
+      :disabled="!canUseMic"
+      @pointerdown="hold.onPointerdown"
+      @pointerup="hold.onPointerEnd"
+      @pointercancel="hold.onPointerEnd"
+      @lostpointercapture="hold.onPointerEnd"
+      @keydown="hold.onKeydown"
+      @keyup="hold.onKeyup"
+      @blur="hold.onBlur"
+      @contextmenu.prevent
+    >
+      <font-awesome-icon icon="microphone" />
+    </button>
+    <button
+      v-else
       type="button"
       class="toggle"
       :class="{ off: state.muted }"
@@ -49,15 +74,24 @@
 // Quick toggles at the top right (#126, in #148's order: speaker, mic,
 // camera): silence everyone else for you only ("deafen", which also mutes
 // your microphone; you can unmute it again while deafened), mute your
-// microphone, and your camera
+// microphone (or, in push to talk, hold it to talk: #303), and your camera
 // (#129: off until you turn it on; while the game hides cameras, at night
 // or switched off by a storyteller, it waits and comes back by itself).
 import { useVoice } from "../game/voice";
+import { useHoldToTalk, pushToTalkLabel } from "./holdToTalk.ts";
+import { useKeymapStore } from "../stores/keymap.ts";
 
 export default {
   setup() {
     const voice = useVoice();
-    return { voice, available: voice.available, state: voice.state };
+    return {
+      voice,
+      available: voice.available,
+      state: voice.state,
+      pushToTalk: voice.pushToTalk,
+      hold: useHoldToTalk(),
+      keymap: useKeymapStore(),
+    };
   },
   computed: {
     canUseMic() {
@@ -68,6 +102,11 @@ export default {
     },
     micLabel() {
       if (!this.state.canPublish) return "Spectators can't speak";
+      if (this.pushToTalk) {
+        return this.state.talking
+          ? "Talking"
+          : pushToTalkLabel(this.keymap.keyFor("mute"));
+      }
       return this.state.muted ? "Unmute microphone" : "Mute microphone";
     },
     /** They want the camera on, but the game hides it now. */
@@ -126,6 +165,23 @@ export default {
   }
   &.waiting {
     opacity: 0.6;
+  }
+  // push to talk (#303): dim while idle, lit while sending
+  &.ptt {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    opacity: 0.55;
+    transition:
+      color 80ms,
+      opacity 80ms,
+      filter 80ms;
+  }
+  &.ptt.transmitting {
+    opacity: 1;
+    color: #6dff8a;
+    filter: drop-shadow(0 0 4px #6dff8a) drop-shadow(0 0 8px #2ecc40);
   }
 }
 </style>
