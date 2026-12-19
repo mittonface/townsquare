@@ -23,18 +23,19 @@
     <ActionRow
       label="Join Unofficial Discord"
       :icon="['fab', 'discord']"
-      href="https://discord.gg/botc"
+      :href="COMMUNITY_URL"
     />
     <ActionRow
       label="Source Code"
       :icon="['fab', 'github']"
-      href="https://github.com/nicholas-eden/townsquare"
+      :href="SOURCE_URL"
     />
   </ul>
 </template>
 
 <script setup lang="ts">
 import { useUiStore } from "../../stores/ui";
+import { COMMUNITY_URL, SOURCE_URL } from "../../utils/links";
 import ActionRow from "./ActionRow.vue";
 import ToggleRow from "./ToggleRow.vue";
 

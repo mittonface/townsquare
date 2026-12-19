@@ -2,7 +2,8 @@
   "name": "townsquare",
   "version": "2.22.8",
   "description": "Blood on the Clocktower Town Square",
-  "author": "Steffen Baumgart",
+  "author": "Town Square contributors",
+  "homepage": "https://play.ottawaplaysbotc.com",
   "scripts": {
     "serve": "npm run fetch-assets && vite",
     "build": "npm run fetch-assets && vite build",
