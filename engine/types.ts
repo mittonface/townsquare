@@ -330,6 +330,31 @@ export interface Grimoire {
   revealed: boolean;
 }
 
+/**
+ * The Grimoire as a storyteller showed it to one player (#353, the Spy and
+ * the Widow): a snapshot of what the physical Grimoire holds, the seats'
+ * characters with their alignments, the reminder tokens and the Demon
+ * bluffs, taken when shown. Never the vote history or the night sheet's
+ * checkmarks, and nothing else storyteller-only.
+ */
+export interface GrimoireSnapshot {
+  roles: Grimoire["roles"];
+  reminders: Grimoire["reminders"];
+  bluffs: Grimoire["bluffs"];
+}
+
+/**
+ * A Grimoire shown to the player in `seat` (engine/slices/telling.ts). It
+ * ends when a storyteller hides it, the player closes it, the phase changes
+ * (dawn) or the player leaves the seat (settleShownGrimoires).
+ */
+export interface ShownGrimoire {
+  seat: SeatId;
+  /** The phase it was shown in. */
+  phase: { time: "day" | "night"; number: number };
+  grimoire: GrimoireSnapshot;
+}
+
 /** What a player has been told. Visible to that player and storytellers. */
 export interface ToldInfo {
   roleId: RoleId | null;
@@ -454,6 +479,13 @@ export interface GameState {
   ballots: Ballots;
   grimoire: Grimoire;
   told: Record<MemberId, ToldInfo>;
+  /**
+   * The Grimoire shown to one player (#353), by that player. Only that
+   * player's view holds it, and only the snapshot: every other view,
+   * storytellers' included, is the same as if nothing were shown, so nobody
+   * can tell it's happening (view.ts).
+   */
+  shownGrimoires: Record<MemberId, ShownGrimoire>;
   notebooks: Record<MemberId, Notebook>;
   requests: Request[];
   conversations: Conversations;
@@ -523,6 +555,11 @@ export interface GameView {
   ballots: Ballots;
   grimoire: Grimoire | null;
   told: Record<MemberId, ToldInfo>;
+  /**
+   * The Grimoire a storyteller is showing this player (#353), as it was when
+   * shown; null for everyone else, always (storytellers included).
+   */
+  shownGrimoire: GrimoireSnapshot | null;
   notebook: Notebook | null;
   requests: Request[];
   conversations: Conversations;

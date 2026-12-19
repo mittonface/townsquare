@@ -38,6 +38,7 @@
       <SettingsModal />
       <GatherModal />
       <RevealModal />
+      <ShownGrimoireModal />
       <GameResultBanner />
       <TimerModal />
       <StorytellersModal />
@@ -154,6 +155,9 @@ const StatusBlock = defineAsyncComponent(
 const RevealModal = defineAsyncComponent(
   () => import("@/components/modals/RevealModal.vue"),
 );
+const ShownGrimoireModal = defineAsyncComponent(
+  () => import("@/components/modals/ShownGrimoireModal.vue"),
+);
 const GameResultBanner = defineAsyncComponent(
   () => import("@/components/GameResultBanner.vue"),
 );
@@ -177,6 +181,7 @@ export default {
     StatusBlock,
     PushToTalkButton,
     RevealModal,
+    ShownGrimoireModal,
     GameResultBanner,
     TimerModal,
     StorytellersModal,

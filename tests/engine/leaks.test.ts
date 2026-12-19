@@ -102,7 +102,40 @@ const outsideOwnPartitions = (v: GameView) =>
     told: {},
     notebook: null,
     grimoire: null,
+    shownGrimoire: null,
   });
+
+/**
+ * A Grimoire shown to one player (#353): that player's view holds exactly
+ * the snapshot (the characters, reminders and bluffs, nothing else), and
+ * every view, theirs and storytellers' included, is otherwise exactly what
+ * it would be if nothing were shown to anyone. So no other view can tell
+ * it's happening, and the server sends nobody else anything (it sends only
+ * changed views, server/hub/views.js).
+ */
+function checkShownGrimoire(state: GameState, viewer: string, v: GameView) {
+  const unseen = view({ ...state, shownGrimoires: {} }, viewer);
+  expect(unseen.shownGrimoire).toBeNull();
+  expect({ ...v, shownGrimoire: null }, `shown Grimoire elsewhere`).toEqual(
+    unseen,
+  );
+  const shown = Object.hasOwn(state.shownGrimoires, viewer)
+    ? state.shownGrimoires[viewer]
+    : null;
+  if (!shown || state.members[viewer]?.kind !== "player") {
+    expect(v.shownGrimoire, `shown Grimoire of ${viewer}`).toBeNull();
+    return;
+  }
+  // only to the player in the seat it was shown to, in the phase it was
+  expect(state.public.seatsById[shown.seat]?.occupant).toBe(viewer);
+  expect(shown.phase).toEqual(state.public.phase);
+  expect(Object.keys(v.shownGrimoire!).sort()).toEqual([
+    "bluffs",
+    "reminders",
+    "roles",
+  ]);
+  expect(v.shownGrimoire).toEqual(shown.grimoire);
+}
 
 function checkView(state: GameState, viewer: string) {
   const v = view(state, viewer);
@@ -113,6 +146,7 @@ function checkView(state: GameState, viewer: string) {
   expect(JSON.stringify(state)).toBe(before);
   const member = state.members[viewer];
   const kind = member?.kind ?? "spectator";
+  checkShownGrimoire(state, viewer, v);
   if (kind === "storyteller") return; // storytellers may see everything but notebooks
 
   // the grimoire only after it's revealed, and never the vote history

@@ -244,6 +244,32 @@ export function checkInvariants(state: GameState): string[] {
     check(has(members, member), `told ${member}, who isn't a member`);
     check(info.roleId === null || isId(info.roleId), `told ${member} a bad id`);
   }
+  // a Grimoire shown to a player (#353): only to the player in that seat, in
+  // the phase it was shown, and only what the physical Grimoire holds
+  for (const [member, shown] of Object.entries(state.shownGrimoires)) {
+    const what = `the Grimoire shown to ${member}`;
+    check(members[member]?.kind === "player", `${what}, not a player`);
+    check(
+      seatExists(shown.seat) && seatsById[shown.seat].occupant === member,
+      `${what}, who isn't in ${shown.seat}`,
+    );
+    check(
+      shown.phase.time === pub.phase.time &&
+        shown.phase.number === pub.phase.number,
+      `${what} in another phase`,
+    );
+    check(
+      Object.keys(shown).sort().join() === "grimoire,phase,seat" &&
+        Object.keys(shown.grimoire).sort().join() === "bluffs,reminders,roles",
+      `${what} holds something else`,
+    );
+    check(shown.grimoire.bluffs.length === 3, `${what} has three bluffs`);
+    check(
+      Object.keys(shown.grimoire.roles).length <= MAX_SEATS &&
+        Object.keys(shown.grimoire.reminders).length <= MAX_SEATS,
+      `${what} is too big`,
+    );
+  }
   for (const [member, notebook] of Object.entries(notebooks)) {
     check(has(members, member), `notebook of ${member}, who isn't a member`);
     check(

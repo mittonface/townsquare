@@ -105,6 +105,19 @@ players (`member.bot`; `checkInvariants` finds a bot outside a sandbox).
 The engine treats a bot like any player; the server drives it and keeps
 sandbox games out of history (`server/README.md`).
 
+### Showing the Grimoire to one player
+
+For the Spy and the Widow (#353), or a house rule: `showGrimoire` (storyteller, any occupied
+seat) stores a snapshot of the Grimoire for that seat's player in `shownGrimoires`: the
+characters with their alignments, the reminders and the Demon bluffs, never the vote history,
+night checkmarks, chat, notebooks or told characters. Showing it again refreshes it. Only that
+player's view has it, as `shownGrimoire`; every other view, storytellers' included, is exactly
+what it would be with nothing shown (the leak tests check this for every viewer), so the server
+sends nobody else anything and nobody can tell at night. It ends with `hideGrimoire`
+(storyteller, a no-op when nothing is shown), `closeGrimoire` (the player), and through
+`settleShownGrimoires` at the next phase change (dawn) or when the player leaves the seat, the
+game or the player role; `resetGame` and `importGame` clear it.
+
 ### Slices
 
 | Slice | Commands |
@@ -112,7 +125,7 @@ sandbox games out of history (`server/README.md`).
 | `membership` | `addMember`, `removeMember`, `setConnected`, `setMemberName`, `setMemberAvatar`, `setMemberPronouns`, `assignListener`, `pruneListeners` |
 | `seats` | `addSeat`, `addSeats`, `setSeatCount`, `removeSeat`, `removeEmptySeat`, `setSeatLabel`, `claimSeat`, `unseat`, `setDead`, `raiseHand`, `lowerHands`, `moveSeat`, `swapSeats`, `randomizeSeats`, `clearSeats`, `setPronouns`, `setGhostVoteUsed`, `setTwoVotes`, `markSeat` |
 | `grimoire` | `assignRole`, `assignRoles`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `setNightResponded`, `clearRoles`, `clearVoteHistory` |
-| `telling` | `sendCharacters`, `tellPlayer`, `clearTold` |
+| `telling` | `sendCharacters`, `tellPlayer`, `clearTold`, `showGrimoire`, `hideGrimoire`, `closeGrimoire` (and `settleShownGrimoires`, which `apply` runs after every command) |
 | `cameras` | `setCamerasOff`, `setCameraBlocked` (and `settleCameras`, which `apply` runs after every command) |
 | `phase` | `setPhase`, `setSetting`, `setTimer`, `clearTimer` |
 | `voting` | `nominate`, `vote`, `startVote`, `pauseVote`, `resumeVote`, `stopVote`, `setVotingSpeed`, `tickVote`, `endNomination` |

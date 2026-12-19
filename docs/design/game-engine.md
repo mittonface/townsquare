@@ -53,6 +53,7 @@ interface GameState {
   ballots: Ballots;                       // votes, with their own visibility rule
   grimoire: Grimoire;                     // storytellers only, until revealed
   told: Record<MemberId, ToldInfo>;       // what each player has been told
+  shownGrimoires: Record<MemberId, ShownGrimoire>; // the Grimoire shown to one player (#353)
   notebooks: Record<MemberId, Notebook>;  // ciphertext on the server, plaintext locally
   requests: Request[];                    // promotions
   conversations: Conversations;           // who is talking with whom; never holds a spectator
@@ -152,6 +153,7 @@ interface Notebook {                      // a player's own grimoire; private by
 | `grimoire` | ✔ | only if `revealed` | only if `revealed` |
 | `public.revealedRoles` (#242: characters revealed one by one at the end) | ✔ | ✔ | ✔ |
 | `told[X]` | ✔ (all players) | ✔ (own only) | ✘ |
+| `shownGrimoires[X]` (#353: the Spy, the Widow), as `shownGrimoire` | ✘ (no view says it's shown) | own snapshot only: characters, alignments, reminders, bluffs | ✘ |
 | `notebooks[X]` | ✘ | ✔ (own only) | ✘ |
 | `conversations.byId` (no spectators in it) | ✔ | ✔ by day; at night X's own, and only the storytellers of the others (#164) | ✔ |
 | `conversations.invites`, `joinRequests` | ✔ | those to or from X, or to X's conversation | ✘ (never involved) |
@@ -190,7 +192,8 @@ acting on their own seat.
 | Hand | `raiseStorytellerHand` (their own, shown on their tile, #277; lowered by `lowerHands` and when they stop being a storyteller) | ST (self only) |
 | Membership | `claimSeat`, `leaveSeat` | player (self) |
 | Grimoire | `assignRole`, `setAlignment`, `addReminder`, `removeReminder`, `setBluff`, `addNpc`, `removeNpc`, `setNightResponded`, `clearRoles`, `mockAssign` | ST |
-| Telling | `sendCharacters` (copies grimoire to `told`, with per-player overrides), `tellPlayer` | ST |
+| Telling | `sendCharacters` (copies grimoire to `told`, with per-player overrides), `tellPlayer`, `showGrimoire` / `hideGrimoire` (a snapshot of the Grimoire to the player in a seat, #353) | ST |
+| Telling | `closeGrimoire` (the Grimoire they were shown) | player |
 | Phase | `setPhase` | ST |
 | Voting | `nominate`, `startVote`, `pauseVote`, `stopVote`, `finishVote`, `setVotingSpeed` | ST |
 | Voting | `vote` | ST (any seat); self (own seat, if not yet locked) |

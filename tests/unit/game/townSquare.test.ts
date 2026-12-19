@@ -6,7 +6,10 @@ import {
   availableReminders,
   canChangeSeatAlignment,
   canChooseSeatRole,
+  canShowGrimoire,
   canStartNomination,
+  SEES_GRIMOIRE,
+  shownGrimoire,
   EMPTY_SEAT_NAME,
   hasTokenMenu,
   tokenClick,
@@ -174,16 +177,59 @@ describe("the token menu (#290)", () => {
       character: true,
       alignment: true,
       nominateSelf: true,
+      showGrimoire: false,
     });
     // no character in the grimoire: nothing to change the alignment of
     expect(tokenMenuItems(st, "s3")).toEqual({
       character: true,
       alignment: false,
       nominateSelf: true,
+      showGrimoire: false,
     });
     // an empty seat can't nominate
     expect(tokenMenuItems(st, "s4").nominateSelf).toBe(false);
     expect(hasTokenMenu(st, "s4")).toBe(true);
+  });
+
+  it("offers Show Grimoire on the Spy's and the Widow's occupied seats, to the storyteller (#353)", () => {
+    let s = game();
+    s = must(s, as("st"), { type: "assignRole", seat: "s1", roleId: "spy" });
+    s = must(s, as("st"), { type: "assignRole", seat: "s2", roleId: "widow" });
+    s = must(s, as("st"), { type: "assignRole", seat: "s4", roleId: "spy" });
+    const st = view(s, "st");
+    expect(SEES_GRIMOIRE).toEqual(["spy", "widow"]);
+    expect(canShowGrimoire(st, "s1")).toBe(true);
+    expect(canShowGrimoire(st, "s2")).toBe(true);
+    expect(tokenMenuItems(st, "s1").showGrimoire).toBe(true);
+    expect(canShowGrimoire(st, "s3")).toBe(false); // no character
+    expect(canShowGrimoire(st, "s4")).toBe(false); // nobody sits there
+    expect(canShowGrimoire(view(s, "p1"), "s1")).toBe(false);
+  });
+
+  it("lays out the Grimoire a player is shown, seat by seat (#353)", () => {
+    let s = must(game(), as("st"), {
+      type: "setDead",
+      seat: "s2",
+      isDead: true,
+    });
+    expect(shownGrimoire(view(s, "p1"))).toBeNull();
+    s = must(s, as("st"), { type: "showGrimoire", seat: "s1" });
+    const shown = shownGrimoire(view(s, "p1"))!;
+    expect(
+      shown.seats.map((x) => [x.id, x.name, x.isDead, x.role?.id ?? null]),
+    ).toEqual([
+      ["s1", "Alice", false, "imp"],
+      ["s2", "Bob", true, "washerwoman"],
+      ["s3", "Cara", false, null],
+      ["s4", "Dan", false, null],
+    ]);
+    expect(shown.seats[0].reminders).toEqual([{ roleId: "imp", text: "Dead" }]);
+    expect(shown.bluffs.map((b) => b?.id ?? null)).toEqual([
+      "chef",
+      null,
+      null,
+    ]);
+    expect(shownGrimoire(view(s, "p2"))).toBeNull();
   });
 
   it("offers no nominations with one open, or at night", () => {
@@ -207,6 +253,7 @@ describe("the token menu (#290)", () => {
       character: false,
       alignment: false,
       nominateSelf: false,
+      showGrimoire: false,
     });
     expect(hasTokenMenu(p1, "s1")).toBe(false);
     // their own guess: the character and its alignment
@@ -214,12 +261,14 @@ describe("the token menu (#290)", () => {
       character: true,
       alignment: true,
       nominateSelf: false,
+      showGrimoire: false,
     });
     // no guess yet: a character only
     expect(tokenMenuItems(p1, "s4")).toEqual({
       character: true,
       alignment: false,
       nominateSelf: false,
+      showGrimoire: false,
     });
     expect(canChangeSeatAlignment(p1, "s4")).toBe(false);
   });

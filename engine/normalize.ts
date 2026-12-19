@@ -14,6 +14,8 @@ export function normalizeState(saved: GameState): GameState {
   const state = structuredClone(saved) as unknown as Loose;
   state.gameNumber ??= 1;
   state.told ??= {};
+  // the Grimoire shown to a player (#353): nobody is looking at it
+  if (!isObject(state.shownGrimoires)) state.shownGrimoires = {};
   state.notebooks ??= {};
   state.requests ??= [];
   // conversations (step 4 of #60): nobody is in one yet
