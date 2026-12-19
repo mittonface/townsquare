@@ -35,7 +35,10 @@ const {
   seatMenu,
   startChat,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
+
+test.afterEach(({ browser }) => closePeople(browser));
 
 test.skip(
   !process.env.E2E_LIVEKIT_URL,

@@ -15,7 +15,10 @@ const {
   seatMenu,
   sessionIndicator,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
+
+test.afterEach(({ browser }) => closePeople(browser));
 
 function sessionInfo(page) {
   return page.locator('[data-test="session-info"]');

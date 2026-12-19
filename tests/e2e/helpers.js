@@ -496,6 +496,26 @@ function receivedViews(page) {
     .map((message) => message.view);
 }
 
+/**
+ * For `test.afterEach`: close every browser context the test opened, then
+ * check that none of `openPerson`'s pages met a native dialog or an uncaught
+ * error. Every spec closes its contexts this way, so a test never inherits
+ * another test's pages (the browser is shared by the tests a worker runs) and
+ * is never blamed for them. A page not made by `openPerson` (e.g. from
+ * `context.newPage()`) records nothing: its `pageErrors` is Playwright's own
+ * method, not our list.
+ */
+async function closePeople(browser) {
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  const recorded = (key) =>
+    pages.flatMap((page) => (Array.isArray(page[key]) ? page[key] : []));
+  const nativeDialogs = recorded("nativeDialogs");
+  const pageErrors = recorded("pageErrors");
+  for (const context of browser.contexts()) await context.close();
+  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
+  expect(pageErrors, "no uncaught errors").toEqual([]);
+}
+
 module.exports = {
   PASSWORD,
   SESSION_TTL_MS,
@@ -505,6 +525,7 @@ module.exports = {
   openAccountSettings,
   uniqueSessionId,
   openPerson,
+  closePeople,
   appDialog,
   answerDialog,
   shortcut,

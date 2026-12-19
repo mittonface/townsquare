@@ -23,7 +23,10 @@ const {
   seats,
   toast,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
+
+test.afterEach(({ browser }) => closePeople(browser));
 
 /** Where screenshots go when E2E_SCREENSHOTS names a directory. */
 const SHOTS = process.env.E2E_SCREENSHOTS;
@@ -37,11 +40,13 @@ const seatPronouns = (page, name) =>
 /** Save `pronouns` in the account window, which must be open. */
 async function savePronouns(page, pronouns) {
   const form = accountForm(page);
+  const saved = toast(page, pronouns ? "Pronouns saved" : "Pronouns removed");
+  // an earlier save's toast may still be up (TOAST_DURATION): wait it out, so
+  // the toast checked below is this save's own
+  await expect(saved).toHaveCount(0);
   await form.locator('[data-test="pronouns"]').fill(pronouns);
   await form.locator('[data-test="save-pronouns"]').click();
-  await expect(
-    toast(page, pronouns ? "Pronouns saved" : "Pronouns removed"),
-  ).toBeVisible();
+  await expect(saved).toBeVisible();
 }
 
 async function closeAccount(page) {

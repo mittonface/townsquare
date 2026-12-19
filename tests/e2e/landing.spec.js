@@ -15,7 +15,10 @@ const {
   seats,
   sessionIndicator,
   uniqueSessionId,
+  closePeople,
 } = require("./helpers");
+
+test.afterEach(({ browser }) => closePeople(browser));
 
 const landing = (page) => page.locator('[data-test="landing"]');
 const joinInput = (page) => page.locator('[data-test="join-input"]');

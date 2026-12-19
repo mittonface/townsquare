@@ -30,6 +30,7 @@ const {
   roleName,
   passOutCharacters,
   receivedViews,
+  closePeople,
 } = require("./helpers");
 
 // the roles modal requires at least 5 (non-traveller) players
@@ -86,14 +87,7 @@ async function expectSeated(st, name) {
   await expect(chair).toHaveAttribute("data-connected", "true");
 }
 
-test.afterEach(async ({ browser }) => {
-  const pages = browser.contexts().flatMap((context) => context.pages());
-  const nativeDialogs = pages.flatMap((page) => page.nativeDialogs || []);
-  const pageErrors = pages.flatMap((page) => page.pageErrors || []);
-  for (const context of browser.contexts()) await context.close();
-  expect(nativeDialogs, "the app must not use native dialogs").toEqual([]);
-  expect(pageErrors, "no uncaught errors").toEqual([]);
-});
+test.afterEach(({ browser }) => closePeople(browser));
 
 test("players claim seats and only see their own distributed character", async ({
   browser,
