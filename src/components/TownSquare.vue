@@ -25,15 +25,27 @@
         :key="seat"
         :seat="seat"
         :is-nominating="nominate === seat"
-        :choosing="swap ? 'swap' : move ? 'move' : nominate ? 'nominate' : null"
-        :is-from="(swap || move || nominate) === seat"
+        :choosing="
+          swap
+            ? 'swap'
+            : move
+              ? 'move'
+              : nominate
+                ? 'nominate'
+                : roshambo
+                  ? 'roshambo'
+                  : null
+        "
+        :is-from="(swap || move || nominate || roshambo) === seat"
         :token-menu-seat="tokenMenu"
         @trigger="handleTrigger(seat, $event)"
         :class="{
-          from: (swap || move || nominate) === seat,
+          from: (swap || move || nominate || roshambo) === seat,
           swap: !!swap,
           move: !!move,
           nominate: !!nominate,
+          roshambo: !!roshambo,
+          'can-roshambo': !!roshambo && isPlayerSeat(view, seat),
         }"
       ></Player>
     </ul>
@@ -62,6 +74,7 @@ import PickArrows from "./PickArrows.vue";
 import {
   canChooseSeatRole,
   hasTokenMenu,
+  isPlayerSeat,
   isStoryteller,
   mySeat,
   seatDisplayName,
@@ -86,6 +99,7 @@ export default {
       view: game.view,
       ui: useUiStore(),
       send: (command) => sendOrToast(game, command),
+      isPlayerSeat,
       // not in data(): a reactive proxy of a ResizeObserver can't be used
       observer: /** @type {ResizeObserver | null} */ (null),
     };
@@ -110,10 +124,11 @@ export default {
   data() {
     return {
       selectedSeat: null,
-      // the seat a swap, move or nomination starts from
+      // the seat a swap, move, nomination or roshambo (#352) starts from
       swap: null,
       move: null,
       nominate: null,
+      roshambo: /** @type {string | null} */ (null),
       // the seat whose token menu is open (#290): one at a time
       tokenMenu: /** @type {string | null} */ (null),
       // the circle's diameter, px: the smaller of the space's sides
@@ -255,12 +270,36 @@ export default {
      * nominate keeps its own clicks.
      */
     async tokenClick(seat) {
-      if (this.ui.isPublic || this.swap || this.move || this.nominate) return;
+      if (
+        this.ui.isPublic ||
+        this.swap ||
+        this.move ||
+        this.nominate ||
+        this.roshambo
+      ) {
+        return;
+      }
       const action = tokenClick(this.view, this.tokenMenu, seat);
       if (action.type === "nominate") {
         await this.sendNomination(action.nominator, action.nominee);
       } else {
         this.tokenMenu = action.type === "open" ? action.seat : null;
+      }
+    },
+    /**
+     * Roshambo (#352): the token menu's Start roshambo picks the first
+     * player (the Psychopath); a click on another player's seat picks the
+     * opponent and starts it.
+     */
+    async roshamboPlayer(from, to) {
+      if (!this.isStoryteller) return;
+      if (to === undefined) {
+        this.cancel();
+        this.roshambo = from;
+      } else {
+        const a = this.roshambo;
+        this.cancel();
+        if (a && a !== to) await this.send({ type: "startRoshambo", a, b: to });
       }
     },
     /** The token menu's Nominate Self. */
@@ -284,6 +323,7 @@ export default {
       this.move = null;
       this.swap = null;
       this.nominate = null;
+      this.roshambo = null;
       this.tokenMenu = null;
     },
   },

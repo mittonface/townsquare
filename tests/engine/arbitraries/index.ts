@@ -12,6 +12,7 @@ import * as membership from "./membership.ts";
 import * as notebook from "./notebook.ts";
 import * as phase from "./phase.ts";
 import * as picks from "./picks.ts";
+import * as roshambo from "./roshambo.ts";
 import * as script from "./script.ts";
 import * as seats from "./seats.ts";
 import * as storytellers from "./storytellers.ts";
@@ -49,6 +50,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...conversations.arbitraries,
   ...chat.arbitraries,
   ...cameras.arbitraries,
+  ...roshambo.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */
@@ -62,4 +64,15 @@ export const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: conversations.guidedStepArb, weight: 4 },
   { arbitrary: chat.guidedChatStepArb, weight: 4 },
   { arbitrary: membership.joinStepArb, weight: 1 },
+);
+
+/**
+ * `stepArb` with guided roshambo steps (#352) mixed in: a storyteller starts
+ * one between two seated players, and participants choose. Random commands
+ * rarely do either, so the roshambo leak tests use this.
+ */
+export const roshamboStepArb: fc.Arbitrary<Step> = fc.oneof(
+  { arbitrary: stepArb, weight: 6 },
+  { arbitrary: roshambo.guidedStartStepArb, weight: 1 },
+  { arbitrary: roshambo.guidedRoshamboStepArb, weight: 3 },
 );

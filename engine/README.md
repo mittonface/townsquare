@@ -138,6 +138,7 @@ game or the player role; `resetGame` and `importGame` clear it.
 | `game` | `importGame` (and the pure `exportGame` helper that produces its payload) |
 | `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation`, `recallToTownSquare` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
+| `roshambo` | `startRoshambo`, `chooseRoshambo`, `endRoshambo` (and `settleRoshambo`, which `apply` runs after every command) |
 
 ### Conversations
 
@@ -264,6 +265,30 @@ passes to LiveKit's `setTrackSubscriptionPermissions`) and `hearing` (whom to su
 - A player's lists name only people their view already lists, plus the listener ids of
   spectators in the same place: a player can tell an unnamed listener is there, never who
   (accepted in ADR 0001 section 7). Checked by the leak test and `tests/engine/voice.test.ts`.
+
+### Roshambo
+
+Rock-paper-scissors between the players in two seats (#352, `slices/roshambo.ts`), for the
+Psychopath ("if executed, you only die if you lose roshambo") or any house rule. The app runs the
+game; it never decides a death.
+
+- **Who:** `startRoshambo { a, b }` (storytellers; by day, no nomination open, two different
+  seats with a player in each) starts one, or restarts it, replacing any other; `endRoshambo`
+  cancels it or closes a finished one. Only the two players send `chooseRoshambo { choice }`.
+- **Hidden until both are in:** a choice goes into `GameState.roshamboChoices`, a partition no
+  view holds except the chooser's own (`GameView.roshamboChoice`): **not storytellers either**,
+  so nobody can be accused of peeking. `public.roshambo.chosen` says only who has chosen. The
+  second choice moves both to `public.roshambo.last` (with the round's winner) in the same update,
+  so everyone sees them at once. A choice **locks on submit**: it can't be changed, so nobody
+  can react to the other locking in.
+- **Rounds:** a tie starts the next round (`round` + 1, `chosen` reset); a win sets `winner` and
+  the panel stays until a storyteller closes it.
+- **Settling** (`settleRoshambo`): nightfall, an open nomination or pick vote, or a player who
+  leaves their seat, loses it, leaves the game or stops being a player ends it; `nominate` and
+  `startPick` are refused while one is undecided (and `startRoshambo` during either), and
+  `resetGame` ends it. The leak tests check that no view (storytellers'
+  included) depends on anyone else's unrevealed choice, and that a reveal only ever comes from
+  the second participant's choice, with both choices as chosen.
 
 ### Timer
 

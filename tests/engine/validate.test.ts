@@ -769,6 +769,37 @@ const cases: Cases = {
     valid: [{ type: "clearTimer" }],
     invalid: [{ type: "clearTimer", x: 1 }],
   },
+  // roshambo (#352)
+  startRoshambo: {
+    valid: [
+      { type: "startRoshambo", a: "s1", b: "s2" },
+      { type: "startRoshambo", a: x(64), b: "s1" },
+    ],
+    invalid: [
+      { type: "startRoshambo", a: "s1" },
+      { type: "startRoshambo", a: "s1", b: "" },
+      { type: "startRoshambo", a: "s1", b: x(65) },
+      { type: "startRoshambo", a: "__proto__", b: "s1" },
+      { type: "startRoshambo", a: "s1", b: "s2", c: "s3" },
+    ],
+  },
+  chooseRoshambo: {
+    valid: [
+      { type: "chooseRoshambo", choice: "rock" },
+      { type: "chooseRoshambo", choice: "paper" },
+      { type: "chooseRoshambo", choice: "scissors" },
+    ],
+    invalid: [
+      { type: "chooseRoshambo", choice: "lizard" },
+      { type: "chooseRoshambo", choice: "Rock" },
+      { type: "chooseRoshambo" },
+      { type: "chooseRoshambo", choice: "rock", seat: "s1" },
+    ],
+  },
+  endRoshambo: {
+    valid: [{ type: "endRoshambo" }],
+    invalid: [{ type: "endRoshambo", x: 1 }],
+  },
   // cameras
   setCamerasOff: {
     valid: [{ type: "setCamerasOff", off: true }],

@@ -417,8 +417,87 @@ export function checkInvariants(state: GameState): string[] {
   checkConversations(state, check);
   checkVoiceListeners(state, check);
   checkChat(state, check);
+  checkRoshambo(state, check);
 
   return problems;
+}
+
+const CHOICES = ["rock", "paper", "scissors"];
+
+/**
+ * Roshambo (#352): by day, outside a nomination, between the players still
+ * in their two seats. Hidden choices are exactly those of the participants
+ * who have chosen this round, and only while it is undecided.
+ */
+function checkRoshambo(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const r = state.public.roshambo;
+  const choices = state.roshamboChoices;
+  check(r !== undefined, "roshambo");
+  check(
+    choices && typeof choices === "object" && !Array.isArray(choices),
+    "roshamboChoices",
+  );
+  for (const [member, choice] of Object.entries(choices)) {
+    check(CHOICES.includes(choice), `roshambo choice of ${member}`);
+  }
+  if (!r) {
+    check(!Object.keys(choices).length, "roshambo choices without a roshambo");
+    return;
+  }
+  const { phase, nomination, seatsById } = state.public;
+  check(phase.time === "day", "a roshambo at night");
+  check(nomination === null, "a roshambo during a nomination");
+  check(!state.public.pick, "a roshambo during a pick vote");
+  check(r.a !== r.b, "a roshambo against oneself");
+  check(r.players.a !== r.players.b, "a roshambo player twice");
+  for (const side of ["a", "b"] as const) {
+    const seat = r[side];
+    const player = r.players[side];
+    check(
+      has(seatsById, seat) && seatsById[seat].occupant === player,
+      `roshambo seat ${side} without its player`,
+    );
+    check(
+      has(state.members, player) && state.members[player].kind === "player",
+      `roshambo ${side} not a player`,
+    );
+    const hidden = has(choices, player);
+    if (r.winner === null) {
+      check(hidden === r.chosen[side], `roshambo ${side} chosen mismatch`);
+    } else {
+      check(!hidden, `roshambo ${side} choice kept after the end`);
+    }
+  }
+  check(
+    Object.keys(choices).every((m) => m === r.players.a || m === r.players.b),
+    "a roshambo choice of someone not playing",
+  );
+  check(Number.isInteger(r.round) && r.round >= 1, "roshambo round");
+  check(Number.isInteger(r.id) && r.id >= 1, "roshambo id");
+  const last = r.last;
+  if (r.winner !== null) {
+    check(
+      last !== null && last.winner === r.winner && last.round === r.round,
+      "roshambo winner without its round",
+    );
+    check(r.chosen.a && r.chosen.b, "roshambo won before both chose");
+  } else if (last !== null) {
+    check(
+      last.winner === null && last.round === r.round - 1,
+      "roshambo goes on after a winner",
+    );
+  } else {
+    check(r.round === 1, "roshambo round without a reveal");
+  }
+  if (last) {
+    check(
+      CHOICES.includes(last.a) && CHOICES.includes(last.b),
+      "roshambo revealed choices",
+    );
+  }
 }
 
 /** Who may have sent a message in each channel. */

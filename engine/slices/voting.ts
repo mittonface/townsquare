@@ -9,6 +9,7 @@ import {
 } from "../core.ts";
 import { boolean, integer, literal, optional } from "../validate.ts";
 import { isStoryteller, occupies, seatDisplayName } from "../state.ts";
+import { roshamboUndecided } from "./roshambo.ts";
 import type {
   Actor,
   GameState,
@@ -119,6 +120,10 @@ export const votingSlice: Slice<VotingCommand> = {
       requireSeat(draft, nominee);
       if (draft.public.nomination) reject("a nomination is already open");
       if (draft.public.pick) reject("close the pick vote first");
+      // a roshambo can't run during a nomination (#352)
+      if (roshamboUndecided(draft)) {
+        reject("finish or cancel the roshambo first");
+      }
       draft.public.nomination = {
         nominator,
         nominee,

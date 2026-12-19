@@ -62,13 +62,15 @@ export const PICK_ROLE: Record<PickKind, RoleId> = {
 
 /**
  * Can the viewer start (or start over) a pick vote now? A storyteller, by
- * day, with no nomination open: the engine's rules.
+ * day, with no nomination or undecided roshambo (#352): the engine's rules.
  */
 export function canStartPickVote(view: GameView): boolean {
+  const roshambo = view.public.roshambo;
   return (
     isStoryteller(view) &&
     view.public.phase.time === "day" &&
-    !view.public.nomination
+    !view.public.nomination &&
+    !(roshambo && roshambo.winner === null)
   );
 }
 

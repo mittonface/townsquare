@@ -25,6 +25,8 @@
         <Vote v-else-if="view.public.nomination" ref="vote"></Vote>
         <!-- the pick vote (#355, #358): never with a nomination -->
         <PickVote v-else-if="view.public.pick || ui.pickSetup"></PickVote>
+        <!-- roshambo (#352): never with a nomination or a pick vote -->
+        <RoshamboPanel v-else-if="view.public.roshambo" />
         <TownInfo v-else></TownInfo>
       </transition>
       <TownSquare></TownSquare>
@@ -115,6 +117,9 @@ const Vote = defineAsyncComponent(() => import("./components/Vote.vue"));
 const PickVote = defineAsyncComponent(
   () => import("./components/PickVote.vue"),
 );
+const RoshamboPanel = defineAsyncComponent(
+  () => import("./components/RoshamboPanel.vue"),
+);
 const NightOrderModal = defineAsyncComponent(
   () => import("./components/modals/NightOrderModal.vue"),
 );
@@ -200,6 +205,7 @@ export default {
     NightOrderModal,
     Vote,
     PickVote,
+    RoshamboPanel,
     ReferenceModal,
     Intro,
     Landing,

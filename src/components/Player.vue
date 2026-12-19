@@ -239,6 +239,16 @@
                 Start Boomdandy vote
               </button>
             </li>
+            <li v-if="tokenItems.roshambo">
+              <button
+                type="button"
+                data-test="token-menu-roshambo"
+                @click="startRoshambo"
+              >
+                <font-awesome-icon icon="hand-scissors" />
+                Start roshambo
+              </button>
+            </li>
           </ul>
         </transition>
 
@@ -350,6 +360,16 @@
             @click="nominatePlayer(seat)"
             title="Nominate this player"
             :aria-label="`Nominate ${displayName}`"
+          />
+          <!-- the Psychopath's opponent in a roshambo (#352) -->
+          <font-awesome-icon
+            icon="hand-scissors"
+            class="roshambo"
+            data-test="seat-roshambo"
+            v-press="choosing === 'roshambo' && !isFrom && isPlayerSeat"
+            @click="pickRoshambo(seat)"
+            title="Roshambo against this player"
+            :aria-label="`Roshambo against ${displayName}`"
           />
         </div>
 
@@ -607,6 +627,7 @@ import {
   myNotebook,
   canChangeSeatAlignment,
   hasTokenMenu,
+  isPlayerSeat,
   tokenMenuItems,
   placeName,
   voiceInviteCommand,
@@ -665,7 +686,10 @@ export default {
     isNominating: {
       type: Boolean,
     },
-    /** The storyteller is choosing a seat to "swap", "move" or "nominate". */
+    /**
+     * The storyteller is choosing a seat to "swap", "move", "nominate" or
+     * play "roshambo" against (#352).
+     */
     choosing: {
       type: [String, null],
       default: null,
@@ -726,6 +750,10 @@ export default {
     },
     isTokenMenuOpen() {
       return this.tokenMenuSeat === this.seat;
+    },
+    /** A player sits here: a possible roshambo opponent (#352). */
+    isPlayerSeat() {
+      return isPlayerSeat(this.view, this.seat);
     },
     tokenMenuId() {
       return `token-menu-${this.seat}`;
@@ -1026,6 +1054,15 @@ export default {
       this.focusToken();
       this.$emit("trigger", ["closeTokenMenu"]);
       await this.send({ type: "startPick", kind: "boomdandy" });
+    },
+    /** Token menu: start a roshambo (#352); pick the opponent next. */
+    startRoshambo() {
+      this.focusToken();
+      this.$emit("trigger", ["roshamboPlayer"]);
+    },
+    /** The roshambo's opponent, picked. */
+    pickRoshambo(seat) {
+      this.$emit("trigger", ["roshamboPlayer", seat]);
     },
     formatNightReminder,
     cssUrl,
@@ -1445,6 +1482,7 @@ $token: var(--token);
   &.swap,
   &.move,
   &.nominate,
+  &.roshambo,
   &.vote,
   &.cancel {
     width: 50%;
@@ -1534,6 +1572,7 @@ li.from:not(.nominate) .player .overlay svg.cancel {
 
 li.swap:not(.from) .player .overlay svg.swap,
 li.nominate .player .overlay svg.nominate,
+li.roshambo.can-roshambo:not(.from) .player .overlay svg.roshambo,
 li.move:not(.from) .player .overlay svg.move {
   opacity: 1;
   transform: scale(1);
@@ -2032,6 +2071,8 @@ li.swap .player .night-order,
 li.swap .player .night-order em,
 li.move .player .night-order,
 li.move .player .night-order em,
+li.roshambo .player .night-order,
+li.roshambo .player .night-order em,
 li.from .player .night-order,
 li.from .player .night-order em {
   pointer-events: none;
