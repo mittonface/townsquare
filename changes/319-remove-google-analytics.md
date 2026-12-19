@@ -1,1 +1,0 @@
-- Google Analytics is removed: the page no longer loads gtag, and the CSP no longer allows googletagmanager.com. (#319)

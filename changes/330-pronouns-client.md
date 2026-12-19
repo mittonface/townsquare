@@ -1,1 +1,0 @@
-- Set your pronouns in your account (Settings > User, or Change Pronouns on your own seat) and everyone sees them under your name on your seat, on camera tiles, in the storyteller and places lists and after your name in chat, updated as you change them; the storyteller's Change Pronouns now only notes an empty seat's (#307)
