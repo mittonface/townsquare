@@ -4,11 +4,13 @@
 // to) and goes on with key presses only, never a click.
 const { test, expect } = require("@playwright/test");
 const {
+  answerDialog,
   appDialog,
   claimSeat,
   hostSession,
   joinByLink,
   openPerson,
+  reload,
   seat,
   seats,
   uniqueSessionId,
@@ -162,6 +164,92 @@ test("App Settings (#309): Q opens it, the arrows move along its tabs, Escape cl
   await expect(
     settings.getByRole("tab", { name: "Shortcuts" }),
   ).toHaveAttribute("aria-selected", "true");
+});
+
+test("the Shortcuts tab (#309): / opens it, + rebinds a key, a clash swaps, Reset All", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice"]);
+  const app = st.locator("#app");
+  const settings = st.locator('[data-test="settings"]');
+  const list = settings.locator('[data-test="settings-shortcuts"]');
+  const row = (id) => list.locator(`[data-test="shortcut-${id}"]`);
+
+  await app.press("/");
+  await expect(
+    settings.getByRole("tab", { name: "Shortcuts" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(row("deafen")).toContainText("D");
+
+  // Settings onto K: Escape first cancels the capture, not the modal
+  await list.locator('[data-test="rebind-settings"]').click();
+  await expect(row("settings")).toContainText("Press a key");
+  await st.keyboard.press("Escape");
+  await expect(settings).toBeVisible();
+  await expect(row("settings")).toContainText("Q");
+  await list.locator('[data-test="rebind-settings"]').click();
+  await st.keyboard.press("k");
+  await expect(row("settings")).toContainText("K");
+
+  // Show Town Square onto N, the storyteller's night key: Swap
+  await list.locator('[data-test="rebind-town-square"]').click();
+  await st.keyboard.press("n");
+  const clash = list.locator('[data-test="shortcut-clash"]');
+  await expect(clash).toContainText("Go to Night Phase");
+  await clash.getByRole("button", { name: "Swap" }).click();
+  await expect(row("town-square")).toContainText("N");
+  await expect(row("phase")).toContainText("T");
+
+  await st.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  await app.press("q");
+  await expect(settings).toBeHidden();
+  await app.press("k");
+  await expect(settings).toBeVisible();
+  await st.keyboard.press("Escape");
+  await app.press("t");
+  await expect(app).toHaveClass(/night/);
+  await app.press("t");
+  await expect(app).not.toHaveClass(/night/);
+
+  // kept for this browser
+  await reload(st, { storyteller: true });
+  await app.press("k");
+  await expect(settings).toBeVisible();
+  await st.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  await app.press("/");
+
+  // Reset All Shortcuts asks first
+  await list.getByRole("button", { name: "Reset All Shortcuts" }).click();
+  await answerDialog(st, true);
+  await expect(row("settings")).toContainText("Q");
+  await expect(row("town-square")).toContainText("T");
+  await st.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  await app.press("q");
+  await expect(settings).toBeVisible();
+});
+
+test("Space during a nomination: the storyteller marks the nominee", async ({
+  browser,
+}) => {
+  const st = await openPerson(browser);
+  await hostSession(st, uniqueSessionId());
+  await addPlayers(st, ["Alice", "Bob"]);
+  const name = seat(st, "Alice").locator('[data-test="seat-name"]');
+  await name.click();
+  await seat(st, "Alice")
+    .locator('[data-test="seat-menu"]')
+    .getByRole("button", { name: "Nomination" })
+    .click();
+  await seat(st, "Bob").locator('[data-test="seat-nominate"]').click();
+  const mark = st.locator('[data-test="vote-mark"]');
+  await expect(mark).toHaveAttribute("aria-disabled", "false");
+  await st.locator("#app").press(" ");
+  await expect(mark).toHaveAttribute("aria-disabled", "true");
 });
 
 test("a seat works by keyboard: its menu, renaming, the shroud, Escape", async ({

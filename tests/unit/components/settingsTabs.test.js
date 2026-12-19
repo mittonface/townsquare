@@ -196,18 +196,25 @@ describe("App Settings: the tabs", () => {
     }
   });
 
-  it("Shortcuts: lists the keys the viewer has, read only", async () => {
+  it("Shortcuts: lists every action in two columns, each with its key", async () => {
     const storyteller = await mountSettings({ tab: "shortcuts" });
     const list = storyteller.wrapper.find('[data-test="settings-shortcuts"]');
+    expect(list.findAll(".columns > ul")).toHaveLength(2);
     expect(list.text()).toContain("Gather Your Players");
     expect(list.find('[data-test="shortcut-settings"]').text()).toContain("Q");
+    expect(list.find('[data-test="shortcut-deafen"]').text()).toContain("D");
+    expect(list.find('[data-test="shortcut-mute"]').text()).toContain(".");
+    expect(list.find('[data-test="shortcut-camera"]').text()).toContain(",");
     expect(list.text()).toContain("ESC");
-    expect(list.find("button").exists()).toBe(false);
+    // F11 is the browser's: a badge, no +
+    expect(list.find('[data-test="rebind-fullscreen"]').exists()).toBe(false);
+    expect(list.find('[data-test="rebind-settings"]').exists()).toBe(true);
 
+    // the same list for everyone (keys can be set before they're needed)
     const player = await mountSettings({ tab: "shortcuts", me: "p1" });
     const theirs = player.wrapper.find('[data-test="settings-shortcuts"]');
-    expect(theirs.text()).not.toContain("Gather Your Players");
-    expect(theirs.text()).toContain("Show Town Square");
+    expect(theirs.text()).toContain("Gather Your Players");
+    expect(theirs.text()).toContain("Accept Chat Request 1");
   });
 
   it("Advanced: the help links open in a new tab", async () => {

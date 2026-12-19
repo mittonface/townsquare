@@ -56,7 +56,13 @@
 <script>
 import cssUrl from "./utils/cssUrl";
 import { computed, defineAsyncComponent } from "vue";
-import { invitable, isStoryteller, useGame, useSession } from "./game";
+import {
+  canMessageSomeone,
+  invitable,
+  isStoryteller,
+  useGame,
+  useSession,
+} from "./game";
 import { dialog } from "./utils/dialog";
 import { isModalOpen, isTyping, shortcutBlocked } from "./utils/shortcuts";
 import { useMenuRows } from "./components/menu/menuRows.ts";
@@ -204,9 +210,12 @@ export default {
     showLanding() {
       return this.landingShown;
     },
-    /** Someone could be invited to a private voice chat just now. */
+    /**
+     * Enter's overlay (#309) has something to offer: someone to invite to a
+     * private voice chat, or to send a text DM.
+     */
     canInvite() {
-      return invitable(this.view).length > 0;
+      return invitable(this.view).length > 0 || canMessageSomeone(this.view);
     },
     isStoryteller() {
       return isStoryteller(this.view);
@@ -220,8 +229,8 @@ export default {
     },
   },
   watch: {
-    // nobody left to invite (night, a spectator, everyone asked): invite
-    // mode ends
+    // nobody left to invite or message (a spectator, everyone asked):
+    // invite mode ends
     canInvite(can) {
       if (!can) this.ui.isInviting = false;
     },

@@ -7,12 +7,16 @@
  */
 import type { ComputedRef } from "vue";
 import {
+  chatRequests,
+  isNomineeTraveller,
   isStoryteller,
   myInvites,
   myLocation,
   sendOrToast,
   useGame,
 } from "../../game";
+import { useVoice } from "../../game/voice/index.ts";
+import { useUiStore } from "../../stores/ui.ts";
 import type { GameView } from "../../../engine/index.ts";
 import { useKeymapStore } from "../../stores/keymap.ts";
 import type { ActionId, Context } from "../../utils/keymap.ts";
@@ -41,25 +45,94 @@ export function useShortcuts(tabs: ComputedRef<MenuTab[]>) {
   const game = useGame();
   const { view } = game;
   const keymap = useKeymapStore();
+  const ui = useUiStore();
+  const voice = useVoice();
+  const send = (command: Parameters<typeof sendOrToast>[1]) =>
+    sendOrToast(game, command);
+
+  /** Accept the viewer's `n`th pending chat request (1 = the oldest). */
+  const acceptInvite = (n: number): Runnable => {
+    const request = chatRequests(view.value)[n - 1];
+    return {
+      available: !!request,
+      run: () =>
+        request &&
+        send({
+          type: "respondToInvite",
+          invite: request.invite.id,
+          accept: true,
+        }),
+    };
+  };
+
+  /**
+   * [Space] during a nomination: a storyteller marks the nominee for
+   * execution (as the vote's Mark); a player's raised hand is their vote
+   * (#291), so theirs is Raise Hand's row, locked-vote notice and all.
+   */
+  const vote = (): Runnable => {
+    const v = view.value;
+    const nomination = v.public.nomination;
+    if (!nomination) return { available: false, run: () => undefined };
+    if (isStoryteller(v)) {
+      return {
+        available:
+          !isNomineeTraveller(v) && v.public.markedSeat !== nomination.nominee,
+        run: () => send({ type: "markSeat", seat: nomination.nominee }),
+      };
+    }
+    return rowRunnable("raise-hand") ?? { available: false, run: () => {} };
+  };
 
   /** Actions with no menu row. */
-  const extra = (): Partial<Record<ActionId, Runnable>> => ({
-    /** Leave the private chat or public room for the town square. */
-    "leave-chat": {
-      available: myLocation(view.value) !== null,
-      run: () => sendOrToast(game, { type: "leaveConversation" }),
-    },
-  });
+  const extra = (): Partial<Record<ActionId, Runnable>> => {
+    const state = voice.state.value;
+    const on = voice.available.value;
+    return {
+      /** Leave the private chat or public room for the town square. */
+      "leave-chat": {
+        available: myLocation(view.value) !== null,
+        run: () => send({ type: "leaveConversation" }),
+      },
+      "accept-invite-1": acceptInvite(1),
+      "accept-invite-2": acceptInvite(2),
+      "accept-invite-3": acceptInvite(3),
+      vote: vote(),
+      // the voice toggles at the top right (VoiceToggles.vue), as they
+      // allow them: spectators can't speak or show a camera
+      deafen: {
+        available: on,
+        run: () => voice.setDeafened(!state.deafened),
+      },
+      mute: {
+        available:
+          on &&
+          state.canPublish &&
+          (state.status === "on" || state.status === "reconnecting"),
+        run: () => voice.setMuted(!state.muted),
+      },
+      camera: {
+        available: on && state.canPublish,
+        run: () => voice.setCamera(!state.cameraWanted),
+      },
+      shortcuts: { available: true, run: () => ui.openSettings("shortcuts") },
+    };
+  };
 
-  /** What action `id` does now, if this viewer has it. */
-  function runnable(id: ActionId): Runnable | undefined {
+  /** What the cog menu's row for action `id` does now, if it has one. */
+  function rowRunnable(id: ActionId): Runnable | undefined {
     for (const tab of tabs.value) {
       const row = tab.rows.find((r) => r.action === id);
       if (row) {
         return { available: row.shown && row.available, run: row.run };
       }
     }
-    return extra()[id];
+    return undefined;
+  }
+
+  /** What action `id` does now, if this viewer has it. */
+  function runnable(id: ActionId): Runnable | undefined {
+    return rowRunnable(id) ?? extra()[id];
   }
 
   /**

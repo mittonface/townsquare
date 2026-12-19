@@ -178,6 +178,18 @@ export function dmThreadWith(
   return null;
 }
 
+/**
+ * Whether a seat's occupant could be sent a text DM from their token now
+ * (`dmThreadWith`): Enter's overlay (#309) has an envelope to show. Seats
+ * and roles only, never anyone's whereabouts (night privacy).
+ */
+export function canMessageSomeone(view: GameView): boolean {
+  return view.public.seats.some(
+    (seat) =>
+      dmThreadWith(view, view.public.seatsById[seat]?.occupant) !== null,
+  );
+}
+
 /** A thread as the chat panel lists it: a summary, and the thread's players. */
 export interface ChatPanelThread extends ChatThreadSummary {
   /** As ChatThread.players: who a neighbour or storyteller thread is between. */
