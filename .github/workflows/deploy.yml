@@ -25,8 +25,10 @@
 #   health     whenever power is on, smoke or not: the site's /healthz and
 #              the accounts API answer once server and app are deployed.
 #
-# The site's address is the SITE_URL repository variable (default
-# https://play.ottawaplaysbotc.com, infra/variables.tf `domain`).
+# The site's address is the SITE_URL repository variable, or else
+# https://<domain_name> from infra/terraform.tfvars (.github/scripts/site-url.sh).
+# There is no fallback address and no fallback region: a fork with them unset
+# gets the "Deploy skipped" notice or a clear failure, never our site.
 #
 # server and app run only once the site exists (site_enabled = true in
 # infra/terraform.tfvars), and use the main stack's narrow deploy role, not the apply
@@ -60,7 +62,7 @@ defaults:
 jobs:
   not-configured:
     name: Deploy skipped
-    if: vars.TF_STATE_BUCKET == '' || vars.TF_APPLY_ROLE_ARN == ''
+    if: vars.TF_STATE_BUCKET == '' || vars.TF_APPLY_ROLE_ARN == '' || vars.AWS_REGION == ''
     runs-on: ubuntu-latest
     steps:
       - name: Explain
@@ -73,18 +75,18 @@ jobs:
     name: Infrastructure (terraform apply)
     if: >-
       vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != '' &&
-      github.ref == 'refs/heads/main'
+      vars.AWS_REGION != '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # a first apply waits for certificates (up to 45 min), RDS and CloudFront
     timeout-minutes: 110
     environment:
       name: production
-      url: ${{ vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
+      url: ${{ steps.site.outputs.url }}
     permissions:
       contents: read
       id-token: write # OIDC token for the apply role
     env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       # Cloudflare DNS automation (optional): the edit token is a secret of
       # the production environment, so only this job can read it
@@ -97,6 +99,7 @@ jobs:
       power: ${{ steps.power.outputs.mode }}
       site_enabled: ${{ steps.outputs.outputs.site_enabled }}
       region: ${{ steps.outputs.outputs.region }}
+      site_url: ${{ steps.site.outputs.url }}
       app_bucket: ${{ steps.outputs.outputs.app_bucket }}
       cloudfront_distribution_id: ${{ steps.outputs.outputs.cloudfront_distribution_id }}
       ecr_repository: ${{ steps.outputs.outputs.ecr_repository }}
@@ -177,6 +180,15 @@ jobs:
             (.livekit // {} | to_entries[] | "livekit_\(.key)=\(.value)")
           ' "$LOGS/outputs.json" >> "$GITHUB_OUTPUT" 2>> "$LOGS/output.log" \
             || fail
+
+      # for the environment link, health check and smoke tests below
+      - name: Site URL
+        id: site
+        if: steps.tf.outcome == 'success'
+        working-directory: infra
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: ../.github/scripts/site-url.sh tfplan
 
       - name: Job summary (DNS records to add)
         if: always() && steps.tf.outputs.logs != ''
@@ -285,7 +297,7 @@ jobs:
     # in parallel with infra; no AWS credentials
     if: >-
       vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != '' &&
-      github.ref == 'refs/heads/main'
+      vars.AWS_REGION != '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -404,10 +416,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SITE_URL: ${{ vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
+      SITE_URL: ${{ needs.infra.outputs.site_url }}
     steps:
       - name: The site, the server and its database answer
         run: |
+          if [ -z "$SITE_URL" ]; then
+            echo "::error::No site URL from the infra job (.github/scripts/site-url.sh)"
+            exit 1
+          fi
           # CloudFront and the load balancer may take a moment to pick up the
           # new task: retry for about 3 minutes
           curl -fsS --retry 12 --retry-delay 15 --retry-all-errors \
@@ -438,7 +454,7 @@ jobs:
       needs.infra.outputs.power == 'on'
     uses: ./.github/workflows/smoke-run.yml
     with:
-      base_url: ${{ vars.SMOKE_BASE_URL || vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
+      base_url: ${{ vars.SMOKE_BASE_URL || needs.infra.outputs.site_url }}
 
   # Voice end to end: the game server mints a token and LiveKit accepts it.
   # Its own job (needs the voice job, so it is skipped when LiveKit isn't
@@ -463,6 +479,6 @@ jobs:
       - name: Check voice (login, voice token, LiveKit join)
         run: node .github/scripts/voice-smoke.mjs
         env:
-          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
+          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL || needs.infra.outputs.site_url }}
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}

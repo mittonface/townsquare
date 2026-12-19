@@ -5,7 +5,7 @@
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = {
-      account_id = "009960124252"
+      account_id = "123456789012"
     }
   }
   mock_data "aws_partition" {
@@ -25,7 +25,7 @@ mock_provider "aws" {
   }
   mock_resource "aws_acm_certificate" {
     defaults = {
-      arn = "arn:aws:acm:us-east-1:009960124252:certificate/mock"
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/mock"
     }
   }
 }
@@ -34,7 +34,7 @@ mock_provider "aws" {
   alias = "us_east_1"
   mock_resource "aws_acm_certificate" {
     defaults = {
-      arn = "arn:aws:acm:us-east-1:009960124252:certificate/mock"
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/mock"
     }
   }
 }
@@ -46,6 +46,15 @@ mock_provider "cloudflare" {}
 # Cloudflare and power ones), so no run depends on where it executes. Runs
 # override them.
 variables {
+  # an instance of its own: Terraform also loads infra/terraform.tfvars here,
+  # and these override it, so no test depends on production's values
+  region                         = "ca-central-1"
+  domain_name                    = "play.example.org"
+  origin_domain_name             = "play-origin.example.org"
+  livekit_domain_name            = "livekit.example.org"
+  turn_domain_name               = "turn.example.org"
+  github_repository              = "example-org/townsquare"
+  github_oidc_subject_prefix     = "repo:example-org@1000001/townsquare@2000002"
   site_enabled                   = false
   cloudflare_zone_id             = ""
   cloudflare_api_token           = ""
@@ -162,8 +171,8 @@ run "cloudflare_with_the_site" {
   }
 
   assert {
-    condition     = cloudflare_dns_record.app[0].name == "play.ottawaplaysbotc.com" && cloudflare_dns_record.app[0].ttl == 1
-    error_message = "The site record is play.ottawaplaysbotc.com, TTL auto."
+    condition     = cloudflare_dns_record.app[0].name == "play.example.org" && cloudflare_dns_record.app[0].ttl == 1
+    error_message = "The site record is play.example.org, TTL auto."
   }
 
   assert {
@@ -186,10 +195,10 @@ run "cloudflare_apply_values" {
   override_resource {
     target = aws_acm_certificate.origin
     values = {
-      domain_name = "play-origin.ottawaplaysbotc.com"
+      domain_name = "play-origin.example.org"
       domain_validation_options = [{
-        domain_name           = "play-origin.ottawaplaysbotc.com"
-        resource_record_name  = "_abc.play-origin.ottawaplaysbotc.com."
+        domain_name           = "play-origin.example.org"
+        resource_record_name  = "_abc.play-origin.example.org."
         resource_record_type  = "CNAME"
         resource_record_value = "_def.xyz.acm-validations.aws."
       }]
@@ -199,10 +208,10 @@ run "cloudflare_apply_values" {
   override_resource {
     target = aws_acm_certificate.app
     values = {
-      domain_name = "play.ottawaplaysbotc.com"
+      domain_name = "play.example.org"
       domain_validation_options = [{
-        domain_name           = "play.ottawaplaysbotc.com"
-        resource_record_name  = "_123.play.ottawaplaysbotc.com."
+        domain_name           = "play.example.org"
+        resource_record_name  = "_123.play.example.org."
         resource_record_type  = "CNAME"
         resource_record_value = "_456.xyz.acm-validations.aws."
       }]
@@ -210,7 +219,7 @@ run "cloudflare_apply_values" {
   }
 
   assert {
-    condition     = cloudflare_dns_record.acm_validation["origin"].name == "_abc.play-origin.ottawaplaysbotc.com"
+    condition     = cloudflare_dns_record.acm_validation["origin"].name == "_abc.play-origin.example.org"
     error_message = "The trailing dot is dropped for Cloudflare."
   }
 
@@ -225,7 +234,7 @@ run "cloudflare_apply_values" {
   }
 
   assert {
-    condition     = output.acm_validation_records["play.ottawaplaysbotc.com"].name == "_123.play.ottawaplaysbotc.com."
+    condition     = output.acm_validation_records["play.example.org"].name == "_123.play.example.org."
     error_message = "The output keeps ACM's record as given, for adding by hand."
   }
 
@@ -233,4 +242,42 @@ run "cloudflare_apply_values" {
     condition     = output.deploy == null && output.site_enabled == false
     error_message = "No site, nothing to deploy."
   }
+}
+
+# No instance defaults (#321): voice needs both of its hostnames, and the
+# OIDC subject must be GitHub's immutable form.
+run "livekit_needs_its_hostnames" {
+  command = plan
+
+  variables {
+    livekit_enabled     = true
+    livekit_domain_name = ""
+    turn_domain_name    = ""
+  }
+
+  expect_failures = [var.livekit_domain_name, var.turn_domain_name]
+}
+
+run "no_livekit_no_hostnames_needed" {
+  command = plan
+
+  variables {
+    livekit_domain_name = ""
+    turn_domain_name    = ""
+  }
+
+  assert {
+    condition     = output.site_enabled == false
+    error_message = "Without voice, the LiveKit hostnames may be left empty."
+  }
+}
+
+run "oidc_subject_is_the_immutable_form" {
+  command = plan
+
+  variables {
+    github_oidc_subject_prefix = "repo:example-org/townsquare"
+  }
+
+  expect_failures = [var.github_oidc_subject_prefix]
 }

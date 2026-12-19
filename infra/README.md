@@ -113,7 +113,8 @@ flowchart LR
 | File | What |
 | --- | --- |
 | [`bootstrap/bootstrap.cfn.yml`](bootstrap/bootstrap.cfn.yml) | CloudFormation, created once by hand: the Terraform state bucket, the GitHub OIDC provider, the plan and apply roles, the permissions boundary |
-| [`terraform.tfvars`](terraform.tfvars) | Committed settings, above all `site_enabled` (the certificate phases) |
+| [`terraform.tfvars`](terraform.tfvars) | Committed settings for this instance: region, hostnames, repository and OIDC subject (no defaults in `variables.tf`), `site_enabled` (the certificate phases), `livekit_enabled` |
+| [`fork.tfvars.example`](fork.tfvars.example) | A fork's starting point: copy it over `terraform.tfvars` and set your own values (adapt at your own risk) |
 | [`main.tf`](main.tf) | The `site` module, created only when `site_enabled = true` |
 | [`certificates.tf`](certificates.tf) | ACM certificates: the app's in us-east-1 (CloudFront), the origin's in ca-central-1 (ALB) |
 | [`dns.tf`](dns.tf) | Optional: every DNS record in Cloudflare |

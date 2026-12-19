@@ -5,14 +5,14 @@ const { defineConfig, devices } = require("@playwright/test");
  * Post-deploy smoke tests (tests/smoke, `npm run test:smoke`).
  *
  * Runs against an already deployed stack, named by SMOKE_BASE_URL (for
- * example https://play.ottawaplaysbotc.com), and starts no servers. The
+ * example https://play.example.org), and starts no servers. The
  * tests register their own throwaway accounts and delete them again, so
  * nothing needs provisioning. See tests/smoke/README.md.
  */
 const baseURL = process.env.SMOKE_BASE_URL;
 if (!baseURL) {
   throw new Error(
-    "Set SMOKE_BASE_URL to the deployment to check, e.g. SMOKE_BASE_URL=https://play.ottawaplaysbotc.com npm run test:smoke",
+    "Set SMOKE_BASE_URL to the deployment to check, e.g. SMOKE_BASE_URL=https://play.example.org npm run test:smoke",
   );
 }
 

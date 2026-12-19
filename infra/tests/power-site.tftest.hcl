@@ -6,7 +6,7 @@
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = {
-      account_id = "009960124252"
+      account_id = "123456789012"
     }
   }
   mock_data "aws_partition" {
@@ -33,10 +33,10 @@ mock_provider "random" {}
 variables {
   region                         = "ca-central-1"
   environment                    = "production"
-  domain_name                    = "play.ottawaplaysbotc.com"
-  origin_domain_name             = "play-origin.ottawaplaysbotc.com"
-  github_repository              = "mittonface/townsquare"
-  github_oidc_subject_prefix     = "repo:mittonface@5082908/townsquare@1499348838"
+  domain_name                    = "play.example.org"
+  origin_domain_name             = "play-origin.example.org"
+  github_repository              = "example-org/townsquare"
+  github_oidc_subject_prefix     = "repo:example-org@1000001/townsquare@2000002"
   github_deploy_branch           = "main"
   vpc_cidr                       = "10.40.0.0/16"
   server_cpu                     = 256
@@ -50,17 +50,17 @@ variables {
   log_retention_days             = 30
   deletion_protection            = true
   cloudfront_price_class         = "PriceClass_100"
-  app_certificate_arn            = "arn:aws:acm:us-east-1:009960124252:certificate/00000000-0000-0000-0000-000000000001"
-  origin_certificate_arn         = "arn:aws:acm:ca-central-1:009960124252:certificate/00000000-0000-0000-0000-000000000002"
-  github_oidc_provider_arn       = "arn:aws:iam::009960124252:oidc-provider/token.actions.githubusercontent.com"
-  permissions_boundary_arn       = "arn:aws:iam::009960124252:policy/townsquare-workload-boundary"
+  app_certificate_arn            = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000001"
+  origin_certificate_arn         = "arn:aws:acm:ca-central-1:123456789012:certificate/00000000-0000-0000-0000-000000000002"
+  github_oidc_provider_arn       = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+  permissions_boundary_arn       = "arn:aws:iam::123456789012:policy/townsquare-workload-boundary"
   power                          = "on"
   db_final_snapshot_identifier   = ""
   db_restore_snapshot_identifier = ""
   server_task_definition         = ""
   livekit_enabled                = false
-  livekit_domain_name            = "livekit.ottawaplaysbotc.com"
-  turn_domain_name               = "turn.ottawaplaysbotc.com"
+  livekit_domain_name            = "livekit.example.org"
+  turn_domain_name               = "turn.example.org"
   livekit_instance_type          = "t4g.small"
 }
 
@@ -297,11 +297,11 @@ run "on_creates_the_service_on_the_workflows_revision" {
   }
 
   variables {
-    server_task_definition = "arn:aws:ecs:ca-central-1:009960124252:task-definition/townsquare-production-server:42"
+    server_task_definition = "arn:aws:ecs:ca-central-1:123456789012:task-definition/townsquare-production-server:42"
   }
 
   assert {
-    condition     = aws_ecs_service.server[0].task_definition == "arn:aws:ecs:ca-central-1:009960124252:task-definition/townsquare-production-server:42"
+    condition     = aws_ecs_service.server[0].task_definition == "arn:aws:ecs:ca-central-1:123456789012:task-definition/townsquare-production-server:42"
     error_message = "A recreated service starts on the revision with the current image, not Terraform's :initial one."
   }
 }

@@ -1,0 +1,45 @@
+# A starting point for running your own copy of the AWS stack. This stack
+# is the one this repository runs in production, shared as-is: adapt it at
+# your own risk (the supported self-hosting path is the Docker Compose stack
+# in deploy/compose/).
+#
+# In your fork:
+#
+#   cp infra/fork.tfvars.example infra/terraform.tfvars   # replace ours
+#
+# and set every value below. Terraform loads infra/terraform.tfvars on its
+# own, so the workflows need no flags. None of these have defaults
+# (infra/variables.tf): one you leave out fails the plan.
+#
+# Also set, outside Terraform (infra/README.md):
+#   - repository variables AWS_REGION (same as region below), TF_STATE_BUCKET,
+#     TF_PLAN_ROLE_ARN, TF_APPLY_ROLE_ARN (the bootstrap stack's outputs).
+#     The workflows have no fallback region or site: unset, they skip with a
+#     notice or fail, and never touch another instance. SITE_URL is
+#     optional (Deploy and Power use https://<domain_name>; the manual Smoke
+#     test workflow needs it or an address typed in);
+#   - .github/production.env: DB_INSTANCE is townsquare-<environment>.
+
+# AWS region for everything but the CloudFront certificate (us-east-1).
+region = "us-west-2"
+
+# The site's public hostname, and the one CloudFront uses to reach the load
+# balancer (its own DNS record and certificate).
+domain_name        = "play.example.org"
+origin_domain_name = "play-origin.example.org"
+
+# The repository that deploys, and GitHub's immutable OIDC subject prefix for
+# it: gh api repos/OWNER/REPO/actions/oidc/customization/sub (sub_claim_prefix).
+# The same values as the bootstrap stack's parameters.
+github_repository          = "your-org/townsquare"
+github_oidc_subject_prefix = "repo:your-org@0000000/townsquare@0000000000"
+
+# false first if you add the certificate validation records by hand
+# (phase 1), then true (infra/README.md). With Cloudflare DNS automation,
+# true from the start.
+site_enabled = false
+
+# Voice (self-hosted LiveKit). With true, both hostnames are required.
+livekit_enabled     = false
+livekit_domain_name = "livekit.example.org"
+turn_domain_name    = "turn.example.org"

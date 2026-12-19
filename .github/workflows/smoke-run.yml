@@ -6,7 +6,7 @@ on:
   workflow_call:
     inputs:
       base_url:
-        description: The deployment to check
+        description: The deployment to check (no default; empty fails)
         required: true
         type: string
 
@@ -25,6 +25,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Check the target
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+        run: |
+          if [ -z "$BASE_URL" ]; then
+            msg="No deployment to check: give base_url, or set the SMOKE_BASE_URL or SITE_URL repository variable. There is no default address."
+            echo "::error title=Smoke test::$msg"
+            printf '### Smoke test not run\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Checking $BASE_URL"
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:

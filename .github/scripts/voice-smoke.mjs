@@ -9,7 +9,8 @@
 //      `join` response: LiveKit accepted the token and the room is up
 //
 // Usage: node .github/scripts/voice-smoke.mjs
-// Env:   SMOKE_BASE_URL   the site (default https://play.ottawaplaysbotc.com)
+// Env:   SMOKE_BASE_URL   the site, e.g. https://play.example.org (required:
+//                         no default, so a fork never checks another site)
 //        SMOKE_EMAIL, SMOKE_PASSWORD   the smoke-test account (secrets)
 //        GITHUB_STEP_SUMMARY   a result is appended when set
 // Exit:  0 passed (or skipped with a warning: no credentials), 1 failed.
@@ -19,7 +20,6 @@ import { pathToFileURL } from "node:url";
 import WebSocket from "ws";
 import { SignalResponse } from "@livekit/protocol";
 
-const DEFAULT_BASE_URL = "https://play.ottawaplaysbotc.com";
 const STEP_TIMEOUT_MS = 15_000;
 
 /** Fail with a message that says which step broke. */
@@ -217,12 +217,19 @@ export async function voiceSmoke({
 
 async function main() {
   const { SMOKE_EMAIL: email, SMOKE_PASSWORD: password } = process.env;
-  const baseUrl = process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL;
+  const baseUrl = process.env.SMOKE_BASE_URL;
   const summary = (text) => {
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + "\n");
     }
   };
+  if (!baseUrl) {
+    const msg =
+      "Voice smoke check failed: SMOKE_BASE_URL is not set (the Deploy workflow passes the site's URL).";
+    console.error(`::error title=Voice smoke check::${msg}`);
+    summary(`### Voice smoke check: FAILED\n\n${msg}\n`);
+    return 1;
+  }
   if (!email || !password) {
     const msg =
       "Voice smoke check skipped: set the SMOKE_EMAIL and SMOKE_PASSWORD secrets (infra/README.md, step 8).";
