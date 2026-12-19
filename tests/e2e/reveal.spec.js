@@ -11,7 +11,6 @@ const {
   hostSession,
   joinByLink,
   openMenu,
-  openSettings,
   openPerson,
   passOutCharacters,
   receivedViews,
@@ -132,8 +131,8 @@ test("the storyteller declares the winner and reveals the characters one by one,
 
   // a new game hides everything again
   await reveal.getByRole("button", { name: "Close" }).click();
-  const settings = await openSettings(st, "game");
-  await settings.locator('[data-test="new-game"]').click();
+  const again = await openMenu(st, "new-game");
+  await again.locator('[data-test="menu-item-new-game"]').click();
   await answerDialog(st, true);
   for (const player of [alice, bob]) {
     await expect

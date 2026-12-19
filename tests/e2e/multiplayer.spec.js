@@ -9,8 +9,7 @@ const {
   expectConnected,
   openAccountSettings,
   openMenu,
-  openSettings,
-  closeSettings,
+  closeMenu,
   toast,
   answerDialog,
   registerInForm,
@@ -207,15 +206,17 @@ test("a nomination and vote are seen consistently by all clients", async ({
   // (with a modal open no shortcut runs, so Escape closes the history)
   await shortcut(st, "Escape");
   await expect(st.getByRole("dialog")).toHaveCount(0);
-  const menu = await openSettings(st, "game");
-  await menu.getByText("End Game: Good Wins").click();
+  const menu = await openMenu(st, "new-game");
+  await menu.locator('[data-test="menu-item-end-game-good"]').click();
   await answerDialog(st, true);
   for (const page of everyone) {
     await expect(page.locator('[data-test="game-result"]')).toHaveText(
       /Good wins/,
     );
   }
-  await expect(menu.getByText("End Game: Evil Wins")).toHaveCount(0);
+  await expect(
+    menu.locator('[data-test="menu-item-end-game-evil"]'),
+  ).toHaveCount(0);
   for (const player of [alice, bob]) {
     for (const view of receivedViews(player)) {
       expect(view.grimoire).toBeNull();
@@ -223,7 +224,7 @@ test("a nomination and vote are seen consistently by all clients", async ({
   }
 
   // and a new game clears it
-  await menu.getByText("New Game").click();
+  await menu.locator('[data-test="menu-item-new-game"]').click();
   await answerDialog(st, true);
   for (const page of everyone) {
     await expect(page.locator('[data-test="game-result"]')).toHaveCount(0);
@@ -273,13 +274,13 @@ test("raising a hand with Space votes, locks with the clock, and keeps a secret 
   }
 
   // a secret vote: Bob's hand shows to him and the storyteller only
-  const settings = await openSettings(st, "game");
-  await settings.locator('[data-test="secret-vote"]').click();
-  await expect(settings.locator('[data-test="secret-vote"]')).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await closeSettings(st);
+  // (a cog-menu toggle, #332: its row shows ON)
+  const during = await openMenu(st, "during-game");
+  const secret = during.locator('[data-test="menu-item-secret-vote"]');
+  await secret.click();
+  await expect(secret).toHaveAttribute("aria-pressed", "true");
+  await expect(secret).toContainText("ON");
+  await closeMenu(st);
   await seatMenu(st, "Dave", "Nomination");
   await seat(st, "Carol").locator('[data-test="seat-nominate"]').click();
   await expect(panel(bob)).toContainText(/Dave\s+nominated\s+Carol/);

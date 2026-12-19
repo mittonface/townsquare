@@ -145,8 +145,15 @@ const LEFT: ActionId[] = [
   "phase",
   "character-sheet",
   "night-order",
+  "lower-all-hands",
+  "secret-vote",
+  "two-votes",
+  "cameras-allowed",
+  "copy-link",
   "settings",
   "shortcuts",
+  "reference",
+  "game-state",
 ];
 const RIGHT: ActionId[] = [
   "timer",
@@ -162,6 +169,11 @@ const RIGHT: ActionId[] = [
   "edition",
   "npcs",
   "characters",
+  "send-characters",
+  "end-game-good",
+  "end-game-evil",
+  "new-game",
+  "storytellers",
   "reload",
 ];
 const columns: ActionDef[][] = [LEFT, RIGHT].map((ids) => ids.map(actionDef));

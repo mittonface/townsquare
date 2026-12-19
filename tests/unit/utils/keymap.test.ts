@@ -57,6 +57,19 @@ describe("the keymap's actions", () => {
       settings: "q",
       shortcuts: "/",
       reload: null,
+      // moved from Settings (#332): no default key
+      "copy-link": null,
+      "send-characters": null,
+      "end-game-good": null,
+      "end-game-evil": null,
+      "new-game": null,
+      storytellers: null,
+      "lower-all-hands": null,
+      "secret-vote": null,
+      "two-votes": null,
+      "cameras-allowed": null,
+      reference: null,
+      "game-state": null,
     });
   });
 

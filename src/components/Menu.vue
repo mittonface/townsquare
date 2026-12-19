@@ -64,7 +64,21 @@
         <h2 class="headline" data-test="menu-title">{{ current.title }}</h2>
         <ul class="rows">
           <li v-for="row in rows" :key="row.id">
+            <a
+              v-if="row.href"
+              class="item"
+              :data-test="`menu-item-${row.id}`"
+              :href="row.href"
+              target="_blank"
+              rel="noopener"
+            >
+              <span class="label">{{ row.label }}</span>
+              <span class="key icon" aria-hidden="true">
+                <font-awesome-icon :icon="row.icon" />
+              </span>
+            </a>
             <button
+              v-else
               type="button"
               class="item"
               :data-test="`menu-item-${row.id}`"
@@ -76,8 +90,17 @@
               @click="row.run()"
             >
               <span class="label">{{ row.label }}</span>
+              <!-- a setting's state, as Settings' switches show it (#332) -->
+              <span
+                v-if="row.toggle"
+                class="state"
+                :class="{ on: row.pressed }"
+                data-test="menu-item-state"
+                aria-hidden="true"
+                >{{ row.pressed ? "ON" : "OFF" }}</span
+              >
               <kbd v-if="row.key" class="key">{{ row.key }}</kbd>
-              <span v-else class="key icon" aria-hidden="true">
+              <span v-else-if="row.icon" class="key icon" aria-hidden="true">
                 <font-awesome-icon :icon="row.icon" />
               </span>
             </button>
@@ -369,6 +392,7 @@ export default {
   gap: 10px;
   width: 100%;
   min-height: 32px;
+  box-sizing: border-box;
   margin: 0;
   padding: 2px 10px;
   border: 0;
@@ -397,9 +421,33 @@ export default {
 }
 
 .label {
+  flex: 1 1 auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+// a link row (Source Code): looks like the other rows
+a.item {
+  text-decoration: none;
+}
+
+// a setting's on/off state (Secret Vote, #332)
+.state {
+  flex: 0 0 auto;
+  min-width: 30px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 65%;
+  line-height: 18px;
+  text-align: center;
+  letter-spacing: 0.5px;
+  &.on {
+    background: $outsider;
+    color: black;
+  }
 }
 
 .key {
