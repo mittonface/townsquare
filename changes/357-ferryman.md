@@ -1,1 +1,0 @@
-- The storyteller can click the Ferryman's token (NPCS tab) and choose "Final day: restore vote tokens" to give every dead player their vote token back in one action, optionally telling everyone; the NPC token menu also holds Remove (#357)

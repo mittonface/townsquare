@@ -1,1 +1,0 @@
-- The Banshee: "Banshee killed by the Demon" on the Banshee's token menu marks it dead, gives it two votes that it can always use while dead without spending a ghost vote, and (by default) tells everyone; it can be undone. Players with two votes now choose 0, 1 or 2 votes in the vote panel, and [Space] / Raise Hand steps through 1, 2 and back to 0 (#351)
