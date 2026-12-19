@@ -33,6 +33,10 @@ module.exports = defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     viewport: { width: 1400, height: 1000 },
+    // a stack with a certificate from its own CA (the Docker Compose stack in
+    // CI, with Caddy's internal CA): the browser can't be told to trust it.
+    // Node's side (the WebSocket checks) trusts it through NODE_EXTRA_CA_CERTS.
+    ignoreHTTPSErrors: process.env.SMOKE_IGNORE_HTTPS_ERRORS === "1",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });
