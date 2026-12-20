@@ -44,11 +44,27 @@
  * - Spectators never publish one; the storytellers can turn cameras off for
  *   everyone or for one player (engine/slices/cameras.ts).
  *
+ * The Wraith listening in (#395, engine/wraithChats.ts) joins a second
+ * time, hidden and listen-only, as `PEEK_IDENTITY`. Every speaker in a
+ * night chat with a storyteller and a player allows it, microphone and
+ * camera, whether or not a Wraith is in play or listening, so no view
+ * depends on it; the server lets only a Wraith listening now join as it.
+ * The Wraith's own lists stay a player's like any other: its allow list
+ * mustn't differ from everyone else's for the players it hears.
+ *
  * Pure, like the rest of the engine.
  */
-import { anyStoryteller, isNight } from "./state.ts";
+import { anyStoryteller, isNight, kindOf } from "./state.ts";
 import { locationOf } from "./state.ts";
-import type { GameState, MemberId, PlaceId, VoiceView } from "./types.ts";
+import type {
+  GameState,
+  MemberId,
+  PeekView,
+  PlaceId,
+  VoiceView,
+} from "./types.ts";
+import { PEEK_IDENTITY } from "./wraith.ts";
+import { mayPeek, peekedChats } from "./wraithChats.ts";
 
 /** Not a valid member id (engine/core.ts ID_PATTERN), so never one. */
 export const LISTENER_PREFIX = "listener:";
@@ -116,6 +132,45 @@ function inStorytellerConversation(
     return false;
   }
   return anyStoryteller(state, state.conversations.byId[here].members);
+}
+
+/**
+ * Does `member` let the Wraith's hidden identity (`PEEK_IDENTITY`, #395)
+ * take their microphone and camera? At night, in a private conversation
+ * with a storyteller and a player in it, whoever they are: never from
+ * anything hidden.
+ */
+function allowsPeek(state: GameState, member: MemberId): boolean {
+  if (!isNight(state)) return false;
+  const here = locationOf(state, member);
+  if (here === null || !Object.hasOwn(state.conversations.byId, here)) {
+    return false;
+  }
+  const { members } = state.conversations.byId[here];
+  return (
+    anyStoryteller(state, members) &&
+    members.some((m) => kindOf(state, m) === "player")
+  );
+}
+
+/**
+ * The Wraith's hidden connection (#395), from the real state: whose
+ * microphones and cameras it takes in the chats it listens in on. Null for
+ * anyone not listening in now.
+ */
+export function peekFor(
+  state: GameState,
+  viewer: MemberId | null,
+): PeekView | null {
+  if (viewer === null || !mayPeek(state, viewer)) return null;
+  const speakers = peekedChats(state, viewer)
+    .flatMap((c) => c.members)
+    .filter((m) => m !== viewer);
+  return {
+    identity: PEEK_IDENTITY,
+    hearing: [...speakers].sort(),
+    seeing: speakers.filter((m) => mayPublishCamera(state, m)).sort(),
+  };
 }
 
 /**
@@ -196,6 +251,7 @@ function factsOf(state: GameState): Facts {
 export function voiceFor(
   state: GameState,
   viewer: MemberId | null,
+  real: GameState = state,
 ): VoiceView | null {
   if (viewer === null || !Object.hasOwn(state.members, viewer)) return null;
   const me = state.members[viewer];
@@ -216,8 +272,10 @@ export function voiceFor(
   // conversation at night
   const canPublishVideo = facts.camera(viewer);
   const night = isNight(state);
+  const peek = allowsPeek(state, viewer) ? [PEEK_IDENTITY] : [];
   const viewers = canPublishVideo
     ? [
+        ...peek,
         ...Object.values(state.members)
           .filter(
             (m) =>
@@ -241,10 +299,11 @@ export function voiceFor(
   return {
     identity,
     canPublish,
-    hearers: canPublish ? [...speakers, ...listeners].sort() : [],
+    hearers: canPublish ? [...speakers, ...listeners, ...peek].sort() : [],
     hearing: [...speakers].sort(),
     canPublishVideo,
     viewers,
     seeing,
+    peek: peekFor(real, viewer),
   };
 }

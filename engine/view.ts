@@ -1,6 +1,11 @@
 import { mayReadThread } from "./slices/chat.ts";
 import { wakeVisibility } from "./slices/wakes.ts";
-import { wraithCaught, wraithMayLook, wraithMode } from "./slices/wraith.ts";
+import {
+  peekedChats,
+  wraithCaught,
+  wraithMayLook,
+  wraithMode,
+} from "./slices/wraith.ts";
 import { seatOf } from "./state.ts";
 import { voiceFor } from "./voice.ts";
 import { blockHidden, todaysBlock, votesSecret } from "./votes.ts";
@@ -67,8 +72,12 @@ function buildView(
       : null;
   const kind: MemberKind = me?.kind ?? "spectator";
   const isST = kind === "storyteller";
-  // at night a player doesn't see who the storytellers talk to (#164)
+  // at night a player doesn't see who the storytellers talk to (#164),
+  // except a Wraith listening in on the chats it hears (#395), whose voice
+  // lists are still a player's like any other (their own allow list must
+  // look like everyone's), its hidden connection aside (`voice.peek`)
   const seen = kind === "player" ? asSeenAtNight(state, viewer!) : state;
+  const heard = kind === "player" ? asSeenAtNight(state, viewer!, true) : state;
 
   return {
     version: state.version,
@@ -85,12 +94,12 @@ function buildView(
     told: toldFor(state, viewer, kind, copy),
     notebook: notebookFor(state, viewer, copy),
     requests: requestsFor(state, viewer, isST, copy),
-    conversations: conversationsFor(seen, viewer, isST, copy),
+    conversations: conversationsFor(heard, viewer, isST, copy),
     spectatorLocations: spectatorLocationsFor(state, viewer, isST, copy),
     roomOccupants: roomOccupantsFor(state, viewer, isST),
     // who may hear the viewer and whom they hear; spectators only as opaque
     // listener ids
-    voice: voiceFor(seen, viewer),
+    voice: voiceFor(seen, viewer, state),
     // whole threads, only those the viewer may read: no ids or counts of others
     chat: chatFor(state, me, copy),
     block: blockFor(state, isST),
@@ -108,6 +117,10 @@ function buildView(
       kind === "player" && wraithMayLook(state, viewer!)
         ? wraithMode(state, viewer!)
         : null,
+    wraithStyle:
+      kind === "player" && wraithMayLook(state, viewer!)
+        ? state.wraith.style
+        : null,
   };
 }
 
@@ -124,14 +137,23 @@ function buildView(
  * private: the player is in the viewer's lists (`hearing`, `hearers`), but
  * their own allow list, from the real state, doesn't include the viewer.
  */
-function asSeenAtNight(state: GameState, viewer: MemberId): GameState {
+function asSeenAtNight(
+  state: GameState,
+  viewer: MemberId,
+  listening = false,
+): GameState {
   if (state.public.phase.time !== "night") return state;
   const isST = (id: MemberId) =>
     Object.hasOwn(state.members, id) &&
     state.members[id].kind === "storyteller";
+  // `listening`: a Wraith listening in (#395) knows who is in the chats it
+  // hears
+  const heard = new Set(
+    listening ? peekedChats(state, viewer).map((c) => c.id) : [],
+  );
   const byId: Conversations["byId"] = {};
   for (const c of Object.values(state.conversations.byId)) {
-    if (c.members.includes(viewer)) {
+    if (c.members.includes(viewer) || heard.has(c.id)) {
       byId[c.id] = c;
       continue;
     }

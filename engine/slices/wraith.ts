@@ -32,9 +32,15 @@
  * server always overwrites with its own (server/hub/protocol.js), and the
  * rolls come from it here, so the engine stays deterministic.
  */
-import { ruleActive } from "../characterRules.ts";
-import { command, reject, storyteller, type Slice } from "../core.ts";
-import { actorKind, seatOf } from "../state.ts";
+import {
+  actorId,
+  command,
+  reject,
+  storyteller,
+  validId,
+  type Slice,
+} from "../core.ts";
+import { actorKind, anyStoryteller, isNight } from "../state.ts";
 import type {
   GameState,
   MemberId,
@@ -42,43 +48,72 @@ import type {
   WakeMeta,
   WakeSight,
   WraithMode,
+  WraithStyle,
   WraithSwitch,
 } from "../types.ts";
-import { integer, literal } from "../validate.ts";
-import { WRAITH, WRAITH_MODES, wraithModeAt } from "../wraith.ts";
+import { integer, literal, optional } from "../validate.ts";
+import {
+  WRAITH,
+  WRAITH_MODES,
+  WRAITH_STYLES,
+  seededRolls,
+  wraithModeAt,
+} from "../wraith.ts";
+import {
+  chatPairs,
+  chatPlayers,
+  checkChats,
+  wraithListening,
+  wraithMayLook,
+} from "../wraithChats.ts";
+import { moveTo, settleConversations } from "./conversations.ts";
 
-export { emptyWraith, WRAITH, WRAITH_MODES, wraithModeAt } from "../wraith.ts";
+export {
+  emptyWraith,
+  PEEK_IDENTITY,
+  WRAITH,
+  WRAITH_MODES,
+  WRAITH_STYLES,
+  wraithModeAt,
+} from "../wraith.ts";
+export {
+  mayPeek,
+  peekedChats,
+  wraithListening,
+  wraithMayLook,
+} from "../wraithChats.ts";
 
 export type WraithCommand =
-  /** The Wraith opens, half-opens or closes its eyes. */
-  | { type: "setWraithMode"; mode: WraithMode }
+  /**
+   * The Wraith opens, half-opens or closes its eyes. In the voice style
+   * (#395) "peek" listens in hidden and "open" openly (obvious); `seed` is
+   * for the catch rolls of chats already going on, and the server always
+   * replaces it with its own.
+   */
+  | { type: "setWraithMode"; mode: WraithMode; seed?: number }
   /** Storytellers: the catch chance, in percent. */
-  | { type: "setWraithCatchChance"; chance: number };
+  | { type: "setWraithCatchChance"; chance: number }
+  /** Storytellers: on screen (#354) or in voice (#395). */
+  | { type: "setWraithStyle"; style: WraithStyle }
+  /**
+   * Storytellers (#395): pull the Wraith into a night chat, where it is
+   * seen and heard until the players there now have left.
+   */
+  | { type: "pullInWraith"; conversation: string; wraith: MemberId };
 
 const switchesOf = (state: GameState, member: MemberId) =>
   Object.hasOwn(state.wraith.modes, member)
     ? state.wraith.modes[member]
     : undefined;
 
-/** A member's mode now. */
-export const wraithMode = (state: GameState, member: MemberId): WraithMode =>
-  switchesOf(state, member)?.at(-1)?.mode ?? "closed";
-
 /**
- * May `member` open their eyes now: it's night, the Wraith's rule is on,
- * and they're a player in a seat holding the Wraith.
+ * A member's mode now: on screen their last switch, in voice (#395) how
+ * they listen in ("peek" hidden, "open" obvious).
  */
-export function wraithMayLook(state: GameState, member: MemberId): boolean {
-  if (state.public.phase.time !== "night") return false;
-  if (!ruleActive(state, "wraith")) return false;
-  if (state.members[member]?.kind !== "player") return false;
-  const seat = seatOf(state, member);
-  return (
-    seat !== undefined &&
-    Object.hasOwn(state.grimoire.roles, seat) &&
-    state.grimoire.roles[seat].roleId === "wraith"
-  );
-}
+export const wraithMode = (state: GameState, member: MemberId): WraithMode =>
+  state.wraith.style === "voice"
+    ? wraithListening(state, member) ?? "closed"
+    : switchesOf(state, member)?.at(-1)?.mode ?? "closed";
 
 /**
  * What a player who isn't the wake's own sees of it as a Wraith (#354), by
@@ -117,18 +152,6 @@ export const wraithCaught = (
     (r) => r.id === wake.id && r.to === wake.to && r.caught,
   );
 
-/** A small seeded generator (mulberry32): the same seed, the same rolls. */
-function rolls(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 2 ** 32) * 100);
-  };
-}
-
 /**
  * The catch rolls for `sent`, wakes `sendWake` just added: one per wake
  * and Wraith watching with open eyes (`WRAITH.watches`, `WRAITH.catches`),
@@ -139,7 +162,8 @@ export function rollForWraiths(
   sent: Wake[],
   seed: number | undefined,
 ): void {
-  const next = seed === undefined ? null : rolls(seed);
+  if (draft.wraith.style !== "screen") return;
+  const next = seed === undefined ? null : seededRolls(seed);
   for (const wraith of Object.keys(draft.wraith.modes)) {
     if (wraithMode(draft, wraith) !== "open") continue;
     if (!wraithMayLook(draft, wraith)) continue;
@@ -189,7 +213,9 @@ export function settleWraith(state: GameState, before: GameState): void {
     const list = modes[member];
     if (
       list.at(-1)!.mode !== "closed" &&
-      (newPhase || !wraithMayLook(state, member))
+      (newPhase ||
+        !wraithMayLook(state, member) ||
+        state.wraith.style !== "screen")
     ) {
       list.push({ at: state.version, mode: "closed" });
     }
@@ -210,20 +236,81 @@ export function settleWraith(state: GameState, before: GameState): void {
     const keep = all.filter((r) => live.has(`${r.id}:${r.to}`));
     if (keep.length !== all.length) state.wraith.rolls = keep;
   }
+  settleWraithChats(state, newPhase);
+}
+
+/**
+ * The voice style (#395) in step with the game, after every command:
+ * - a Wraith stops listening at every change of phase (eyes are per
+ *   night), when it may no longer look, and in the screen style;
+ * - checks are kept only for players still in, or invited to, a night
+ *   chat with a storyteller, whatever the Wraith's eyes do since (so
+ *   closing and opening them never rolls again for the same player);
+ * - a Wraith pulled into a chat goes back to the town square once none of
+ *   the players it was pulled in with is in it or invited to it, and is
+ *   just a member like any other (the record forgotten) by day, outside the
+ *   voice style or once it left the chat itself.
+ */
+function settleWraithChats(state: GameState, newPhase: boolean): void {
+  const w = state.wraith;
+  const voice = w.style === "voice";
+  for (const member of Object.keys(w.listening)) {
+    if (newPhase || !voice || !wraithMayLook(state, member)) {
+      delete w.listening[member];
+    }
+  }
+  const talk = state.conversations.byId;
+  for (const [wraith, pull] of Object.entries(w.pulled)) {
+    const c = Object.hasOwn(talk, pull.conversation)
+      ? talk[pull.conversation]
+      : null;
+    if (!voice || !isNight(state) || !c || !c.members.includes(wraith)) {
+      delete w.pulled[wraith];
+      continue;
+    }
+    const players = chatPlayers(state, c);
+    if (pull.with.some((m) => players.includes(m))) continue;
+    delete w.pulled[wraith];
+    moveTo(state, wraith, null);
+    settleConversations(state);
+  }
+  if (w.checks.length) {
+    const keep = w.checks.filter((k) => {
+      if (!voice || !isNight(state)) return false;
+      if (!Object.hasOwn(state.members, k.wraith)) return false;
+      if (!Object.hasOwn(talk, k.conversation)) return false;
+      const c = talk[k.conversation];
+      return (
+        anyStoryteller(state, c.members) && chatPlayers(state, c).includes(k.to)
+      );
+    });
+    if (keep.length !== w.checks.length) w.checks = keep;
+  }
 }
 
 export const wraithSlice: Slice<WraithCommand> = {
   // Only the Wraith, at night, while its rule is on. The same mode again
   // changes nothing.
   setWraithMode: {
-    validate: command("setWraithMode", { mode: literal(...WRAITH_MODES) }),
+    validate: command("setWraithMode", {
+      mode: literal(...WRAITH_MODES),
+      seed: optional(integer({ min: 0, max: 2 ** 32 - 1 })),
+    }),
     allowed: (state, actor) => actorKind(state, actor) === "player",
-    apply({ draft, actor, command: { mode } }) {
+    apply({ draft, actor, command: { mode, seed } }) {
       const me =
         actor.kind === "member" && wraithMayLook(draft, actor.id)
           ? actor.id
           : reject("you can't open your eyes now");
       if (wraithMode(draft, me) === mode) return;
+      if (draft.wraith.style === "voice") {
+        // in voice (#395): listening in, hidden or openly; the players
+        // already in night chats are checked as if invited now
+        if (mode === "closed") delete draft.wraith.listening[me];
+        else draft.wraith.listening[me] = mode;
+        if (mode !== "closed") checkChats(draft, chatPairs(draft), seed);
+        return;
+      }
       const list = (draft.wraith.modes[me] ??= []);
       list.push({ at: draft.version + 1, mode });
     },
@@ -236,6 +323,50 @@ export const wraithSlice: Slice<WraithCommand> = {
     allowed: storyteller,
     apply({ draft, command: { chance } }) {
       draft.wraith.catchChance = chance;
+    },
+  },
+
+  // Any time. A switch closes every Wraith's eyes and forgets the chats'
+  // checks and pulls (the Wraith stays wherever it is); the wakes it saw on
+  // screen stay seen.
+  setWraithStyle: {
+    validate: command("setWraithStyle", { style: literal(...WRAITH_STYLES) }),
+    allowed: storyteller,
+    apply({ draft, command: { style } }) {
+      if (draft.wraith.style === style) reject(`already ${style}`);
+      draft.wraith.style = style;
+      draft.wraith.listening = {};
+      draft.wraith.checks = [];
+      draft.wraith.pulled = {};
+    },
+  },
+
+  // A storyteller pulls a Wraith (eyes open or not: it wakes with evil
+  // players anyway) into a night chat with a storyteller and another
+  // player. It's moved there, a member like any other, and goes back when
+  // the players there now (or invited) have all left (settleWraithChats).
+  pullInWraith: {
+    validate: command("pullInWraith", {
+      conversation: validId,
+      wraith: validId,
+    }),
+    allowed: storyteller,
+    apply({ draft, actor, command: { conversation, wraith } }) {
+      actorId(actor);
+      if (draft.wraith.style !== "voice") reject("the Wraith isn't in voice");
+      if (!wraithMayLook(draft, wraith)) reject("not a Wraith who may look");
+      const c = Object.hasOwn(draft.conversations.byId, conversation)
+        ? draft.conversations.byId[conversation]
+        : reject(`unknown conversation ${conversation}`);
+      if (c.members.includes(wraith)) reject("the Wraith is already there");
+      if (!anyStoryteller(draft, c.members)) {
+        reject("not a chat with a storyteller");
+      }
+      const players = chatPlayers(draft, c).filter((m) => m !== wraith);
+      if (!players.length) reject("no player to pull the Wraith in with");
+      moveTo(draft, wraith, conversation);
+      draft.wraith.pulled[wraith] = { conversation, with: players };
+      settleConversations(draft);
     },
   },
 };

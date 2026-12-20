@@ -1019,11 +1019,13 @@ const cases: Cases = {
       { type: "setWraithMode", mode: "closed" },
       { type: "setWraithMode", mode: "peek" },
       { type: "setWraithMode", mode: "open" },
+      { type: "setWraithMode", mode: "open", seed: 12 },
     ],
     invalid: [
       { type: "setWraithMode", mode: "wide" },
       { type: "setWraithMode" },
       { type: "setWraithMode", mode: "open", member: "p2" },
+      { type: "setWraithMode", mode: "open", seed: 1.5 },
     ],
   },
   setWraithCatchChance: {
@@ -1038,6 +1040,24 @@ const cases: Cases = {
       { type: "setWraithCatchChance", chance: 7.5 },
       { type: "setWraithCatchChance", chance: "7" },
       { type: "setWraithCatchChance" },
+    ],
+  },
+  setWraithStyle: {
+    valid: [
+      { type: "setWraithStyle", style: "screen" },
+      { type: "setWraithStyle", style: "voice" },
+    ],
+    invalid: [
+      { type: "setWraithStyle", style: "video" },
+      { type: "setWraithStyle" },
+    ],
+  },
+  pullInWraith: {
+    valid: [{ type: "pullInWraith", conversation: "c4", wraith: "p1" }],
+    invalid: [
+      { type: "pullInWraith", conversation: "c4" },
+      { type: "pullInWraith", conversation: "__proto__ x", wraith: "p1" },
+      { type: "pullInWraith", conversation: "c4", wraith: 1 },
     ],
   },
   // cameras
@@ -1339,8 +1359,12 @@ const cases: Cases = {
       { type: "startConversation", with: ["p1"] },
       { type: "startConversation", with: [] }, // well-formed; the handler refuses it
       { type: "startConversation", with: Array(20).fill(MEMBER) },
+      // the Wraith's rolls (#395): the server stamps its own
+      { type: "startConversation", with: ["p1"], seed: 4294967295 },
     ],
     invalid: [
+      { type: "startConversation", with: ["p1"], seed: -1 },
+      { type: "startConversation", with: ["p1"], seed: 2 ** 32 },
       { type: "startConversation", with: Array(21).fill("p1") },
       { type: "startConversation", with: "p1" },
       { type: "startConversation", with: [""] },
