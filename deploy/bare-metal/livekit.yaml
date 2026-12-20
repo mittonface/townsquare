@@ -1,0 +1,17 @@
+# LiveKit's configuration: /etc/livekit/livekit.yaml (deploy/bare-metal/README.md).
+# The key and secret are NOT here: they come from LIVEKIT_KEYS in
+# /etc/livekit/livekit.env. This is the Compose stack's configuration without
+# TURN over TLS, which needs a Caddy build with the layer4 plugin (see the guide).
+port: 7880
+log_level: info
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  # find the public address with STUN; if it finds the wrong one, set
+  # use_external_ip: false and node_ip: <the public address>
+  use_external_ip: true
+webhook:
+  # the key's name, as in LIVEKIT_KEYS
+  api_key: "CHANGE-ME-KEY"
+  urls:
+    - "https://play.example.com/livekit/webhook"
