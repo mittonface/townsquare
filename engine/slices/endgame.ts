@@ -117,6 +117,7 @@ export const endgameSlice: Slice<EndgameCommand> = {
       draft.public.picksRun = [];
       draft.public.roshambo = null; // #352
       draft.roshamboChoices = {};
+      draft.wakes = []; // a new night log (#389)
       draft.gameNumber += 1;
       draft.chat = {}; // each game its own chat (history has the old one)
       draft.public.whispers = [];

@@ -819,6 +819,176 @@ const cases: Cases = {
     valid: [{ type: "endRoshambo" }],
     invalid: [{ type: "endRoshambo", x: 1 }],
   },
+  // night wakes (#389)
+  sendWake: {
+    valid: [
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "card", card: "thisIsDemon" }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1", "s2", "s3"],
+        message: [
+          { kind: "reply", reply: "gotIt" },
+          { kind: "reply", reply: "evil" },
+          { kind: "number", value: 0 },
+          { kind: "number", value: 999 },
+          { kind: "seat", seat: "s2" },
+          { kind: "character", role: "imp" },
+          { kind: "text", text: "  a  " },
+          { kind: "text", text: "x".repeat(200) },
+          { kind: "card", card: "useAbility" },
+          { kind: "card", card: "makeChoice" },
+          { kind: "card", card: "notInPlay" },
+          { kind: "card", card: "selectedYou" },
+        ],
+      },
+    ],
+    invalid: [
+      { type: "sendWake", seats: [], message: [{ kind: "number", value: 1 }] },
+      { type: "sendWake", seats: ["s1"], message: [] },
+      {
+        type: "sendWake",
+        seats: ["s1", "s1"],
+        message: [{ kind: "number", value: 1 }],
+      },
+      {
+        type: "sendWake",
+        seats: ["__proto__"],
+        message: [{ kind: "number", value: 1 }],
+      },
+      {
+        type: "sendWake",
+        seats: Array.from({ length: 21 }, (_, i) => `s${i}`),
+        message: [{ kind: "number", value: 1 }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: Array.from({ length: 13 }, () => ({
+          kind: "number",
+          value: 1,
+        })),
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "number", value: -1 }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "number", value: 1000 }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "number", value: 1.5 }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "reply", reply: "maybe" }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "card", card: "nope" }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "text", text: "  " }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "text", text: "x".repeat(201) }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "text", text: "\u200b\u202e" }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "seat", seat: "s1", name: "Bob" }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "character", role: "" }],
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "html", html: "<b>" }],
+      },
+      { type: "sendWake", seats: ["s1"], message: "hello" },
+      {
+        type: "sendWake",
+        seats: "s1",
+        message: [{ kind: "number", value: 1 }],
+      },
+    ],
+  },
+  answerWake: {
+    valid: [
+      {
+        type: "answerWake",
+        id: 1,
+        answer: [{ kind: "reply", reply: "gotIt" }],
+      },
+      {
+        type: "answerWake",
+        id: 42,
+        answer: [
+          { kind: "reply", reply: "yes" },
+          { kind: "reply", reply: "no" },
+          { kind: "seat", seat: "s1" },
+          { kind: "character", role: "imp" },
+          { kind: "text", text: "the Imp" },
+        ],
+      },
+    ],
+    invalid: [
+      { type: "answerWake", id: 0, answer: [{ kind: "reply", reply: "yes" }] },
+      {
+        type: "answerWake",
+        id: "1",
+        answer: [{ kind: "reply", reply: "yes" }],
+      },
+      { type: "answerWake", id: 1, answer: [] },
+      { type: "answerWake", id: 1, answer: [{ kind: "reply", reply: "evil" }] },
+      { type: "answerWake", id: 1, answer: [{ kind: "number", value: 3 }] },
+      { type: "answerWake", id: 1, answer: [{ kind: "card", card: "youAre" }] },
+      { type: "answerWake", id: 1, answer: [{ kind: "text", text: "" }] },
+      {
+        type: "answerWake",
+        id: 1,
+        answer: Array.from({ length: 13 }, () => ({
+          kind: "reply",
+          reply: "yes",
+        })),
+      },
+      { type: "answerWake" },
+    ],
+  },
+  dismissWake: {
+    valid: [{ type: "dismissWake", id: 1 }],
+    invalid: [
+      { type: "dismissWake", id: 0 },
+      { type: "dismissWake", id: "1" },
+      { type: "dismissWake" },
+    ],
+  },
+  clearWakes: {
+    valid: [{ type: "clearWakes" }],
+    invalid: [{ type: "clearWakes", x: 1 }],
+  },
   // cameras
   setCamerasOff: {
     valid: [{ type: "setCamerasOff", off: true }],

@@ -21,6 +21,7 @@ import type {
   Request,
   RoomId,
   ToldInfo,
+  Wake,
 } from "./types.ts";
 
 /** How a view takes a part of the state: a deep copy, or the part itself. */
@@ -96,6 +97,9 @@ function buildView(
       viewer !== null && Object.hasOwn(state.roshamboChoices, viewer)
         ? state.roshamboChoices[viewer]
         : null,
+    // night wakes (#389): the night log for storytellers, a player's own
+    // wakes for them, nothing for anyone else
+    wakes: wakesFor(state, viewer, kind, copy),
   };
 }
 
@@ -307,6 +311,23 @@ function shownGrimoireFor(
     reminders: copy(reminders),
     bluffs: copy(bluffs),
   };
+}
+
+/**
+ * Night wakes (#389): storytellers see them all (the night log); a player
+ * only those sent to them; anyone else none. So a wake, its answer, its
+ * dismissal and clearing the log change no other player's or spectator's
+ * view: nobody can tell anyone was woken.
+ */
+function wakesFor(
+  state: GameState,
+  viewer: MemberId | null,
+  kind: MemberKind,
+  copy: Copy,
+): Wake[] {
+  if (kind === "storyteller") return copy(state.wakes);
+  if (kind !== "player" || viewer === null) return [];
+  return state.wakes.filter((w) => w.to === viewer).map((w) => copy(w));
 }
 
 function toldFor(

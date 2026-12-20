@@ -22,6 +22,7 @@ import * as seats from "./matrix/seats.ts";
 import * as storytellers from "./matrix/storytellers.ts";
 import * as telling from "./matrix/telling.ts";
 import * as voting from "./matrix/voting.ts";
+import * as wakes from "./matrix/wakes.ts";
 
 /**
  * The permission matrix, one file of rows per slice (tests/engine/matrix/).
@@ -49,6 +50,7 @@ const ROWS_BY_SLICE: Record<
   roshambo: roshambo.rows,
   characterRules: characterRules.rows,
   banshee: banshee.rows,
+  wakes: wakes.rows,
 };
 
 const rows = Object.values(ROWS_BY_SLICE).flatMap((r) => Object.entries(r));

@@ -26,6 +26,7 @@ import type { SeatCommand } from "./slices/seats.ts";
 import type { StorytellerCommand } from "./slices/storytellers.ts";
 import type { TellingCommand } from "./slices/telling.ts";
 import type { VotingCommand } from "./slices/voting.ts";
+import type { WakeCommand } from "./slices/wakes.ts";
 
 export type SeatId = string;
 export type MemberId = string;
@@ -473,6 +474,65 @@ export interface ShownGrimoire {
   grimoire: GrimoireSnapshot;
 }
 
+// ------------------------------------------------------------ night wakes
+
+/** A quick reply chip (#389): Got it, Yes, No, Good, Evil. */
+export type WakeReply = "gotIt" | "yes" | "no" | "good" | "evil";
+/** An info card chip (#389), in the storyteller's panel's order. */
+export type WakeCard =
+  | "useAbility"
+  | "makeChoice"
+  | "notInPlay"
+  | "thisIsDemon"
+  | "yourMinions"
+  | "youAre"
+  | "thisPlayerIs"
+  | "selectedYou";
+
+/** A chip as a storyteller sends it (engine/slices/wakes.ts). */
+export type WakeChipInput =
+  | { kind: "reply"; reply: WakeReply }
+  | { kind: "number"; value: number }
+  | { kind: "seat"; seat: SeatId }
+  | { kind: "character"; role: RoleId }
+  | { kind: "text"; text: string }
+  | { kind: "card"; card: WakeCard };
+
+/** A chip as a player answers with it: Got it, Yes, No, a player, a character, text. */
+export type WakeAnswerInput =
+  | { kind: "reply"; reply: "gotIt" | "yes" | "no" }
+  | { kind: "seat"; seat: SeatId }
+  | { kind: "character"; role: RoleId }
+  | { kind: "text"; text: string };
+
+/**
+ * A chip as stored: a seat carries its name when sent (the occupant's, else
+ * its label), so a later move doesn't change what was said; text is cleaned.
+ */
+export type WakeChip =
+  | Exclude<WakeChipInput, { kind: "seat" }>
+  | { kind: "seat"; seat: SeatId; name: string };
+
+/**
+ * One player woken by a storyteller (#389, engine/slices/wakes.ts). Only
+ * storytellers and the player it was sent to ever see it.
+ */
+export interface Wake {
+  /** The version it was sent at; players woken together share it. */
+  id: number;
+  /** The player it was sent to. */
+  to: MemberId;
+  /** Their seat when it was sent; it closes if they leave it. */
+  seat: SeatId;
+  /** The phase it was sent in. */
+  phase: { time: "day" | "night"; number: number };
+  message: WakeChip[];
+  /** The player's answer, once they answered. */
+  answer: WakeChip[] | null;
+  /** Shown to the player, waiting for an answer. */
+  open: boolean;
+}
+
 /** What a player has been told. Visible to that player and storytellers. */
 export interface ToldInfo {
   roleId: RoleId | null;
@@ -629,6 +689,12 @@ export interface GameState {
    * `public.roshambo.last` together.
    */
   roshamboChoices: Record<MemberId, RoshamboChoice>;
+  /**
+   * Night wakes (#389), oldest first: the storytellers' night log. Only
+   * storytellers' views hold it whole; a player's holds only the wakes sent
+   * to them, so nobody else can tell anyone was woken.
+   */
+  wakes: Wake[];
 }
 
 /**
@@ -710,6 +776,11 @@ export interface GameView {
    * anyone else's, whoever the viewer is.
    */
   roshamboChoice: RoshamboChoice | null;
+  /**
+   * Night wakes (#389): every one for a storyteller (the night log), only
+   * those sent to them for a player, none for anyone else.
+   */
+  wakes: Wake[];
 }
 
 /** Today's block: see `dayBlocks` in votes.ts. */
@@ -757,7 +828,8 @@ export type Command =
   | CameraCommand
   | RoshamboCommand
   | CharacterRuleCommand
-  | BansheeCommand;
+  | BansheeCommand
+  | WakeCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
