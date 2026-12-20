@@ -11,7 +11,8 @@
 //   (pending ones are applied on start; an edited or missing one stops it);
 // - voice (LIVEKIT_*): LiveKit's API reachable from here, and the key and
 //   secret accepted;
-// - avatars (AVATAR_DIR): the directory writable.
+// - avatars: AVATAR_DIR writable, or AVATAR_BUCKET reachable with the
+//   credentials accepted (a read of a key that never exists).
 //
 // It changes nothing: no migration is applied, nothing is written but a
 // probe file in AVATAR_DIR, deleted at once.
@@ -23,6 +24,7 @@ const { RoomServiceClient } = require("livekit-server-sdk");
 const { ConfigError, loadConfig, startupSummary } = require("./config");
 const { migrationStatus } = require("./db/migrate");
 const { createStaticSite } = require("./static");
+const { createS3Storage } = require("./accounts/avatarStorage");
 const { apiUrl, voiceConfig } = require("./voice");
 
 const TIMEOUT = 5000;
@@ -330,8 +332,56 @@ async function checkVoice(env, { timeout, roomService }) {
   }
 }
 
-/** AVATAR_DIR: writable (a probe file, deleted at once). */
-function checkAvatars(config) {
+/** What to do about an S3 error, by its code. */
+const S3_FIXES = {
+  NoSuchBucket: "create the bucket, or fix AVATAR_BUCKET",
+  InvalidAccessKeyId:
+    "the store doesn't know the access key: check AWS_ACCESS_KEY_ID",
+  SignatureDoesNotMatch:
+    "the secret doesn't match the access key: check AWS_SECRET_ACCESS_KEY " +
+    "(and AVATAR_BUCKET_REGION)",
+  CredentialsProviderError:
+    "no credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or " +
+    "run with a role that can read the bucket)",
+  PermanentRedirect:
+    "the bucket is in another region: set AVATAR_BUCKET_REGION",
+  AuthorizationHeaderMalformed:
+    "the bucket is in another region: set AVATAR_BUCKET_REGION",
+};
+
+/** AVATAR_BUCKET: reachable, and the credentials accepted. */
+async function checkAvatarBucket(avatars, { timeout, s3Client }) {
+  const where = avatars.endpoint
+    ? `${avatars.bucket} at ${avatars.endpoint}`
+    : `S3 bucket ${avatars.bucket}`;
+  try {
+    const storage = createS3Storage({ ...avatars, client: s3Client });
+    await withTimeout(storage.probe(), timeout, "S3");
+    return {
+      check: "avatars",
+      status: "ok",
+      message: `${where} answers and accepts the credentials`,
+    };
+  } catch (error) {
+    const code = codeOf(error);
+    return {
+      check: "avatars",
+      status: "error",
+      message: `cannot read ${where}: ${error.name && error.name !== "Error" ? `${error.name}: ` : ""}${messageOf(error)}`,
+      fix:
+        S3_FIXES[error.name] ??
+        (NETWORK_FIXES[code]
+          ? `${NETWORK_FIXES[code]} (AVATAR_S3_ENDPOINT, or AWS S3 itself)`
+          : "check AVATAR_BUCKET, AVATAR_S3_ENDPOINT and the credentials"),
+    };
+  }
+}
+
+/**
+ * AVATAR_DIR: writable (a probe file, deleted at once); AVATAR_BUCKET:
+ * readable.
+ */
+async function checkAvatars(config, options) {
   const avatars = config?.avatars;
   if (!avatars) {
     return {
@@ -342,13 +392,7 @@ function checkAvatars(config) {
         : "not checked (see the settings above)",
     };
   }
-  if (avatars.bucket) {
-    return {
-      check: "avatars",
-      status: "skip",
-      message: `S3 bucket ${avatars.bucket}: not checked from here`,
-    };
-  }
+  if (avatars.bucket) return checkAvatarBucket(avatars, options);
   const probe = path.join(
     avatars.dir,
     `.check-config-${crypto.randomBytes(6).toString("hex")}`,
@@ -382,19 +426,21 @@ function checkAvatars(config) {
  * @param {number} [options.timeout] ms per network check
  * @param {(voice) => {listRooms: () => Promise<unknown[]>}} [options.roomService]
  *   tests only: stands in for LiveKit's API
+ * @param {{send: Function}} [options.s3Client] tests only: stands in for S3
  * @returns {Promise<{results: Result[], errors: number, warnings: number}>}
  */
 async function checkConfig(
   env = process.env,
-  { readFile = fs.readFileSync, timeout = TIMEOUT, roomService } = {},
+  { readFile = fs.readFileSync, timeout = TIMEOUT, roomService, s3Client } = {},
 ) {
   const { config, results } = checkSettings(env, readFile);
   results.push(checkStatic(config, env));
-  const [database, voice] = await Promise.all([
+  const [database, voice, avatars] = await Promise.all([
     checkDatabase(env, { timeout }),
     checkVoice(env, { timeout, roomService }),
+    checkAvatars(config, { timeout, s3Client }),
   ]);
-  results.push(database, voice, checkAvatars(config));
+  results.push(database, voice, avatars);
   return {
     results,
     errors: results.filter((r) => r.status === "error").length,

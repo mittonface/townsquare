@@ -69,9 +69,9 @@ is optional, through [LiveKit Cloud](../livekit-cloud.md).
   `AVATAR_DIR`). The image runs as the `node` user; if `--check-config`
   says the directory isn't writable (a disk mounted for root only), remove
   the `disk` from the service and set `AVATAR_DIR` to an empty value:
-  uploads are then off and the built-in avatars still work. Avatars on S3
-  (`AVATAR_BUCKET`) don't work here: the server doesn't serve them from a
-  bucket.
+  uploads are then off and the built-in avatars still work. Or keep them
+  in an S3 or S3-compatible bucket instead (`AVATAR_BUCKET`, see
+  [the PaaS notes](../README.md)).
 - **Deploys** with a disk stop the old instance before starting the new
   one: a short outage, during which clients reconnect by themselves. The
   server writes every live session on shutdown.

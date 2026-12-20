@@ -192,7 +192,7 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
     // uploaded avatars (#150): AVATAR_BUCKET (S3, production), else
     // AVATAR_DIR, else a temporary directory in development; off otherwise
-    avatars: avatarConfig(env, development),
+    avatars: check(() => avatarConfig(env, development)),
     // who may host sandbox games with bots (#248)
     sandboxAccounts: check(() => sandboxConfig(env, development)),
     // LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: all or none
@@ -220,14 +220,41 @@ function sandboxConfig(env, development) {
   return value.trim() === "*" ? "*" : value;
 }
 
-/** Where uploaded avatars go: an S3 bucket, a directory, or nowhere. */
+/**
+ * Where uploaded avatars go: an S3 bucket, a directory, or nowhere. With
+ * AVATAR_S3_ENDPOINT, the bucket is on an S3-compatible store (MinIO, R2,
+ * ...; #391), addressed path-style unless AVATAR_S3_FORCE_PATH_STYLE=false;
+ * never set in production, which uses AWS S3 itself.
+ */
 function avatarConfig(env, development) {
   if (env.AVATAR_BUCKET) {
+    const endpoint = env.AVATAR_S3_ENDPOINT || undefined;
+    if (endpoint) {
+      let url;
+      try {
+        url = new URL(endpoint);
+      } catch {
+        url = null;
+      }
+      if (!url || !["http:", "https:"].includes(url.protocol)) {
+        throw new Error(
+          `AVATAR_S3_ENDPOINT must be an http(s) URL, e.g. https://<account>.r2.cloudflarestorage.com (got ${JSON.stringify(endpoint)})`,
+        );
+      }
+    }
+    const pathStyle = env.AVATAR_S3_FORCE_PATH_STYLE;
+    if (pathStyle !== undefined && !["true", "false"].includes(pathStyle)) {
+      throw new Error("AVATAR_S3_FORCE_PATH_STYLE must be true or false");
+    }
     return definedOnly({
       bucket: env.AVATAR_BUCKET,
-      region: env.AVATAR_BUCKET_REGION || env.AWS_REGION || undefined,
-      // a stand-in S3 (e.g. MinIO); never set in production
-      endpoint: env.AVATAR_S3_ENDPOINT || undefined,
+      region:
+        env.AVATAR_BUCKET_REGION ||
+        env.AWS_REGION ||
+        // the SDK needs a region; S3-compatible stores accept this one
+        (endpoint ? "us-east-1" : undefined),
+      endpoint,
+      forcePathStyle: endpoint ? pathStyle !== "false" : undefined,
     });
   }
   if (env.AVATAR_DIR) return { dir: path.resolve(env.AVATAR_DIR) };

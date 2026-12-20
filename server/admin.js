@@ -335,6 +335,14 @@ async function deleteAccountCommand(args, { env, stdin, stdout, stderr }) {
   const email = normalizeEmail(positional[0]);
   if (!email) throw new UsageError("That is not a valid email address");
   if (!env.DATABASE_URL) throw new UsageError("DATABASE_URL is not set");
+  // before anything is deleted: a bad avatar setting (AVATAR_S3_ENDPOINT,
+  // ...) must stop here, not leave the uploaded avatar behind afterwards
+  let storage;
+  try {
+    storage = createAvatarStorage(avatarConfig(env, false));
+  } catch (error) {
+    throw new UsageError(`${error.message}; nothing was deleted`);
+  }
   if (!yes) {
     if (!stdin.isTTY) {
       throw new UsageError(
@@ -369,7 +377,6 @@ async function deleteAccountCommand(args, { env, stdin, stdout, stderr }) {
     );
     const key = uploadKeyOf(deleted.avatar);
     if (key) {
-      const storage = createAvatarStorage(avatarConfig(env, false));
       if (storage) {
         const logger = {
           error: (msg, { error }) => stderr.write(`${msg}: ${error.message}\n`),

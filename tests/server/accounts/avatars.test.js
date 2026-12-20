@@ -337,6 +337,32 @@ describeDb("avatars", () => {
       expect(code, out.join("")).toBe(0);
       expect(files()).not.toContain(`${key}.webp`);
     });
+
+    it("the operator tool deletes nothing when the avatar settings are bad (#391)", async () => {
+      const { token, email } = await register(server);
+      const up = await upload(token, await png({ width: 30, height: 30 }));
+      const key = KEY.exec(up.json.avatar.src)[1];
+      const out = [];
+      const sink = { write: (s) => out.push(s) };
+      const code = await main(["delete-account", email, "--yes"], {
+        env: {
+          DATABASE_URL: db.url,
+          AVATAR_BUCKET: "b",
+          AVATAR_S3_ENDPOINT: "not a url",
+        },
+        stdout: sink,
+        stderr: sink,
+        stdin: { isTTY: false },
+      });
+      expect(code).not.toBe(0);
+      expect(out.join("")).toMatch(/AVATAR_S3_ENDPOINT.*nothing was deleted/);
+      const { rows } = await db.pool.query(
+        "SELECT 1 FROM accounts WHERE email_normalized = $1",
+        [email.toLowerCase()],
+      );
+      expect(rows).toHaveLength(1);
+      expect(files()).toContain(`${key}.webp`);
+    });
   });
 
   describe("serving /avatars/", () => {

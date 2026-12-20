@@ -83,6 +83,56 @@ describe("loadConfig input settings", () => {
     expect(loadConfig(env).avatars.dir).toMatch(/townsquare-avatars$/);
   });
 
+  it("takes an S3-compatible endpoint, path-style unless told otherwise (#391)", () => {
+    const readFile = (file) => `contents of ${file}`;
+    const prod = {
+      NODE_ENV: "production",
+      TLS: "off",
+      ALLOWED_ORIGINS: "https://x.y",
+      AVATAR_BUCKET: "b",
+    };
+    expect(
+      loadConfig(
+        { ...prod, AVATAR_S3_ENDPOINT: "http://minio:9000" },
+        { readFile },
+      ).avatars,
+    ).toEqual({
+      bucket: "b",
+      region: "us-east-1",
+      endpoint: "http://minio:9000",
+      forcePathStyle: true,
+    });
+    expect(
+      loadConfig(
+        {
+          ...prod,
+          AVATAR_S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com",
+          AVATAR_BUCKET_REGION: "auto",
+          AVATAR_S3_FORCE_PATH_STYLE: "false",
+        },
+        { readFile },
+      ).avatars,
+    ).toEqual({
+      bucket: "b",
+      region: "auto",
+      endpoint: "https://acct.r2.cloudflarestorage.com",
+      forcePathStyle: false,
+    });
+    expect(() =>
+      loadConfig({ ...prod, AVATAR_S3_ENDPOINT: "minio:9000" }, { readFile }),
+    ).toThrow(/AVATAR_S3_ENDPOINT must be an http\(s\) URL/);
+    expect(() =>
+      loadConfig(
+        {
+          ...prod,
+          AVATAR_S3_ENDPOINT: "http://minio:9000",
+          AVATAR_S3_FORCE_PATH_STYLE: "yes",
+        },
+        { readFile },
+      ),
+    ).toThrow(/AVATAR_S3_FORCE_PATH_STYLE must be true or false/);
+  });
+
   it("refuses to run in production without ALLOWED_ORIGINS", () => {
     // fail closed: the default accepts localhost pages
     const readFile = (file) => `contents of ${file}`;

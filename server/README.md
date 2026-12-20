@@ -124,7 +124,10 @@ reported at once:
   from here, and the key and secret accepted (it lists rooms). A
   certificate the server doesn't trust (Caddy's `local_certs`) is named:
   give the server the CA with `NODE_EXTRA_CA_CERTS`;
-- **avatars**: `AVATAR_DIR` writable (an S3 bucket isn't checked).
+- **avatars**: `AVATAR_DIR` writable, or `AVATAR_BUCKET` reachable with
+  the credentials accepted (it reads a key that doesn't exist under
+  `avatars/`: `NoSuchKey`, or `AccessDenied` without `s3:ListBucket`, is a
+  pass; a wrong key, secret, bucket or region is named).
 
 Network checks give up after 5 seconds. The report never shows a secret.
 
@@ -203,8 +206,10 @@ writes, sessions being closed, sweeps and account checks have finished.
 | `LIVEKIT_URL` | unset (voice off) | The LiveKit server browsers connect to, `ws://` or `wss://`; the server calls its API on the same host over `http(s)`. Set all three `LIVEKIT_*` or none; see [Voice](#voice) |
 | `LIVEKIT_API_KEY` | unset | LiveKit API key |
 | `LIVEKIT_API_SECRET` | unset | LiveKit API secret (never sent to browsers or logged) |
-| `AVATAR_BUCKET` | unset | S3 bucket for uploaded avatars (objects under `avatars/`); credentials from the default chain (the ECS task role). See [Avatars](#avatars) |
-| `AVATAR_BUCKET_REGION` | `AWS_REGION` | The bucket's region |
+| `AVATAR_BUCKET` | unset | S3 (or S3-compatible) bucket for uploaded avatars (objects under `avatars/`), which this server also serves at `/avatars/`. Credentials from the AWS default chain: the ECS task role in production; elsewhere `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the bucket needs get, put and delete). See [Avatars](#avatars) |
+| `AVATAR_BUCKET_REGION` | `AWS_REGION`; `us-east-1` with `AVATAR_S3_ENDPOINT` | The bucket's region (R2: `auto`) |
+| `AVATAR_S3_ENDPOINT` | unset (AWS S3) | An S3-compatible store's URL, e.g. `http://minio:9000` or `https://<account>.r2.cloudflarestorage.com`. Unset in production |
+| `AVATAR_S3_FORCE_PATH_STYLE` | `true` with `AVATAR_S3_ENDPOINT` | `false` addresses the bucket as `<bucket>.<endpoint host>` instead of `<endpoint>/<bucket>`, for stores that only take that |
 | `AVATAR_DIR` | a `townsquare-avatars` folder in the OS temp directory with `NODE_ENV=development`; else unset | Keep uploaded avatars in this directory instead, and serve them at `/avatars/` (development, tests). With neither this nor `AVATAR_BUCKET`, uploads answer `503 avatars_unavailable` and built-ins still work |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer or a TLS proxy (`TLS=off`), set it (production: `2`, CloudFront and the ALB; one Caddy or nginx: `1`), or every client shares one limit. Too high, and clients can pick their own address |
 | `SANDBOX_ACCOUNTS` | `*` (everyone) with `NODE_ENV=development`; else unset (nobody) | Account ids, separated by commas or spaces, that may host [sandbox games with bots](#sandbox-games-and-bots). `*` is refused in production |
@@ -912,12 +917,23 @@ every live game it is in gets them at once (above). Code:
   first, within 30 seconds (`408 timeout`), so a slow client never holds a
   decoding slot (#159).
 - **Where**: with `AVATAR_BUCKET`, a private S3 bucket, key
-  `avatars/<name>`, served by CloudFront's `/avatars/*` behaviour on the
-  site's own origin (`infra/site/avatars.tf`), so the CSP's `img-src 'self'`
-  covers them; the task role may put, get and delete there only. With
-  `AVATAR_DIR` (or in development), a local directory that this server
-  serves at `GET /avatars/<name>` (Vite proxies it like `/api`). Only
-  content-hashed names are served.
+  `avatars/<name>`. In production CloudFront's `/avatars/*` behaviour
+  serves them from the bucket on the site's own origin
+  (`infra/site/avatars.tf`), so the CSP's `img-src 'self'` covers them and
+  those requests never reach this server; the task role may put, get and
+  delete there only. With `AVATAR_DIR` (or in development), a local
+  directory. Either way this server serves `GET`/`HEAD /avatars/<name>`
+  itself (Vite proxies it like `/api`), streamed from the directory or the
+  bucket (#391), so a self-hoster's bucket (AWS S3, or an S3-compatible
+  store with `AVATAR_S3_ENDPOINT`: MinIO, Cloudflare R2, ...) needs no CDN
+  and can stay private. Only content-hashed names (`<32 hex>.webp`,
+  `<32 hex>-still.webp`) are looked up, and only under the directory or
+  `avatars/`: anything else, `..` and encoded slashes included, is a 404
+  without asking storage. Responses are always `image/webp` (whatever the
+  store says), `Cache-Control: public, max-age=31536000, immutable`,
+  `nosniff` and `default-src 'none'`, with the store's `ETag` and
+  `Last-Modified`; a missing object (S3's 404, or 403 without
+  `s3:ListBucket`) is a 404 and a store error a 500.
 - **Replacing or removing** an upload deletes its objects; so does
   deleting the account, after the deletion commits (the operator tool too,
   when `AVATAR_BUCKET` or `AVATAR_DIR` is set). A failed delete is logged

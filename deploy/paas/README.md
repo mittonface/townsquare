@@ -46,10 +46,12 @@ app itself) and `AVATAR_DIR=/data/avatars`.
 - **Avatars need persistent storage**: a volume (Fly) or disk (Render)
   mounted at `/data/avatars`. Without one, uploads are lost on every
   deploy; with no `AVATAR_DIR` at all, uploads answer
-  `503 avatars_unavailable` and the built-in avatars still work. S3
-  (`AVATAR_BUCKET`) is not an option here: the server stores avatars in a
-  bucket but doesn't serve them from it (production's CloudFront does), so
-  they would not load on a PaaS.
+  `503 avatars_unavailable` and the built-in avatars still work. Or keep
+  them in an S3 or S3-compatible bucket (R2, MinIO, ...) instead of a
+  volume: set `AVATAR_BUCKET`, `AVATAR_S3_ENDPOINT` (unless it's AWS S3)
+  and the credentials, see
+  [Configuration](../../server/README.md#configuration); the server serves
+  them from the bucket.
 - **Secrets in the platform's secret store**, never in `fly.toml` or
   `render.yaml`: `DATABASE_URL` (Render fills it in for you),
   `LIVEKIT_API_SECRET`, `METRICS_TOKEN`.

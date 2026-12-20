@@ -199,6 +199,76 @@ describe("checkConfig: avatars", () => {
   });
 });
 
+describe("checkConfig: avatars in S3 (#391)", () => {
+  const bucketEnv = {
+    ...production,
+    AVATAR_BUCKET: "avatars",
+    AVATAR_S3_ENDPOINT: "http://minio:9000",
+    AWS_ACCESS_KEY_ID: "key",
+    AWS_SECRET_ACCESS_KEY: "s3-secret-value",
+  };
+  const client = (answer) => {
+    const sent = [];
+    return {
+      sent,
+      async send(command) {
+        sent.push(command.input);
+        throw answer;
+      },
+    };
+  };
+  const s3Error = (name, status) =>
+    Object.assign(new Error(name), {
+      name,
+      $metadata: { httpStatusCode: status },
+    });
+
+  it.each([
+    ["NoSuchKey", 404],
+    ["AccessDenied", 403],
+  ])("passes when a read of a missing key answers %s", async (name, status) => {
+    const s3Client = client(s3Error(name, status));
+    const report = await checkConfig(bucketEnv, { s3Client });
+    expect(byCheck(report, "avatars")[0]).toMatchObject({
+      status: "ok",
+      message:
+        "avatars at http://minio:9000 answers and accepts the credentials",
+    });
+    expect(s3Client.sent[0].Bucket).toBe("avatars");
+    expect(s3Client.sent[0].Key).toMatch(/^avatars\/\.check-config-/);
+  });
+
+  it.each([
+    ["InvalidAccessKeyId", 403, /AWS_ACCESS_KEY_ID/],
+    ["SignatureDoesNotMatch", 403, /AWS_SECRET_ACCESS_KEY/],
+    ["NoSuchBucket", 404, /create the bucket/],
+  ])("fails with %s, and says what to fix", async (name, status, fix) => {
+    const report = await checkConfig(bucketEnv, {
+      s3Client: client(s3Error(name, status)),
+    });
+    const [avatars] = byCheck(report, "avatars");
+    expect(avatars).toMatchObject({
+      status: "error",
+      fix: expect.stringMatching(fix),
+    });
+    expect(formatReport(report)).not.toContain("s3-secret-value");
+    expect(report.errors).toBe(1);
+  });
+
+  it("fails an endpoint it can't reach", async () => {
+    const error = Object.assign(new Error("fetch failed"), {
+      cause: Object.assign(new Error("connect ECONNREFUSED"), {
+        code: "ECONNREFUSED",
+      }),
+    });
+    const report = await checkConfig(bucketEnv, { s3Client: client(error) });
+    expect(byCheck(report, "avatars")[0]).toMatchObject({
+      status: "error",
+      fix: expect.stringMatching(/nothing listens there/),
+    });
+  });
+});
+
 describe("checkConfig: voice", () => {
   it("passes when LiveKit accepts the key", async () => {
     const seen = [];
