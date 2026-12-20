@@ -142,6 +142,7 @@ game or the player role; `resetGame` and `importGame` clear it.
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 | `roshambo` | `startRoshambo`, `chooseRoshambo`, `endRoshambo` (and `settleRoshambo`, which `apply` runs after every command) |
 | `wakes` | `sendWake`, `answerWake`, `dismissWake`, `clearWakes` (and `settleWakes`, which `apply` runs after every command) |
+| `wraith` | `setWraithMode`, `setWraithCatchChance` (and `settleWraith`, which `apply` runs after every command) |
 
 ### Conversations
 
@@ -313,17 +314,47 @@ voice: a message of chips, and the player answers with chips.
   metadata (`WakeMeta`: `id`, the version it was sent at; `to`, `seat`, `phase`, `open`; `closedAt`, the version it was answered or closed at) and, apart, its `content`
   (`WakeContent`: `message`, `answer`), so a view can hold one without the other.
 - **Privacy is absolute:** `wakeVisibility(state, viewer, wake)` is the one place that decides what
-  a viewer sees of each wake: `"full"`, `"meta"` (content `null`) or `"none"`. Today storytellers
-  (the night log) and the woken player get `"full"`, everyone else `"none"`, so nothing else in any
-  view depends on wakes. (The Wraith, #354, plugs in there: decided per wake, so it can depend on
-  `id` and `closedAt`, when it happened. A per-player notice such as "the Wraith saw you" can later
-  be an optional field on the entry, or an event of its own.) So no command here changes anyone else's view
-  (the server sends them nothing). The leak tests check this for every viewer and command
+  a viewer sees of each wake (`WakeSight`): `"full"`, `"none"`, or a Wraith's part (below).
+  Storytellers (the night log) and the woken player get `"full"`; another player sees a wake only
+  as a Wraith; everyone else `"none"`, so nothing else in any view depends on wakes. So no command
+  here changes anyone else's view (the server sends them nothing). The leak tests check this for every viewer and command
   sequence (`checkWakes`, and that a wake command changes only its players' and the storytellers'
   views).
 - **Settling** (`settleWakes`): a wake closes (the log keeps it) when its player leaves the seat it
   was sent to, the game or the player role. It stays open across a phase change. The newest
   `MAX_WAKES` (200) are kept; `resetGame` empties the log.
+
+### The Wraith
+
+"You may choose to open your eyes at night" (#354, `slices/wraith.ts`, on top of the night wakes).
+
+- **Enabled** by a hidden character rule (`wraith` in `characterRules.ts`, in
+  `grimoire.characterRules`): on while a Wraith is in play, switchable from its token, off when it
+  dies (`endsOnDeath`).
+- **Its eyes:** `setWraithMode { mode }` (`closed`, `peek`, `open`) from the player in a Wraith seat,
+  only at night with the rule on (`wraithMayLook`; anyone else gets the same refusal); the same mode
+  again changes nothing. `GameState.wraith.modes` keeps each Wraith's switches with the version
+  they happened at; `settleWraith` closes the eyes at every change of phase (a mode is per night)
+  and when the member may no longer look, and forgets switches no wake in the log happened under.
+- **What it sees** (`wraithSees`, asked by `wakeVisibility`): another player's night wake, by its
+  eyes at each moment (`wraithModeAt`): nothing unless they weren't closed when it was sent (`id`),
+  so never a wake from before it looked; then who (peek) or what too (open), and of the answer or
+  close (`closedAt`) what its eyes saw then (unseen, the wake still looks open to it; the answer
+  only with open eyes, and only if it saw the message). So a Wraith's view changes only while its
+  eyes aren't closed.
+- **Catches:** each wake `sendWake` adds that an open-eyed Wraith watches, of a player who isn't
+  evil, rolls 0 to 99 against `wraith.catchChance` (percent, 7 to start; `setWraithCatchChance`,
+  storytellers; a new game keeps it). The rolls come from the command's `seed`, which the server
+  always replaces with its own (`server/hub/protocol.js`), so the engine stays deterministic and
+  nobody can pick a roll. A caught wake carries `wraithSaw: true` in its player's and the
+  storytellers' views only, never the Wraith's.
+- **Settings in one place:** `WRAITH` in `engine/wraith.ts`: the starting catch chance, which wakes
+  it can watch (`watches`), which roll (`catches`) and what each mode shows (`sees`).
+- **Views:** `GameView.wraith` is the whole state for storytellers (modes, rolls), null for anyone
+  else; `GameView.wraithMode` is the viewer's own eyes while they may look, else null. The leak
+  tests check that a non-storyteller's view depends on the Wraith state only through their own
+  eyes and the catches on their own wakes (`checkWraithHidden`), and that switching eyes or
+  watching changes nobody else's view.
 
 ### Timer
 

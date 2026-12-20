@@ -1,5 +1,9 @@
 # Release Notes
 
+### Version 2026.12.20-1813
+- The storyteller can open the Wake panel from the night order: each character in play has a Wake button that pre-fills the seats holding it. (#397)
+- The Wraith works on screen (#354): while a Wraith is in play (switchable from its token, and off once it dies), the Wraith player picks their eyes each night in the Session panel (the wifi icon) and can switch at any time: closed, peek (a Log in that panel shows who the storyteller wakes, not what) or open (it shows what each woken player is shown and answers). The Wraith sees only wakes sent after it looks, never earlier ones. With open eyes, each wake of a player who isn't evil has a 7% chance (set from the Wraith's token) that the player is told "The Wraith saw you wake". The storyteller's night log shows what the Wraith saw and each roll. Nobody else can tell the Wraith is looking.
+
 ### Version 2026.12.20-1702
 - Self-hosters can keep uploaded avatars in an S3 or S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, ...) instead of a volume: the server now serves `/avatars/` from the bucket itself (streamed, only content-hashed names under `avatars/`, cached for a year), so it works without a CDN, and `--check-config` checks the bucket answers and accepts the credentials. On the official site CloudFront still serves avatars straight from the bucket (#391). Hosters: optional new variables `AVATAR_S3_ENDPOINT` (an S3-compatible store's URL) and `AVATAR_S3_FORCE_PATH_STYLE` (default `true` with an endpoint); credentials come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 - A guide to self-hosting without Docker: Node, Postgres and Caddy installed directly, with systemd units for the server and LiveKit, a Caddyfile and example settings, in deploy/bare-metal/ (#390)

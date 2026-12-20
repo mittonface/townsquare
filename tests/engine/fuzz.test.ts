@@ -233,7 +233,7 @@ function runHostile(start: GameState, steps: [Actor, unknown][]) {
     stats.applied++;
     const problems = [
       ...checkInvariants(result.state),
-      ...checkTransition(state, result.state, command as Command),
+      ...checkTransition(state, result.state, command as Command, actor),
     ];
     state = result.state;
     if (problems.length) {

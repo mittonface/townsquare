@@ -51,6 +51,7 @@
       <MediaSetupModal />
       <StorytellerNotices />
       <ConversationNotices />
+      <WraithNotices />
       <LeftDock />
       <RightDock />
       <StatusBlock />
@@ -152,6 +153,10 @@ const FocusView = defineAsyncComponent(
 const ConversationNotices = defineAsyncComponent(
   () => import("@/components/ConversationNotices.vue"),
 );
+// the Wraith's and a caught player's toasts (#354)
+const WraithNotices = defineAsyncComponent(
+  () => import("@/components/WraithNotices.vue"),
+);
 const LeftDock = defineAsyncComponent(
   () => import("@/components/layout/LeftDock.vue"),
 );
@@ -195,6 +200,7 @@ export default {
     AccountModal,
     StorytellerNotices,
     ConversationNotices,
+    WraithNotices,
     LeftDock,
     RightDock,
     StatusBlock,

@@ -25,6 +25,18 @@
         <li v-for="role in sheet.first" :key="role.id" :class="[role.team]">
           <span class="name">
             {{ role.name }}
+            <button
+              v-if="wakeSeats(role).length"
+              type="button"
+              class="wake-button"
+              :title="`Wake ${role.name}`"
+              :aria-label="`Wake ${role.name}`"
+              data-test="night-order-wake"
+              :data-role="role.id"
+              @click="wake(role)"
+            >
+              <font-awesome-icon icon="eye" />
+            </button>
             <span class="player" v-if="role.players.length">
               <br />
               <small
@@ -78,6 +90,18 @@
           ></span>
           <span class="name">
             {{ role.name }}
+            <button
+              v-if="isStoryteller && role.players.length"
+              type="button"
+              class="wake-button"
+              :title="`Wake ${role.name}`"
+              :aria-label="`Wake ${role.name}`"
+              data-test="night-order-wake"
+              :data-role="role.id"
+              @click="wake(role)"
+            >
+              <font-awesome-icon icon="eye" />
+            </button>
             <span class="player" v-if="role.players.length">
               <br />
               <small
@@ -122,7 +146,13 @@ import cssUrl from "../../utils/cssUrl";
 import Modal from "./Modal.vue";
 import { nightMarkerUrl } from "../../utils/assets";
 import { getImage } from "../../utils/roleImage";
-import { isStoryteller, nightSheet, sendOrToast, useGame } from "../../game";
+import {
+  canWake,
+  isStoryteller,
+  nightSheet,
+  sendOrToast,
+  useGame,
+} from "../../game";
 import { useUiStore } from "../../stores/ui";
 
 export default {
@@ -156,6 +186,15 @@ export default {
       return row.image
         ? getImage(row.image, 0, this.ui)
         : nightMarkerUrl(row.id);
+    },
+    /** Open the Wake panel for every seat holding this character (#397). */
+    wakeSeats(row) {
+      return row.players
+        .map((p) => p.seat)
+        .filter((s) => canWake(this.view, s));
+    },
+    wake(row) {
+      this.ui.wakeSeats = this.wakeSeats(row);
     },
     async setResponded(seat, roleId, row) {
       await this.send({
@@ -214,6 +253,18 @@ h4 {
   }
   &:after {
     margin-left: 15px;
+  }
+}
+
+.wake-button {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  margin-left: 4px;
+  color: inherit;
+  cursor: pointer;
+  &:hover {
+    color: red;
   }
 }
 

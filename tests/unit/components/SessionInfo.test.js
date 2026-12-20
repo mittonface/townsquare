@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import Menu from "@/components/Menu.vue";
 import { dialog } from "@/utils/dialog";
-import { must, mountWithGame, seatedGame } from "../../helpers/game.ts";
+import { as, must, mountWithGame, seatedGame } from "../../helpers/game.ts";
 import { ALICE, fakeAccountApi, signIn } from "../../helpers/account.ts";
 import { connectionStatus, sessionPeople } from "@/utils/sessionInfo.ts";
 
@@ -249,5 +249,52 @@ describe("sessionInfo helpers", () => {
       ["Cara", 3],
       ["Zed", null],
     ]);
+  });
+});
+
+describe("SessionInfo: the Wraith (#354)", () => {
+  /** Alice (p1) the Wraith at night; Bob (p2) woken once her eyes are open. */
+  const wraithNight = () => {
+    const s = must(seatedGame(), as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "wraith",
+    });
+    return must(s, as("st"), { type: "setPhase", time: "night" });
+  };
+
+  it("gives the Wraith its eyes, and nobody else", async () => {
+    const { client } = mountMenu({ state: wraithNight(), me: "p1" });
+    await open();
+    const eyes = wrapper.find('[data-test="wraith-eyes"]');
+    expect(eyes.attributes("data-mode")).toBe("closed");
+    await wrapper.find('[data-test="wraith-eyes-peek"]').trigger("click");
+    await flush();
+    expect(client.view.value.wraithMode).toBe("peek");
+    expect(
+      wrapper.find('[data-test="wraith-eyes"]').attributes("data-mode"),
+    ).toBe("peek");
+    wrapper.unmount();
+    mountMenu({ state: wraithNight(), me: "p2" });
+    await open();
+    expect(wrapper.find('[data-test="wraith-eyes"]').exists()).toBe(false);
+  });
+
+  it("logs the wakes the Wraith saw, with what was sent when its eyes were open", async () => {
+    let s = must(wraithNight(), as("p1"), {
+      type: "setWraithMode",
+      mode: "open",
+    });
+    s = must(s, as("st"), {
+      type: "sendWake",
+      seats: ["s2"],
+      message: [{ kind: "text", text: "You learn a 3" }],
+    });
+    mountMenu({ state: s, me: "p1" });
+    await open();
+    const entries = wrapper.findAll('[data-test="session-log-entry"]');
+    expect(entries.map((e) => e.attributes("data-kind"))).toEqual(["woken"]);
+    expect(entries[0].text()).toContain("Night 1: Bob was woken");
+    expect(entries[0].text()).toContain("You learn a 3");
   });
 });

@@ -20,6 +20,7 @@ import * as storytellers from "./storytellers.ts";
 import * as telling from "./telling.ts";
 import * as voting from "./voting.ts";
 import * as wakes from "./wakes.ts";
+import * as wraith from "./wraith.ts";
 
 /**
  * The aggregated command generators, shared by the leak and fuzz tests. A
@@ -55,6 +56,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...roshambo.arbitraries,
   ...characterRules.arbitraries,
   ...wakes.arbitraries,
+  ...wraith.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */
@@ -68,7 +70,7 @@ export const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: conversations.guidedStepArb, weight: 4 },
   { arbitrary: chat.guidedChatStepArb, weight: 4 },
   { arbitrary: membership.joinStepArb, weight: 1 },
-  { arbitrary: characterRules.guidedRuleStepArb, weight: 2 },
+  { arbitrary: characterRules.guidedRuleStepArb, weight: 3 },
 );
 
 /**
@@ -92,4 +94,17 @@ export const wakeStepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: stepArb, weight: 6 },
   { arbitrary: wakes.guidedSendStepArb, weight: 2 },
   { arbitrary: wakes.guidedAnswerStepArb, weight: 2 },
+);
+
+/**
+ * `wakeStepArb` with guided Wraith steps (#354) mixed in: a storyteller
+ * brings a Wraith into play at night, the Wraith switches its eyes, and
+ * players are woken and answer meanwhile. The Wraith leak tests use this.
+ */
+export const wraithStepArb: fc.Arbitrary<Step> = fc.oneof(
+  { arbitrary: stepArb, weight: 4 },
+  { arbitrary: wakes.guidedSendStepArb, weight: 3 },
+  { arbitrary: wakes.guidedAnswerStepArb, weight: 2 },
+  { arbitrary: wraith.guidedSetupStepArb, weight: 2 },
+  { arbitrary: wraith.guidedModeStepArb, weight: 3 },
 );

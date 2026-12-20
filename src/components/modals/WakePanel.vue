@@ -283,6 +283,14 @@
                 </ul>
                 <em v-else-if="entry.status === 'waiting'">waiting…</em>
                 <em v-else>no answer</em>
+                <!-- what a Wraith saw of it, and the catch roll (#354) -->
+                <small
+                  v-if="wraithNote(view, entry.wake)"
+                  class="wraith-note"
+                  data-test="wake-log-wraith"
+                  :data-caught="entry.wake.wraithSaw ? 'true' : 'false'"
+                  >{{ wraithNote(view, entry.wake) }}</small
+                >
               </li>
             </ul>
             <button
@@ -339,6 +347,7 @@ import {
   WAKE_REPLIES,
   wakeableSeats,
   wakeLog,
+  wraithNote,
 } from "../../game";
 import { dialog } from "../../utils/dialog";
 import { useUiStore } from "../../stores/ui";
@@ -429,6 +438,7 @@ export default {
   },
   methods: {
     chipText,
+    wraithNote,
     nameOf(seat) {
       const i = this.view.public.seats.indexOf(seat);
       return seatName(this.view, seat) || `Seat ${i + 1}`;
@@ -839,6 +849,17 @@ export default {
   .empty {
     text-align: center;
     font-style: italic;
+  }
+
+  .wraith-note {
+    flex-basis: 100%;
+    opacity: 0.8;
+    font-style: italic;
+
+    &[data-caught="true"] {
+      color: #ff9a4d;
+      opacity: 1;
+    }
   }
 }
 </style>

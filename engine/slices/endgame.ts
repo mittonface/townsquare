@@ -10,6 +10,7 @@ import { gameRecord } from "../result.ts";
 import { emptyBallots, emptyGrimoire, resetSeatTokens } from "../state.ts";
 import type { GameState, SeatId, Side } from "../types.ts";
 import { literal } from "../validate.ts";
+import { emptyWraith } from "../wraith.ts";
 
 /** The end of the game. */
 export type EndgameCommand =
@@ -118,6 +119,7 @@ export const endgameSlice: Slice<EndgameCommand> = {
       draft.public.roshambo = null; // #352
       draft.roshamboChoices = {};
       draft.wakes = []; // a new night log (#389)
+      draft.wraith = emptyWraith(draft.wraith.catchChance); // #354
       draft.gameNumber += 1;
       draft.chat = {}; // each game its own chat (history has the old one)
       draft.public.whispers = [];

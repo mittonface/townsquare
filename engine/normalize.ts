@@ -1,4 +1,5 @@
 import type { GameState } from "./types.ts";
+import { emptyWraith } from "./wraith.ts";
 import { isObject } from "./validate.ts";
 
 type Loose = Record<string, unknown>;
@@ -37,6 +38,8 @@ export function normalizeState(saved: GameState): GameState {
   if (!isObject(state.roshamboChoices)) state.roshamboChoices = {};
   // night wakes (#389): nobody woken yet
   if (!Array.isArray(state.wakes)) state.wakes = [];
+  // the Wraith (#354): eyes closed, the catch chance a game starts with
+  if (!isObject(state.wraith)) state.wraith = emptyWraith();
   const grimoire = state.grimoire;
   if (isObject(grimoire)) {
     // hidden character rules (#356): settleCharacterRules fills them in on

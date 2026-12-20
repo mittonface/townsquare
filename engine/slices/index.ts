@@ -24,6 +24,7 @@ import { storytellerSlice } from "./storytellers.ts";
 import { tellingSlice } from "./telling.ts";
 import { votingSlice } from "./voting.ts";
 import { wakeSlice } from "./wakes.ts";
+import { wraithSlice } from "./wraith.ts";
 
 /** Each slice by name. A command belongs to exactly one slice. */
 export const slices = {
@@ -46,6 +47,7 @@ export const slices = {
   characterRules: characterRuleSlice,
   banshee: bansheeSlice,
   wakes: wakeSlice,
+  wraith: wraithSlice,
 };
 
 /** A rule and a handler for every command. The compiler checks it's complete. */
@@ -69,4 +71,5 @@ export const registry: { [T in CommandType]: CommandSpec<CommandOf<T>> } = {
   ...characterRuleSlice,
   ...bansheeSlice,
   ...wakeSlice,
+  ...wraithSlice,
 };
