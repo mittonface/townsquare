@@ -26,7 +26,7 @@
           <span class="name">
             {{ role.name }}
             <button
-              v-if="isStoryteller && role.players.length"
+              v-if="wakeSeats(role).length"
               type="button"
               class="wake-button"
               :title="`Wake ${role.name}`"
@@ -146,7 +146,13 @@ import cssUrl from "../../utils/cssUrl";
 import Modal from "./Modal.vue";
 import { nightMarkerUrl } from "../../utils/assets";
 import { getImage } from "../../utils/roleImage";
-import { isStoryteller, nightSheet, sendOrToast, useGame } from "../../game";
+import {
+  canWake,
+  isStoryteller,
+  nightSheet,
+  sendOrToast,
+  useGame,
+} from "../../game";
 import { useUiStore } from "../../stores/ui";
 
 export default {
@@ -182,8 +188,13 @@ export default {
         : nightMarkerUrl(row.id);
     },
     /** Open the Wake panel for every seat holding this character (#397). */
+    wakeSeats(row) {
+      return row.players
+        .map((p) => p.seat)
+        .filter((s) => canWake(this.view, s));
+    },
     wake(row) {
-      this.ui.wakeSeats = row.players.map((p) => p.seat);
+      this.ui.wakeSeats = this.wakeSeats(row);
     },
     async setResponded(seat, roleId, row) {
       await this.send({

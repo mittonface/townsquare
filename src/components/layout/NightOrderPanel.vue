@@ -16,7 +16,7 @@
         <span class="text">
           <span class="name">{{ row.name }}</span>
           <button
-            v-if="isStoryteller && row.players.length"
+            v-if="wakeSeats(row).length"
             type="button"
             class="wake"
             :title="`Wake ${row.name}`"
@@ -74,7 +74,13 @@ import formatNightReminder from "../../utils/formatNightReminder";
 import cssUrl from "../../utils/cssUrl";
 import { nightMarkerUrl } from "../../utils/assets";
 import { getImage } from "../../utils/roleImage";
-import { isStoryteller, nightSheet, sendOrToast, useGame } from "../../game";
+import {
+  canWake,
+  isStoryteller,
+  nightSheet,
+  sendOrToast,
+  useGame,
+} from "../../game";
 import { useUiStore } from "../../stores/ui";
 
 export default {
@@ -107,8 +113,13 @@ export default {
         : nightMarkerUrl(row.id);
     },
     /** Open the Wake panel for every seat holding this character (#397). */
+    wakeSeats(row) {
+      return row.players
+        .map((p) => p.seat)
+        .filter((s) => canWake(this.view, s));
+    },
     wake(row) {
-      this.ui.wakeSeats = row.players.map((p) => p.seat);
+      this.ui.wakeSeats = this.wakeSeats(row);
     },
     async setResponded(seat, row) {
       await this.send({
