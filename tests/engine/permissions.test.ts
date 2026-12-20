@@ -112,6 +112,7 @@ describe("voice matrix", () => {
       canPublishVideo: true,
       viewers: ["p1", "p2", "p3"],
       seeing: ["p1", "p2", "p3"],
+      peek: null,
     },
     ownSeatPlayer: {
       identity: "p1",
@@ -121,6 +122,7 @@ describe("voice matrix", () => {
       canPublishVideo: true,
       viewers: ["p2", "p3", "st"],
       seeing: ["p2", "p3", "st"],
+      peek: null,
     },
     otherPlayer: {
       identity: "p2",
@@ -130,6 +132,7 @@ describe("voice matrix", () => {
       canPublishVideo: true,
       viewers: ["p1", "p3", "st"],
       seeing: ["p1", "p3", "st"],
+      peek: null,
     },
     spectator: {
       // no listener id until they join voice
@@ -141,6 +144,7 @@ describe("voice matrix", () => {
       canPublishVideo: false,
       viewers: [],
       seeing: ["p1", "p2", "p3", "st"],
+      peek: null,
     },
     stranger: null,
   };

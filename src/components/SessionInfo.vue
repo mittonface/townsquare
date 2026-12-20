@@ -51,14 +51,16 @@
       {{ copied === "link" ? "Copied!" : "Copy player link" }}
     </button>
 
-    <!-- the Wraith's eyes (#354): only in the Wraith's own view, at night -->
+    <!-- the Wraith's eyes (#354), or listening in on the storyteller's
+         night chats (#395): only in the Wraith's own view, at night -->
     <section
       v-if="eyes !== null"
       class="wraith"
       data-test="wraith-eyes"
       :data-mode="eyes"
+      :data-style="view.wraithStyle"
     >
-      <h3 id="wraith-eyes-title" class="section-title">Your eyes tonight</h3>
+      <h3 id="wraith-eyes-title" class="section-title">{{ eyesTitle }}</h3>
       <div class="eyes" role="radiogroup" aria-labelledby="wraith-eyes-title">
         <button
           v-for="choice in eyeChoices"
@@ -162,7 +164,7 @@ import {
   sendOrToast,
   useGame,
   useSession,
-  WRAITH_MODE_CHOICES,
+  wraithChoices,
   keptWraithLog,
 } from "../game";
 import {
@@ -184,7 +186,6 @@ export default {
       live: session.state,
       session,
       send: (command) => sendOrToast(game, command),
-      eyeChoices: WRAITH_MODE_CHOICES,
     };
   },
   data() {
@@ -201,8 +202,17 @@ export default {
     eyes() {
       return myWraithMode(this.view);
     },
+    /** On screen (#354) or listening in on night chats (#395). */
+    eyeChoices() {
+      return wraithChoices(this.view);
+    },
+    eyesTitle() {
+      return this.view.wraithStyle === "voice"
+        ? "Listening in tonight"
+        : "Your eyes tonight";
+    },
     eyesHint() {
-      return WRAITH_MODE_CHOICES.find((c) => c.mode === this.eyes)?.hint ?? "";
+      return this.eyeChoices.find((c) => c.mode === this.eyes)?.hint ?? "";
     },
     /** What the Wraith saw, newest first (none for anyone else). */
     log() {

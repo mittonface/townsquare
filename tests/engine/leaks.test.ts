@@ -1,3 +1,4 @@
+import { PEEK_IDENTITY } from "../../engine/wraith.ts";
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
 import {
@@ -20,6 +21,7 @@ import type {
   WakeView,
 } from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
+import { peekedChats } from "../../engine/wraithChats.ts";
 import { as, must, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
   actorArb,
@@ -28,6 +30,7 @@ import {
   stepArb,
   wakeStepArb,
   wraithStepArb,
+  wraithVoiceStepArb,
   type Step,
 } from "./arbitraries/index.ts";
 import { chatText } from "./arbitraries/chat.ts";
@@ -229,15 +232,6 @@ function checkWraithHidden(state: GameState, viewer: string, v: GameView) {
   const own = Object.hasOwn(state.wraith.modes, viewer)
     ? { [viewer]: state.wraith.modes[viewer] }
     : {};
-  const bare: GameState = {
-    ...state,
-    wraith: {
-      catchChance: (state.wraith.catchChance + 50) % 101,
-      modes: own,
-      rolls: state.wraith.rolls.filter((r) => r.to === viewer && r.caught),
-    },
-  };
-  expect(view(bare, viewer), `the Wraith in ${viewer}'s view`).toEqual(v);
   // a Wraith's eyes, only their own, only while they may open them
   const seat = state.public.seats.find(
     (s) => state.public.seatsById[s].occupant === viewer,
@@ -248,9 +242,32 @@ function checkWraithHidden(state: GameState, viewer: string, v: GameView) {
     state.grimoire.characterRules.wraith === true &&
     seat !== undefined &&
     state.grimoire.roles[seat]?.roleId === "wraith";
-  expect(v.wraithMode).toBe(
-    mayLook ? eyesAt(state, viewer, state.version) : null,
-  );
+  const { style, listening } = state.wraith;
+  // the voice style (#395): nobody's view depends on the checks, the pulls,
+  // anyone else's listening, or (but a Wraith's own) the style
+  const bare: GameState = {
+    ...state,
+    wraith: {
+      catchChance: (state.wraith.catchChance + 50) % 101,
+      style: mayLook ? style : style === "voice" ? "screen" : "voice",
+      modes: own,
+      rolls: state.wraith.rolls.filter((r) => r.to === viewer && r.caught),
+      listening: Object.hasOwn(listening, viewer)
+        ? { [viewer]: listening[viewer] }
+        : {},
+      checks: [],
+      pulled: {},
+    },
+  };
+  expect(view(bare, viewer), `the Wraith in ${viewer}'s view`).toEqual(v);
+  const eyes =
+    style === "voice"
+      ? Object.hasOwn(listening, viewer)
+        ? listening[viewer]
+        : "closed"
+      : eyesAt(state, viewer, state.version);
+  expect(v.wraithMode).toBe(mayLook ? eyes : null);
+  expect(v.wraithStyle).toBe(mayLook ? style : null);
 }
 
 function checkView(state: GameState, viewer: string) {
@@ -467,12 +484,24 @@ function hidePlayersElsewhere(state: GameState, viewer: string): GameState {
  */
 function checkNight(state: GameState, viewer: string, v: GameView) {
   if (state.public.phase.time !== "night") return;
-  expect(v, `night view of ${viewer}`).toEqual(
-    view(hidePlayersElsewhere(state, viewer), viewer),
-  );
-  // and no conversation they aren't in names a player
+  const hidden = view(hidePlayersElsewhere(state, viewer), viewer);
+  // a Wraith listening in (#395) knows who is in the chats it hears
+  // (checkPeek), and nothing else: its voice lists too are as if those
+  // players were in the town square
+  const peeked = new Set(peekedChats(state, viewer).map((c) => c.id));
+  if (peeked.size) {
+    const rest = (x: GameView) => ({
+      ...x,
+      conversations: null,
+      voice: { ...x.voice, peek: null },
+    });
+    expect(rest(v), `night view of ${viewer}`).toEqual(rest(hidden));
+  } else {
+    expect(v, `night view of ${viewer}`).toEqual(hidden);
+  }
+  // and no conversation they aren't in (nor hear) names a player
   for (const c of Object.values(v.conversations.byId)) {
-    if (c.members.includes(viewer)) continue;
+    if (c.members.includes(viewer) || peeked.has(c.id)) continue;
     for (const m of [...c.members, c.createdBy]) {
       if (m !== null) expect(state.members[m].kind, m).toBe("storyteller");
     }
@@ -582,8 +611,10 @@ function checkVoice(state: GameState, viewer: string, v: GameView) {
     expect(voice.identity).toBe(viewer);
     expect(voice.canPublish).toBe(true);
   }
+  checkPeek(state, viewer, voice);
   for (const id of voice.hearing) expect(visible.has(id), id).toBe(true);
   for (const id of voice.hearers) {
+    if (id === PEEK_IDENTITY) continue;
     expect(visible.has(id) || listenersHere.has(id), id).toBe(true);
   }
   checkVideo(state, viewer, voice, visible, listenersHere);
@@ -614,6 +645,7 @@ function checkVideo(
   const allListeners = new Set(state.voiceListeners.map((e) => e.id));
   for (const id of voice.seeing) expect(visible.has(id), id).toBe(true);
   for (const id of voice.viewers) {
+    if (id === PEEK_IDENTITY) continue;
     expect(visible.has(id) || allListeners.has(id), id).toBe(true);
   }
   if (!voice.canPublishVideo) expect(voice.viewers).toEqual([]);
@@ -642,10 +674,72 @@ function checkVideo(
     expect(conversation.members, id).toContain(id);
   }
   for (const id of voice.viewers) {
+    if (id === PEEK_IDENTITY) continue;
     expect(conversation.members.includes(id) || listenersHere.has(id), id).toBe(
       true,
     );
   }
+}
+
+/**
+ * The Wraith's hidden identity (#395), worked out here from the state: a
+ * storyteller's or player's allow lists (microphone, and camera while they
+ * may publish one) name it exactly when they're in a night chat with a
+ * storyteller and a player, whoever they are and whatever the Wraith does,
+ * so it says nothing. Only a Wraith listening in now gets the hidden
+ * connection itself, which takes the speakers of the night chats it isn't
+ * in.
+ */
+function checkPeek(
+  state: GameState,
+  viewer: string,
+  voice: NonNullable<GameView["voice"]>,
+) {
+  const kindOf = (m: string) => state.members[m]?.kind;
+  const here = locationOf(state, viewer);
+  const c =
+    here !== null && Object.hasOwn(state.conversations.byId, here)
+      ? state.conversations.byId[here]
+      : null;
+  const nightChat =
+    state.public.phase.time === "night" &&
+    !!c &&
+    c.members.some((m) => kindOf(m) === "storyteller") &&
+    c.members.some((m) => kindOf(m) === "player");
+  const speaks = kindOf(viewer) !== "spectator";
+  expect(voice.hearers.includes(PEEK_IDENTITY), "peek hears").toBe(
+    speaks && nightChat,
+  );
+  expect(voice.viewers.includes(PEEK_IDENTITY), "peek sees").toBe(
+    voice.canPublishVideo && nightChat,
+  );
+  const seat = state.public.seats.find(
+    (s) => state.public.seatsById[s].occupant === viewer,
+  );
+  const listening =
+    kindOf(viewer) === "player" &&
+    state.public.phase.time === "night" &&
+    state.wraith.style === "voice" &&
+    Object.hasOwn(state.wraith.listening, viewer) &&
+    state.grimoire.characterRules.wraith === true &&
+    seat !== undefined &&
+    state.grimoire.roles[seat]?.roleId === "wraith";
+  if (!listening) {
+    expect(voice.peek ?? null, "a hidden connection").toBeNull();
+    return;
+  }
+  const heard = Object.values(state.conversations.byId)
+    .filter(
+      (x) =>
+        !x.members.includes(viewer) &&
+        x.members.some((m) => kindOf(m) === "storyteller") &&
+        x.members.some((m) => m !== viewer && kindOf(m) === "player"),
+    )
+    .flatMap((x) => x.members)
+    .sort();
+  expect(voice.peek?.identity).toBe(PEEK_IDENTITY);
+  expect(voice.peek?.hearing).toEqual(heard);
+  for (const id of voice.peek?.seeing ?? []) expect(heard).toContain(id);
 }
 
 describe("views never leak", () => {
@@ -1365,7 +1459,7 @@ describe("views never leak", () => {
     };
     const samples = fc.sample(
       fc.array(stepArb, { maxLength: 40, size: "max" }),
-      { numRuns: 1500, seed: 2 },
+      { numRuns: 2000, seed: 7 },
     );
     for (const steps of samples) {
       const state = run(steps);
@@ -1421,7 +1515,7 @@ describe("views never leak", () => {
     for (const [what, count] of Object.entries(seen)) {
       expect(count, what).toBeGreaterThan(10);
     }
-  }, 30_000); // 1500 long runs: several seconds on CI with coverage
+  }, 40_000); // 2000 long runs: several seconds on CI with coverage
 
   it("the random search reaches every chat channel, and removals", () => {
     const seen = { dm: 0, st: 0, spectators: 0, public: 0, removed: 0 };
@@ -1590,6 +1684,98 @@ describe("views never leak", () => {
     expect(seen.peeked).toBeGreaterThan(5);
     expect(seen.watched).toBeGreaterThan(5);
     expect(seen.caught).toBeGreaterThan(0);
+  }, 120_000);
+
+  // #395: the Wraith in voice. Its eyes, the catch rolls and what the
+  // storytellers are told change no view but the Wraith's own and the
+  // storytellers': a storyteller's invite (or a chat already going on)
+  // looks the same to every player whether a Wraith listens in or not.
+  // Only a pull-in shows the Wraith, as a member of that chat.
+  it("for any command sequence, a Wraith listening in on night chats changes nobody's view but its own and the storytellers'", () => {
+    const seen = { listened: 0, rolled: 0, caught: 0, pulled: 0, back: 0 };
+    const wraiths = (state: GameState) =>
+      new Set(
+        state.public.seats
+          .filter((seat) => state.grimoire.roles[seat]?.roleId === "wraith")
+          .map((seat) => state.public.seatsById[seat].occupant)
+          .filter((m): m is string => m !== null),
+      );
+    fc.assert(
+      fc.property(
+        fc.array(wraithVoiceStepArb, { maxLength: 60, size: "max" }),
+        (steps) => {
+          play(run([]), steps, (next, prev, [actor, command]) => {
+            for (const viewer of MEMBERS) checkView(next, viewer);
+            const skip = new Set([...wraiths(prev), ...wraiths(next)]);
+            const others = (a: GameState, b: GameState, what: string) => {
+              for (const viewer of MEMBERS) {
+                if (next.members[viewer]?.kind === "storyteller") continue;
+                if (skip.has(viewer)) continue;
+                expect(
+                  { ...view(a, viewer), version: 0 },
+                  `${what} seen by ${viewer}`,
+                ).toEqual({ ...view(b, viewer), version: 0 });
+              }
+            };
+            for (const member of Object.keys(next.wraith.pulled)) {
+              if (!Object.hasOwn(prev.wraith.pulled, member)) seen.pulled++;
+            }
+            for (const member of Object.keys(prev.wraith.pulled)) {
+              if (
+                !Object.hasOwn(next.wraith.pulled, member) &&
+                locationOf(next, member) === null
+              ) {
+                seen.back++;
+              }
+            }
+            for (const member of MEMBERS) {
+              if (view(next, member).voice?.peek?.hearing.length) {
+                seen.listened++;
+              }
+            }
+            const fresh = next.wraith.checks.filter(
+              (k) =>
+                !prev.wraith.checks.some(
+                  (o) =>
+                    o.conversation === k.conversation &&
+                    o.to === k.to &&
+                    o.wraith === k.wraith,
+                ),
+            );
+            seen.rolled += fresh.filter((k) => k.why === "roll").length;
+            seen.caught += fresh.filter(
+              (k) => k.why === "roll" && k.pullIn,
+            ).length;
+            if (
+              command.type === "setWraithMode" ||
+              command.type === "setWraithStyle" ||
+              command.type === "setWraithCatchChance"
+            ) {
+              others(next, prev, command.type);
+              return;
+            }
+            if (command.type === "pullInWraith") return;
+            // the same command with no Wraith listening: the same views
+            const deaf: GameState = {
+              ...prev,
+              wraith: { ...prev.wraith, listening: {}, checks: [] },
+            };
+            const without = apply(deaf, actor, command);
+            expect(without.ok, `${command.type} without a Wraith`).toBe(true);
+            if (!without.ok) return;
+            others(next, without.state, `${command.type} (a Wraith or not)`);
+          });
+        },
+      ),
+      { numRuns: 300 },
+    );
+    // the search really has Wraiths listen, rolled for, caught, pulled in
+    // and sent back
+    expect(seen.listened).toBeGreaterThan(20);
+    expect(seen.rolled).toBeGreaterThan(10);
+    expect(seen.caught).toBeGreaterThan(0);
+    expect(seen.pulled).toBeGreaterThan(5);
+    expect(seen.back).toBeGreaterThan(0);
   }, 120_000);
 
   it("a message to or from a storyteller, or in the spectator room, changes nothing in anyone else's view but the version", () => {

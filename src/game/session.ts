@@ -89,8 +89,11 @@ export interface Session {
   leave(error?: string): Promise<void>;
   /** The link players open to join (e.g. "https://…/#abc123"), or null when local. */
   shareUrl(): string | null;
-  /** A token for the live game's voice room (src/game/voice/). */
-  voiceToken(): Promise<VoiceTokenResult>;
+  /**
+   * A token for the live game's voice room (src/game/voice/); `peek`: the
+   * Wraith's hidden, listen-only connection (#395).
+   */
+  voiceToken(options?: { peek?: boolean }): Promise<VoiceTokenResult>;
   /**
    * A sandbox game's storyteller drives its bots, or views as one (#248).
    * Refused by the server anywhere else.
@@ -354,9 +357,9 @@ export function createSession(options: SessionOptions): Session {
       const id = remote.value && base.value.sessionId;
       return id ? location().href.split("#")[0] + "#" + id : null;
     },
-    voiceToken() {
+    voiceToken(options) {
       return (
-        remote.value?.voiceToken() ??
+        remote.value?.voiceToken(options) ??
         Promise.resolve({ ok: false, error: "not_connected" })
       );
     },
@@ -405,8 +408,8 @@ const appSession: Session = {
   join: (...args) => current.value?.join(...args) ?? notConfigured(),
   leave: (error) => current.value?.leave(error) ?? Promise.resolve(),
   shareUrl: () => current.value?.shareUrl() ?? null,
-  voiceToken: () =>
-    current.value?.voiceToken() ??
+  voiceToken: (options) =>
+    current.value?.voiceToken(options) ??
     Promise.resolve({ ok: false, error: "not_connected" }),
   sandbox: (action) =>
     current.value?.sandbox(action) ??

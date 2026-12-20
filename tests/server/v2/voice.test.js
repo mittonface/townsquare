@@ -144,6 +144,8 @@ describe("voice on", () => {
       canPublishVideo: false,
       viewers: [],
       seeing: [game.a.me.id, game.b.me.id, game.st.me.id].sort(),
+      // no hidden Wraith connection (#395)
+      peek: null,
     });
   });
 

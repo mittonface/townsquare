@@ -17,7 +17,8 @@ import {
   locationOf,
   memberOf,
 } from "../state.ts";
-import { array, boolean, literal } from "../validate.ts";
+import { array, boolean, integer, literal, optional } from "../validate.ts";
+import { checkChats } from "../wraithChats.ts";
 import type {
   Conversation,
   ConversationId,
@@ -40,12 +41,17 @@ import type {
  * nightfall the rooms close and everyone in them goes back to the town
  * square.
  */
+/**
+ * `seed` (start and invite) is for the Wraith's catch rolls (#395,
+ * engine/wraithChats.ts): the server always replaces it with its own.
+ */
 export type ConversationCommand =
-  | { type: "startConversation"; with: MemberId[] }
+  | { type: "startConversation"; with: MemberId[]; seed?: number }
   | {
       type: "inviteToConversation";
       conversation: ConversationId;
       with: MemberId[];
+      seed?: number;
     }
   | { type: "respondToInvite"; invite: RequestId; accept: boolean }
   | { type: "requestToJoin"; conversation: ConversationId }
@@ -69,6 +75,22 @@ const ROOM_IDS = PUBLIC_ROOMS.map((r) => r.id);
 /** A public room's id (not a private conversation's). */
 export const isRoom = (id: PlaceId | null): id is RoomId =>
   id !== null && (ROOM_IDS as string[]).includes(id);
+
+const seedField = optional(integer({ min: 0, max: 2 ** 32 - 1 }));
+
+/**
+ * A storyteller's invites at night tell the storytellers what to do about a
+ * Wraith listening in (#395): a check per invited player.
+ */
+function checkInvites(
+  draft: GameState,
+  actor: MemberId,
+  invites: readonly { conversation: ConversationId; to: MemberId }[],
+  seed: number | undefined,
+): void {
+  if (kindOf(draft, actor) !== "storyteller") return;
+  checkChats(draft, invites, seed);
+}
 
 /** People one `startConversation` can invite. */
 export const MAX_INVITEES = 20;
@@ -235,6 +257,7 @@ export const conversationSlice: Slice<ConversationCommand> = {
   startConversation: {
     validate: command("startConversation", {
       with: array(validId, { max: MAX_INVITEES }),
+      seed: seedField,
     }),
     allowed: canStart,
     apply({ draft, actor, command }) {
@@ -257,6 +280,12 @@ export const conversationSlice: Slice<ConversationCommand> = {
         });
       }
       settleConversations(draft);
+      checkInvites(
+        draft,
+        me,
+        invitees.map((to) => ({ conversation: id, to })),
+        command.seed,
+      );
     },
   },
 
@@ -267,6 +296,7 @@ export const conversationSlice: Slice<ConversationCommand> = {
     validate: command("inviteToConversation", {
       conversation: validId,
       with: array(validId, { max: MAX_INVITEES }),
+      seed: seedField,
     }),
     allowed: (state, actor, command) =>
       canStart(state, actor, command) &&
@@ -296,6 +326,12 @@ export const conversationSlice: Slice<ConversationCommand> = {
         });
       }
       settleConversations(draft);
+      checkInvites(
+        draft,
+        me,
+        invitees.map((to) => ({ conversation: c.id, to })),
+        command.seed,
+      );
     },
   },
 

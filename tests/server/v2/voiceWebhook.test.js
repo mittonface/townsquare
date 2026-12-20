@@ -12,6 +12,7 @@ import { drain, seatedGame, startV2Server } from "./helpers";
 const require = createRequire(import.meta.url);
 const { createVoice } = require("../../../server/voice/index.js");
 const { AccessToken } = require("livekit-server-sdk");
+const { PEEK_IDENTITY } = require("../../../engine/index.ts");
 
 const KEY = "devkey";
 const SECRET = "a-secret-that-is-long-enough-for-hs256";
@@ -110,6 +111,33 @@ describe("the voice webhook", () => {
         .status,
     ).toBe(401);
     expect(rooms.removeParticipant).not.toHaveBeenCalledWith("hook", "eve");
+  });
+
+  it("lets the Wraith's hidden identity in only while a Wraith listens in (#395)", async () => {
+    const { st, a, seats } = game;
+    rooms.removeParticipant.mockClear();
+    await webhook("hook", PEEK_IDENTITY);
+    await vi.waitFor(() =>
+      expect(rooms.removeParticipant).toHaveBeenCalledWith(
+        "hook",
+        PEEK_IDENTITY,
+      ),
+    );
+    await st.must({ type: "assignRole", seat: seats[0], roleId: "wraith" });
+    await st.must({ type: "setWraithStyle", style: "voice" });
+    await st.must({ type: "setPhase", time: "night" });
+    await a.must({ type: "setWraithMode", mode: "peek" });
+    await drain();
+    rooms.removeParticipant.mockClear();
+    await webhook("hook", PEEK_IDENTITY);
+    await drain();
+    expect(rooms.removeParticipant).not.toHaveBeenCalledWith(
+      "hook",
+      PEEK_IDENTITY,
+    );
+    await a.must({ type: "setWraithMode", mode: "closed" });
+    await st.must({ type: "setPhase", time: "day" });
+    await drain();
   });
 
   it("only takes POST", async () => {

@@ -14,7 +14,7 @@ import {
 import { validAvatar } from "./avatars.ts";
 import { isTraveller } from "./scripts.ts";
 import { LISTENER_PATTERN } from "./voice.ts";
-import { locationOf } from "./state.ts";
+import { anyStoryteller, isNight, locationOf } from "./state.ts";
 import {
   chatLength,
   cleanChatText,
@@ -37,7 +37,8 @@ import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
 import { MAX_WAKE_CHIPS, MAX_WAKES, validStoredChip } from "./slices/wakes.ts";
 import { wraithMayLook } from "./slices/wraith.ts";
-import { WRAITH_MODES, wraithModeAt } from "./wraith.ts";
+import { WRAITH_MODES, WRAITH_STYLES, wraithModeAt } from "./wraith.ts";
+import { chatPlayers } from "./wraithChats.ts";
 import {
   barredByVoudon,
   GOD_OF_UG,
@@ -578,6 +579,80 @@ function checkWraith(
     check(typeof r.caught === "boolean", `${what}'s catch`);
     if (r.caught) check(r.roll < r.chance, `${what} caught above the chance`);
   }
+  checkWraithChats(state, check);
+}
+
+/**
+ * The Wraith in voice (#395): a known style; Wraiths listen in only in the
+ * voice style, while they may look; checks only at night in the voice
+ * style, one per chat, player and listening Wraith, for a player in or
+ * invited to a chat with a storyteller, a roll exactly for "roll" (pulled
+ * in exactly when below its chance), none otherwise (always pulled in);
+ * a pulled-in Wraith is in that chat, at night, with players named.
+ */
+function checkWraithChats(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const w = state.wraith;
+  check(WRAITH_STYLES.includes(w.style), `the Wraith's style ${w.style}`);
+  check(w.listening && typeof w.listening === "object", "listening");
+  for (const [member, how] of Object.entries(w.listening ?? {})) {
+    const what = `the Wraith ${member} listening`;
+    check(how === "peek" || how === "open", `${what}: ${how}`);
+    check(w.style === "voice", `${what} on screen`);
+    check(wraithMayLook(state, member), `${what}, but they may not look`);
+  }
+  check(Array.isArray(w.checks), "the Wraith's checks");
+  const seen = new Set<string>();
+  for (const k of w.checks ?? []) {
+    const what = `the Wraith's check on ${k.conversation}:${k.to}`;
+    const key = `${k.conversation}:${k.to}:${k.wraith}`;
+    check(!seen.has(key), `${what} twice`);
+    seen.add(key);
+    check(w.style === "voice" && isNight(state), `${what}, not a voice night`);
+    check(has(state.members, k.wraith), `${what}, its Wraith gone`);
+    check(k.wraith !== k.to, `${what}, its own`);
+    const c = has(state.conversations.byId, k.conversation)
+      ? state.conversations.byId[k.conversation]
+      : null;
+    check(c && anyStoryteller(state, c.members), `${what}, no such chat`);
+    if (c) {
+      check(chatPlayers(state, c).includes(k.to), `${what}, not there`);
+    }
+    if (k.why === "roll") {
+      check(
+        Number.isInteger(k.roll) && k.roll! >= 0 && k.roll! < 100,
+        `${what}'s roll`,
+      );
+      check(
+        Number.isInteger(k.chance) && k.chance! >= 0 && k.chance! <= 100,
+        `${what}'s chance`,
+      );
+      if (k.pullIn) check(k.roll! < k.chance!, `${what} caught above it`);
+    } else {
+      check(k.why === "evil" || k.why === "obvious", `${what}: ${k.why}`);
+      check(k.roll === null && k.chance === null, `${what}: a roll`);
+      check(k.pullIn === true, `${what}: not pulled in`);
+    }
+  }
+  check(w.pulled && typeof w.pulled === "object", "the Wraith's pulls");
+  for (const [member, pull] of Object.entries(w.pulled ?? {})) {
+    const what = `the Wraith ${member} pulled in`;
+    check(w.style === "voice" && isNight(state), `${what}, not a voice night`);
+    const c = has(state.conversations.byId, pull.conversation)
+      ? state.conversations.byId[pull.conversation]
+      : null;
+    check(c?.members.includes(member), `${what}, not there`);
+    check(Array.isArray(pull.with) && pull.with.length > 0, `${what}: with`);
+    if (c) {
+      const players = chatPlayers(state, c);
+      check(
+        pull.with.some((m) => players.includes(m)),
+        `${what}, nobody it came with left`,
+      );
+    }
+  }
 }
 
 /**
@@ -749,6 +824,41 @@ function checkWraithTransition(
         (actor === undefined ||
           (actor.kind === "member" && actor.id === member));
       if (!own) problems.push(`${member}'s eyes opened by ${command.type}`);
+    }
+  }
+  // the voice style (#395): a check never changes once made, and only a
+  // storyteller's invite or start, or a Wraith opening its eyes, makes one
+  const chatKey = (k: { conversation: string; to: string; wraith: string }) =>
+    `${k.conversation}:${k.to}:${k.wraith}`;
+  const made = new Map(prev.wraith.checks.map((k) => [chatKey(k), k]));
+  for (const k of next.wraith.checks) {
+    const was = made.get(chatKey(k));
+    if (was) {
+      if (JSON.stringify(was) !== JSON.stringify(k)) {
+        problems.push(`the check ${chatKey(k)} changed`);
+      }
+    } else if (
+      !["startConversation", "inviteToConversation", "setWraithMode"].includes(
+        command.type,
+      )
+    ) {
+      problems.push(`the check ${chatKey(k)} made by ${command.type}`);
+    }
+  }
+  for (const member of Object.keys(next.wraith.pulled)) {
+    if (
+      !Object.hasOwn(prev.wraith.pulled, member) &&
+      command.type !== "pullInWraith"
+    ) {
+      problems.push(`${member} pulled in by ${command.type}`);
+    }
+  }
+  for (const member of Object.keys(next.wraith.listening)) {
+    if (
+      !Object.hasOwn(prev.wraith.listening, member) &&
+      command.type !== "setWraithMode"
+    ) {
+      problems.push(`${member} listening in by ${command.type}`);
     }
   }
   const key = (r: { id: number; to: string; wraith: string }) =>

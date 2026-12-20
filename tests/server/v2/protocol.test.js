@@ -83,6 +83,14 @@ describe("parseClientMessage", () => {
     });
     expect(parse({ t: "voiceToken" })).toBeNull();
     expect(parse({ t: "voiceToken", id: {} })).toBeNull();
+    // the Wraith's hidden connection (#395)
+    expect(parse({ t: "voiceToken", id: 8, peek: true })).toEqual({
+      t: "voiceToken",
+      id: 8,
+      peek: true,
+    });
+    expect(parse({ t: "voiceToken", id: 8, peek: false })).toBeNull();
+    expect(parse({ t: "voiceToken", id: 8, peek: "yes" })).toBeNull();
   });
 });
 

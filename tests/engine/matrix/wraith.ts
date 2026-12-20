@@ -9,4 +9,10 @@ export const rows: MatrixRows<WraithCommand> = {
     { type: "setWraithCatchChance", chance: 10 },
     ["storyteller"],
   ],
+  setWraithStyle: [{ type: "setWraithStyle", style: "voice" }, ["storyteller"]],
+  // storytellers only; the handler then refuses unless a Wraith may look
+  pullInWraith: [
+    { type: "pullInWraith", conversation: "c6", wraith: "p1" },
+    ["storyteller"],
+  ],
 };

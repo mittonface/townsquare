@@ -140,6 +140,8 @@
             {{ m.id === view.me?.id ? "you, listening" : m.name }}</span
           >
         </p>
+        <!-- the Wraith in voice (#395): storytellers and the Wraith only -->
+        <WraithChatNote :conversation="place.id" />
         <div class="actions">
           <template v-if="place.isMine">
             <button
@@ -318,8 +320,10 @@ import {
   useGame,
 } from "../game";
 import { useUiStore } from "../stores/ui";
+import WraithChatNote from "./WraithChatNote.vue";
 
 export default {
+  components: { WraithChatNote },
   setup() {
     const game = useGame();
     return {

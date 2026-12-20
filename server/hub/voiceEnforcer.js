@@ -5,7 +5,16 @@
 // are checked at once, and a periodic sweep is the backstop. Voice
 // enforcement assumes one server task per session (server/README.md,
 // "Voice").
-const { mayPublishCamera, voiceIdentity } = require("../../engine/index.ts");
+const {
+  PEEK_IDENTITY,
+  mayPeek,
+  mayPublishCamera,
+  voiceIdentity,
+} = require("../../engine/index.ts");
+
+/** The members who may be in the room as the Wraith's hidden identity (#395). */
+const peekers = (state) =>
+  Object.keys(state.members).filter((member) => mayPeek(state, member));
 
 /**
  * @param {object} options
@@ -115,6 +124,13 @@ function createVoiceEnforcer({
       if (now === was && spoke === speaks) continue;
       removeFromVoice(session.id, was, "changed");
     }
+    // the Wraith's hidden connection (#395): out the moment a Wraith who
+    // was listening in no longer may (eyes closed, dawn, the style or its
+    // character changed), so it can't hear a word more
+    const may = new Set(peekers(session.state));
+    if (peekers(before).some((member) => !may.has(member))) {
+      removeFromVoice(session.id, PEEK_IDENTITY, "stopped listening");
+    }
   }
 
   /**
@@ -203,6 +219,12 @@ function createVoiceEnforcer({
    * `session` is the room's session, loaded in this process.
    */
   function mayBeInVoice(session, identity) {
+    if (identity === PEEK_IDENTITY) {
+      // the Wraith's hidden connection (#395): a Wraith listening in now
+      return peekers(session.state).some(
+        (member) => present(session, member) || session.voiceExits.has(member),
+      );
+    }
     for (const member of Object.keys(session.state.members)) {
       if (voiceIdentity(session.state, member) !== identity) continue;
       return present(session, member) || session.voiceExits.has(member);
@@ -280,6 +302,9 @@ function createVoiceEnforcer({
         if (present(session, member)) return;
         const identity = voiceIdentity(session.state, member);
         if (identity) removeFromVoice(session.id, identity, "disconnected");
+        if (mayPeek(session.state, member)) {
+          removeFromVoice(session.id, PEEK_IDENTITY, "disconnected");
+        }
       }),
       voiceGrace,
     );
@@ -317,6 +342,9 @@ function createVoiceEnforcer({
       cancelExit(session, member);
       const identity = voiceIdentity(session.state, member);
       if (identity) removeFromVoice(session.id, identity, "signed out");
+      if (mayPeek(session.state, member)) {
+        removeFromVoice(session.id, PEEK_IDENTITY, "signed out");
+      }
     },
 
     /** Delete a closed session's LiveKit room, which disconnects anyone left. */

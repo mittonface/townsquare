@@ -40,6 +40,14 @@ export function normalizeState(saved: GameState): GameState {
   if (!Array.isArray(state.wakes)) state.wakes = [];
   // the Wraith (#354): eyes closed, the catch chance a game starts with
   if (!isObject(state.wraith)) state.wraith = emptyWraith();
+  else {
+    // the Wraith in voice (#395): a game saved before it plays on screen
+    const fresh = emptyWraith() as unknown as Loose;
+    const wraith = state.wraith as Loose;
+    for (const key of ["style", "listening", "checks", "pulled"]) {
+      if (!Object.hasOwn(wraith, key)) wraith[key] = fresh[key];
+    }
+  }
   const grimoire = state.grimoire;
   if (isObject(grimoire)) {
     // hidden character rules (#356): settleCharacterRules fills them in on

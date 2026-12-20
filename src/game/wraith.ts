@@ -8,12 +8,15 @@
 import { reactive } from "vue";
 import { wraithModeAt } from "../../engine/wraith.ts";
 import type {
+  ConversationId,
   GameView,
   MemberId,
   SeatId,
   WakeChip,
   WakeView,
+  WraithCheck,
   WraithMode,
+  WraithStyle,
 } from "../../engine/index.ts";
 import { isStoryteller, seatName } from "./helpers.ts";
 
@@ -47,6 +50,43 @@ export const WRAITH_MODE_CHOICES: readonly WraithModeChoice[] = [
   },
 ];
 
+/**
+ * The Wraith's three choices in voice (#395): the same modes, listening in
+ * on the storyteller's night chats instead of watching wakes.
+ */
+export const WRAITH_VOICE_CHOICES: readonly WraithModeChoice[] = [
+  {
+    mode: "closed",
+    label: "Closed",
+    icon: "eye-slash",
+    hint: "Eyes closed: you hear nothing of the storyteller's night chats.",
+  },
+  {
+    mode: "peek",
+    label: "Hidden",
+    icon: "eye-low-vision",
+    hint: "Hidden: you secretly hear and see the storyteller's night chats, your microphone and camera off. Each good player they wake may catch you, and then the storyteller can bring you in.",
+  },
+  {
+    mode: "open",
+    label: "Obvious",
+    icon: "eye",
+    hint: "Obvious: you listen in openly. The storyteller brings you into each chat, where everyone can see and hear you.",
+  },
+];
+
+/** The viewer's choices as a Wraith: on screen or in voice. */
+export const wraithChoices = (view: GameView): readonly WraithModeChoice[] =>
+  view.wraithStyle === "voice" ? WRAITH_VOICE_CHOICES : WRAITH_MODE_CHOICES;
+
+/** What the Wraith in voice is told when the night starts (a toast). */
+export const WRAITH_VOICE_NIGHT_NOTICE =
+  "Wraith: you may listen in on the storyteller's night chats tonight. Choose in the Session panel (the wifi icon, top right).";
+
+/** What the Wraith is told when a storyteller pulls it into a chat. */
+export const WRAITH_PULLED_NOTICE =
+  "You've been pulled into the storyteller's chat: everyone there can see and hear you now.";
+
 /** What the Wraith is told when the night starts (a toast). */
 export const WRAITH_NIGHT_NOTICE =
   "Wraith: you may open your eyes tonight. Choose in the Session panel (the wifi icon, top right).";
@@ -58,7 +98,7 @@ export const WRAITH_CAUGHT_NOTICE = "The Wraith saw you wake.";
 export const myWraithMode = (view: GameView): WraithMode | null =>
   view.me?.kind === "player" ? view.wraithMode : null;
 
-const memberName = (view: GameView, member: MemberId) =>
+const memberName = (view: GameView, member: MemberId): string =>
   view.members.find((m) => m.id === member)?.name ?? "";
 
 const nameOf = (view: GameView, wake: WakeView) =>
@@ -133,6 +173,12 @@ export const wraithCatchChance = (view: GameView): number | null =>
 export function seatWraithMode(view: GameView, seat: SeatId): WraithMode {
   const occupant = view.public.seatsById[seat]?.occupant;
   if (!occupant || !view.wraith) return "closed";
+  // in voice (#395): how it listens in
+  if (view.wraith.style === "voice") {
+    return Object.hasOwn(view.wraith.listening, occupant)
+      ? view.wraith.listening[occupant]
+      : "closed";
+  }
   return wraithModeAt(view.wraith.modes[occupant], view.version);
 }
 
@@ -166,9 +212,21 @@ export function wraithNote(view: GameView, wake: WakeView): string | null {
   return notes.length ? notes.join("; ") : null;
 }
 
-/** "Eyes closed", "Peeking", "Eyes open": a Wraith's eyes in words. */
-export const wraithModeWords = (mode: WraithMode): string =>
-  ({ closed: "Eyes closed", peek: "Peeking", open: "Eyes open" })[mode];
+/**
+ * "Eyes closed", "Peeking", "Eyes open": a Wraith's eyes in words; in voice
+ * (#395) "Eyes closed", "Listening hidden", "Listening openly".
+ */
+export const wraithModeWords = (
+  mode: WraithMode,
+  style: WraithStyle = "screen",
+): string =>
+  style === "voice"
+    ? {
+        closed: "Eyes closed",
+        peek: "Listening hidden",
+        open: "Listening openly",
+      }[mode]
+    : { closed: "Eyes closed", peek: "Peeking", open: "Eyes open" }[mode];
 
 /** Log entries kept on this client (#354), whose and which game's. */
 const kept = reactive({ owner: "", entries: [] as WraithLogEntry[] });
@@ -199,4 +257,124 @@ export function rememberWraithLog(view: GameView): void {
   const entries = keptWraithLog(view);
   kept.owner = ownerOf(view);
   kept.entries = entries.slice(-MAX_KEPT_WRAITH_LOG);
+}
+
+// ------------------------------------------------- the Wraith in voice (#395)
+
+/** The game's Wraith style, for storytellers; null for anyone else. */
+export const wraithStyle = (view: GameView): WraithStyle | null =>
+  isStoryteller(view) ? view.wraith?.style ?? null : null;
+
+/** "On screen" or "In voice chats". */
+export const wraithStyleWords = (style: WraithStyle): string =>
+  style === "voice" ? "in voice chats" : "on screen";
+
+/**
+ * Does the viewer, a Wraith listening in, hear this chat? Its view lists
+ * the chats it hears whole (other players only see the storytellers
+ * there), and it isn't in them.
+ */
+export function wraithHears(view: GameView, conversation: ConversationId) {
+  const me = view.me?.id;
+  if (!me || view.wraithStyle !== "voice") return false;
+  if (view.wraithMode === null || view.wraithMode === "closed") return false;
+  const c = view.conversations.byId[conversation];
+  if (!c || c.members.includes(me)) return false;
+  const kind = (id: MemberId) => view.members.find((m) => m.id === id)?.kind;
+  return (
+    c.members.some((m) => kind(m) === "storyteller") &&
+    c.members.some((m) => kind(m) === "player")
+  );
+}
+
+/** One Wraith, as the storytellers see it in one of their night chats. */
+export interface WraithChatNote {
+  wraith: MemberId;
+  /** Its name, "Alice (Wraith)". */
+  who: string;
+  /** "listening hidden", "listening openly", "eyes closed", "pulled in". */
+  status: string;
+  /** What the storytellers were told per invite: rolls and suggestions. */
+  lines: string[];
+  /** The app suggests pulling it in (a catch, an evil player, obvious). */
+  suggest: boolean;
+  /** It can be pulled in now (not there yet, a player there with them). */
+  canPull: boolean;
+}
+
+const checkLine = (view: GameView, k: WraithCheck): string => {
+  const name = memberName(view, k.to) || "the player";
+  if (k.why === "evil") return `${name} is evil: pull the Wraith in`;
+  if (k.why === "obvious") return `obvious to ${name}: pull the Wraith in`;
+  return `${name}: rolled ${k.roll} against ${k.chance}%, ${k.pullIn ? "caught: pull the Wraith in" : "not caught"}`;
+};
+
+/**
+ * For storytellers, at night in the voice style (#395): each Wraith in play
+ * and what they should know about it in this chat. Empty for anyone else.
+ */
+export function wraithChatNotes(
+  view: GameView,
+  conversation: ConversationId,
+): WraithChatNote[] {
+  const w = view.wraith;
+  if (!isStoryteller(view) || !w || w.style !== "voice") return [];
+  if (view.public.phase.time !== "night") return [];
+  if (view.grimoire?.characterRules.wraith !== true) return [];
+  const c = view.conversations.byId[conversation];
+  if (!c) return [];
+  const kind = (id: MemberId) => view.members.find((m) => m.id === id)?.kind;
+  if (!c.members.some((m) => kind(m) === "storyteller")) return [];
+  const notes: WraithChatNote[] = [];
+  for (const seat of view.public.seats) {
+    const wraith = view.public.seatsById[seat]?.occupant;
+    if (!wraith || !seatIsWraith(view, seat) || kind(wraith) !== "player") {
+      continue;
+    }
+    const who = `${memberName(view, wraith) || "The Wraith"} (Wraith)`;
+    const here = c.members.includes(wraith);
+    const checks = w.checks.filter(
+      (k) => k.conversation === conversation && k.wraith === wraith,
+    );
+    const invited = view.conversations.invites
+      .filter((i) => i.conversation === conversation)
+      .map((i) => i.to);
+    const others = [...c.members, ...invited].some(
+      (m) => m !== wraith && kind(m) === "player",
+    );
+    const listening = Object.hasOwn(w.listening, wraith)
+      ? w.listening[wraith]
+      : null;
+    const pulled = w.pulled[wraith]?.conversation === conversation;
+    notes.push({
+      wraith,
+      who,
+      status: pulled
+        ? "pulled in"
+        : here
+          ? "in this chat"
+          : listening === "open"
+            ? "listening openly"
+            : listening
+              ? "listening hidden"
+              : "eyes closed",
+      lines: checks.map((k) => checkLine(view, k)),
+      suggest: !here && checks.some((k) => k.pullIn),
+      canPull: !here && others,
+    });
+  }
+  return notes;
+}
+
+/** A new check since `before` that suggests a pull-in (for a toast). */
+export function newPullSuggestions(
+  before: GameView,
+  after: GameView,
+): string[] {
+  if (!isStoryteller(after) || !after.wraith) return [];
+  const key = (k: WraithCheck) => `${k.conversation}:${k.to}:${k.wraith}`;
+  const known = new Set((before.wraith?.checks ?? []).map(key));
+  return after.wraith.checks
+    .filter((k) => k.pullIn && !known.has(key(k)))
+    .map((k) => `Wraith: ${checkLine(after, k)} (Chats panel).`);
 }
