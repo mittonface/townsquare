@@ -117,22 +117,62 @@ Voice chat in live games needs a [LiveKit](https://livekit.io/) server; for deve
 variables from [`server/.env.example`](server/.env.example). See
 [Voice](server/README.md#voice).
 
-## Host your own
+## Hosting options
 
-You can run your own copy for your club or Discord server, with live games,
-accounts and optionally voice and video. Start with the
-[self-hosting guide](docs/self-hosting.md) and, once it runs, the
-[operations guide](docs/operations.md).
+You can run your own copy for your club or Discord server. You get the app, live games and accounts on one
+HTTPS address, plus optional voice and video. Pick the option that fits; if you are unsure, choose Docker
+Compose. The full walkthrough is the [self-hosting guide](docs/self-hosting.md).
 
-| Tier | Gets you | Support |
+| Option | Support | Start here |
 | --- | --- | --- |
-| **One box, Docker Compose** (any VPS or home server) | Everything, including voice and video | Supported: [`deploy/compose/`](deploy/compose/README.md) |
-| **PaaS** (Fly.io, Render, ...) | Live games and accounts; voice needs LiveKit Cloud | Examples only |
-| **Full AWS** (what production runs) | Production parity | [`infra/`](infra/README.md): ours, adapt at your own risk |
+| **Docker Compose** on one VPS or home server | Supported, started by CI on every relevant pull request | [`deploy/compose/`](deploy/compose/README.md) |
+| **No Docker** (Node, Postgres and Caddy with systemd) | Best effort, not tested by CI | [`deploy/bare-metal/`](deploy/bare-metal/README.md) |
+| **PaaS** (Fly.io, Render; Railway and others work the same way) | Examples only, best effort | [`deploy/paas/`](deploy/paas/README.md) |
+| **Full AWS** (CloudFront, ECS, RDS, LiveKit on EC2) | What production runs: ours, adapt at your own risk | [`infra/`](infra/README.md) |
 
-Hosting only the static app (for example on GitHub Pages) is not supported:
-live games need the server on the same origin. Images are published at
-`ghcr.io/mittonface/townsquare` with each release.
+- **Docker Compose** runs Postgres, the game server and Caddy (automatic HTTPS) on one machine, with voice as
+  an optional profile. `deploy/compose/setup.sh` is a wizard that asks for your domain, writes `.env` with
+  random secrets, prints the DNS records and ports you need, and starts the stack.
+- **No Docker** installs the same pieces from your distribution and runs the server (and LiveKit, if you
+  want voice) as systemd services.
+- **PaaS** runs the published image with a managed Postgres: a [Fly.io](deploy/paas/fly/README.md) example
+  and a [Render](deploy/paas/render/README.md) Blueprint. Voice there needs LiveKit Cloud (below).
+- **Full AWS** is our own production setup, written for our account. Start at the fork checklist in its README.
+
+### Voice and video
+
+Voice and video need a [LiveKit](https://livekit.io/) server. Either run your own (the Compose `voice`
+profile, or the systemd setup) on a machine with a public IP address, open UDP and two more DNS records, or use
+[LiveKit Cloud](deploy/paas/livekit-cloud.md), which is the simplest choice on a PaaS. A home connection behind
+CGNAT generally cannot host voice itself; see [LiveKit networking](docs/operations.md#livekit-networking).
+
+### Avatars
+
+Custom avatars are stored on local disk (a volume mounted at `/data/avatars` in the image), or in an S3 or
+S3-compatible bucket such as AWS S3, Cloudflare R2 or MinIO (`AVATAR_BUCKET`). With neither, uploads are off
+and the built-in avatars still work. See the [server configuration](server/README.md#configuration).
+
+### Published images
+
+Each release publishes a public, multi-arch (amd64 and arm64) image at `ghcr.io/mittonface/townsquare`, tagged
+with the release (a datetime such as `v2026.12.19-2314`) and `latest`. Pin a release tag to upgrade only when you
+choose.
+
+### Check your configuration
+
+`node index.js --check-config` (for Compose: `docker compose exec server node index.js --check-config`) checks
+your settings, database, LiveKit and avatar storage, and says how to fix each problem. See
+[Checking the configuration](server/README.md#checking-the-configuration---check-config).
+
+### Limits
+
+- Run **exactly one** server instance: live sessions are held in its memory. There is no horizontal scaling.
+- Hosting only the static app (for example on GitHub Pages) is not supported: it can serve the offline
+  grimoire, but live games need the server on the same origin.
+
+Once it runs, the [operations guide](docs/operations.md) covers
+[backups](docs/operations.md#backups-and-restore), [upgrades](docs/operations.md#upgrades-and-rollback) and the
+[security checklist](docs/operations.md#security-checklist).
 
 ## [Code of Conduct](CODE_OF_CONDUCT.md)
 
