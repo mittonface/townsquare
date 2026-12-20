@@ -1,10 +1,12 @@
 <script>
-// Renders nothing (#354). Tells the Wraith when it may open its eyes, and a
+// Renders nothing (#354). Keeps the Wraith's Log on this client (so a
+// cleared night log doesn't empty it), and tells the Wraith when it may open its eyes, and a
 // woken player when the Wraith was caught watching them: toasts on their
 // own screen only (the views say so to nobody else).
 import {
   caughtWakes,
   myWraithMode,
+  rememberWraithLog,
   useGame,
   WRAITH_CAUGHT_NOTICE,
   WRAITH_NIGHT_NOTICE,
@@ -20,7 +22,10 @@ export default {
   },
   watch: {
     view: {
+      immediate: true,
       handler(after, before) {
+        // the Wraith's Log keeps what it saw, cleared or not
+        rememberWraithLog(after);
         if (!before || before.me?.id !== after.me?.id) return;
         if (myWraithMode(before) === null && myWraithMode(after) !== null) {
           dialog.toast(WRAITH_NIGHT_NOTICE, TOAST);

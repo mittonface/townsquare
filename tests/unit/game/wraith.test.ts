@@ -4,7 +4,9 @@ import type { GameState } from "../../../engine/index.ts";
 import { WRAITH_MODES } from "../../../engine/wraith.ts";
 import {
   caughtWakes,
+  keptWraithLog,
   myWraithMode,
+  rememberWraithLog,
   seatIsWraith,
   seatWraithMode,
   WRAITH_MODE_CHOICES,
@@ -97,5 +99,21 @@ describe("the Wraith in the app (#354)", () => {
       /^Alice \(Wraith\) watched: rolled \d+ against 100%, caught$/,
     );
     expect(wraithNote(view(s, "p3"), v.wakes[1])).toBeNull();
+  });
+
+  it("keeps the Wraith's Log on this client when the night log is cleared", () => {
+    let s = game();
+    s = must(s, as("p1"), { type: "setWraithMode", mode: "closed" });
+    rememberWraithLog(view(s, "p1"));
+    const seen = keptWraithLog(view(s, "p1"));
+    expect(seen).toHaveLength(3);
+    s = must(s, st, { type: "clearWakes" });
+    expect(wraithLog(view(s, "p1"))).toEqual([]);
+    rememberWraithLog(view(s, "p1"));
+    expect(keptWraithLog(view(s, "p1"))).toEqual(seen);
+    // another viewer, or a new game, starts over
+    expect(keptWraithLog(view(s, "p2"))).toEqual([]);
+    s = must(s, st, { type: "resetGame" });
+    expect(keptWraithLog(view(s, "p1"))).toEqual([]);
   });
 });

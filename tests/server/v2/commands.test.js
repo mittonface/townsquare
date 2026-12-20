@@ -2,7 +2,7 @@
 // a result, followed by a fresh view for everyone, and effects routed only to
 // the member concerned.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { seatedGame, startV2Server } from "./helpers";
+import { drain, seatedGame, startV2Server } from "./helpers";
 
 let srv;
 beforeEach(async () => {
@@ -136,5 +136,60 @@ describe("the Wraith's catch rolls (#354)", () => {
     // only the storyteller's view holds them
     const bv = await b.viewAt(st.view.version);
     expect(bv.wraith).toBeNull();
+  });
+});
+
+describe("the Wraith's privacy over the wire (#354)", () => {
+  it("sends nobody but the Wraith and storytellers a frame when it switches its eyes or is caught watching", async () => {
+    const { st, a, b, spec, seats } = await seatedGame(srv, "game");
+    // Cara, a third seated player, is woken; Bob is a bystander
+    const c = await srv.join("game", "player", { name: "Cara" });
+    const seatC = (await st.must({ type: "addSeats", count: 1 })).public
+      .seats[2];
+    await c.must({ type: "claimSeat", seat: seatC });
+    await st.must({ type: "assignRole", seat: seats[0], roleId: "wraith" });
+    await st.must({ type: "setPhase", time: "night" });
+    await st.must({ type: "setWraithCatchChance", chance: 100 });
+    const settled = st.view.version;
+    await Promise.all([a, b, c, spec].map((x) => x.viewAt(settled)));
+    await drain();
+    const mark = (x) => x.raw.length;
+    const bystanders = { b, spec };
+    const before = Object.fromEntries(
+      Object.entries(bystanders).map(([k, x]) => [k, mark(x)]),
+    );
+    const cBefore = mark(c);
+
+    // the Wraith peeks, opens its eyes, and closes them again
+    for (const mode of ["peek", "open", "closed", "open"]) {
+      await a.must({ type: "setWraithMode", mode });
+    }
+    await st.viewAt(a.view.version);
+    await drain();
+    // nothing at all, not even a version bump, to anyone else
+    for (const [k, x] of Object.entries(bystanders)) {
+      expect(x.raw.length, k).toBe(before[k]);
+    }
+    expect(c.raw.length).toBe(cBefore);
+
+    // Cara is woken and caught: she gets her wake (with the catch) and
+    // Alice what she saw; Bob and the spectator nothing
+    await st.must({
+      type: "sendWake",
+      seats: [seatC],
+      message: [{ kind: "reply", reply: "gotIt" }],
+    });
+    const v = await c.viewAt(st.view.version);
+    expect(v.wakes[0].wraithSaw).toBe(true);
+    const av = await a.viewAt(st.view.version);
+    expect(av.wakes[0].wraithSaw).toBeUndefined();
+    await drain();
+    for (const [k, x] of Object.entries(bystanders)) {
+      expect(x.raw.length, k).toBe(before[k]);
+    }
+    for (const x of [b, spec]) {
+      expect(x.raw.join("")).not.toContain("wraithSaw");
+      expect(x.raw.join("")).not.toContain('"rolls"');
+    }
   });
 });

@@ -5,6 +5,7 @@
  * player's catch notice, and the storytellers' view of all of it. Pure; the engine
  * (engine/slices/wraith.ts) decides what each view holds.
  */
+import { reactive } from "vue";
 import { wraithModeAt } from "../../engine/wraith.ts";
 import type {
   GameView,
@@ -168,3 +169,34 @@ export function wraithNote(view: GameView, wake: WakeView): string | null {
 /** "Eyes closed", "Peeking", "Eyes open": a Wraith's eyes in words. */
 export const wraithModeWords = (mode: WraithMode): string =>
   ({ closed: "Eyes closed", peek: "Peeking", open: "Eyes open" })[mode];
+
+/** Log entries kept on this client (#354), whose and which game's. */
+const kept = reactive({ owner: "", entries: [] as WraithLogEntry[] });
+
+/** Entries kept on this client at most, oldest dropped first. */
+export const MAX_KEPT_WRAITH_LOG = 400;
+
+const ownerOf = (view: GameView) => `${view.me?.id ?? ""}:${view.gameNumber}`;
+
+/** `wraithLog(view)` with the entries kept for this viewer and game. */
+export function keptWraithLog(view: GameView): WraithLogEntry[] {
+  const now = wraithLog(view);
+  if (kept.owner !== ownerOf(view)) return now;
+  const keys = new Set(now.map((e) => e.key));
+  return [...kept.entries.filter((e) => !keys.has(e.key)), ...now].sort(
+    (a, b) => a.version - b.version,
+  );
+}
+
+/**
+ * Keep what the Wraith saw on this client (WraithNotices.vue, on every
+ * view), so a storyteller clearing the night log (`clearWakes`) or old
+ * wakes dropping off it doesn't take entries out of the Wraith's Log: what
+ * it saw stays seen, and nothing changes there while its eyes are closed.
+ * A new game, or another viewer, starts over.
+ */
+export function rememberWraithLog(view: GameView): void {
+  const entries = keptWraithLog(view);
+  kept.owner = ownerOf(view);
+  kept.entries = entries.slice(-MAX_KEPT_WRAITH_LOG);
+}

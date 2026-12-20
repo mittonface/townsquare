@@ -163,7 +163,7 @@ import {
   useGame,
   useSession,
   WRAITH_MODE_CHOICES,
-  wraithLog,
+  keptWraithLog,
 } from "../game";
 import {
   connectionStatus,
@@ -206,7 +206,7 @@ export default {
     },
     /** What the Wraith saw, newest first (none for anyone else). */
     log() {
-      return wraithLog(this.view).reverse();
+      return keptWraithLog(this.view).reverse();
     },
     connection() {
       return connectionStatus(this.live);

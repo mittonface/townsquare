@@ -188,4 +188,14 @@ test("the Wraith peeks and watches wakes from the Session panel; only the woken 
     expect(view.wraithMode).toBeNull();
     expect(view.wakes.every((w) => w.to === view.me.id)).toBe(true);
   }
+
+  // last, Alice closes her eyes; the storyteller clears the night log: her Log
+  // keeps what she saw
+  await eyes.locator('[data-test="wraith-eyes-closed"]').click();
+  await expect(eyes).toHaveAttribute("data-mode", "closed");
+  await panel.locator('[data-test="wake-clear-log"]').click();
+  await answerDialog(st, true);
+  await expect(panel.locator('[data-test="wake-log-entry"]')).toHaveCount(0);
+  await alice.waitForTimeout(500);
+  await expect(info.locator('[data-test="session-log-entry"]')).toHaveCount(3);
 });
