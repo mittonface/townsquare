@@ -529,6 +529,12 @@ export interface WakeMeta {
   phase: { time: "day" | "night"; number: number };
   /** Shown to the player, waiting for an answer. */
   open: boolean;
+  /**
+   * The version it was answered or closed at (dismissed, replaced, its
+   * player gone); null while open. With `id`, when it happened, so who may
+   * see it can depend on that (`wakeVisibility`).
+   */
+  closedAt: number | null;
 }
 
 /** What a wake said, and what its player answered (#389). */

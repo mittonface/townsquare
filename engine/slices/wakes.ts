@@ -162,7 +162,9 @@ function storedChip(state: GameState, chip: WakeChipInput): WakeChip {
  * "meta" (who and when, not what) or "none". The one place that decides it;
  * `view.ts` builds every view's wakes from it. Storytellers and the woken
  * player see it all, nobody else anything. (The Wraith, #354, plugs in
- * here: "meta" for a peek, "full" with its eyes open.)
+ * here: "meta" for a peek, "full" with its eyes open. It is decided per
+ * wake, so a rule can depend on when it happened: `id` is the version it
+ * was sent at, `closedAt` the version it was answered or closed at.)
  */
 export function wakeVisibility(
   state: GameState,
@@ -175,6 +177,12 @@ export function wakeVisibility(
   if (kind === "player" && wake.to === viewer) return "full";
   return "none";
 }
+
+/** Close a wake at `version` (the version the closing command makes). */
+const close = (wake: Wake, version: number) => {
+  wake.open = false;
+  wake.closedAt = version;
+};
 
 /** The occupant of `seat` if they are a player, else null. */
 const playerIn = (state: GameState, seat: SeatId) => {
@@ -198,7 +206,7 @@ export function settleWakes(state: GameState): void {
       seatsById[wake.seat].occupant === wake.to &&
       Object.hasOwn(state.members, wake.to) &&
       state.members[wake.to].kind === "player";
-    if (!stays) wake.open = false;
+    if (!stays) close(wake, state.version); // apply has bumped it already
   }
 }
 
@@ -227,7 +235,7 @@ export const wakeSlice: Slice<WakeCommand> = {
       for (const { seat, player } of recipients) {
         // a new wake replaces the player's open one
         for (const wake of draft.wakes) {
-          if (wake.open && wake.to === player) wake.open = false;
+          if (wake.open && wake.to === player) close(wake, id);
         }
         draft.wakes.push({
           id,
@@ -235,6 +243,7 @@ export const wakeSlice: Slice<WakeCommand> = {
           seat,
           phase: { ...phase },
           open: true,
+          closedAt: null,
           content: { message: structuredClone(stored), answer: null },
         });
       }
@@ -254,7 +263,7 @@ export const wakeSlice: Slice<WakeCommand> = {
         draft.wakes.find((w) => w.id === id && w.to === me && w.open) ??
         reject("there is nothing to answer");
       wake.content.answer = answer.map((chip) => storedChip(draft, chip));
-      wake.open = false;
+      close(wake, draft.version + 1);
     },
   },
 
@@ -264,7 +273,7 @@ export const wakeSlice: Slice<WakeCommand> = {
     apply({ draft, command: { id } }) {
       const open = draft.wakes.filter((w) => w.id === id && w.open);
       if (!open.length) reject("that wake isn't open");
-      for (const wake of open) wake.open = false;
+      for (const wake of open) close(wake, draft.version + 1);
     },
   },
 

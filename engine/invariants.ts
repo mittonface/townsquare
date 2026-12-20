@@ -529,7 +529,8 @@ function checkWakes(
   for (const wake of wakes) {
     const what = `the wake ${wake.id} to ${wake.to}`;
     check(
-      Object.keys(wake).sort().join() === "content,id,open,phase,seat,to" &&
+      Object.keys(wake).sort().join() ===
+        "closedAt,content,id,open,phase,seat,to" &&
         Object.keys(wake.content ?? {})
           .sort()
           .join() === "answer,message",
@@ -559,6 +560,14 @@ function checkWakes(
     check(chipsOk(message, false), `${what}'s message`);
     check(answer === null || chipsOk(answer, true), `${what}'s answer`);
     check(typeof wake.open === "boolean", `${what}'s open`);
+    check(
+      wake.open
+        ? wake.closedAt === null
+        : Number.isInteger(wake.closedAt) &&
+            wake.closedAt! >= wake.id &&
+            wake.closedAt! <= state.version,
+      `${what}'s closedAt`,
+    );
     if (!wake.open) continue;
     check(answer === null, `${what} is answered but open`);
     check(!open.has(wake.to), `two open wakes to ${wake.to}`);
@@ -607,6 +616,12 @@ function checkWakeTransition(
       problems.push(`${what}'s message changed`);
     }
     if (!was.open && wake.open) problems.push(`${what} reopened`);
+    if (was.closedAt !== null && was.closedAt !== wake.closedAt) {
+      problems.push(`${what}'s closedAt changed`);
+    }
+    if (was.open && !wake.open && wake.closedAt !== next.version) {
+      problems.push(`${what} closed at the wrong version`);
+    }
     if (then.answer !== null) {
       if (JSON.stringify(then.answer) !== JSON.stringify(now.answer)) {
         problems.push(`${what}'s answer changed`);
