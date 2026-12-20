@@ -27,14 +27,48 @@ the image (`.github/workflows/compose.yml`). A fuller guide is planned in
 ```shell
 git clone https://github.com/mittonface/townsquare.git
 cd townsquare/deploy/compose
-cp .env.example .env
-# edit .env: SITE_DOMAIN, and POSTGRES_PASSWORD (openssl rand -hex 24)
-docker compose up -d
-docker compose ps        # all healthy after a minute or so
+./setup.sh
 ```
 
-Open `https://<SITE_DOMAIN>`, create an account and host a game. Every
-setting is explained in [`.env.example`](.env.example).
+The setup wizard asks for your domain, an optional email for Let's
+Encrypt, and whether you want voice and video. It writes `.env` from
+[`.env.example`](.env.example) with strong random secrets (the Postgres
+password, the metrics token and, with voice, LiveKit's key and secret;
+never printed: they are in `.env`, readable only by you), prints the DNS
+records and firewall ports you need, then offers to start the stack
+(`docker compose up -d --wait`) and check it (`--check-config`, below).
+
+Open `https://<SITE_DOMAIN>`, create an account and host a game.
+
+Run `./setup.sh` again to change your answers: it never overwrites `.env`
+without asking, keeps the secrets already in it (the database keeps the
+password it was created with) and saves the old file as `.env.bak`. For
+scripts and CI, `./setup.sh --non-interactive --domain play.example.com
+[--voice] [--email you@example.com] [--set KEY=VALUE ...] [--force]` asks
+nothing; `./setup.sh --help` lists every option. The wizard doesn't need
+anything but bash and Docker (and `openssl`, or `/dev/urandom`).
+
+Or by hand: `cp .env.example .env`, set `SITE_DOMAIN` and
+`POSTGRES_PASSWORD` (`openssl rand -hex 24`), then `docker compose up -d`.
+Every setting is explained in `.env.example`.
+
+## Checking the configuration
+
+```shell
+docker compose exec server node index.js --check-config
+# or, before starting the server (it starts Postgres):
+docker compose run --rm server node index.js --check-config
+```
+
+checks everything the server would start with, and reports every problem
+at once, each with what to do about it: the settings (exactly as the
+server reads them at start), the database (reachable, the password right,
+its migrations), LiveKit's API with your key and secret (with voice), the
+built app and the avatar directory. It exits 1 if anything must be fixed.
+The server also logs warnings at start for likely mistakes, and on the
+first requests if a proxy's `X-Forwarded-For` arrives with
+`TRUST_PROXY=0` or the site's address is missing from `ALLOWED_ORIGINS`
+(`docker compose logs server | grep warn`).
 
 To build the image from your checkout instead of pulling the published one
 (a fork, or before the first release): `docker compose up -d --build`. The
@@ -45,7 +79,12 @@ reset with the admin tool (`server/admin.js`):
 
 ```shell
 docker compose exec server node admin.js reset-password someone@example.com
+docker compose exec server node admin.js list-accounts    # ids, emails, names
+docker compose exec server node admin.js whoami someone@example.com   # one id
 ```
+
+An account id is what `SANDBOX_ACCOUNTS` in `.env` lists (who may host
+sandbox games with bots).
 
 ## Voice and video
 
@@ -55,8 +94,11 @@ without port forwarding), two more DNS records, and a few more ports.
 1. Point `livekit.<domain>` and `turn.<domain>` at the machine.
 2. Open **7881/tcp** and **7882/udp** (WebRTC media) in the firewall, besides
    80/tcp and 443/tcp. Keep 7880/tcp and 5349/tcp closed to the internet.
-3. In `.env`, uncomment the voice section: `COMPOSE_PROFILES=voice`,
+3. Answer yes to voice in `./setup.sh` (or `--voice`), or by hand
+   uncomment the voice section in `.env`: `COMPOSE_PROFILES=voice`,
    `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_DOMAIN`, `TURN_DOMAIN`.
+   (LiveKit's whole configuration is in `compose.yaml`, from these: there
+   is no `livekit.yaml` to write.)
 4. Let LiveKit use bigger UDP buffers (it warns below 5 MB):
 
    ```shell

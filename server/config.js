@@ -106,75 +106,101 @@ function staticConfig(env, https) {
 }
 
 /**
+ * Settings the server can't start with. `problems` lists every one, so a
+ * host fixes them all in one go rather than one per restart (#326).
+ */
+class ConfigError extends Error {
+  /** @param {string[]} problems */
+  constructor(problems) {
+    super(
+      problems.length === 1
+        ? problems[0]
+        : `${problems.length} configuration problems: ${problems.join("; ")}`,
+    );
+    this.name = "ConfigError";
+    this.problems = problems;
+  }
+}
+
+/**
  * Build createServer() options from environment variables.
  * Outside NODE_ENV=development a TLS mode is required (TLS=on with
  * TLS_CERT/TLS_KEY, or TLS=off behind a TLS proxy), and with
  * NODE_ENV=production ALLOWED_ORIGINS too; everything else has a default.
+ * Every setting is checked before it throws: a ConfigError lists every
+ * problem. `node index.js --check-config` (checkConfig.js) runs this same
+ * function, so it reports exactly what start would refuse.
  */
 function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
+  const problems = [];
+  /** fn(), or `fallback` with its error noted as a problem */
+  const check = (fn, fallback = undefined) => {
+    try {
+      return fn();
+    } catch (error) {
+      problems.push(error.message);
+      return fallback;
+    }
+  };
+  const num = (name, fallback = undefined) =>
+    check(() => number(env[name], fallback, name), fallback);
+
   const development = env.NODE_ENV === "development";
   const allowedOrigins = list(env.ALLOWED_ORIGINS);
   // fail closed: the default (validation.js) accepts localhost pages, which
   // must never authenticate a production cookie
   if (env.NODE_ENV === "production" && !allowedOrigins?.length) {
-    throw new Error(
+    problems.push(
       "ALLOWED_ORIGINS must be set in production (e.g. https://play.example.com)",
     );
   }
 
-  const { mode: tlsMode, tls } = tlsConfig(env, development, readFile);
+  const { mode: tlsMode, tls } = check(
+    () => tlsConfig(env, development, readFile),
+    {},
+  );
   // browsers reach the app over HTTPS: served here, or by the TLS proxy
   // that TLS=off outside development stands behind
   const https = !!tls || !development;
 
-  return {
-    port: number(env.PORT, 8001, "PORT"),
+  const config = {
+    port: num("PORT", 8001),
     tls,
     tlsMode,
     allowedOrigins,
-    staticSite: staticConfig(env, https),
-    maxPayload: number(env.MAX_PAYLOAD, undefined, "MAX_PAYLOAD"),
-    pingInterval: number(env.PING_INTERVAL, undefined, "PING_INTERVAL"),
+    staticSite: check(() => staticConfig(env, https)),
+    maxPayload: num("MAX_PAYLOAD"),
+    pingInterval: num("PING_INTERVAL"),
     rateLimit: definedOnly({
-      burst: number(env.RATE_LIMIT_BURST, undefined, "RATE_LIMIT_BURST"),
-      perSecond: number(
-        env.RATE_LIMIT_PER_SECOND,
-        undefined,
-        "RATE_LIMIT_PER_SECOND",
-      ),
+      burst: num("RATE_LIMIT_BURST"),
+      perSecond: num("RATE_LIMIT_PER_SECOND"),
     }),
-    sessionTtl: number(env.SESSION_TTL, undefined, "SESSION_TTL"),
+    sessionTtl: num("SESSION_TTL"),
     // how often empty sessions are checked, and the quiet start after a
     // restart: their defaults are for production; tests/e2e shortens them
-    sessionSweepInterval: number(
-      env.SESSION_SWEEP_MS,
-      undefined,
-      "SESSION_SWEEP_MS",
-    ),
-    startupGrace: number(env.STARTUP_GRACE_MS, undefined, "STARTUP_GRACE_MS"),
-    storytellerGrace: number(
-      env.STORYTELLER_GRACE_MS,
-      undefined,
-      "STORYTELLER_GRACE_MS",
-    ),
+    sessionSweepInterval: num("SESSION_SWEEP_MS"),
+    startupGrace: num("STARTUP_GRACE_MS"),
+    storytellerGrace: num("STORYTELLER_GRACE_MS"),
     databaseUrl: env.DATABASE_URL || undefined,
     accounts: {
       // a non-Secure session cookie, only for plain-HTTP localhost requests
       // in development. TLS=off elsewhere keeps Secure (__Host-) cookies:
       // the browser talks HTTPS to the proxy in front
       insecureCookies: development,
-      trustProxy: number(env.TRUST_PROXY, 0, "TRUST_PROXY"),
+      trustProxy: num("TRUST_PROXY", 0),
     },
     metrics: env.METRICS_TOKEN ? { token: env.METRICS_TOKEN } : undefined,
     // uploaded avatars (#150): AVATAR_BUCKET (S3, production), else
     // AVATAR_DIR, else a temporary directory in development; off otherwise
     avatars: avatarConfig(env, development),
     // who may host sandbox games with bots (#248)
-    sandboxAccounts: sandboxConfig(env, development),
+    sandboxAccounts: check(() => sandboxConfig(env, development)),
     // LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: all or none
-    voice: voiceConfig(env) ?? undefined,
+    voice: check(() => voiceConfig(env)) ?? undefined,
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
+  if (problems.length) throw new ConfigError(problems);
+  return config;
 }
 
 /**
@@ -212,8 +238,20 @@ function avatarConfig(env, development) {
 }
 
 /**
- * How the server is set up, for the log line at start (#320, #323): the
- * mode, never a secret. `warnings` are settings that are likely mistakes.
+ * Who may host sandbox games, for the summary: "*" (everyone) or how many
+ * account ids SANDBOX_ACCOUNTS names (server/hub/sandbox.js reads it the
+ * same way).
+ */
+function sandboxCount(value) {
+  if (value === "*") return "*";
+  if (typeof value !== "string") return 0;
+  return new Set(value.split(/[\s,]+/).filter(Boolean)).size;
+}
+
+/**
+ * How the server is set up, for the log line at start (#320, #323, #326):
+ * the mode and which optional features are on, never a secret. `warnings`
+ * are settings that are likely mistakes.
  */
 function startupSummary(config, env = process.env) {
   const development = env.NODE_ENV === "development";
@@ -227,8 +265,22 @@ function startupSummary(config, env = process.env) {
     staticDir: config.staticSite?.dir ?? null,
     accounts: !!config.databaseUrl,
     voice: !!config.voice,
+    avatars: config.avatars?.bucket
+      ? "s3"
+      : config.avatars?.dir
+        ? "dir"
+        : "off",
+    sandboxAccounts: sandboxCount(config.sandboxAccounts),
+    metrics: !!config.metrics,
   };
   const warnings = [];
+  if (env.NODE_ENV === "production" && !config.databaseUrl) {
+    warnings.push(
+      "DATABASE_URL is not set: no accounts, so no live games (every /v2 " +
+        "connection and /api request answers 503). Set DATABASE_URL to a " +
+        "Postgres connection string, e.g. postgres://user:pass@host:5432/db",
+    );
+  }
   if (config.tlsMode === "off" && !development && !config.accounts.trustProxy) {
     warnings.push(
       "TLS=off with TRUST_PROXY=0: behind a proxy every client shares one " +
@@ -240,4 +292,10 @@ function startupSummary(config, env = process.env) {
   return { summary, warnings };
 }
 
-module.exports = { avatarConfig, loadConfig, sandboxConfig, startupSummary };
+module.exports = {
+  ConfigError,
+  avatarConfig,
+  loadConfig,
+  sandboxConfig,
+  startupSummary,
+};

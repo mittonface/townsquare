@@ -21,6 +21,7 @@ const { storedSessionsOf } = require("./accounts/deletion");
 const { listenForAccountEvents } = require("./accounts/notify");
 const { createTokenBucket } = require("./tokenBucket");
 const { createStaticSite } = require("./static");
+const { createRequestDiagnostics } = require("./diagnostics");
 const {
   CACHE_CONTROL: AVATAR_CACHE_CONTROL,
   CONTENT_TYPE: AVATAR_CONTENT_TYPE,
@@ -224,6 +225,13 @@ async function createServer(options = {}) {
   }
   const server = tls ? https.createServer(tls) : http.createServer();
   const isAllowedOrigin = createOriginCheck(allowedOrigins);
+  // warns once about a proxy TRUST_PROXY doesn't count, or the site's own
+  // origin missing from ALLOWED_ORIGINS (#326)
+  const diagnose = createRequestDiagnostics({
+    trustProxy: options.accounts?.trustProxy ?? 0,
+    isAllowedOrigin,
+    logger,
+  });
   const site = options.staticSite
     ? createStaticSite({
         ...options.staticSite,
@@ -268,6 +276,7 @@ async function createServer(options = {}) {
     server,
     maxPayload,
     verifyClient: (info, done) => {
+      diagnose(info.req);
       // cookies are ambient: the Origin check is what stops another site's
       // page from opening a socket as the signed-in user
       if (!isAllowedOrigin(info.origin)) return done(false, 401);
@@ -690,6 +699,7 @@ async function createServer(options = {}) {
   // configured, and the app itself with STATIC_DIR
   const metricsToken = options.metrics && options.metrics.token;
   server.on("request", (req, res) => {
+    diagnose(req);
     // as CloudFront adds them to every response (cdn.tf); a handler may
     // override one (an avatar's CSP)
     if (site) {

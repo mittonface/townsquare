@@ -84,7 +84,49 @@ self-signed certificate for the ALB -> task hop and sets `TLS=on`, unless
 
 At start the server logs one `configuration` line: `NODE_ENV`, port, TLS
 mode, whether cookies are `Secure`, `TRUST_PROXY`, the allowed origins, the
-static app directory, and whether accounts and voice are on (never a secret).
+static app directory, and which optional features are on: accounts, voice,
+avatars (`s3`, `dir` or `off`), sandbox accounts (`*` or how many) and
+metrics (never a secret). It refuses to start on a bad setting, listing
+every one (`problems` in the `failed to start` line), not only the first.
+
+It warns (`"level":"warn"`) about likely mistakes: at start, `TLS=off`
+with `TRUST_PROXY=0`, and `NODE_ENV=production` without `DATABASE_URL`
+(no accounts, so no live games); and once each, on the first requests
+that show them, an `X-Forwarded-For` header arriving with `TRUST_PROXY=0`
+(a proxy in front that per-IP limits don't count), and the first request
+with an `Origin` (a sign-in, a `/v2` socket) coming from a page
+`ALLOWED_ORIGINS` doesn't allow (usually the site's own address missing
+from it).
+
+#### Checking the configuration (`--check-config`)
+
+```shell
+node index.js --check-config     # in server/; in Docker Compose:
+docker compose exec server node index.js --check-config
+```
+
+checks the configuration and what it connects to, prints one line per
+check (`OK`, `WARN`, `ERROR` with a `fix:` line, or `SKIP`) and exits,
+without starting the server or changing anything: **0** when the server
+would start and work, **1** when something must be fixed. Every problem is
+reported at once:
+
+- **settings**: the same `loadConfig()` the server starts with
+  (`config.js`), so it refuses exactly what start refuses, and the start
+  warnings above;
+- **static app**: `STATIC_DIR`'s `index.html` and every file it loads
+  from the site (`/assets/...`);
+- **database**: `DATABASE_URL` reachable and signed in (a wrong password,
+  an unknown database, nothing listening each get their own fix), and its
+  migrations: pending ones are fine (the server applies them on start), an
+  applied one that was edited or is missing is an error, as it is at start;
+- **voice**: LiveKit's API (`LIVEKIT_URL`'s host over http(s)) reachable
+  from here, and the key and secret accepted (it lists rooms). A
+  certificate the server doesn't trust (Caddy's `local_certs`) is named:
+  give the server the CA with `NODE_EXTRA_CA_CERTS`;
+- **avatars**: `AVATAR_DIR` writable (an S3 bucket isn't checked).
+
+Network checks give up after 5 seconds. The report never shows a secret.
 
 Self-hosters should not run this by hand: see the
 [self-hosting guide](../docs/self-hosting.md) and
@@ -955,6 +997,23 @@ server hears of it through `NOTIFY sessions_revoked` and closes their
 sockets at once), forgets its known devices and clears its login limits. Exit codes: 0 done, 1 no such account or a database
 error, 2 bad usage or a refused password. Tell the user the new password
 over a channel you trust, and ask them to change it.
+
+### Operator tool: finding account ids
+
+`SANDBOX_ACCOUNTS` lists account ids. To find them without signing in as
+anyone:
+
+```shell
+DATABASE_URL=postgres://... node server/admin.js list-accounts
+DATABASE_URL=postgres://... node server/admin.js whoami someone@example.com
+```
+
+`list-accounts` prints every account's id, email, creation time (UTC) and
+display name, oldest first; `whoami` prints the id of the account with that
+email (any capitalisation), alone on a line, or exits 1 if there is none.
+In the Docker Compose stack (`deploy/compose/`), run any of the admin
+commands in the server's container, which has `DATABASE_URL` already:
+`docker compose exec server node admin.js list-accounts`.
 
 ### HTTP endpoints
 
