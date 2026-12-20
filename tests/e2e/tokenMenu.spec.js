@@ -41,6 +41,7 @@ test("the storyteller nominates token to token, and with Nominate Self", async (
   await expect(menu(st, "Alice").getByRole("button")).toHaveText([
     "Change Character",
     "Nominate Self",
+    "Wake player",
   ]);
   await expect(token(st, "Alice")).toHaveAttribute("aria-expanded", "true");
   // Change Character: the role modal, as the token's click used to open
@@ -54,6 +55,7 @@ test("the storyteller nominates token to token, and with Nominate Self", async (
     "Change Character",
     "Change Alignment",
     "Nominate Self",
+    "Wake player",
   ]);
   // the ability tooltip is gone while the menu is open, even on hover (#298)
   await token(st, "Alice").hover();

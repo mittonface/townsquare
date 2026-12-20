@@ -1018,6 +1018,7 @@ describe("the token menu (#290)", () => {
       "token-menu-character",
       "token-menu-alignment",
       "token-menu-nominate-self",
+      "token-menu-wake",
     ]);
     expect(tokenMenu(wrapper, "s1").text()).toContain("Nominate Self");
     expect(
@@ -1047,7 +1048,10 @@ describe("the token menu (#290)", () => {
     expect(wrapper.find('[data-test="token-menu"]').exists()).toBe(false);
     // with a nomination open, tokens just switch menus
     await clickToken(wrapper, "s3");
-    expect(items(wrapper, "s3")).toEqual(["token-menu-character"]);
+    expect(items(wrapper, "s3")).toEqual([
+      "token-menu-character",
+      "token-menu-wake",
+    ]);
     await clickToken(wrapper, "s4");
     await flush();
     expect(tokenMenu(wrapper, "s3").exists()).toBe(false);
@@ -1138,7 +1142,10 @@ describe("the token menu (#290)", () => {
     const state = must(seatedGame(), st, { type: "setPhase", time: "night" });
     const { wrapper, client } = mountWithGame(TownSquare, { state });
     await clickToken(wrapper, "s1");
-    expect(items(wrapper, "s1")).toEqual(["token-menu-character"]);
+    expect(items(wrapper, "s1")).toEqual([
+      "token-menu-character",
+      "token-menu-wake",
+    ]);
     await clickToken(wrapper, "s2");
     await flush();
     expect(client.view.value.public.nomination).toBeNull();
