@@ -108,3 +108,13 @@ export const wraithStepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: wraith.guidedSetupStepArb, weight: 2 },
   { arbitrary: wraith.guidedModeStepArb, weight: 3 },
 );
+
+/**
+ * The Wraith in voice (#395): `stepArb` with the Wraith's setup and
+ * storytellers' night chats, invites, pulls and the Wraith listening in.
+ */
+export const wraithVoiceStepArb: fc.Arbitrary<Step> = fc.oneof(
+  { arbitrary: stepArb, weight: 3 },
+  { arbitrary: wraith.guidedSetupStepArb, weight: 2 },
+  { arbitrary: wraith.guidedVoiceStepArb, weight: 6 },
+);

@@ -26,7 +26,7 @@ import {
   type ComputedRef,
   type Ref,
 } from "vue";
-import type { GameView } from "../../../engine/index.ts";
+import type { GameView, VoiceView } from "../../../engine/index.ts";
 import type { GameClient } from "../client.ts";
 import type { Session } from "../session.ts";
 import {
@@ -208,6 +208,26 @@ export function visibleVoice(
   const state = computed(() => forViewer(raw.value, view.value));
   const speaking = computed(() => new Set(state.value.speaking));
   return { state, speaking };
+}
+
+/**
+ * The Wraith's hidden connection (#395) as a listen-only voice view: its
+ * own identity, publishing nothing, taking the microphones and cameras of
+ * the night chats it listens in on. Null for anyone not listening in.
+ */
+export function peekVoice(voice: VoiceView | null): VoiceView | null {
+  const peek = voice?.peek;
+  if (!peek) return null;
+  return {
+    identity: peek.identity,
+    canPublish: false,
+    hearers: [],
+    hearing: peek.hearing,
+    canPublishVideo: false,
+    viewers: [],
+    seeing: peek.seeing,
+    peek: null,
+  };
 }
 
 /** User gestures, which browsers require before the microphone and audio. */
@@ -414,10 +434,58 @@ export function createVoice(
     { immediate: true, flush: "sync" },
   );
   if (rememberedCamera()) void client.setCamera(true);
+  // the Wraith listening in (#395): a second, hidden and listen-only
+  // connection, joined while the view says so and our own voice is on, left
+  // the moment it doesn't. The server mints its token only while the Wraith
+  // may listen, and removes it from the room as soon as it may not.
+  // created on first use, so nobody else ever has one
+  const peekRef = shallowRef<VoiceClient | null>(null);
+  const makePeek = () => {
+    const made = new VoiceClient({
+      token: () => session.voiceToken({ peek: true }),
+      ...livekitDeps,
+      processing: processing.value,
+      ...deps,
+    });
+    made.setVolumes(volumes.value);
+    void made.setDeafened(client.state.value.deafened);
+    peekRef.value = made;
+    return made;
+  };
+  const stopPeek = watch(
+    () =>
+      [
+        game.view.value.voice,
+        session.state.value.viewingAs,
+        client.state.value.status === "on",
+      ] as const,
+    ([voice, viewingAs, on]) => {
+      if (viewingAs) return;
+      const hidden = on ? peekVoice(voice) : null;
+      const peek = peekRef.value ?? (hidden ? makePeek() : null);
+      if (!peek) return;
+      peek.update(hidden);
+      if (hidden && peek.state.value.status === "off") {
+        void peek.join({ muted: true });
+      } else if (!hidden && peek.state.value.status !== "off") {
+        peek.leave();
+      }
+    },
+    { immediate: true },
+  );
+  const stopPeekDeafen = watch(
+    () => client.state.value.deafened,
+    (deafened) => void peekRef.value?.setDeafened(deafened),
+  );
   // the viewer's per-person volumes (#306), local only
-  const stopVolumes = watch(volumes, (v) => client.setVolumes(v), {
-    immediate: true,
-  });
+  const stopVolumes = watch(
+    volumes,
+    (v) => {
+      client.setVolumes(v);
+      peekRef.value?.setVolumes(v);
+    },
+    { immediate: true },
+  );
   const available = computed(() => {
     const s = session.state.value;
     return s.mode === "remote" && s.connected && s.voice;
@@ -559,7 +627,13 @@ export function createVoice(
   );
   // what the UI may show: others' mic status hidden at night (#303)
   const { state, speaking } = visibleVoice(client.state, game.view);
-  const videos = computed(() => client.state.value.videos);
+  // the cameras the Wraith watches hidden (#395) with everyone else's
+  const videos = computed(() => {
+    const peek = peekRef.value;
+    return !peek || peek.state.value.status === "off"
+      ? client.state.value.videos
+      : { ...peek.state.value.videos, ...client.state.value.videos };
+  });
   return {
     available,
     state,
@@ -595,7 +669,10 @@ export function createVoice(
     },
     liveTrack: (kind) => client.liveTrack(kind),
     setCameraPaused: (paused) => client.setCameraPaused(paused),
-    leave: () => client.leave(),
+    leave: () => {
+      peekRef.value?.leave();
+      client.leave();
+    },
     setMuted: (muted) => client.setMuted(muted),
     setDeafened: (deafened) => client.setDeafened(deafened),
     setCamera: (on) => {
@@ -616,6 +693,9 @@ export function createVoice(
     },
     setTalking: (held, options) => client.setTalking(held, options),
     stop() {
+      stopPeek();
+      stopPeekDeafen();
+      peekRef.value?.dispose();
       stopPushToTalk();
       stopProcessing();
       stopView();

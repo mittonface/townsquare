@@ -63,7 +63,7 @@ interface GameState {
                                           // spectators' opaque voice ids, and retired ones (#161); never sent
   chat: Record<ChatThreadId, ChatThread>; // text chat (#112); whole threads per viewer
   wakes: Wake[];                          // night wakes (#389): the storytellers' night log
-  wraith: WraithState;                    // the Wraith (#354): eyes, catch chance, rolls
+  wraith: WraithState;                    // the Wraith (#354, #395): style, eyes, catch chance, rolls, chat checks, pulls
 }
 
 interface Conversations {                 // absent from every list: in the town square
@@ -170,7 +170,7 @@ interface Notebook {                      // a player's own grimoire; private by
 | `block` (derived from the vote history, #297: who is on the block today, their count, the highest count, tied) | ✔ | ✔ totals only; `null` after a secret execution vote today, or while votes are secret (#356) | as player |
 | `roshamboChoices` (#352: unrevealed roshambo choices; `public.roshambo` says only who has chosen) | ✘ (not even storytellers) | own choice only (`roshamboChoice`) | ✘ |
 | `wakes` (#389: night wakes, their messages and answers; per wake as `wakeVisibility` says) | ✔ (the night log) | the wakes sent to X; as the Wraith (#354), others' night wakes as X's eyes saw them; nothing else in any view depends on them | ✘ |
-| `wraith` (#354: the Wraith's eyes over time, the catch chance and rolls) | ✔ | own eyes now only (`wraithMode`, while X may look), and `wraithSaw` on X's own caught wakes | ✘ |
+| `wraith` (#354: the Wraith's eyes over time, the catch chance and rolls; #395: the style, who listens in, the chat checks and pulls) | ✔ | own eyes now only (`wraithMode`, `wraithStyle`, while X may look), `wraithSaw` on X's own caught wakes, and as a Wraith listening in, the night chats it hears (`voice.peek`, and their members) | ✘ |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
 partition with its own tests. **Vote history is storyteller-only** (it lives in the grimoire).

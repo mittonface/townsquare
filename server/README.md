@@ -264,7 +264,7 @@ Client to server:
 | `{ t: "join", as, sandbox?, host? }` | First message on a socket. `as` is `"storyteller"`, `"player"` or `"spectator"`. `sandbox: true` creates a [sandbox game](#sandbox-games-and-bots). `host: true` (storyteller only: the client's Host) starts a fresh game under a name whose session has ended (see [Closing empty sessions](#closing-empty-sessions)). Any other field (such as the old `member` credential) makes it a `bad_message`: nobody can name the member they join as. |
 | `{ t: "command", id, command }` | Apply an engine `Command` as the joined member. `id` is a client-chosen string (up to 64 characters) or number. |
 | `{ t: "ping" }` | Answered with `{ t: "pong", now }`: `now` is the server's clock (ms since the epoch), from which clients work out their offset to it for the storytellers' timer (#245). |
-| `{ t: "voiceToken", id }` | Ask for a token to join the session's voice room as the joined member. Answered with a `voiceToken`. See [Voice](#voice). |
+| `{ t: "voiceToken", id, peek? }` | Ask for a token to join the session's voice room as the joined member. `peek: true` asks for the Wraith's hidden connection (#395) instead. Answered with a `voiceToken`. See [Voice](#voice). |
 | `{ t: "sandbox", id, action }` | A sandbox game's storyteller drives its bots, or views as one. Answered with a `result`. See [Sandbox games and bots](#sandbox-games-and-bots). |
 
 Server to client:
@@ -275,7 +275,7 @@ Server to client:
 | `{ t: "view", view, viewingAs? }` | The receiver's own `GameView` (in a sandbox game, a bot's while `viewingAs` names it): after joining, and after a change to the session by anyone that changes what the receiver sees (#158: a change they can't see, such as the storytellers' grimoire or another player's notebook, sends them nothing; `version` alone doesn't count). A socket with over 1 MB still to send gets no views until it has caught up, then the latest one. |
 | `{ t: "result", id, ok, error? }` | The outcome of the receiver's command, sent after the views it caused. |
 | `{ t: "effect", effect }` | A `notify` effect (a character was sent, a promotion was offered, a storyteller's recall to the town square), only to the member it names. |
-| `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined` or `unavailable`. |
+| `{ t: "voiceToken", id, ok, url?, token?, identity?, error? }` | The answer to the receiver's `voiceToken`, to that socket only: the LiveKit URL, a token and the identity it names, or `error`: `voice_disabled`, `not_joined`, `unavailable`, or `not_allowed` (a `peek` token for someone who isn't a Wraith listening in). |
 | `{ t: "error", code, message }` | A protocol error (below). |
 
 Error codes: `bad_message` (not JSON or not a known shape), `not_joined`
@@ -323,6 +323,16 @@ the app hides voice.
   Spectators are **hidden** (no player's client hears of them from
   LiveKit), can't publish, and join as an opaque listener id: players'
   allow lists hold that id, never who it is.
+- **The Wraith listening in** (#395, `engine/wraithChats.ts`) joins a
+  second time as `PEEK_IDENTITY`: a token for it (`voiceToken` with
+  `peek: true`) goes only to a Wraith listening in now, **hidden** and
+  unable to publish anything (no microphone, camera or data). Every
+  speaker in a night chat with a storyteller and a player allows that
+  identity whether or not a Wraith is in play, so allowing it tells
+  nobody anything. The server removes it from the room as soon as no
+  Wraith who was listening may any more (eyes closed, dawn, the style or
+  its character changed), when the Wraith signs out or leaves, and in
+  the reconciliation below.
 - **Listener ids** are random (`assignListener`, issued when a spectator
   without one asks for a token; everyone gets the views with it before the
   token goes out) and change with every move: the server removes the old

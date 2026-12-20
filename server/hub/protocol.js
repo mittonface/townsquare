@@ -4,8 +4,10 @@
 const crypto = require("crypto");
 const WebSocket = require("ws");
 const {
+  PEEK_IDENTITY,
   apply,
   createGame,
+  mayPeek,
   mayPublishCamera,
   voiceIdentity,
 } = require("../../engine/index.ts");
@@ -20,6 +22,17 @@ const { createTokenBucket } = require("../tokenBucket");
 const { memberName } = require("./accounts");
 const { SYSTEM } = require("./sessions");
 const { createSandbox } = require("./sandbox");
+
+/**
+ * Commands whose `seed` (the Wraith's catch rolls, #354 and #395) the
+ * server always picks itself.
+ */
+const SEEDED = new Set([
+  "sendWake",
+  "startConversation",
+  "inviteToConversation",
+  "setWraithMode",
+]);
 
 /** Chat messages per member and session (#112): a burst, then 1 every 2 s. */
 const CHAT_RATE_LIMIT = { burst: 8, perSecond: 0.5 };
@@ -312,12 +325,14 @@ function createProtocol({
    * clock, never the sender's: every client counts down to the same end
    * from its own offset to this clock. A wake's seed for the Wraith's catch
    * rolls (#354) is the server's own random number, whatever a client sent,
-   * so nobody can pick or predict a roll.
+   * so nobody can pick or predict a roll; the same for the Wraith's rolls
+   * in voice (#395): a storyteller's invite, or the Wraith opening its eyes
+   * during a chat.
    */
   function stampHost(command) {
     if (!command || typeof command !== "object") return command;
     if (command.type === "setTimer") return { ...command, at: now() };
-    if (command.type === "sendWake") {
+    if (SEEDED.has(command.type)) {
       return { ...command, seed: crypto.randomInt(0, 2 ** 32) };
     }
     return command;
@@ -367,13 +382,14 @@ function createProtocol({
    * spectator without a listener id gets a new random one first; everyone
    * receives the views with it before the token is sent.
    */
-  async function voiceToken(ws, { id }) {
+  async function voiceToken(ws, { id, peek }) {
     const refuse = (error) =>
       send(ws, { t: "voiceToken", id, ok: false, error });
     if (!voice) return refuse("voice_disabled");
     const session = ws.memberId && sessions.get(ws.session);
     const member = session && session.state.members[ws.memberId];
     if (!member) return refuse("not_joined");
+    if (peek) return peekToken(ws, id, session, member, refuse);
     if (
       member.kind === "spectator" &&
       voiceIdentity(session.state, member.id) === null
@@ -409,6 +425,39 @@ function createProtocol({
       url: voice.url,
       token,
       identity,
+    });
+  }
+
+  /**
+   * A token for the Wraith's hidden connection (#395): only for a Wraith
+   * listening in now (engine/wraithChats.ts `mayPeek`), as PEEK_IDENTITY,
+   * hidden from everyone in the room and unable to publish anything (its
+   * microphone and camera are off whatever its client does). The voice
+   * enforcer removes it as soon as the Wraith stops listening.
+   */
+  async function peekToken(ws, id, session, member, refuse) {
+    if (!mayPeek(session.state, member.id)) return refuse("not_allowed");
+    let token;
+    try {
+      token = await voice.mintToken({
+        room: session.id,
+        identity: PEEK_IDENTITY,
+        canPublish: false,
+      });
+    } catch (error) {
+      logger.error("minting a voice token failed", {
+        session: session.id,
+        error,
+      });
+      return refuse("unavailable");
+    }
+    send(ws, {
+      t: "voiceToken",
+      id,
+      ok: true,
+      url: voice.url,
+      token,
+      identity: PEEK_IDENTITY,
     });
   }
 

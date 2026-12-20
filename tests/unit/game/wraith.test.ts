@@ -10,9 +10,16 @@ import {
   seatIsWraith,
   seatWraithMode,
   WRAITH_MODE_CHOICES,
+  WRAITH_VOICE_CHOICES,
+  newPullSuggestions,
   wraithCatchChance,
+  wraithChatNotes,
+  wraithChoices,
+  wraithHears,
   wraithLog,
+  wraithModeWords,
   wraithNote,
+  wraithStyle,
 } from "../../../src/game/wraith.ts";
 import { as, must, seatedGame } from "../../engine/fixtures.ts";
 
@@ -115,5 +122,91 @@ describe("the Wraith in the app (#354)", () => {
     expect(keptWraithLog(view(s, "p2"))).toEqual([]);
     s = must(s, st, { type: "resetGame" });
     expect(keptWraithLog(view(s, "p1"))).toEqual([]);
+  });
+});
+
+/**
+ * The Wraith in voice (#395): Alice (p1) listens in hidden; the storyteller
+ * wakes Bob (good, 100%: caught) into a chat, and Cara is evil.
+ */
+function voiceGame(): { s: GameState; chat: string } {
+  let s = must(seatedGame(), st, {
+    type: "assignRole",
+    seat: "s1",
+    roleId: "wraith",
+  });
+  s = must(s, st, { type: "assignRole", seat: "s3", roleId: "imp" });
+  s = must(s, st, { type: "setWraithStyle", style: "voice" });
+  s = must(s, st, { type: "setWraithCatchChance", chance: 100 });
+  s = must(s, st, { type: "setPhase", time: "night" });
+  s = must(s, as("p1"), { type: "setWraithMode", mode: "peek" });
+  s = must(s, st, { type: "startConversation", with: ["p2"], seed: 3 });
+  const invite = s.conversations.invites[0];
+  s = must(s, as("p2"), {
+    type: "respondToInvite",
+    invite: invite.id,
+    accept: true,
+  });
+  return { s, chat: invite.conversation };
+}
+
+describe("the Wraith in voice in the app (#395)", () => {
+  it("offers the same three modes, as listening in", () => {
+    const { s } = voiceGame();
+    expect(WRAITH_VOICE_CHOICES.map((c) => c.mode)).toEqual([...WRAITH_MODES]);
+    expect(wraithChoices(view(s, "p1"))).toBe(WRAITH_VOICE_CHOICES);
+    expect(myWraithMode(view(s, "p1"))).toBe("peek");
+    expect(wraithModeWords("peek", "voice")).toBe("Listening hidden");
+    expect(seatWraithMode(view(s, "st"), "s1")).toBe("peek");
+    expect(wraithStyle(view(s, "st"))).toBe("voice");
+    expect(wraithStyle(view(s, "p1"))).toBeNull();
+  });
+
+  it("tells the storyteller the roll and offers the pull-in; nobody else", () => {
+    const { s, chat } = voiceGame();
+    const [note] = wraithChatNotes(view(s, "st"), chat);
+    expect(note).toMatchObject({
+      wraith: "p1",
+      who: "Alice (Wraith)",
+      status: "listening hidden",
+      suggest: true,
+      canPull: true,
+    });
+    expect(note.lines[0]).toMatch(/^Bob: rolled \d+ against 100%, caught/);
+    for (const who of ["p1", "p2", "p3", "spec"]) {
+      expect(wraithChatNotes(view(s, who), chat)).toEqual([]);
+    }
+  });
+
+  it("suggests pulling it in with an evil player, no roll", () => {
+    const { s, chat } = voiceGame();
+    const before = view(s, "st");
+    const next = must(s, st, {
+      type: "inviteToConversation",
+      conversation: chat,
+      with: ["p3"],
+    });
+    expect(newPullSuggestions(before, view(next, "st"))).toEqual([
+      "Wraith: Cara is evil: pull the Wraith in (Chats panel).",
+    ]);
+    expect(newPullSuggestions(view(s, "p2"), view(next, "p2"))).toEqual([]);
+  });
+
+  it("tells the Wraith which chat it hears, and only the Wraith", () => {
+    const { s, chat } = voiceGame();
+    expect(wraithHears(view(s, "p1"), chat)).toBe(true);
+    expect(wraithHears(view(s, "p2"), chat)).toBe(false);
+    expect(wraithHears(view(s, "p3"), chat)).toBe(false);
+    const pulled = must(s, st, {
+      type: "pullInWraith",
+      conversation: chat,
+      wraith: "p1",
+    });
+    expect(wraithHears(view(pulled, "p1"), chat)).toBe(false);
+    expect(wraithChatNotes(view(pulled, "st"), chat)[0]).toMatchObject({
+      status: "pulled in",
+      canPull: false,
+      suggest: false,
+    });
   });
 });

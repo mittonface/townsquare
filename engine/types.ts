@@ -608,6 +608,51 @@ export interface WraithRoll {
 }
 
 /**
+ * How the Wraith plays in this game, the storytellers' choice (#395):
+ * "screen" watches the on-screen night wakes (#354); "voice" listens in on
+ * the storytellers' private night chats (engine/wraithChats.ts).
+ */
+export type WraithStyle = "screen" | "voice";
+
+/**
+ * A Wraith listening in on night chats (#395): hidden ("peek"), or openly
+ * ("open": the Wraith chose to be obvious, no catch roll).
+ */
+export type WraithListening = "peek" | "open";
+
+/**
+ * What the storytellers are told when they invite a player into a night
+ * chat a Wraith listens in on (#395): an evil player (no roll: the Wraith is
+ * always pulled in), an obvious Wraith (no roll either), or a good player's
+ * catch roll. `pullIn`: the app suggests pulling the Wraith in. The
+ * storytellers decide; nothing happens by itself.
+ */
+export interface WraithCheck {
+  conversation: ConversationId;
+  /** The player invited. */
+  to: MemberId;
+  /** The Wraith listening. */
+  wraith: MemberId;
+  why: "evil" | "obvious" | "roll";
+  /** 0 to 99 for a roll (caught below the chance); else null. */
+  roll: number | null;
+  /** The chance a roll was against, in percent; else null. */
+  chance: number | null;
+  pullIn: boolean;
+}
+
+/**
+ * A Wraith a storyteller pulled into a night chat (#395): it is a member
+ * there, seen and heard, until none of `with` (the players it was pulled
+ * in with) is in it or invited to it, and then goes back to the town
+ * square, listening hidden again.
+ */
+export interface WraithPull {
+  conversation: ConversationId;
+  with: MemberId[];
+}
+
+/**
  * The Wraith's hidden state (#354, engine/slices/wraith.ts): storytellers
  * only. A Wraith's view holds only its own current mode (`wraithMode`), a
  * caught player's only the notice on their wake.
@@ -615,6 +660,17 @@ export interface WraithRoll {
 export interface WraithState {
   /** Percent (0 to 100) that a wake watched with open eyes is caught. */
   catchChance: number;
+  /** Screen (wakes, #354) or voice (night chats, #395). */
+  style: WraithStyle;
+  /**
+   * Voice style (#395): each Wraith listening in on the storytellers' night
+   * chats, and how. Absent: eyes closed. Cleared at every change of phase.
+   */
+  listening: Record<MemberId, WraithListening>;
+  /** Voice style: what the storytellers were told per invite, this night. */
+  checks: WraithCheck[];
+  /** Voice style: each Wraith pulled into a night chat, and with whom. */
+  pulled: Record<MemberId, WraithPull>;
   /**
    * Each Wraith player's mode switches, oldest first: what they saw of a
    * wake depends on their mode when it happened (`wraithModeAt`).
@@ -830,6 +886,21 @@ export interface VoiceView {
   viewers: string[];
   /** Whose cameras the viewer should subscribe to. */
   seeing: string[];
+  /**
+   * A Wraith listening in on night chats (#395): a second, hidden and
+   * listen-only connection to the room as `identity` (PEEK_IDENTITY), whose
+   * microphones and cameras it takes. Null for everyone else.
+   */
+  peek?: PeekView | null;
+}
+
+/** The Wraith's hidden connection (#395): see `VoiceView.peek`. */
+export interface PeekView {
+  identity: string;
+  /** Whose microphones it should subscribe to. */
+  hearing: string[];
+  /** Whose cameras it should subscribe to. */
+  seeing: string[];
 }
 
 /** What one viewer is allowed to see. Built from whole partitions. */
@@ -888,6 +959,11 @@ export interface GameView {
    * night, the rule on); null for everyone else.
    */
   wraithMode: WraithMode | null;
+  /**
+   * How the viewer plays as a Wraith (#395), while `wraithMode` isn't
+   * null; null for everyone else.
+   */
+  wraithStyle: WraithStyle | null;
 }
 
 /** Today's block: see `dayBlocks` in votes.ts. */

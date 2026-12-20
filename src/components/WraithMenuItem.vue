@@ -9,11 +9,25 @@
       data-test="token-menu-wraith-chance"
       :data-chance="chance"
       :data-mode="mode"
-      :title="`The Wraith's eyes: ${modeWords}. Each wake it watches with open eyes has this chance of being caught.`"
+      :title="chanceTitle"
       @click="setChance"
     >
       <font-awesome-icon icon="eye-low-vision" />
       {{ modeWords }} · catch {{ chance }}%
+    </button>
+  </li>
+  <!-- the game's Wraith style (#395): watching wakes on screen, or
+       listening in on the storytellers' night chats -->
+  <li v-if="shown">
+    <button
+      type="button"
+      data-test="token-menu-wraith-style"
+      :data-style="style"
+      :title="styleTitle"
+      @click="switchStyle"
+    >
+      <font-awesome-icon :icon="styleIcon" />
+      Wraith plays {{ styleWords }}
     </button>
   </li>
 </template>
@@ -26,6 +40,8 @@ import {
   useGame,
   wraithCatchChance,
   wraithModeWords,
+  wraithStyle,
+  wraithStyleWords,
 } from "../game";
 import { dialog } from "../utils/dialog";
 
@@ -48,15 +64,45 @@ export default {
     mode() {
       return seatWraithMode(this.view, this.seat);
     },
+    style() {
+      return wraithStyle(this.view) ?? "screen";
+    },
+    styleIcon() {
+      return this.style === "voice" ? "headphones" : "eye";
+    },
+    styleWords() {
+      return wraithStyleWords(this.style);
+    },
+    styleTitle() {
+      return this.style === "voice"
+        ? "The Wraith listens in on your night chats (hidden, or obviously). Click to have it watch the night wakes on screen instead."
+        : "The Wraith watches the night wakes on screen. Click to have it listen in on your night chats instead.";
+    },
+    chanceTitle() {
+      const what =
+        this.style === "voice"
+          ? "Each good player you invite into a night chat it listens in on has this chance of catching it."
+          : "Each wake it watches with open eyes has this chance of being caught.";
+      return `The Wraith: ${wraithModeWords(this.mode, this.style).toLowerCase()}. ${what}`;
+    },
     modeWords() {
-      return `Wraith: ${wraithModeWords(this.mode).toLowerCase()}`;
+      return `Wraith: ${wraithModeWords(this.mode, this.style).toLowerCase()}`;
     },
   },
   methods: {
+    async switchStyle() {
+      this.$emit("close");
+      await this.send({
+        type: "setWraithStyle",
+        style: this.style === "voice" ? "screen" : "voice",
+      });
+    },
     async setChance() {
       this.$emit("close");
       const answer = await dialog.prompt(
-        "Wraith catch chance, in percent (0 to 100): each wake it watches with its eyes open is caught this often.",
+        this.style === "voice"
+          ? "Wraith catch chance, in percent (0 to 100): each good player you invite into a night chat it listens in on catches it this often."
+          : "Wraith catch chance, in percent (0 to 100): each wake it watches with its eyes open is caught this often.",
         this.chance,
       );
       if (answer === null) return;

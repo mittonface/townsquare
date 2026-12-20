@@ -8,6 +8,7 @@ import {
 import type { Command, GameState } from "../../engine/index.ts";
 import { ruleActive } from "../../engine/characterRules.ts";
 import { wakeVisibility } from "../../engine/slices/wakes.ts";
+import { emptyWraith } from "../../engine/wraith.ts";
 import { as, must, refused, run, seatedGame } from "./fixtures.ts";
 
 /**
@@ -282,7 +283,7 @@ describe("the Wraith (#354)", () => {
     ]);
     s = run(s, [st, wake(["s2"], 3)]);
     s = run(s, [st, { type: "resetGame" }]);
-    expect(s.wraith).toEqual({ catchChance: 25, modes: {}, rolls: [] });
+    expect(s.wraith).toEqual(emptyWraith(25));
   });
 
   it("forgets switches nothing happened under, and rolls of cleared wakes", () => {
@@ -302,11 +303,7 @@ describe("the Wraith (#354)", () => {
     const old = structuredClone(seatedGame()) as Partial<GameState>;
     delete old.wraith;
     const loaded = normalizeState(old as GameState);
-    expect(loaded.wraith).toEqual({
-      catchChance: WRAITH.catchChance,
-      modes: {},
-      rolls: [],
-    });
+    expect(loaded.wraith).toEqual(emptyWraith(WRAITH.catchChance));
     expect(checkInvariants(loaded)).toEqual([]);
     must(loaded, st, { type: "setWraithCatchChance", chance: 9 });
   });

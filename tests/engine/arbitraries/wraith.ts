@@ -2,7 +2,7 @@ import fc from "fast-check";
 import type { Actor, Command, GameState } from "../../../engine/index.ts";
 import type { WraithCommand } from "../../../engine/slices/wraith.ts";
 import { as } from "../fixtures.ts";
-import { seatArb, type Weighted } from "./shared.ts";
+import { PLAYERS, seatArb, type Weighted } from "./shared.ts";
 
 /**
  * The Wraith (#354). It comes into play through grimoire.ts's assignRole
@@ -27,6 +27,21 @@ export const arbitraries: Weighted<WraithCommand>[] = [
     arbitrary: fc.record({
       type: fc.constant("setWraithCatchChance" as const),
       chance: fc.integer({ min: 0, max: 100 }),
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("setWraithStyle" as const),
+      style: fc.constantFrom("screen" as const, "voice" as const),
+    }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      type: fc.constant("pullInWraith" as const),
+      conversation: fc.constantFrom("c1", "c5", "c9", "c12"),
+      wraith: fc.constantFrom(...PLAYERS),
     }),
     weight: 1,
   },
@@ -72,4 +87,100 @@ export const guidedModeStepArb = fc
       .filter((m): m is string => m !== null);
     if (!wraiths.length) return null;
     return [as(wraiths[i % wraiths.length]), { type: "setWraithMode", mode }];
+  });
+
+/** The occupants of the Wraith's seats. */
+const wraithsIn = (state: GameState) =>
+  state.public.seats
+    .filter((seat) => state.grimoire.roles[seat]?.roleId === "wraith")
+    .map((seat) => state.public.seatsById[seat].occupant)
+    .filter((m): m is string => m !== null);
+
+/**
+ * The Wraith in voice (#395): a storyteller sets the voice style (now and
+ * then back on screen), starts night chats with players or invites more,
+ * and pulls a Wraith into one of them; the Wraith listens in (hidden or
+ * obviously) or closes its eyes with `guidedModeStepArb`. Seeds make the
+ * catch rolls happen.
+ */
+export const guidedVoiceStepArb = fc
+  .tuple(fc.nat(9), fc.nat(), fc.nat(), fc.nat(2 ** 32 - 1))
+  .map(([what, i, j, seed]) => (state: GameState): [Actor, Command] | null => {
+    const storyteller = st(state);
+    if (!storyteller) return null;
+    const actor = as(storyteller.id);
+    const players = Object.values(state.members)
+      .filter((m) => m.kind === "player")
+      .map((m) => m.id);
+    const chats = Object.values(state.conversations.byId).filter((c) =>
+      c.members.includes(storyteller.id),
+    );
+    switch (what) {
+      case 0:
+        return [actor, { type: "setWraithStyle", style: "voice" }];
+      case 1:
+        return i % 4
+          ? [actor, { type: "setWraithStyle", style: "voice" }]
+          : [actor, { type: "setWraithStyle", style: "screen" }];
+      case 2:
+      case 3:
+      case 4: {
+        if (!players.length) return null;
+        const to = players[i % players.length];
+        if (chats.length && j % 2) {
+          const c = chats[j % chats.length];
+          return [
+            actor,
+            {
+              type: "inviteToConversation",
+              conversation: c.id,
+              with: [to],
+              seed,
+            },
+          ];
+        }
+        return [actor, { type: "startConversation", with: [to], seed }];
+      }
+      case 5: {
+        // an invited player accepts
+        const invite =
+          state.conversations.invites[
+            i % Math.max(1, state.conversations.invites.length)
+          ];
+        if (!invite) return null;
+        return [
+          as(invite.to),
+          { type: "respondToInvite", invite: invite.id, accept: true },
+        ];
+      }
+      case 6: {
+        const wraiths = wraithsIn(state);
+        if (!wraiths.length || !chats.length) return null;
+        return [
+          actor,
+          {
+            type: "pullInWraith",
+            conversation: chats[j % chats.length].id,
+            wraith: wraiths[i % wraiths.length],
+          },
+        ];
+      }
+      case 7: {
+        // a player leaves their chat (the woken player going back)
+        const inChat = players.filter((p) =>
+          chats.some((c) => c.members.includes(p)),
+        );
+        if (!inChat.length) return null;
+        return [as(inChat[i % inChat.length]), { type: "leaveConversation" }];
+      }
+      default: {
+        const wraiths = wraithsIn(state);
+        if (!wraiths.length) return null;
+        const modes = ["peek", "open", "peek", "closed"] as const;
+        return [
+          as(wraiths[i % wraiths.length]),
+          { type: "setWraithMode", mode: modes[j % 4], seed },
+        ];
+      }
+    }
   });

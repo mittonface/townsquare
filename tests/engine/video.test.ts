@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { PEEK_IDENTITY } from "../../engine/wraith.ts";
 import fc from "fast-check";
 import {
   apply,
@@ -139,12 +140,12 @@ describe("cameras at night", () => {
     const [s] = night();
     expect(video(s, "st")).toEqual({
       canPublishVideo: true,
-      viewers: [L1, "p1", "p2"],
+      viewers: [L1, "p1", "p2", PEEK_IDENTITY],
       seeing: ["p1", "p2"],
     });
     expect(video(s, "p1")).toEqual({
       canPublishVideo: true,
-      viewers: [L1, "p2", "st"],
+      viewers: [L1, "p2", PEEK_IDENTITY, "st"],
       seeing: ["p2", "st"],
     });
     expect(video(s, "spec")).toEqual({
@@ -186,7 +187,9 @@ describe("cameras at night", () => {
       { type: "respondToInvite", invite: invite.id, accept: true },
     ]);
     expect(video(s, "p1").seeing).toEqual(["st"]);
-    expect(video(s, "st").viewers).toEqual(["p1"]);
+    // and the Wraith's hidden identity (#395), in every night chat with a
+    // storyteller and a player, Wraith or not
+    expect(video(s, "st").viewers).toEqual(["p1", PEEK_IDENTITY]);
   });
 
   it("leaving the storyteller conversation at night stops the camera; daybreak brings everyone back", () => {

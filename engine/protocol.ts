@@ -76,9 +76,12 @@ export type ClientMessage =
   /**
    * Ask for a token to join the session's voice room as the joined member
    * (#38). Answered with a `voiceToken`. Ask again after reconnecting or
-   * when `view.voice.identity` or `canPublish` changes.
+   * when `view.voice.identity` or `canPublish` changes. `peek`: a token
+   * for the Wraith's hidden, listen-only connection (#395,
+   * `view.voice.peek`), refused (`not_allowed`) unless the member is a
+   * Wraith listening in now.
    */
-  | { t: "voiceToken"; id: CommandId }
+  | { t: "voiceToken"; id: CommandId; peek?: true }
   /** A sandbox game's storyteller drives its bots (#248). Answered with a `result`. */
   | { t: "sandbox"; id: CommandId; action: SandboxAction };
 
@@ -205,7 +208,12 @@ export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
  * Why a voice token was refused: the server has no LiveKit configured, the
  * socket hasn't joined, or minting failed.
  */
-export type VoiceTokenError = "voice_disabled" | "not_joined" | "unavailable";
+export type VoiceTokenError =
+  | "voice_disabled"
+  | "not_joined"
+  | "unavailable"
+  /** A `peek` token for someone who isn't a Wraith listening in (#395). */
+  | "not_allowed";
 
 /**
  * WebSocket close codes (4001 was the old relay's duplicate host). Clients should
@@ -276,9 +284,10 @@ export function parseClientMessage(text: string): ReceivedMessage | null {
     case "ping":
       return { t: "ping" };
     case "voiceToken": {
-      const { id } = msg;
+      const { id, peek } = msg;
       if (!isCommandId(id)) return null;
-      return { t: "voiceToken", id };
+      if (peek !== undefined && peek !== true) return null;
+      return peek ? { t: "voiceToken", id, peek } : { t: "voiceToken", id };
     }
     case "sandbox": {
       const { id } = msg;

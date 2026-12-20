@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { PEEK_IDENTITY } from "../../engine/wraith.ts";
 import fc from "fast-check";
 import {
   apply,
@@ -255,7 +256,7 @@ describe("voice: identities", () => {
     expect(voice(s, "p1").viewers).toContain(L1);
     s = must(s, as("spec"), { type: "leaveConversation" });
     s = listen(s, "spec", L2);
-    expect(voice(s, "p1").viewers).toEqual([L1, "p2", "st"]);
+    expect(voice(s, "p1").viewers).toEqual([L1, "p2", PEEK_IDENTITY, "st"]);
     for (const [actor, command] of [
       [as("st"), { type: "setPhase", time: "day" }],
       [as("st"), { type: "setCamerasOff", off: true }],

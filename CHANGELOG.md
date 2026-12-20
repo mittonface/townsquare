@@ -1,5 +1,8 @@
 # Release Notes
 
+### Version 2026.12.20-2305
+- The Wraith can play in voice (#395): from the Wraith's token the storyteller switches it from watching the night wakes on screen to listening in on the storyteller's private night chats. At night the Wraith picks, in the Session panel, closed, hidden (it hears and sees the chats secretly, its microphone and camera off and invisible to everyone there) or obvious. Each good player the storyteller invites into a chat has a 7% chance (set from the token) of catching a hidden Wraith; with an evil player, or an obvious Wraith, there is no roll. Only the storyteller sees the result, in the Chats panel, with a button to pull the Wraith in: it then joins the chat, seen and heard, until that player leaves, and goes back to listening hidden. Nobody else can tell the Wraith is listening.
+
 ### Version 2026.12.20-1813
 - The storyteller can open the Wake panel from the night order: each character in play has a Wake button that pre-fills the seats holding it. (#397)
 - The Wraith works on screen (#354): while a Wraith is in play (switchable from its token, and off once it dies), the Wraith player picks their eyes each night in the Session panel (the wifi icon) and can switch at any time: closed, peek (a Log in that panel shows who the storyteller wakes, not what) or open (it shows what each woken player is shown and answers). The Wraith sees only wakes sent after it looks, never earlier ones. With open eyes, each wake of a player who isn't evil has a 7% chance (set from the Wraith's token) that the player is told "The Wraith saw you wake". The storyteller's night log shows what the Wraith saw and each roll. Nobody else can tell the Wraith is looking.
