@@ -829,6 +829,12 @@ const cases: Cases = {
       },
       {
         type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "card", card: "thisIsDemon" }],
+        seed: 2 ** 32 - 1,
+      },
+      {
+        type: "sendWake",
         seats: ["s1", "s2", "s3"],
         message: [
           { kind: "reply", reply: "gotIt" },
@@ -930,6 +936,24 @@ const cases: Cases = {
       { type: "sendWake", seats: ["s1"], message: "hello" },
       {
         type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "number", value: 1 }],
+        seed: -1,
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "number", value: 1 }],
+        seed: 2 ** 32,
+      },
+      {
+        type: "sendWake",
+        seats: ["s1"],
+        message: [{ kind: "number", value: 1 }],
+        seed: 0.5,
+      },
+      {
+        type: "sendWake",
         seats: "s1",
         message: [{ kind: "number", value: 1 }],
       },
@@ -988,6 +1012,33 @@ const cases: Cases = {
   clearWakes: {
     valid: [{ type: "clearWakes" }],
     invalid: [{ type: "clearWakes", x: 1 }],
+  },
+  // the Wraith (#354)
+  setWraithMode: {
+    valid: [
+      { type: "setWraithMode", mode: "closed" },
+      { type: "setWraithMode", mode: "peek" },
+      { type: "setWraithMode", mode: "open" },
+    ],
+    invalid: [
+      { type: "setWraithMode", mode: "wide" },
+      { type: "setWraithMode" },
+      { type: "setWraithMode", mode: "open", member: "p2" },
+    ],
+  },
+  setWraithCatchChance: {
+    valid: [
+      { type: "setWraithCatchChance", chance: 0 },
+      { type: "setWraithCatchChance", chance: 7 },
+      { type: "setWraithCatchChance", chance: 100 },
+    ],
+    invalid: [
+      { type: "setWraithCatchChance", chance: -1 },
+      { type: "setWraithCatchChance", chance: 101 },
+      { type: "setWraithCatchChance", chance: 7.5 },
+      { type: "setWraithCatchChance", chance: "7" },
+      { type: "setWraithCatchChance" },
+    ],
   },
   // cameras
   setCamerasOff: {

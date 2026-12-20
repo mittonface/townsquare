@@ -27,6 +27,7 @@ import type { StorytellerCommand } from "./slices/storytellers.ts";
 import type { TellingCommand } from "./slices/telling.ts";
 import type { VotingCommand } from "./slices/voting.ts";
 import type { WakeCommand } from "./slices/wakes.ts";
+import type { WraithCommand } from "./slices/wraith.ts";
 
 export type SeatId = string;
 export type MemberId = string;
@@ -558,6 +559,69 @@ export interface Wake extends WakeMeta {
  */
 export interface WakeView extends WakeMeta {
   content: WakeContent | null;
+  /**
+   * The Wraith saw this wake with its eyes open, and was caught (#354): in
+   * the woken player's view (they're told) and storytellers', never anyone
+   * else's (not the Wraith's). Absent otherwise.
+   */
+  wraithSaw?: true;
+}
+
+/**
+ * How much of a wake a viewer sees (`wakeVisibility`, engine/slices/wakes.ts):
+ * nothing, all of it, or for a Wraith (#354) what its eyes let it see at
+ * each moment: when it was sent (`sent`: "meta", who; "full", what too) and
+ * when it was answered or closed (`closed`: "none", not seen, so it still
+ * looks open to them; "meta", that it closed; "full", the answer too).
+ */
+export type WakeSight =
+  | "none"
+  | "full"
+  | { sent: "meta" | "full"; closed: "none" | "meta" | "full" };
+
+// ------------------------------------------------------------ the Wraith
+
+/**
+ * The Wraith's eyes at night (#354): closed (sees nothing), peeking (sees
+ * who was woken) or open (sees what they were shown and answered).
+ */
+export type WraithMode = "closed" | "peek" | "open";
+
+/** A Wraith's switch to `mode`, at the version that made it. */
+export interface WraithSwitch {
+  at: number;
+  mode: WraithMode;
+}
+
+/** One catch roll (#354): the Wraith watched a wake with its eyes open. */
+export interface WraithRoll {
+  /** The wake (its `id` and `to`). */
+  id: number;
+  to: MemberId;
+  /** The Wraith who watched. */
+  wraith: MemberId;
+  /** 0 to 99; caught when below the catch chance. */
+  roll: number;
+  /** The catch chance it was rolled against, in percent. */
+  chance: number;
+  caught: boolean;
+}
+
+/**
+ * The Wraith's hidden state (#354, engine/slices/wraith.ts): storytellers
+ * only. A Wraith's view holds only its own current mode (`wraithMode`), a
+ * caught player's only the notice on their wake.
+ */
+export interface WraithState {
+  /** Percent (0 to 100) that a wake watched with open eyes is caught. */
+  catchChance: number;
+  /**
+   * Each Wraith player's mode switches, oldest first: what they saw of a
+   * wake depends on their mode when it happened (`wraithModeAt`).
+   */
+  modes: Record<MemberId, WraithSwitch[]>;
+  /** The catch rolls, oldest first, for wakes still in the log. */
+  rolls: WraithRoll[];
 }
 
 /** What a player has been told. Visible to that player and storytellers. */
@@ -722,6 +786,11 @@ export interface GameState {
    * to them, so nobody else can tell anyone was woken.
    */
   wakes: Wake[];
+  /**
+   * The Wraith (#354): its modes and catch rolls. Storytellers only; a
+   * Wraith sees its own mode, a caught player that they were seen.
+   */
+  wraith: WraithState;
 }
 
 /**
@@ -809,6 +878,16 @@ export interface GameView {
    * player, none for anyone else.
    */
   wakes: WakeView[];
+  /**
+   * The Wraith (#354): its whole state for storytellers, null for anyone
+   * else.
+   */
+  wraith: WraithState | null;
+  /**
+   * The viewer's own eyes, while they're a Wraith who may open them (at
+   * night, the rule on); null for everyone else.
+   */
+  wraithMode: WraithMode | null;
 }
 
 /** Today's block: see `dayBlocks` in votes.ts. */
@@ -857,7 +936,8 @@ export type Command =
   | RoshamboCommand
   | CharacterRuleCommand
   | BansheeCommand
-  | WakeCommand;
+  | WakeCommand
+  | WraithCommand;
 
 export type CommandType = Command["type"];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;

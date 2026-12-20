@@ -112,3 +112,29 @@ describe("the timer (#245)", () => {
     });
   });
 });
+
+describe("the Wraith's catch rolls (#354)", () => {
+  it("come from the server's seed, never the storyteller's", async () => {
+    const { st, a, b, seats } = await seatedGame(srv, "game");
+    await st.must({ type: "assignRole", seat: seats[0], roleId: "wraith" });
+    await st.must({ type: "setPhase", time: "night" });
+    await st.must({ type: "setWraithCatchChance", chance: 50 });
+    await a.must({ type: "setWraithMode", mode: "open" });
+    const rolls = new Set();
+    for (let i = 0; i < 6; i++) {
+      // the same seed every time: the engine would roll the same from it
+      await st.must({
+        type: "sendWake",
+        seats: [seats[1]],
+        message: [{ kind: "reply", reply: "gotIt" }],
+        seed: 12345,
+      });
+      const v = await st.viewAt(st.view.version);
+      rolls.add(v.wraith.rolls.at(-1).roll);
+    }
+    expect(rolls.size).toBeGreaterThan(1);
+    // only the storyteller's view holds them
+    const bv = await b.viewAt(st.view.version);
+    expect(bv.wraith).toBeNull();
+  });
+});

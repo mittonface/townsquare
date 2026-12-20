@@ -308,11 +308,19 @@ function createProtocol({
   }
 
   /**
-   * A timer (#245) starts on the server's clock, never the sender's: every
-   * client counts down to the same end from its own offset to this clock.
+   * What only the server decides. A timer (#245) starts on the server's
+   * clock, never the sender's: every client counts down to the same end
+   * from its own offset to this clock. A wake's seed for the Wraith's catch
+   * rolls (#354) is the server's own random number, whatever a client sent,
+   * so nobody can pick or predict a roll.
    */
-  function stampTime(command) {
-    return command.type === "setTimer" ? { ...command, at: now() } : command;
+  function stampHost(command) {
+    if (!command || typeof command !== "object") return command;
+    if (command.type === "setTimer") return { ...command, at: now() };
+    if (command.type === "sendWake") {
+      return { ...command, seed: crypto.randomInt(0, 2 ** 32) };
+    }
+    return command;
   }
 
   function command(ws, { id, command }) {
@@ -335,7 +343,7 @@ function createProtocol({
     const result = changeAndPublish(
       session,
       { kind: "member", id: ws.memberId },
-      stampTime(command),
+      stampHost(command),
       ws,
     );
     const kind = session.state.members[ws.memberId]?.kind;

@@ -41,18 +41,21 @@ import type {
   WakeAnswerInput,
   WakeChip,
   WakeChipInput,
+  WakeSight,
 } from "../types.ts";
 import {
   array,
   integer,
   literal,
   object,
+  optional,
   refine,
   string,
   union,
   type Validator,
 } from "../validate.ts";
 import { chatLength, cleanChatText } from "./chat.ts";
+import { rollForWraiths, wraithSees } from "./wraith.ts";
 
 /** Chips in one message or answer. */
 export const MAX_WAKE_CHIPS = 12;
@@ -80,8 +83,16 @@ export const WAKE_CARDS = [
 ] as const;
 
 export type WakeCommand =
-  /** Wake the players in `seats` with `message`. */
-  | { type: "sendWake"; seats: SeatId[]; message: WakeChipInput[] }
+  /**
+   * Wake the players in `seats` with `message`. `seed` is for the Wraith's
+   * catch rolls (#354): the server always replaces it with its own.
+   */
+  | {
+      type: "sendWake";
+      seats: SeatId[];
+      message: WakeChipInput[];
+      seed?: number;
+    }
   /** The recipient answers their open wake `id`; it closes. */
   | { type: "answerWake"; id: number; answer: WakeAnswerInput[] }
   /** Close every open wake `id` without an answer. */
@@ -158,24 +169,26 @@ function storedChip(state: GameState, chip: WakeChipInput): WakeChip {
 }
 
 /**
- * How much of a wake a viewer may see (#389): "full" (who, when and what),
- * "meta" (who and when, not what) or "none". The one place that decides it;
- * `view.ts` builds every view's wakes from it. Storytellers and the woken
- * player see it all, nobody else anything. (The Wraith, #354, plugs in
- * here: "meta" for a peek, "full" with its eyes open. It is decided per
- * wake, so a rule can depend on when it happened: `id` is the version it
- * was sent at, `closedAt` the version it was answered or closed at.)
+ * How much of a wake a viewer may see (#389, `WakeSight`): "full" or
+ * "none", or a Wraith's part. The one place that decides it; `view.ts`
+ * builds every view's wakes from it. Storytellers and the woken player see
+ * it all. Another player sees it only as a Wraith (#354, `wraithSees`):
+ * who was woken if peeking when it was sent, what too with open eyes, and
+ * of its answer or close what their eyes saw then. It is decided per wake,
+ * by when it happened: `id` is the version it was sent at, `closedAt` the
+ * version it was answered or closed at. Nobody else sees anything.
  */
 export function wakeVisibility(
   state: GameState,
   viewer: MemberId | null,
   wake: Wake,
-): "none" | "meta" | "full" {
+): WakeSight {
   if (viewer === null || !Object.hasOwn(state.members, viewer)) return "none";
   const kind = state.members[viewer].kind;
   if (kind === "storyteller") return "full";
-  if (kind === "player" && wake.to === viewer) return "full";
-  return "none";
+  if (kind !== "player") return "none";
+  if (wake.to === viewer) return "full";
+  return wraithSees(state, viewer, wake);
 }
 
 /** Close a wake at `version` (the version the closing command makes). */
@@ -220,9 +233,10 @@ export const wakeSlice: Slice<WakeCommand> = {
         return undefined;
       }),
       message: chips(chipInput),
+      seed: optional(integer({ min: 0, max: 2 ** 32 - 1 })),
     }),
     allowed: storyteller,
-    apply({ draft, command: { seats, message } }) {
+    apply({ draft, command: { seats, message, seed } }) {
       const recipients = seats.map((seat) => {
         requireSeat(draft, seat);
         const player =
@@ -232,12 +246,13 @@ export const wakeSlice: Slice<WakeCommand> = {
       const stored = message.map((chip) => storedChip(draft, chip));
       const id = draft.version + 1;
       const phase = { ...draft.public.phase };
+      const sent: Wake[] = [];
       for (const { seat, player } of recipients) {
         // a new wake replaces the player's open one
         for (const wake of draft.wakes) {
           if (wake.open && wake.to === player) close(wake, id);
         }
-        draft.wakes.push({
+        const wake: Wake = {
           id,
           to: player,
           seat,
@@ -245,8 +260,12 @@ export const wakeSlice: Slice<WakeCommand> = {
           open: true,
           closedAt: null,
           content: { message: structuredClone(stored), answer: null },
-        });
+        };
+        draft.wakes.push(wake);
+        sent.push(wake);
       }
+      // a Wraith watching with open eyes may be caught (#354)
+      rollForWraiths(draft, sent, seed);
       if (draft.wakes.length > MAX_WAKES) {
         draft.wakes.splice(0, draft.wakes.length - MAX_WAKES);
       }

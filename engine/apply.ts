@@ -12,6 +12,7 @@ import { settleSecretGhostVotes } from "./slices/voting.ts";
 import { settlePick } from "./slices/picks.ts";
 import { settleRoshambo } from "./slices/roshambo.ts";
 import { settleWakes } from "./slices/wakes.ts";
+import { settleWraith } from "./slices/wraith.ts";
 import {
   settleStorytellerHands,
   settleStorytellerNotice,
@@ -111,6 +112,8 @@ export function apply(
   settleRoshambo(draft);
   // a night wake (#389) stays open only while its player is in that seat
   settleWakes(draft);
+  // the Wraith's eyes close by day and when it may no longer look (#354)
+  settleWraith(draft, state);
   // the Ug hat needs the God of Ug and its wearer's seat (#359)
   settleUgHat(draft);
   // a Banshee killed by the Demon (#351) names only seats that exist

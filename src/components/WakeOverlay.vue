@@ -12,6 +12,11 @@
     :data-wake="wake.id"
   >
     <h3 id="wake-overlay-title">The Storyteller woke you</h3>
+    <!-- the Wraith was caught watching (#354): only this player is told -->
+    <p v-if="wake.wraithSaw" class="wraith-saw" data-test="wake-wraith-saw">
+      <font-awesome-icon icon="eye" />
+      {{ WRAITH_CAUGHT_NOTICE }}
+    </p>
     <div class="received">
       <span class="label">Received:</span>
       <ul class="chips" data-test="wake-received">
@@ -114,6 +119,7 @@ import {
   myOpenWake,
   sendOrToast,
   useGame,
+  WRAITH_CAUGHT_NOTICE,
 } from "../game";
 
 export default {
@@ -126,6 +132,7 @@ export default {
       ANSWER_REPLIES,
       MAX_WAKE_CHIPS,
       MAX_WAKE_TEXT,
+      WRAITH_CAUGHT_NOTICE,
     };
   },
   data() {
@@ -184,6 +191,18 @@ export default {
 </script>
 
 <style scoped lang="scss">
+@import "../vars.scss";
+
+.wraith-saw {
+  margin: 0 0 0.6em;
+  padding: 0.3em 0.6em;
+  text-align: center;
+  font-weight: bold;
+  border-radius: 8px;
+  background: rgba($minion, 0.3);
+  border: 1px solid $minion;
+}
+
 .wake-overlay {
   position: fixed;
   z-index: 60;

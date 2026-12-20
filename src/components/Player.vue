@@ -273,6 +273,8 @@
               </button>
             </li>
             <CharacterRuleToggle v-if="tokenItems.characterRule" :seat="seat" />
+            <!-- the Wraith's eyes and catch chance (#354) -->
+            <WraithMenuItem :seat="seat" @close="closeTokenMenu" />
             <!-- on-screen night info for this seat's player (#389) -->
             <WakeMenuItem
               v-if="tokenItems.wake"
@@ -722,6 +724,7 @@ import VoiceVolumeControl from "./VoiceVolumeControl.vue";
 import PickSeat from "./PickSeat.vue";
 import BansheeMenuItems from "./BansheeMenuItems.vue";
 import WakeMenuItem from "./WakeMenuItem.vue";
+import WraithMenuItem from "./WraithMenuItem.vue";
 
 export default {
   components: {
@@ -729,6 +732,7 @@ export default {
     CharacterRuleToggle,
     BansheeMenuItems,
     WakeMenuItem,
+    WraithMenuItem,
     Token,
     VideoTile,
     VoiceVolumeControl,

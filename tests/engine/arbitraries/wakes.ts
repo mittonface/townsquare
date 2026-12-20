@@ -68,14 +68,19 @@ export const arbitraries: Weighted<WakeCommand>[] = [
     arbitrary: fc
       .uniqueArray(seatArb, { minLength: 1, maxLength: 3 })
       .chain((seats) =>
-        fc.record({
-          type: fc.constant("sendWake" as const),
-          seats: fc.constant(seats),
-          message: fc.array(chipArb(seats.join("-")), {
-            minLength: 1,
-            maxLength: 4,
-          }),
-        }),
+        fc.record(
+          {
+            type: fc.constant("sendWake" as const),
+            seats: fc.constant(seats),
+            message: fc.array(chipArb(seats.join("-")), {
+              minLength: 1,
+              maxLength: 4,
+            }),
+            // the Wraith's catch rolls (#354)
+            seed: fc.integer({ min: 0, max: 2 ** 32 - 1 }),
+          },
+          { requiredKeys: ["type", "seats", "message"] },
+        ),
       ),
     weight: 1,
   },
@@ -103,21 +108,25 @@ export const guidedSendStepArb = fc
     fc.nat(),
     fc.boolean(),
     fc.array(chipArb("guided"), { minLength: 1, maxLength: 4 }),
+    fc.integer({ min: 0, max: 2 ** 32 - 1 }),
   )
-  .map(([i, two, message]) => (state: GameState): [Actor, Command] | null => {
-    const seated = state.public.seats.filter((s) => {
-      const occupant = state.public.seatsById[s].occupant;
-      return occupant && state.members[occupant]?.kind === "player";
-    });
-    const st = Object.values(state.members).find(
-      (m) => m.kind === "storyteller",
-    );
-    if (!seated.length || !st) return null;
-    const a = seated[i % seated.length];
-    const seats =
-      two && seated.length > 1 ? [a, seated[(i + 1) % seated.length]] : [a];
-    return [as(st.id), { type: "sendWake", seats, message }];
-  });
+  .map(
+    ([i, two, message, seed]) =>
+      (state: GameState): [Actor, Command] | null => {
+        const seated = state.public.seats.filter((s) => {
+          const occupant = state.public.seatsById[s].occupant;
+          return occupant && state.members[occupant]?.kind === "player";
+        });
+        const st = Object.values(state.members).find(
+          (m) => m.kind === "storyteller",
+        );
+        if (!seated.length || !st) return null;
+        const a = seated[i % seated.length];
+        const seats =
+          two && seated.length > 1 ? [a, seated[(i + 1) % seated.length]] : [a];
+        return [as(st.id), { type: "sendWake", seats, message, seed }];
+      },
+  );
 
 /**
  * A woken player answers their open wake (random ids rarely hit one), or a

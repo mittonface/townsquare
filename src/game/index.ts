@@ -39,3 +39,4 @@ export * from "./roshambo.ts";
 export * from "./npcs.ts";
 export * from "./banshee.ts";
 export * from "./wakes.ts";
+export * from "./wraith.ts";
