@@ -128,6 +128,8 @@ jobs:
         # and its migrations, LiveKit's API with the key (through Caddy,
         # whose private CA the server is told to trust), the app, avatars
         run: |
+          # readable by the container's user (node), not only the runner's
+          chmod 644 "$RUNNER_TEMP/caddy-root.crt"
           run_check() {
             docker compose run --rm --no-deps -T \
               -v "$RUNNER_TEMP/caddy-root.crt:/tmp/caddy-root.crt:ro" \

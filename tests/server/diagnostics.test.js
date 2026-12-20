@@ -8,7 +8,6 @@ import WebSocket from "ws";
 const require = createRequire(import.meta.url);
 const { createRequestDiagnostics } = require("../../server/diagnostics.js");
 const { createServer } = require("../../server/server.js");
-const { createOriginCheck } = require("../../server/validation.js");
 
 function capture() {
   const warnings = [];
@@ -27,7 +26,8 @@ function capture() {
 const req = (headers) => ({ headers });
 
 describe("createRequestDiagnostics", () => {
-  const isAllowedOrigin = createOriginCheck(["play.example.com"]);
+  // the site and nothing else (validation.js matches ALLOWED_ORIGINS)
+  const isAllowedOrigin = (origin) => origin === "https://play.example.com";
 
   it("warns once when X-Forwarded-For arrives with TRUST_PROXY=0", () => {
     const { logger, warnings } = capture();
