@@ -1,12 +1,16 @@
 # The S3 backend settings. The workflows pass the same values with
 # -backend-config flags (the bucket from the TF_STATE_BUCKET repository
-# variable), so CI needs no backend.hcl. This file is only for reading the
-# state by hand in an emergency (infra/README.md, "Break glass"):
+# variable, the region from AWS_REGION), so CI needs no backend.hcl. This
+# file is only for reading the state by hand in an emergency (infra/README.md,
+# "Break glass"):
 #
-#   cp backend.hcl.example backend.hcl   # set the bucket
+#   cp backend.hcl.example backend.hcl   # set the bucket and region
 #   terraform init -backend-config=backend.hcl
-bucket       = "townsquare-tfstate-009960124252"
+#
+# The bucket is the bootstrap stack's StateBucket output
+# (townsquare-tfstate-<account id> unless you named it).
+bucket       = "townsquare-tfstate-<account id>"
 key          = "townsquare/production.tfstate"
-region       = "ca-central-1"
+region       = "<your region>"
 encrypt      = true
 use_lockfile = true

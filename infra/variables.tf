@@ -1,7 +1,12 @@
+# Instance-specific values (region, hostnames, repository, OIDC subject) have
+# no defaults: production sets them in terraform.tfvars and a fork in its
+# own copy (fork.tfvars.example), so a forgotten one fails the plan instead
+# of silently naming another instance's site.
+
 variable "region" {
-  description = "Region for everything except the CloudFront certificate."
+  description = "AWS region for everything except the CloudFront certificate (us-east-1), e.g. us-west-2. The same region as the AWS_REGION repository variable and the bootstrap stack."
   type        = string
-  default     = "ca-central-1"
+  nullable    = false
 }
 
 variable "environment" {
@@ -11,9 +16,9 @@ variable "environment" {
 }
 
 variable "domain_name" {
-  description = "The one public hostname: the app, /api/* and /v2/* (ADR 0002)."
+  description = "The one public hostname: the app, /api/* and /v2/* (ADR 0002), e.g. play.example.org."
   type        = string
-  default     = "play.ottawaplaysbotc.com"
+  nullable    = false
 }
 
 variable "origin_domain_name" {
@@ -21,21 +26,27 @@ variable "origin_domain_name" {
     Hostname CloudFront uses to reach the ALB over HTTPS. It needs its own DNS
     record (a CNAME to the ALB) and certificate, but only CloudFront can use it:
     the ALB refuses everything that doesn't come through the distribution.
+    E.g. play-origin.example.org.
   EOT
   type        = string
-  default     = "play-origin.ottawaplaysbotc.com"
+  nullable    = false
 }
 
 variable "github_repository" {
-  description = "owner/name of the repository allowed to deploy."
+  description = "owner/name of the repository allowed to deploy, e.g. your-org/townsquare."
   type        = string
-  default     = "mittonface/townsquare"
+  nullable    = false
 }
 
 variable "github_oidc_subject_prefix" {
   description = "Prefix of the OIDC subject GitHub issues for the repository (immutable form, with owner and repository ids). Find it with: gh api repos/OWNER/REPO/actions/oidc/customization/sub (sub_claim_prefix)."
   type        = string
-  default     = "repo:mittonface@5082908/townsquare@1499348838"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+$", var.github_oidc_subject_prefix))
+    error_message = "github_oidc_subject_prefix is GitHub's immutable subject prefix, repo:OWNER@OWNER_ID/REPO@REPO_ID (the bootstrap stack's GitHubSubjectPrefix)."
+  }
 }
 
 variable "github_deploy_branch" {
@@ -133,15 +144,27 @@ variable "livekit_enabled" {
 }
 
 variable "livekit_domain_name" {
-  description = "LiveKit's signalling hostname (WSS on 443): browsers and the game server connect to it. An A record to LiveKit's Elastic IP."
+  description = "LiveKit's signalling hostname (WSS on 443), e.g. livekit.example.org: browsers and the game server connect to it. An A record to LiveKit's Elastic IP. Required with livekit_enabled."
   type        = string
-  default     = "livekit.ottawaplaysbotc.com"
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.livekit_enabled || var.livekit_domain_name != ""
+    error_message = "livekit_enabled needs livekit_domain_name (e.g. livekit.example.org)."
+  }
 }
 
 variable "turn_domain_name" {
-  description = "LiveKit's TURN/TLS hostname (443), for networks that allow nothing but HTTPS. An A record to the same Elastic IP."
+  description = "LiveKit's TURN/TLS hostname (443), e.g. turn.example.org, for networks that allow nothing but HTTPS. An A record to the same Elastic IP. Required with livekit_enabled."
   type        = string
-  default     = "turn.ottawaplaysbotc.com"
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.livekit_enabled || var.turn_domain_name != ""
+    error_message = "livekit_enabled needs turn_domain_name (e.g. turn.example.org)."
+  }
 }
 
 variable "livekit_instance_type" {

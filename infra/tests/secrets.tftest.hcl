@@ -10,7 +10,7 @@
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = {
-      account_id = "009960124252"
+      account_id = "123456789012"
     }
   }
   mock_data "aws_partition" {
@@ -36,27 +36,27 @@ mock_provider "aws" {
   # values the provider checks when they're passed on (the apply below)
   mock_resource "aws_iam_role" {
     defaults = {
-      arn = "arn:aws:iam::009960124252:role/mock"
+      arn = "arn:aws:iam::123456789012:role/mock"
     }
   }
   mock_resource "aws_lb" {
     defaults = {
-      arn = "arn:aws:elasticloadbalancing:ca-central-1:009960124252:loadbalancer/app/mock/0123456789abcdef"
+      arn = "arn:aws:elasticloadbalancing:ca-central-1:123456789012:loadbalancer/app/mock/0123456789abcdef"
     }
   }
   mock_resource "aws_lb_listener" {
     defaults = {
-      arn = "arn:aws:elasticloadbalancing:ca-central-1:009960124252:listener/app/mock/0123456789abcdef/0123456789abcdef"
+      arn = "arn:aws:elasticloadbalancing:ca-central-1:123456789012:listener/app/mock/0123456789abcdef/0123456789abcdef"
     }
   }
   mock_resource "aws_lb_target_group" {
     defaults = {
-      arn = "arn:aws:elasticloadbalancing:ca-central-1:009960124252:targetgroup/mock/0123456789abcdef"
+      arn = "arn:aws:elasticloadbalancing:ca-central-1:123456789012:targetgroup/mock/0123456789abcdef"
     }
   }
   mock_resource "aws_cloudfront_function" {
     defaults = {
-      arn = "arn:aws:cloudfront::009960124252:function/mock"
+      arn = "arn:aws:cloudfront::123456789012:function/mock"
     }
   }
   mock_resource "aws_eip" {
@@ -72,10 +72,10 @@ mock_provider "random" {}
 variables {
   region                         = "ca-central-1"
   environment                    = "production"
-  domain_name                    = "play.ottawaplaysbotc.com"
-  origin_domain_name             = "play-origin.ottawaplaysbotc.com"
-  github_repository              = "mittonface/townsquare"
-  github_oidc_subject_prefix     = "repo:mittonface@5082908/townsquare@1499348838"
+  domain_name                    = "play.example.org"
+  origin_domain_name             = "play-origin.example.org"
+  github_repository              = "example-org/townsquare"
+  github_oidc_subject_prefix     = "repo:example-org@1000001/townsquare@2000002"
   github_deploy_branch           = "main"
   vpc_cidr                       = "10.40.0.0/16"
   server_cpu                     = 256
@@ -89,17 +89,17 @@ variables {
   log_retention_days             = 30
   deletion_protection            = true
   cloudfront_price_class         = "PriceClass_100"
-  app_certificate_arn            = "arn:aws:acm:us-east-1:009960124252:certificate/00000000-0000-0000-0000-000000000001"
-  origin_certificate_arn         = "arn:aws:acm:ca-central-1:009960124252:certificate/00000000-0000-0000-0000-000000000002"
-  github_oidc_provider_arn       = "arn:aws:iam::009960124252:oidc-provider/token.actions.githubusercontent.com"
-  permissions_boundary_arn       = "arn:aws:iam::009960124252:policy/townsquare-workload-boundary"
+  app_certificate_arn            = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000001"
+  origin_certificate_arn         = "arn:aws:acm:ca-central-1:123456789012:certificate/00000000-0000-0000-0000-000000000002"
+  github_oidc_provider_arn       = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+  permissions_boundary_arn       = "arn:aws:iam::123456789012:policy/townsquare-workload-boundary"
   power                          = "on"
   db_final_snapshot_identifier   = ""
   db_restore_snapshot_identifier = ""
   server_task_definition         = ""
   livekit_enabled                = true
-  livekit_domain_name            = "livekit.ottawaplaysbotc.com"
-  turn_domain_name               = "turn.ottawaplaysbotc.com"
+  livekit_domain_name            = "livekit.example.org"
+  turn_domain_name               = "turn.example.org"
   livekit_instance_type          = "c7g.large"
 }
 
@@ -175,7 +175,7 @@ run "restore_writes_password_and_url_together" {
 
   variables {
     db_restore_snapshot_identifier = "townsquare-production-power-off-20261216-153000"
-    server_task_definition         = "arn:aws:ecs:ca-central-1:009960124252:task-definition/townsquare-production-server:42"
+    server_task_definition         = "arn:aws:ecs:ca-central-1:123456789012:task-definition/townsquare-production-server:42"
   }
 
   assert {

@@ -6,7 +6,7 @@
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = {
-      account_id = "009960124252"
+      account_id = "123456789012"
     }
   }
   mock_data "aws_partition" {
@@ -31,7 +31,7 @@ mock_provider "aws" {
   }
   mock_resource "aws_acm_certificate" {
     defaults = {
-      arn = "arn:aws:acm:us-east-1:009960124252:certificate/mock"
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/mock"
     }
   }
 }
@@ -40,7 +40,7 @@ mock_provider "aws" {
   alias = "us_east_1"
   mock_resource "aws_acm_certificate" {
     defaults = {
-      arn = "arn:aws:acm:us-east-1:009960124252:certificate/mock"
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/mock"
     }
   }
 }
@@ -51,6 +51,15 @@ mock_provider "cloudflare" {}
 # Hermetic: file-level values beat TF_VAR_* from the environment (the
 # workflows set the Cloudflare ones and the power ones).
 variables {
+  # an instance of its own: Terraform also loads infra/terraform.tfvars here,
+  # and these override it, so no test depends on production's values
+  region                         = "ca-central-1"
+  domain_name                    = "play.example.org"
+  origin_domain_name             = "play-origin.example.org"
+  livekit_domain_name            = "livekit.example.org"
+  turn_domain_name               = "turn.example.org"
+  github_repository              = "example-org/townsquare"
+  github_oidc_subject_prefix     = "repo:example-org@1000001/townsquare@2000002"
   site_enabled                   = true
   cloudflare_zone_id             = "0123456789abcdef0123456789abcdef"
   cloudflare_api_token           = ""
@@ -79,7 +88,7 @@ run "disabled_no_records_no_output" {
   }
 
   assert {
-    condition     = !contains(keys(output.dns_records), "livekit.ottawaplaysbotc.com")
+    condition     = !contains(keys(output.dns_records), "livekit.example.org")
     error_message = "No LiveKit records to add by hand either."
   }
 }
@@ -100,17 +109,17 @@ run "on_records_and_output" {
   }
 
   assert {
-    condition     = cloudflare_dns_record.livekit["livekit"].name == "livekit.ottawaplaysbotc.com" && cloudflare_dns_record.livekit["turn"].name == "turn.ottawaplaysbotc.com"
-    error_message = "The names are livekit. and turn.ottawaplaysbotc.com."
+    condition     = cloudflare_dns_record.livekit["livekit"].name == "livekit.example.org" && cloudflare_dns_record.livekit["turn"].name == "turn.example.org"
+    error_message = "The names are livekit. and turn.example.org."
   }
 
   assert {
-    condition     = output.livekit.running && output.livekit.url == "wss://livekit.ottawaplaysbotc.com" && output.livekit.health_url == "https://livekit.ottawaplaysbotc.com/" && output.livekit.ecs_service == "livekit"
+    condition     = output.livekit.running && output.livekit.url == "wss://livekit.example.org" && output.livekit.health_url == "https://livekit.example.org/" && output.livekit.ecs_service == "livekit"
     error_message = "The workflows get LiveKit's URL, health check and service while it runs."
   }
 
   assert {
-    condition     = output.dns_records["livekit.ottawaplaysbotc.com"].type == "A" && output.dns_records["turn.ottawaplaysbotc.com"].type == "A"
+    condition     = output.dns_records["livekit.example.org"].type == "A" && output.dns_records["turn.example.org"].type == "A"
     error_message = "dns_records lists both A records, for adding by hand without Cloudflare."
   }
 
@@ -147,7 +156,7 @@ run "off_keeps_the_records" {
   }
 
   assert {
-    condition     = contains(keys(output.dns_records), "livekit.ottawaplaysbotc.com") && contains(keys(output.dns_records), "turn.ottawaplaysbotc.com")
+    condition     = contains(keys(output.dns_records), "livekit.example.org") && contains(keys(output.dns_records), "turn.example.org")
     error_message = "off still lists the LiveKit records."
   }
 }

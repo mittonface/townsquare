@@ -7,7 +7,7 @@
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = {
-      account_id = "009960124252"
+      account_id = "123456789012"
     }
   }
   mock_data "aws_partition" {
@@ -38,10 +38,10 @@ mock_provider "random" {}
 variables {
   region                         = "ca-central-1"
   environment                    = "production"
-  domain_name                    = "play.ottawaplaysbotc.com"
-  origin_domain_name             = "play-origin.ottawaplaysbotc.com"
-  github_repository              = "mittonface/townsquare"
-  github_oidc_subject_prefix     = "repo:mittonface@5082908/townsquare@1499348838"
+  domain_name                    = "play.example.org"
+  origin_domain_name             = "play-origin.example.org"
+  github_repository              = "example-org/townsquare"
+  github_oidc_subject_prefix     = "repo:example-org@1000001/townsquare@2000002"
   github_deploy_branch           = "main"
   vpc_cidr                       = "10.40.0.0/16"
   server_cpu                     = 256
@@ -55,17 +55,17 @@ variables {
   log_retention_days             = 30
   deletion_protection            = true
   cloudfront_price_class         = "PriceClass_100"
-  app_certificate_arn            = "arn:aws:acm:us-east-1:009960124252:certificate/00000000-0000-0000-0000-000000000001"
-  origin_certificate_arn         = "arn:aws:acm:ca-central-1:009960124252:certificate/00000000-0000-0000-0000-000000000002"
-  github_oidc_provider_arn       = "arn:aws:iam::009960124252:oidc-provider/token.actions.githubusercontent.com"
-  permissions_boundary_arn       = "arn:aws:iam::009960124252:policy/townsquare-workload-boundary"
+  app_certificate_arn            = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000001"
+  origin_certificate_arn         = "arn:aws:acm:ca-central-1:123456789012:certificate/00000000-0000-0000-0000-000000000002"
+  github_oidc_provider_arn       = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+  permissions_boundary_arn       = "arn:aws:iam::123456789012:policy/townsquare-workload-boundary"
   power                          = "on"
   db_final_snapshot_identifier   = ""
   db_restore_snapshot_identifier = ""
   server_task_definition         = ""
   livekit_enabled                = true
-  livekit_domain_name            = "livekit.ottawaplaysbotc.com"
-  turn_domain_name               = "turn.ottawaplaysbotc.com"
+  livekit_domain_name            = "livekit.example.org"
+  turn_domain_name               = "turn.example.org"
   livekit_instance_type          = "c7g.large"
 }
 
@@ -118,7 +118,7 @@ run "disabled_creates_nothing" {
 
   # exactly what production has today, so the merge changes nothing
   assert {
-    condition     = strcontains(aws_cloudfront_response_headers_policy.security.security_headers_config[0].content_security_policy[0].content_security_policy, "; connect-src 'self' wss://play.ottawaplaysbotc.com https:; ")
+    condition     = strcontains(aws_cloudfront_response_headers_policy.security.security_headers_config[0].content_security_policy[0].content_security_policy, "; connect-src 'self' wss://play.example.org https:; ")
     error_message = "Without LiveKit, connect-src is unchanged."
   }
 
@@ -209,8 +209,8 @@ run "on_runs_livekit" {
 
   assert {
     condition = one([for st in data.aws_iam_policy_document.livekit_instance[0].statement : st.resources if st.sid == "EcsAgent"]) == toset([
-      "arn:aws:ecs:ca-central-1:009960124252:cluster/townsquare-production",
-      "arn:aws:ecs:ca-central-1:009960124252:container-instance/townsquare-production/*",
+      "arn:aws:ecs:ca-central-1:123456789012:cluster/townsquare-production",
+      "arn:aws:ecs:ca-central-1:123456789012:container-instance/townsquare-production/*",
     ])
     error_message = "The ECS agent's actions are scoped to this cluster and its container instances."
   }
@@ -220,7 +220,7 @@ run "on_runs_livekit" {
       for st in data.aws_iam_policy_document.livekit_execution_secrets[0].statement : st if st.sid == "Logs"
       ]).actions == toset(["logs:CreateLogStream", "logs:PutLogEvents"]) && one([
       for st in data.aws_iam_policy_document.livekit_execution_secrets[0].statement : st if st.sid == "Logs"
-    ]).resources == toset(["arn:aws:logs:ca-central-1:009960124252:log-group:/ecs/townsquare-production/livekit:*"])
+    ]).resources == toset(["arn:aws:logs:ca-central-1:123456789012:log-group:/ecs/townsquare-production/livekit:*"])
     error_message = "The execution role writes the containers' logs (the ECS AMI's awslogs override), on LiveKit's log group only."
   }
 
@@ -235,7 +235,7 @@ run "on_runs_livekit" {
   }
 
   assert {
-    condition     = aws_iam_role.livekit_instance[0].permissions_boundary == "arn:aws:iam::009960124252:policy/townsquare-workload-boundary" && aws_iam_role.livekit_execution[0].permissions_boundary == "arn:aws:iam::009960124252:policy/townsquare-workload-boundary"
+    condition     = aws_iam_role.livekit_instance[0].permissions_boundary == "arn:aws:iam::123456789012:policy/townsquare-workload-boundary" && aws_iam_role.livekit_execution[0].permissions_boundary == "arn:aws:iam::123456789012:policy/townsquare-workload-boundary"
     error_message = "LiveKit's roles carry the workload boundary (the apply role can't create them otherwise)."
   }
 
@@ -246,7 +246,7 @@ run "on_runs_livekit" {
 
   assert {
     condition = output.server_livekit_variables == {
-      LIVEKIT_URL        = "wss://livekit.ottawaplaysbotc.com"
+      LIVEKIT_URL        = "wss://livekit.example.org"
       LIVEKIT_API_KEY    = "(secret)"
       LIVEKIT_API_SECRET = "(secret)"
     }
@@ -254,7 +254,7 @@ run "on_runs_livekit" {
   }
 
   assert {
-    condition     = strcontains(aws_cloudfront_response_headers_policy.security.security_headers_config[0].content_security_policy[0].content_security_policy, "; connect-src 'self' wss://play.ottawaplaysbotc.com wss://livekit.ottawaplaysbotc.com https:; ")
+    condition     = strcontains(aws_cloudfront_response_headers_policy.security.security_headers_config[0].content_security_policy[0].content_security_policy, "; connect-src 'self' wss://play.example.org wss://livekit.example.org https:; ")
     error_message = "connect-src allows LiveKit's signalling WebSocket."
   }
 

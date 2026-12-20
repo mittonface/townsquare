@@ -33,7 +33,7 @@ on:
         default: idle
         options: ["on", "idle", "off", "recheck"]
   schedule:
-    - cron: "17 10 * * *" # daily, 05:17 Ottawa (EST)
+    - cron: "17 10 * * *" # daily, 10:17 UTC
 
 # Switches and the daily check share the Deploy workflow's group: one at a
 # time, never cancelled halfway, so the check can't stop the database in the
@@ -76,6 +76,22 @@ jobs:
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
+  # On main with the repository variables unset (a fork that has not set up
+  # AWS): say so instead of skipping silently. No fallback region or site.
+  not-configured:
+    name: Power skipped
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (vars.TF_STATE_BUCKET == '' || vars.TF_APPLY_ROLE_ARN == '' || vars.AWS_REGION == '')
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Explain
+        run: |
+          msg="Set the TF_STATE_BUCKET, TF_APPLY_ROLE_ARN and AWS_REGION repository variables from the bootstrap stack's outputs (infra/README.md, steps 1 and 2). Nothing changed."
+          echo "::notice title=Power skipped::$msg"
+          printf '### Power skipped\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+
   # The schedule runs on develop, which may not use the production
   # environment (main only): hand over to main.
   schedule:
@@ -103,7 +119,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.mode == 'recheck' &&
       github.ref == 'refs/heads/main' &&
-      vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != ''
+      vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != '' && vars.AWS_REGION != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # The apply role trusts only the production environment, so this job
@@ -117,7 +133,7 @@ jobs:
       contents: read
       id-token: write # OIDC token for the apply role
     env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
     steps:
       - uses: actions/checkout@v7
@@ -174,18 +190,18 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.mode != 'recheck' &&
       github.ref == 'refs/heads/main' &&
-      vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != ''
+      vars.TF_STATE_BUCKET != '' && vars.TF_APPLY_ROLE_ARN != '' && vars.AWS_REGION != ''
     runs-on: ubuntu-latest
     # restoring or snapshotting the database takes a while
     timeout-minutes: 115
     environment:
       name: production
-      url: ${{ vars.SITE_URL || 'https://play.ottawaplaysbotc.com' }}
+      url: ${{ steps.site.outputs.url }}
     permissions:
       contents: read
       id-token: write # OIDC token for the apply role
     env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       MODE: ${{ inputs.mode }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -427,6 +443,14 @@ jobs:
             --desired-count 0 >/dev/null
           aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
           echo "No game server tasks are running."
+
+      # the environment's link (SITE_URL, or https://<domain_name>)
+      - name: Site URL
+        id: site
+        working-directory: infra
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: ../.github/scripts/site-url.sh tfplan
 
       - name: terraform apply
         working-directory: infra
