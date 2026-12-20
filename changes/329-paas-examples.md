@@ -1,1 +1,0 @@
-- Self-hosting on a PaaS, as best-effort examples: a `fly.toml` for Fly.io and a `render.yaml` Blueprint for Render (one instance of the published image, managed Postgres, a volume or disk for avatars), and a step-by-step note on using LiveKit Cloud for voice, in deploy/paas/ (#329)
