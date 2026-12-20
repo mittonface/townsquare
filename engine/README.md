@@ -141,6 +141,7 @@ game or the player role; `resetGame` and `importGame` clear it.
 | `conversations` | `startConversation`, `inviteToConversation`, `respondToInvite`, `requestToJoin`, `respondToJoinRequest`, `enterConversation`, `enterRoom`, `leaveConversation`, `recallToTownSquare` (and `settleConversations`, which other slices call) |
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 | `roshambo` | `startRoshambo`, `chooseRoshambo`, `endRoshambo` (and `settleRoshambo`, which `apply` runs after every command) |
+| `wakes` | `sendWake`, `answerWake`, `dismissWake`, `clearWakes` (and `settleWakes`, which `apply` runs after every command) |
 
 ### Conversations
 
@@ -291,6 +292,36 @@ game; it never decides a death.
   `resetGame` ends it. The leak tests check that no view (storytellers'
   included) depends on anyone else's unrevealed choice, and that a reveal only ever comes from
   the second participant's choice, with both choices as chosen.
+
+### Night wakes
+
+The storyteller gives players night information on screen (#389, `slices/wakes.ts`), alongside
+voice: a message of chips, and the player answers with chips.
+
+- **Chips:** quick replies (`reply`: `gotIt`, `yes`, `no`, `good`, `evil`), numbers (0 to
+  `MAX_WAKE_NUMBER`, 999), seats (`seat`; stored with the seat's name when sent, so a later move
+  doesn't change what was said), characters (`character`: official, or the custom script's own;
+  anything else is refused), text (cleaned as chat text, 1 to `MAX_WAKE_TEXT`, 200, characters)
+  and info cards (`card`: `WAKE_CARDS`). 1 to `MAX_WAKE_CHIPS` (12) per message or answer. Answers
+  take only Got it, Yes, No, seats, characters and text.
+- **Commands:** `sendWake { seats, message }` (storytellers, any phase, seats with a player) gives
+  each seat's player their own wake (all share the `id`, the version it was sent at, so nobody
+  learns who else was woken), replacing their open one. `answerWake { id, answer }` (only that
+  player, while it is open) closes it; "Got it" is an answer. `dismissWake { id }` (storytellers)
+  closes the open ones unanswered, `clearWakes` empties the log.
+- **The log:** `GameState.wakes` is the game's ordered wake log, one entry per woken player: its
+  metadata (`WakeMeta`: `id`, `to`, `seat`, `phase`, `open`) and, apart, its `content`
+  (`WakeContent`: `message`, `answer`), so a view can hold one without the other.
+- **Privacy is absolute:** `wakeVisibility(state, viewer, wake)` is the one place that decides what
+  a viewer sees of each wake: `"full"`, `"meta"` (content `null`) or `"none"`. Today storytellers
+  (the night log) and the woken player get `"full"`, everyone else `"none"`, so nothing else in any
+  view depends on wakes. (The Wraith, #354, plugs in there.) So no command here changes anyone else's view
+  (the server sends them nothing). The leak tests check this for every viewer and command
+  sequence (`checkWakes`, and that a wake command changes only its players' and the storytellers'
+  views).
+- **Settling** (`settleWakes`): a wake closes (the log keeps it) when its player leaves the seat it
+  was sent to, the game or the player role. It stays open across a phase change. The newest
+  `MAX_WAKES` (200) are kept; `resetGame` empties the log.
 
 ### Timer
 

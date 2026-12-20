@@ -19,6 +19,7 @@ import * as seats from "./seats.ts";
 import * as storytellers from "./storytellers.ts";
 import * as telling from "./telling.ts";
 import * as voting from "./voting.ts";
+import * as wakes from "./wakes.ts";
 
 /**
  * The aggregated command generators, shared by the leak and fuzz tests. A
@@ -53,6 +54,7 @@ const weightedCommands: Weighted<Command>[] = [
   ...cameras.arbitraries,
   ...roshambo.arbitraries,
   ...characterRules.arbitraries,
+  ...wakes.arbitraries,
 ];
 
 /** Well-formed commands (allowed or not, sensible or not). */
@@ -78,4 +80,16 @@ export const roshamboStepArb: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: stepArb, weight: 6 },
   { arbitrary: roshambo.guidedStartStepArb, weight: 1 },
   { arbitrary: roshambo.guidedRoshamboStepArb, weight: 3 },
+);
+
+/**
+ * `stepArb` with guided night wake steps (#389) mixed in: a storyteller
+ * wakes seated players, and woken players answer (or a storyteller
+ * dismisses). Random ids rarely hit an open wake, so the wake leak tests
+ * use this.
+ */
+export const wakeStepArb: fc.Arbitrary<Step> = fc.oneof(
+  { arbitrary: stepArb, weight: 6 },
+  { arbitrary: wakes.guidedSendStepArb, weight: 2 },
+  { arbitrary: wakes.guidedAnswerStepArb, weight: 2 },
 );

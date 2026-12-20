@@ -84,6 +84,7 @@ export function createGame(
     voiceListeners: [],
     chat: {},
     roshamboChoices: {},
+    wakes: [],
   };
 }
 

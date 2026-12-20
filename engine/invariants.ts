@@ -35,6 +35,7 @@ import {
 import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
+import { MAX_WAKE_CHIPS, MAX_WAKES, validStoredChip } from "./slices/wakes.ts";
 import {
   barredByVoudon,
   GOD_OF_UG,
@@ -503,7 +504,121 @@ export function checkInvariants(state: GameState): string[] {
   checkVoiceListeners(state, check);
   checkChat(state, check);
   checkRoshambo(state, check);
+  checkWakes(state, check);
 
+  return problems;
+}
+
+/**
+ * Night wakes (#389): well-formed chips; ids from the past, in order, one
+ * wake per player per send; at most one open wake per player, unanswered,
+ * and only while they are a player in the seat it was sent to.
+ */
+function checkWakes(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const wakes = state.wakes;
+  check(Array.isArray(wakes), "wakes");
+  if (!Array.isArray(wakes)) return;
+  check(wakes.length <= MAX_WAKES, "too many wakes");
+  const { seatsById } = state.public;
+  const sent = new Set<string>();
+  const open = new Set<string>();
+  let last = 0;
+  for (const wake of wakes) {
+    const what = `the wake ${wake.id} to ${wake.to}`;
+    check(
+      Object.keys(wake).sort().join() === "content,id,open,phase,seat,to" &&
+        Object.keys(wake.content ?? {})
+          .sort()
+          .join() === "answer,message",
+      `${what}'s fields`,
+    );
+    check(
+      Number.isInteger(wake.id) && wake.id >= 1 && wake.id <= state.version,
+      `${what}'s id`,
+    );
+    check(wake.id >= last, `${what} out of order`);
+    last = wake.id;
+    check(isId(wake.to) && isId(wake.seat), `${what}'s player or seat`);
+    check(!sent.has(`${wake.id}:${wake.to}`), `${what} twice`);
+    sent.add(`${wake.id}:${wake.to}`);
+    check(
+      ["day", "night"].includes(wake.phase?.time) &&
+        Number.isInteger(wake.phase?.number) &&
+        Object.keys(wake.phase).length === 2,
+      `${what}'s phase`,
+    );
+    const chipsOk = (list: unknown, answer: boolean) =>
+      Array.isArray(list) &&
+      list.length >= 1 &&
+      list.length <= MAX_WAKE_CHIPS &&
+      list.every((chip) => validStoredChip(chip, answer));
+    const { message, answer } = wake.content ?? {};
+    check(chipsOk(message, false), `${what}'s message`);
+    check(answer === null || chipsOk(answer, true), `${what}'s answer`);
+    check(typeof wake.open === "boolean", `${what}'s open`);
+    if (!wake.open) continue;
+    check(answer === null, `${what} is answered but open`);
+    check(!open.has(wake.to), `two open wakes to ${wake.to}`);
+    open.add(wake.to);
+    check(
+      state.members[wake.to]?.kind === "player" &&
+        has(seatsById, wake.seat) &&
+        seatsById[wake.seat].occupant === wake.to,
+      `${what} is open, but they aren't a player in ${wake.seat}`,
+    );
+  }
+}
+
+/**
+ * Night wakes (#389) between two states: a wake's message never changes;
+ * it never reopens; only its own player's `answerWake` answers it, and an
+ * answer never changes; only `sendWake` adds wakes, open and unanswered,
+ * with the new version as id.
+ */
+function checkWakeTransition(
+  prev: GameState,
+  next: GameState,
+  command: Command,
+): string[] {
+  const problems: string[] = [];
+  const key = (w: { id: number; to: string }) => `${w.id}:${w.to}`;
+  const before = new Map(prev.wakes.map((w) => [key(w), w]));
+  let answered = 0;
+  for (const wake of next.wakes) {
+    const was = before.get(key(wake));
+    const what = `the wake ${key(wake)}`;
+    if (!was) {
+      if (command.type !== "sendWake")
+        problems.push(`${what} added by ${command.type}`);
+      if (
+        wake.id !== next.version ||
+        !wake.open ||
+        wake.content.answer !== null
+      ) {
+        problems.push(`${what} isn't new`);
+      }
+      continue;
+    }
+    const [then, now] = [was.content, wake.content];
+    if (JSON.stringify(then.message) !== JSON.stringify(now.message)) {
+      problems.push(`${what}'s message changed`);
+    }
+    if (!was.open && wake.open) problems.push(`${what} reopened`);
+    if (then.answer !== null) {
+      if (JSON.stringify(then.answer) !== JSON.stringify(now.answer)) {
+        problems.push(`${what}'s answer changed`);
+      }
+    } else if (now.answer !== null) {
+      answered += 1;
+      if (command.type !== "answerWake") {
+        problems.push(`${what} answered by ${command.type}`);
+      }
+    }
+  }
+  if (answered > 1) problems.push("one answer answered several wakes");
   return problems;
 }
 
@@ -840,7 +955,7 @@ export function checkTransition(
   next: GameState,
   command: Command,
 ): string[] {
-  const problems: string[] = [];
+  const problems: string[] = checkWakeTransition(prev, next, command);
   if (command.type === "restoreGhostVotes") {
     // the Ferryman (#357): every dead seat's vote token is back, the living's
     // are as they were

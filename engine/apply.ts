@@ -11,6 +11,7 @@ import { settleShownGrimoires } from "./slices/telling.ts";
 import { settleSecretGhostVotes } from "./slices/voting.ts";
 import { settlePick } from "./slices/picks.ts";
 import { settleRoshambo } from "./slices/roshambo.ts";
+import { settleWakes } from "./slices/wakes.ts";
 import {
   settleStorytellerHands,
   settleStorytellerNotice,
@@ -108,6 +109,8 @@ export function apply(
   settleShownGrimoires(draft);
   // a roshambo ends by night, in a nomination, or without its players (#352)
   settleRoshambo(draft);
+  // a night wake (#389) stays open only while its player is in that seat
+  settleWakes(draft);
   // the Ug hat needs the God of Ug and its wearer's seat (#359)
   settleUgHat(draft);
   // a Banshee killed by the Demon (#351) names only seats that exist

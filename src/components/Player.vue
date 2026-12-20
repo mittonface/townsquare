@@ -273,6 +273,12 @@
               </button>
             </li>
             <CharacterRuleToggle v-if="tokenItems.characterRule" :seat="seat" />
+            <!-- on-screen night info for this seat's player (#389) -->
+            <WakeMenuItem
+              v-if="tokenItems.wake"
+              :seat="seat"
+              @close="closeTokenMenu"
+            />
           </ul>
         </transition>
 
@@ -715,12 +721,14 @@ import {
 import VoiceVolumeControl from "./VoiceVolumeControl.vue";
 import PickSeat from "./PickSeat.vue";
 import BansheeMenuItems from "./BansheeMenuItems.vue";
+import WakeMenuItem from "./WakeMenuItem.vue";
 
 export default {
   components: {
     AvatarImage,
     CharacterRuleToggle,
     BansheeMenuItems,
+    WakeMenuItem,
     Token,
     VideoTile,
     VoiceVolumeControl,
