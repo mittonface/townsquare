@@ -339,6 +339,28 @@ describe("RightDock", () => {
       "Start the Night Phase",
     );
   });
+
+  it("opens the Wake panel from a character's row (#397)", async () => {
+    let state = must(seatedGame(), as("st"), {
+      type: "setEdition",
+      editionId: "tb",
+    });
+    state = must(state, as("st"), {
+      type: "assignRole",
+      seat: "s1",
+      roleId: "washerwoman",
+    });
+    const { wrapper, ui } = mountWithGame(RightDock, {
+      state,
+      me: "st",
+      layout: { right: "firstNight" },
+    });
+    const wake = wrapper.findAll('[data-test="night-order-wake"]');
+    // only the character in play has one
+    expect(wake).toHaveLength(1);
+    await wake[0].trigger("click");
+    expect(ui.wakeSeats).toEqual(["s1"]);
+  });
 });
 
 describe("StatusBlock", () => {

@@ -15,6 +15,17 @@
         ></span>
         <span class="text">
           <span class="name">{{ row.name }}</span>
+          <button
+            v-if="isStoryteller && row.players.length"
+            type="button"
+            class="wake"
+            :title="`Wake ${row.name}`"
+            :aria-label="`Wake ${row.name}`"
+            data-test="night-order-wake"
+            @click="wake(row)"
+          >
+            <font-awesome-icon icon="eye" />
+          </button>
           <span v-if="row.players.length" class="players">
             <template v-if="isStoryteller">
               <button
@@ -95,6 +106,10 @@ export default {
         ? getImage(row.image, 0, this.ui)
         : nightMarkerUrl(row.id);
     },
+    /** Open the Wake panel for every seat holding this character (#397). */
+    wake(row) {
+      this.ui.wakeSeats = row.players.map((p) => p.seat);
+    },
     async setResponded(seat, row) {
       await this.send({
         type: "setNightResponded",
@@ -113,6 +128,19 @@ export default {
 .players {
   font-size: 85%;
   font-style: italic;
+}
+
+.wake {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  &:hover,
+  &:focus-visible {
+    color: $demon;
+  }
 }
 
 .player {

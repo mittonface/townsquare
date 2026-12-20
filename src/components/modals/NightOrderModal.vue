@@ -25,6 +25,18 @@
         <li v-for="role in sheet.first" :key="role.id" :class="[role.team]">
           <span class="name">
             {{ role.name }}
+            <button
+              v-if="isStoryteller && role.players.length"
+              type="button"
+              class="wake-button"
+              :title="`Wake ${role.name}`"
+              :aria-label="`Wake ${role.name}`"
+              data-test="night-order-wake"
+              :data-role="role.id"
+              @click="wake(role)"
+            >
+              <font-awesome-icon icon="eye" />
+            </button>
             <span class="player" v-if="role.players.length">
               <br />
               <small
@@ -78,6 +90,18 @@
           ></span>
           <span class="name">
             {{ role.name }}
+            <button
+              v-if="isStoryteller && role.players.length"
+              type="button"
+              class="wake-button"
+              :title="`Wake ${role.name}`"
+              :aria-label="`Wake ${role.name}`"
+              data-test="night-order-wake"
+              :data-role="role.id"
+              @click="wake(role)"
+            >
+              <font-awesome-icon icon="eye" />
+            </button>
             <span class="player" v-if="role.players.length">
               <br />
               <small
@@ -157,6 +181,10 @@ export default {
         ? getImage(row.image, 0, this.ui)
         : nightMarkerUrl(row.id);
     },
+    /** Open the Wake panel for every seat holding this character (#397). */
+    wake(row) {
+      this.ui.wakeSeats = row.players.map((p) => p.seat);
+    },
     async setResponded(seat, roleId, row) {
       await this.send({
         type: "setNightResponded",
@@ -214,6 +242,18 @@ h4 {
   }
   &:after {
     margin-left: 15px;
+  }
+}
+
+.wake-button {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  margin-left: 4px;
+  color: inherit;
+  cursor: pointer;
+  &:hover {
+    color: red;
   }
 }
 

@@ -1,0 +1,1 @@
+- The storyteller can open the Wake panel from the night order: each character in play has a Wake button that pre-fills the seats holding it. (#397)
