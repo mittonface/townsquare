@@ -93,3 +93,43 @@ describe("NightOrderModal", () => {
     expect(reminder.text()).toContain("<img src=x");
   });
 });
+
+describe("NightOrderModal wake entry (#397)", () => {
+  it("opens the Wake panel for the seats holding the character", async () => {
+    const { wrapper, ui } = await mountNight({ state: tbNight() });
+    const btn = wrapper.find(
+      'ul.first [data-test="night-order-wake"][data-role="washerwoman"]',
+    );
+    await btn.trigger("click");
+    expect(ui.wakeSeats).toEqual(["s1"]);
+    // only characters in play get an entry
+    expect(
+      wrapper
+        .find('ul.first [data-test="night-order-wake"][data-role="chef"]')
+        .exists(),
+    ).toBe(false);
+    await wrapper
+      .find('ul.other [data-test="night-order-wake"][data-role="imp"]')
+      .trigger("click");
+    expect(ui.wakeSeats).toEqual(["s2"]);
+  });
+
+  it("has no entry for a character held only by an empty seat", async () => {
+    const state = must(tbNight(), as("st"), {
+      type: "assignRole",
+      seat: "s7",
+      roleId: "chef",
+    });
+    const { wrapper } = await mountNight({ state });
+    expect(
+      wrapper
+        .find('ul.first [data-test="night-order-wake"][data-role="chef"]')
+        .exists(),
+    ).toBe(false);
+  });
+
+  it("is hidden from players", async () => {
+    const { wrapper } = await mountNight({ state: tbNight(), me: "p1" });
+    expect(wrapper.find('[data-test="night-order-wake"]').exists()).toBe(false);
+  });
+});
