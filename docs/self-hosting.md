@@ -13,7 +13,7 @@ Everything here describes what exists today.
 | Tier | You get | Status | Start here |
 | --- | --- | --- | --- |
 | **A. One box, Docker Compose** (a VPS with 2 vCPU / 2 GB, or a home server) | Everything: app, live games, accounts, avatars on disk, voice and video | **Supported**; CI starts the stack on every pull request that touches it | [`deploy/compose/README.md`](../deploy/compose/README.md) |
-| **B. PaaS** (Fly.io, Render, Railway, ...) with managed Postgres | Live games and accounts; voice only through LiveKit Cloud or a separate machine, because PaaS platforms cannot expose UDP well | Examples only, best effort | Run the same image; see [PaaS notes](#paas-notes) |
+| **B. PaaS** (Fly.io, Render, Railway, ...) with managed Postgres | Live games and accounts; voice only through LiveKit Cloud or a separate machine, because PaaS platforms cannot expose UDP well | Examples only, best effort | [PaaS (examples)](../deploy/paas/README.md): Fly.io and Render, and [LiveKit Cloud](../deploy/paas/livekit-cloud.md) for voice |
 | **C. Full AWS** (CloudFront, ECS, RDS, LiveKit on EC2, power modes) | What production runs | "Here is ours, adapt at your own risk" | [`infra/README.md`](../infra/README.md), starting at its fork checklist |
 
 Not supported: hosting only the static app (for example on GitHub Pages).
@@ -141,7 +141,11 @@ server starts. Details, and what rollback means, are in
 
 ## PaaS notes
 
-Examples are best effort; the supported path is Compose. If you run the
+Examples are best effort; the supported path is Compose. **PaaS
+(examples)**: [`deploy/paas/`](../deploy/paas/README.md) has a `fly.toml`
+for [Fly.io](../deploy/paas/fly/README.md), a `render.yaml` Blueprint for
+[Render](../deploy/paas/render/README.md), and a note on
+[LiveKit Cloud](../deploy/paas/livekit-cloud.md) for voice. If you run the
 image (`ghcr.io/mittonface/townsquare`: port 8001, `TLS=off`,
 `STATIC_DIR=/app/dist`, `NODE_ENV=production`) on a PaaS:
 
@@ -151,6 +155,8 @@ image (`ghcr.io/mittonface/townsquare`: port 8001, `TLS=off`,
   `ALLOWED_ORIGINS` to your public address (required in production).
 - Mount a volume at `/data/avatars` if you want avatars to survive deploys.
 - Voice needs LiveKit Cloud or a separate machine with open UDP.
+- Avatars on S3 (`AVATAR_BUCKET`) don't work there: the server doesn't serve
+  them from the bucket (production's CloudFront does).
 
 ## Licence, art and credits
 

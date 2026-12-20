@@ -231,7 +231,9 @@ runs with the `voice` profile on the host's network.
   like, and use [LiveKit Cloud](https://livekit.io/cloud) (it has a free
   tier) or a small VPS for LiveKit. For these, set the three `LIVEKIT_*`
   variables on the server to the remote LiveKit and its key and secret, and
-  point that LiveKit's webhook at `https://<SITE_DOMAIN>/livekit/webhook`.
+  point that LiveKit's webhook at `https://<SITE_DOMAIN>/livekit/webhook`
+  (step by step for LiveKit Cloud:
+  [`deploy/paas/livekit-cloud.md`](../deploy/paas/livekit-cloud.md)).
   The Compose `voice` profile is for the case where LiveKit runs on the same
   machine.
 

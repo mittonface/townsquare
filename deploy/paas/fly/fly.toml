@@ -1,0 +1,72 @@
+# Town Square on Fly.io: an example, best effort (#329). The supported way to
+# self-host is Docker Compose (deploy/compose/); read README.md next to this
+# file first.
+#
+# One Machine runs the published image, which serves the app, the accounts API
+# and the game's WebSockets on port 8001 as plain HTTP (TLS=off); Fly's proxy
+# terminates TLS in front of it. Secrets (DATABASE_URL, and LIVEKIT_* for
+# voice) are set with `fly secrets set`, never here.
+
+# Your app's name (fly launch asks, and writes it here): the site becomes
+# https://<app>.fly.dev
+app = "townsquare-example"
+primary_region = "ord"
+
+# The server shuts down gracefully on SIGTERM: it writes every live session
+# once more and closes sockets with 1001, so clients reconnect to the new
+# Machine. Give it time to finish.
+kill_signal = "SIGTERM"
+kill_timeout = 30
+
+[build]
+  # A release tag (see the GitHub Releases) pins a version; upgrade by
+  # changing it and running `fly deploy`. "latest" follows every release.
+  image = "ghcr.io/mittonface/townsquare:latest"
+
+[env]
+  # The image already sets NODE_ENV=production, PORT=8001, TLS=off,
+  # STATIC_DIR=/app/dist and AVATAR_DIR=/data/avatars.
+  #
+  # Your public address (required in production): https://<app>.fly.dev, and
+  # any custom domain you add with `fly certs add`, comma-separated.
+  ALLOWED_ORIGINS = "https://townsquare-example.fly.dev"
+  # Fly's proxy is the one proxy in front, and adds the client's address to
+  # X-Forwarded-For.
+  TRUST_PROXY = "1"
+  LOG_LEVEL = "info"
+
+[http_service]
+  internal_port = 8001
+  force_https = true
+  # Live sessions are held in this one Machine's memory: keep it running
+  # (stopping it when idle drops every socket, and the next visitor waits
+  # for it to start again), and never run two.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # Every player keeps a WebSocket open. Fly's default soft limit (20
+  # connections) is for spreading load over several Machines; with one,
+  # it would only log warnings.
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 500
+    hard_limit = 1000
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "15s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"
+
+# Uploaded avatars. A Fly volume belongs to one Machine, which is one more
+# reason there is exactly one. Create it before the first deploy (README.md).
+[mounts]
+  source = "townsquare_avatars"
+  destination = "/data/avatars"
+  initial_size = "1gb"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
