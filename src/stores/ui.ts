@@ -149,6 +149,11 @@ export const useUiStore = defineStore("ui", () => {
    */
   const pickSetup = ref<{ kind: "fiddler"; contenders: string[] } | null>(null);
   /**
+   * The storyteller's Wake panel (#389): the seats being woken, or null
+   * when it's closed. Opened from a seat's token menu.
+   */
+  const wakeSeats = ref<string[] | null>(null);
+  /**
    * A seat being chosen from an NPC's token (#359): after the God of Ug's
    * "Give the Ug hat", the storyteller's next click on a seat's token gives
    * it the hat (TownSquare). Null when nothing is being chosen; Escape or
@@ -234,6 +239,7 @@ export const useUiStore = defineStore("ui", () => {
     selectedBluff,
     isInviting,
     pickSetup,
+    wakeSeats,
     seatPick,
     chatThread,
     chatLastRead,

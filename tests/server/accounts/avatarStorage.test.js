@@ -9,6 +9,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { text } from "node:stream/consumers";
 
 const require = createRequire(import.meta.url);
 const {
@@ -48,6 +49,17 @@ async function startFakeS3() {
         res.setHeader("ETag", '"x"');
         return res.end();
       }
+      if (req.method === "HEAD") {
+        const object = objects.get(id);
+        res.statusCode = object ? 200 : 403;
+        if (object) {
+          res.setHeader("Content-Type", object.type);
+          res.setHeader("Content-Length", object.body.length);
+          res.setHeader("ETag", '"etag-1"');
+          res.setHeader("Last-Modified", "Tue, 01 Dec 2026 00:00:00 GMT");
+        }
+        return res.end();
+      }
       if (req.method === "GET") {
         const object = objects.get(id);
         if (!object) {
@@ -59,6 +71,8 @@ async function startFakeS3() {
         }
         res.setHeader("Content-Type", object.type);
         res.setHeader("Content-Length", object.body.length);
+        res.setHeader("ETag", '"etag-1"');
+        res.setHeader("Last-Modified", "Tue, 01 Dec 2026 00:00:00 GMT");
         return res.end(object.body);
       }
       if (req.method === "DELETE") {
@@ -137,6 +151,20 @@ describe.each(Object.keys(implementations))("%s avatar storage", (kind) => {
     await expect(storage.remove(missing)).resolves.toBeUndefined();
   });
 
+  it("opens an object as a stream, or only its metadata (#391)", async () => {
+    await storage.put(NAME, Buffer.from("streamed"));
+    const object = await storage.open(NAME);
+    expect(object.length).toBe(8);
+    expect(object.lastModified).toBeInstanceOf(Date);
+    expect(await text(object.body)).toBe("streamed");
+    const head = await storage.open(NAME, { head: true });
+    expect(head.length).toBe(8);
+    expect(head.body).toBeUndefined();
+    const missing = `${"ef".repeat(16)}.webp`;
+    expect(await storage.open(missing)).toBeNull();
+    expect(await storage.open(missing, { head: true })).toBeNull();
+  });
+
   it("refuses any name that isn't a content-hashed avatar", async () => {
     for (const bad of [
       "../x.webp",
@@ -156,6 +184,9 @@ describe.each(Object.keys(implementations))("%s avatar storage", (kind) => {
       await expect(storage.remove(bad)).rejects.toThrow(
         /invalid avatar object name/,
       );
+      await expect(storage.open(bad)).rejects.toThrow(
+        /invalid avatar object name/,
+      );
     }
   });
 });
@@ -169,6 +200,38 @@ describe("S3 storage specifics", () => {
     expect(object.cache).toBe("public, max-age=31536000, immutable");
     const put = s3.requests.findLast((r) => r.method === "PUT");
     expect(put.key).toBe(`avatars/${NAME}`);
+  });
+});
+
+describe("S3 storage on an S3-compatible store (#391)", () => {
+  it("reads under avatars/, with the ETag, path-style at the endpoint", async () => {
+    const storage = implementations.s3();
+    await storage.put(NAME, Buffer.from("abc"));
+    const object = await storage.open(NAME);
+    expect(object.etag).toBe('"etag-1"');
+    expect(await text(object.body)).toBe("abc");
+    const get = s3.requests.findLast((r) => r.method === "GET");
+    expect(get.bucket).toBe("test-avatars");
+    expect(get.key).toBe(`avatars/${NAME}`);
+  });
+
+  it("probes the bucket: a missing key is success, bad keys are not", async () => {
+    await expect(implementations.s3().probe()).resolves.toBeUndefined();
+    const probe = s3.requests.findLast((r) => r.method === "GET");
+    expect(probe.key).toMatch(/^avatars\/\.check-config-[0-9a-f]{12}$/);
+    const unsigned = createS3Storage({
+      bucket: "test-avatars",
+      region: "ca-central-1",
+      endpoint: s3.endpoint,
+      client: {
+        send: async () => {
+          throw Object.assign(new Error("bad key"), {
+            name: "InvalidAccessKeyId",
+          });
+        },
+      },
+    });
+    await expect(unsigned.probe()).rejects.toThrow(/bad key/);
   });
 });
 

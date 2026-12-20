@@ -242,6 +242,7 @@ function createVoice({
 
 module.exports = {
   TOKEN_TTL_SECONDS,
+  apiUrl,
   createVoice,
   grantFor,
   isCamera,

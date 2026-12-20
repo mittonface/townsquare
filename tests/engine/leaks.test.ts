@@ -20,6 +20,7 @@ import {
   commandArb,
   roshamboStepArb,
   stepArb,
+  wakeStepArb,
   type Step,
 } from "./arbitraries/index.ts";
 import { chatText } from "./arbitraries/chat.ts";
@@ -139,6 +140,34 @@ function checkShownGrimoire(state: GameState, viewer: string, v: GameView) {
   expect(v.shownGrimoire).toEqual(shown.grimoire);
 }
 
+/**
+ * Night wakes (#389): a storyteller's view holds every wake, a player's
+ * exactly those sent to them, anyone else's none; and nothing else in any
+ * view (storytellers' included) depends on the wakes. So nobody can tell
+ * anyone else was woken, or what they answered.
+ */
+function checkWakes(state: GameState, viewer: string, v: GameView) {
+  const kind = state.members[viewer]?.kind ?? null;
+  // worked out here, not with the engine's wakeVisibility: in log order,
+  // whole, to storytellers and the woken player only
+  const expected =
+    kind === "storyteller"
+      ? state.wakes
+      : kind === "player"
+        ? state.wakes.filter((w) => w.to === viewer)
+        : [];
+  expect(v.wakes, `wakes of ${viewer}`).toEqual(expected);
+  // nobody gets metadata without content yet (the Wraith, #354, will)
+  expect(v.wakes.every((w) => w.content !== null)).toBe(true);
+  expect({ ...v, wakes: [] }, `wakes elsewhere in ${viewer}'s view`).toEqual(
+    view({ ...state, wakes: [] }, viewer),
+  );
+  if (kind !== "storyteller") {
+    const others = JSON.stringify({ ...v, wakes: [] });
+    expect(others).not.toMatch(/WAKE-/);
+  }
+}
+
 function checkView(state: GameState, viewer: string) {
   const v = view(state, viewer);
   // the server's no-copy view (#158) is the same view, field for field, and
@@ -149,6 +178,7 @@ function checkView(state: GameState, viewer: string) {
   const member = state.members[viewer];
   const kind = member?.kind ?? "spectator";
   checkShownGrimoire(state, viewer, v);
+  checkWakes(state, viewer, v);
   if (kind === "storyteller") return; // storytellers may see everything but notebooks
 
   // the grimoire only after it's revealed, and never the vote history
@@ -1346,6 +1376,57 @@ describe("views never leak", () => {
 
   // #333: a neighbour message leaves a public trace (public.whispers); a
   // message to or from a storyteller, or in the spectator room, none at all
+  // #389: night privacy is absolute. A wake, its answer, its dismissal and
+  // clearing the log change no view but the storytellers' and those of the
+  // players whose wakes changed: not even a timing (the server sends only
+  // changed views, so the others get nothing at all)
+  it("for any command sequence, a wake changes nobody's view but its own player's and the storytellers'", () => {
+    let woken = 0;
+    let answered = 0;
+    fc.assert(
+      fc.property(
+        fc.array(wakeStepArb, { maxLength: 40, size: "max" }),
+        (steps) => {
+          play(run([]), steps, (next, prev, [, command]) => {
+            for (const viewer of MEMBERS) checkView(next, viewer);
+            if (
+              !["sendWake", "answerWake", "dismissWake", "clearWakes"].includes(
+                command.type,
+              )
+            ) {
+              return;
+            }
+            if (command.type === "sendWake") woken++;
+            if (command.type === "answerWake") answered++;
+            const key = (w: { id: number; to: string }) => `${w.id}:${w.to}`;
+            const was = new Map(
+              prev.wakes.map((w) => [key(w), JSON.stringify(w)]),
+            );
+            const now = new Map(
+              next.wakes.map((w) => [key(w), JSON.stringify(w)]),
+            );
+            const touched = new Set<string>();
+            for (const w of [...prev.wakes, ...next.wakes]) {
+              if (was.get(key(w)) !== now.get(key(w))) touched.add(w.to);
+            }
+            for (const viewer of MEMBERS) {
+              if (next.members[viewer]?.kind === "storyteller") continue;
+              if (touched.has(viewer)) continue;
+              expect(
+                { ...view(next, viewer), version: 0 },
+                `${command.type} seen by ${viewer}`,
+              ).toEqual({ ...view(prev, viewer), version: 0 });
+            }
+          });
+        },
+      ),
+      { numRuns: 200 },
+    );
+    // the search really wakes players and gets answers
+    expect(woken).toBeGreaterThan(50);
+    expect(answered).toBeGreaterThan(20);
+  }, 60_000);
+
   it("a message to or from a storyteller, or in the spectator room, changes nothing in anyone else's view but the version", () => {
     for (const time of ["day", "night"] as const) {
       const base = must(seatedGame(), as("st"), { type: "setPhase", time });

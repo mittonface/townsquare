@@ -8,11 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
-        # inputs can't default to a repository variable: keep this in step
-        # with SITE_URL (deploy.yml)
-        description: The deployment to check
-        required: true
-        default: https://play.ottawaplaysbotc.com
+        # inputs can't default to a repository variable, and there is no
+        # built-in address (a fork must never test another instance's site):
+        # empty uses SMOKE_BASE_URL or SITE_URL, and fails without them
+        description: "The deployment to check, e.g. https://play.example.org (empty: the SMOKE_BASE_URL or SITE_URL repository variable)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -21,4 +22,4 @@ jobs:
   smoke:
     uses: ./.github/workflows/smoke-run.yml
     with:
-      base_url: ${{ inputs.base_url }}
+      base_url: ${{ inputs.base_url || vars.SMOKE_BASE_URL || vars.SITE_URL }}

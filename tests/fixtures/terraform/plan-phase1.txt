@@ -12,10 +12,10 @@ Terraform will perform the following actions:
   # aws_acm_certificate.app will be created
   + resource "aws_acm_certificate" "app" {
       + arn                       = (known after apply)
-      + domain_name               = "play.ottawaplaysbotc.com"
+      + domain_name               = "play.example.org"
       + domain_validation_options = [
           + {
-              + domain_name           = "play.ottawaplaysbotc.com"
+              + domain_name           = "play.example.org"
               + resource_record_name  = (known after apply)
               + resource_record_type  = (known after apply)
               + resource_record_value = (known after apply)
@@ -29,7 +29,7 @@ Terraform will perform the following actions:
   # aws_acm_certificate.origin will be created
   + resource "aws_acm_certificate" "origin" {
       + arn                       = (known after apply)
-      + domain_name               = "play-origin.ottawaplaysbotc.com"
+      + domain_name               = "play-origin.example.org"
       + id                        = (known after apply)
       + status                    = (known after apply)
       + validation_method         = "DNS"
@@ -39,12 +39,12 @@ Plan: 2 to add, 0 to change, 0 to destroy.
 
 Changes to Outputs:
   + acm_validation_records = {
-      + "play-origin.ottawaplaysbotc.com" = {
+      + "play-origin.example.org" = {
           + name  = (known after apply)
           + type  = (known after apply)
           + value = (known after apply)
         }
-      + "play.ottawaplaysbotc.com"        = {
+      + "play.example.org"        = {
           + name  = (known after apply)
           + type  = (known after apply)
           + value = (known after apply)

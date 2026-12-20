@@ -35,6 +35,8 @@ export function normalizeState(saved: GameState): GameState {
   if (!isObject(state.chat)) state.chat = {};
   // roshambo (#352): none under way
   if (!isObject(state.roshamboChoices)) state.roshamboChoices = {};
+  // night wakes (#389): nobody woken yet
+  if (!Array.isArray(state.wakes)) state.wakes = [];
   const grimoire = state.grimoire;
   if (isObject(grimoire)) {
     // hidden character rules (#356): settleCharacterRules fills them in on

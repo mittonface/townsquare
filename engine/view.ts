@@ -1,4 +1,5 @@
 import { mayReadThread } from "./slices/chat.ts";
+import { wakeVisibility } from "./slices/wakes.ts";
 import { seatOf } from "./state.ts";
 import { voiceFor } from "./voice.ts";
 import { blockHidden, todaysBlock, votesSecret } from "./votes.ts";
@@ -21,6 +22,7 @@ import type {
   Request,
   RoomId,
   ToldInfo,
+  WakeView,
 } from "./types.ts";
 
 /** How a view takes a part of the state: a deep copy, or the part itself. */
@@ -96,6 +98,9 @@ function buildView(
       viewer !== null && Object.hasOwn(state.roshamboChoices, viewer)
         ? state.roshamboChoices[viewer]
         : null,
+    // night wakes (#389): the night log for storytellers, a player's own
+    // wakes for them, nothing for anyone else
+    wakes: wakesFor(state, viewer, copy),
   };
 }
 
@@ -307,6 +312,31 @@ function shownGrimoireFor(
     reminders: copy(reminders),
     bluffs: copy(bluffs),
   };
+}
+
+/**
+ * Night wakes (#389), in log order, each as `wakeVisibility` allows: today
+ * storytellers see them all (the night log), a player only those sent to
+ * them, anyone else none. So a wake, its answer, its dismissal and clearing
+ * the log change no other player's or spectator's view: nobody can tell
+ * anyone was woken.
+ */
+function wakesFor(
+  state: GameState,
+  viewer: MemberId | null,
+  copy: Copy,
+): WakeView[] {
+  const out: WakeView[] = [];
+  for (const wake of state.wakes) {
+    const seen = wakeVisibility(state, viewer, wake);
+    if (seen === "none") continue;
+    const { content, ...meta } = wake;
+    out.push({
+      ...copy(meta),
+      content: seen === "full" ? copy(content) : null,
+    });
+  }
+  return out;
 }
 
 function toldFor(

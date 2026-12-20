@@ -5,7 +5,7 @@
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = {
-      account_id = "009960124252"
+      account_id = "123456789012"
     }
   }
   mock_data "aws_partition" {
@@ -25,7 +25,7 @@ mock_provider "aws" {
   }
   mock_resource "aws_acm_certificate" {
     defaults = {
-      arn = "arn:aws:acm:us-east-1:009960124252:certificate/mock"
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/mock"
     }
   }
 }
@@ -34,7 +34,7 @@ mock_provider "aws" {
   alias = "us_east_1"
   mock_resource "aws_acm_certificate" {
     defaults = {
-      arn = "arn:aws:acm:us-east-1:009960124252:certificate/mock"
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/mock"
     }
   }
 }
@@ -45,6 +45,15 @@ mock_provider "cloudflare" {}
 # Hermetic: file-level values beat TF_VAR_* from the environment (the
 # workflows set the Cloudflare ones and the power ones).
 variables {
+  # an instance of its own: Terraform also loads infra/terraform.tfvars here,
+  # and these override it, so no test depends on production's values
+  region                         = "ca-central-1"
+  domain_name                    = "play.example.org"
+  origin_domain_name             = "play-origin.example.org"
+  livekit_domain_name            = "livekit.example.org"
+  turn_domain_name               = "turn.example.org"
+  github_repository              = "example-org/townsquare"
+  github_oidc_subject_prefix     = "repo:example-org@1000001/townsquare@2000002"
   site_enabled                   = true
   cloudflare_zone_id             = "0123456789abcdef0123456789abcdef"
   cloudflare_api_token           = ""
@@ -82,7 +91,7 @@ run "idle_drops_the_origin_record" {
   }
 
   assert {
-    condition     = !contains(keys(output.dns_records), "play-origin.ottawaplaysbotc.com")
+    condition     = !contains(keys(output.dns_records), "play-origin.example.org")
     error_message = "idle: the DNS records to add don't include play-origin."
   }
 }
@@ -101,7 +110,7 @@ run "off_drops_the_origin_record" {
   }
 
   assert {
-    condition     = !contains(keys(output.dns_records), "play-origin.ottawaplaysbotc.com") && contains(keys(output.dns_records), "play.ottawaplaysbotc.com")
+    condition     = !contains(keys(output.dns_records), "play-origin.example.org") && contains(keys(output.dns_records), "play.example.org")
     error_message = "off: no play-origin record to add by hand either."
   }
 

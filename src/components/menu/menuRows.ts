@@ -31,7 +31,7 @@ import { usePanelTabs } from "../layout/tabs.ts";
 import { useVoice } from "../../game/voice/index.ts";
 import { someoneAway } from "../../game/recall.ts";
 import { copyText } from "../../utils/sessionInfo.ts";
-import { COMMUNITY_URL, SOURCE_URL } from "../../utils/links.ts";
+import { COMMUNITY_URL, NOTICES_URL, SOURCE_URL } from "../../utils/links.ts";
 import type { RightPanel } from "../../utils/layout.ts";
 import { useKeymapStore } from "../../stores/keymap.ts";
 import { keyAriaName, keyLabel, type ActionId } from "../../utils/keymap.ts";
@@ -449,6 +449,15 @@ export function useMenuRows(): {
             label: "Source Code",
             icon: ["fab", "github"],
             href: SOURCE_URL,
+            shown: true,
+            available: true,
+            run: () => undefined,
+          },
+          {
+            id: "notices",
+            label: "Third-Party Notices",
+            icon: "file-lines",
+            href: NOTICES_URL,
             shown: true,
             available: true,
             run: () => undefined,

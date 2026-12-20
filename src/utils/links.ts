@@ -11,3 +11,6 @@ export const COMMUNITY_URL: string =
 
 /** Documentation for writing custom characters. */
 export const CUSTOM_CHARACTER_DOCS_URL = `${SOURCE_URL}#custom-character-support`;
+
+/** Licence notices for bundled third-party code (public/THIRD_PARTY_NOTICES.txt). */
+export const NOTICES_URL = "/THIRD_PARTY_NOTICES.txt";

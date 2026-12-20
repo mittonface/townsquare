@@ -8,6 +8,8 @@ const {
   openPerson,
   openGather,
   closeGather,
+  openSettings,
+  closeSettings,
   seats,
   uniqueSessionId,
 } = require("./helpers");
@@ -55,6 +57,78 @@ async function geometry(st) {
   );
 }
 
+/**
+ * Every reminder's label (#383) stays inside its token, or is hidden when
+ * the token is too small, and the full name is always on the token.
+ */
+async function expectLabelsFit(st, where) {
+  const result = await st.locator('[data-test="reminder"]').evaluateAll((els) =>
+    els.map((el) => {
+      const text = el.querySelector(".text");
+      const r = el.getBoundingClientRect();
+      const t = text.getBoundingClientRect();
+      const shown = getComputedStyle(text).display !== "none";
+      // within the token
+      return {
+        title: el.getAttribute("title"),
+        name: text.textContent,
+        fits:
+          !shown ||
+          (t.left >= r.left - 1 &&
+            t.right <= r.right + 1 &&
+            t.top >= r.top - 1 &&
+            t.bottom <= r.bottom + 1),
+      };
+    }),
+  );
+  expect(result.length, where).toBeGreaterThan(0);
+  for (const r of result) {
+    expect(r.fits, `${where}: ${r.name}`).toBe(true);
+    expect(r.title, where).toBe(r.name);
+  }
+}
+
+test("reminder labels fit their tokens across the Token and Camera size sliders", async ({
+  browser,
+}) => {
+  test.setTimeout(150 * 1000);
+  const st = await openPerson(browser, "/", {
+    viewport: { width: 1400, height: 1000 },
+  });
+  await hostSession(st, uniqueSessionId());
+  const gather = await openGather(st);
+  while ((await seats(st).count()) < 5) {
+    const have = await seats(st).count();
+    await gather.locator('[data-test="gather-add"]').click();
+    await expect(seats(st)).toHaveCount(have + 1);
+  }
+  await closeGather(st);
+  await addReminders(st, 3);
+  let settings = await openSettings(st, "general");
+  for (const [slider, times] of [
+    ["token-size-up", 4],
+    ["token-size-down", 8],
+    ["token-size-up", 4],
+    ["camera-size-down", 3],
+    ["camera-size-up", 6],
+  ]) {
+    for (let i = 0; i < times; i++) {
+      const button = settings.locator(`[data-test="${slider}"]`);
+      if (await button.isEnabled()) await button.click();
+    }
+    await closeSettings(st);
+    await st.mouse.move(0, 0);
+    await st.waitForTimeout(400);
+    await expectLabelsFit(st, slider);
+    if (SHOTS) {
+      await st.screenshot({
+        path: path.join(SHOTS, `sliders-${Date.now()}-${slider}.png`),
+      });
+    }
+    settings = await openSettings(st, "general");
+  }
+});
+
 for (const count of [5, 8, 12, 15, 20]) {
   test(`reminders on ${count} seats run from the token towards the centre`, async ({
     browser,
@@ -83,6 +157,8 @@ for (const count of [5, 8, 12, 15, 20]) {
         path: path.join(SHOTS, `${count}-seats.png`),
       });
     }
+
+    await expectLabelsFit(st, `${count} seats`);
 
     const ring = await st.locator('[data-test="circle"]').boundingBox();
     const cx = ring.x + ring.width / 2;

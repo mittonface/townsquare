@@ -3,8 +3,8 @@
 # LiveKit for voice and video as an optional profile. Quick start in
 # README.md next to this file; every setting is in .env.example.
 #
-#   cp .env.example .env     # then edit it: at least SITE_DOMAIN and
-#                            # POSTGRES_PASSWORD
+#   ./setup.sh               # writes .env (or cp .env.example .env and
+#                            # set SITE_DOMAIN and POSTGRES_PASSWORD)
 #   docker compose up -d     # add --build to build the image from this
 #                            # checkout instead of pulling it
 #

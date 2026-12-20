@@ -22,25 +22,25 @@ const fixture = (name) =>
   );
 
 const validation = {
-  "play.ottawaplaysbotc.com": {
+  "play.example.org": {
     type: "CNAME",
-    name: "_a1.play.ottawaplaysbotc.com.",
+    name: "_a1.play.example.org.",
     value: "_b1.xyz.acm-validations.aws.",
   },
-  "play-origin.ottawaplaysbotc.com": {
+  "play-origin.example.org": {
     type: "CNAME",
-    name: "_a2.play-origin.ottawaplaysbotc.com.",
+    name: "_a2.play-origin.example.org.",
     value: "_b2.xyz.acm-validations.aws.",
   },
 };
 
 const siteRecords = {
-  "play.ottawaplaysbotc.com": {
+  "play.example.org": {
     type: "CNAME",
     value: "d123.cloudfront.net",
     why: "the site",
   },
-  "play-origin.ottawaplaysbotc.com": {
+  "play-origin.example.org": {
     type: "CNAME",
     value: "townsquare-production-1.ca-central-1.elb.amazonaws.com",
     why: "origin",
@@ -189,19 +189,17 @@ describe("buildPlanComment", () => {
         dns_automated: false,
         acm_validation_records: validation,
         certificate_status: {
-          "play.ottawaplaysbotc.com": "ISSUED",
-          "play-origin.ottawaplaysbotc.com": "PENDING_VALIDATION",
+          "play.example.org": "ISSUED",
+          "play-origin.example.org": "PENDING_VALIDATION",
         },
         dns_records: null,
       },
     });
     expect(body).toContain("**No changes.**");
-    expect(body).toContain("`_a1.play.ottawaplaysbotc.com.`");
+    expect(body).toContain("`_a1.play.example.org.`");
     expect(body).toContain("`_b2.xyz.acm-validations.aws.`");
     expect(body).toContain("[!WARNING]");
-    expect(body).toContain(
-      "`play-origin.ottawaplaysbotc.com` is not issued yet",
-    );
+    expect(body).toContain("`play-origin.example.org` is not issued yet");
   });
 
   it("leaves out records whose values aren't known yet", () => {
@@ -210,8 +208,8 @@ describe("buildPlanComment", () => {
       outputs: {
         site_enabled: false,
         acm_validation_records: {
-          "play.ottawaplaysbotc.com": {},
-          "play-origin.ottawaplaysbotc.com": { type: "CNAME" },
+          "play.example.org": {},
+          "play-origin.example.org": { type: "CNAME" },
         },
       },
     });
@@ -300,14 +298,14 @@ describe("buildApplySummary", () => {
         dns_automated: false,
         acm_validation_records: validation,
         certificate_status: {
-          "play.ottawaplaysbotc.com": "PENDING_VALIDATION",
-          "play-origin.ottawaplaysbotc.com": "PENDING_VALIDATION",
+          "play.example.org": "PENDING_VALIDATION",
+          "play-origin.example.org": "PENDING_VALIDATION",
         },
         dns_records: null,
       },
     });
     expect(md).toContain("## 👉 Action needed: add these DNS records");
-    expect(md).toContain("`_a2.play-origin.ottawaplaysbotc.com.`");
+    expect(md).toContain("`_a2.play-origin.example.org.`");
     expect(md).toContain("site_enabled = true");
     expect(md).toContain("Phase 1");
   });

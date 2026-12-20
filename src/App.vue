@@ -43,6 +43,8 @@
       <GatherModal />
       <RevealModal />
       <ShownGrimoireModal />
+      <WakePanel />
+      <WakeOverlay />
       <GameResultBanner />
       <TimerModal />
       <StorytellersModal />
@@ -168,6 +170,13 @@ const RevealModal = defineAsyncComponent(
 const ShownGrimoireModal = defineAsyncComponent(
   () => import("@/components/modals/ShownGrimoireModal.vue"),
 );
+// night wakes (#389): the storyteller's panel, the woken player's overlay
+const WakePanel = defineAsyncComponent(
+  () => import("@/components/modals/WakePanel.vue"),
+);
+const WakeOverlay = defineAsyncComponent(
+  () => import("@/components/WakeOverlay.vue"),
+);
 const GameResultBanner = defineAsyncComponent(
   () => import("@/components/GameResultBanner.vue"),
 );
@@ -192,6 +201,8 @@ export default {
     PushToTalkButton,
     RevealModal,
     ShownGrimoireModal,
+    WakePanel,
+    WakeOverlay,
     GameResultBanner,
     TimerModal,
     StorytellersModal,

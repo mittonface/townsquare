@@ -14,3 +14,6 @@ test-results-smoke
 
 # the self-hosting stack's settings (deploy/compose/.env.example)
 deploy/compose/.env
+# setup.sh's copy of the previous .env, and its work directory
+deploy/compose/.env.bak
+deploy/compose/.setup.*

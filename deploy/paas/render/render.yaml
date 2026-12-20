@@ -1,0 +1,74 @@
+# Town Square on Render: an example Blueprint, best effort (#329). The
+# supported way to self-host is Docker Compose (deploy/compose/); read
+# README.md next to this file first.
+#
+# One web service runs the published image, which serves the app, the
+# accounts API and the game's WebSockets on one port as plain HTTP
+# (TLS=off); Render terminates TLS in front of it. A Render Postgres holds
+# accounts and live games; a persistent disk holds uploaded avatars.
+#
+# Render reads a Blueprint from render.yaml at the root of a repository you
+# connect: copy this file there in your own repository (README.md).
+
+services:
+  - type: web
+    name: townsquare
+    runtime: image
+    image:
+      # A release tag (see the GitHub Releases) pins a version; "latest"
+      # follows every release once you redeploy.
+      url: ghcr.io/mittonface/townsquare:latest
+    # A persistent disk needs a paid instance type (not "free").
+    plan: 0.5c-512mb
+    region: oregon
+    # Live sessions are held in this one instance's memory: exactly one. (A
+    # service with a disk can't scale anyway.)
+    numInstances: 1
+    healthCheckPath: /healthz
+    disk:
+      name: avatars
+      mountPath: /data/avatars
+      sizeGB: 1
+    envVars:
+      # The image already sets NODE_ENV=production, TLS=off,
+      # STATIC_DIR=/app/dist and AVATAR_DIR=/data/avatars. PORT is set so
+      # Render routes to the port the image listens on.
+      - key: PORT
+        value: "8001"
+      # Render's proxy is in front and adds the client's address to
+      # X-Forwarded-For.
+      - key: TRUST_PROXY
+        value: "1"
+      # Your public address, e.g. https://townsquare-abcd.onrender.com, and
+      # any custom domain, comma-separated (required in production). Render
+      # asks for it when you create the Blueprint.
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: townsquare-db
+          property: connectionString
+      # Voice and video (optional): LiveKit Cloud or your own LiveKit, see
+      # ../livekit-cloud.md. Set all three or leave all three empty.
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      # A bearer token for /metrics (optional; empty: metrics off).
+      - key: METRICS_TOKEN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
+
+databases:
+  - name: townsquare-db
+    databaseName: townsquare
+    user: townsquare
+    # The version CI tests with; it can't be changed after creation.
+    postgresMajorVersion: "17"
+    plan: basic-256mb
+    region: oregon
+    # Only Render's private network (the web service) may connect.
+    ipAllowList: []

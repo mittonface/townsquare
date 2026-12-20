@@ -3,7 +3,9 @@ Description: >-
   townsquare bootstrap: the Terraform state bucket, the GitHub OIDC provider,
   and the roles GitHub Actions uses to plan (pull requests) and apply (main,
   production environment) infra/. Created once, by hand, in the CloudFormation
-  console, in ca-central-1 (infra/README.md, step 1).
+  console, in the region the stack runs in (the AWS_REGION repository
+  variable; infra/README.md, step 1). The GitHub parameters have no defaults:
+  enter your own repository and its OIDC subject prefix.
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -22,13 +24,11 @@ Metadata:
 Parameters:
   GitHubRepository:
     Type: String
-    Default: mittonface/townsquare
     AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
     Description: The only repository whose workflows may assume the roles.
 
   GitHubSubjectPrefix:
     Type: String
-    Default: repo:mittonface@5082908/townsquare@1499348838
     AllowedPattern: "repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+"
     Description: >-
       The prefix of the OIDC subject GitHub issues for this repository. The

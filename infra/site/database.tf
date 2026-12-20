@@ -94,7 +94,7 @@ resource "aws_db_instance" "main" {
   iam_database_authentication_enabled = true
 
   backup_retention_period  = var.db_backup_retention_days
-  backup_window            = "07:00-07:30" # 02:00-02:30 Ottawa (EST)
+  backup_window            = "07:00-07:30" # UTC; overnight in North America
   maintenance_window       = "sun:07:30-sun:08:30"
   copy_tags_to_snapshot    = true
   delete_automated_backups = false
