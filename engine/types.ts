@@ -514,10 +514,11 @@ export type WakeChip =
   | { kind: "seat"; seat: SeatId; name: string };
 
 /**
- * One player woken by a storyteller (#389, engine/slices/wakes.ts). Only
- * storytellers and the player it was sent to ever see it.
+ * A wake's metadata (#389): who was woken, where, when, and whether they
+ * still have to answer. Kept apart from its content so a view can hold one
+ * without the other (`wakeVisibility` in engine/slices/wakes.ts).
  */
-export interface Wake {
+export interface WakeMeta {
   /** The version it was sent at; players woken together share it. */
   id: number;
   /** The player it was sent to. */
@@ -526,11 +527,31 @@ export interface Wake {
   seat: SeatId;
   /** The phase it was sent in. */
   phase: { time: "day" | "night"; number: number };
+  /** Shown to the player, waiting for an answer. */
+  open: boolean;
+}
+
+/** What a wake said, and what its player answered (#389). */
+export interface WakeContent {
   message: WakeChip[];
   /** The player's answer, once they answered. */
   answer: WakeChip[] | null;
-  /** Shown to the player, waiting for an answer. */
-  open: boolean;
+}
+
+/**
+ * One player woken by a storyteller (#389, engine/slices/wakes.ts): an
+ * entry in the game's ordered wake log.
+ */
+export interface Wake extends WakeMeta {
+  content: WakeContent;
+}
+
+/**
+ * A wake as a view holds it: its metadata, and its content only when the
+ * viewer may see that too (`wakeVisibility`: "full"); null for "meta".
+ */
+export interface WakeView extends WakeMeta {
+  content: WakeContent | null;
 }
 
 /** What a player has been told. Visible to that player and storytellers. */
@@ -777,10 +798,11 @@ export interface GameView {
    */
   roshamboChoice: RoshamboChoice | null;
   /**
-   * Night wakes (#389): every one for a storyteller (the night log), only
-   * those sent to them for a player, none for anyone else.
+   * Night wakes (#389), oldest first, as `wakeVisibility` allows: every one
+   * for a storyteller (the night log), only those sent to them for a
+   * player, none for anyone else.
    */
-  wakes: Wake[];
+  wakes: WakeView[];
 }
 
 /** Today's block: see `dayBlocks` in votes.ts. */

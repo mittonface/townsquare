@@ -96,13 +96,15 @@ describe("the storyteller's Wake panel (#389)", () => {
     expect(client.state.wakes[0]).toMatchObject({
       to: "p1",
       open: true,
-      message: [
-        { kind: "card", card: "thisIsDemon" },
-        { kind: "seat", seat: "s2", name: "Bob" },
-        { kind: "number", value: 3 },
-        { kind: "reply", reply: "evil" },
-        { kind: "text", text: "sleep well" },
-      ],
+      content: {
+        message: [
+          { kind: "card", card: "thisIsDemon" },
+          { kind: "seat", seat: "s2", name: "Bob" },
+          { kind: "number", value: 3 },
+          { kind: "reply", reply: "evil" },
+          { kind: "text", text: "sleep well" },
+        ],
+      },
     });
     // the message empties and the night log shows the player waiting
     expect($(wrapper, "wake-log").exists()).toBe(true);
@@ -219,7 +221,7 @@ describe("the woken player's overlay (#389)", () => {
     await flush();
     expect(client.state.wakes[0]).toMatchObject({
       open: false,
-      answer: [{ kind: "reply", reply: "gotIt" }],
+      content: { answer: [{ kind: "reply", reply: "gotIt" }] },
     });
     expect($(wrapper, "wake-overlay").exists()).toBe(false);
   });
@@ -234,7 +236,7 @@ describe("the woken player's overlay (#389)", () => {
     }
     await $(wrapper, "wake-picker-done").trigger("click");
     await flush();
-    expect(client.state.wakes[0].answer).toEqual([
+    expect(client.state.wakes[0].content.answer).toEqual([
       { kind: "seat", seat: "s2", name: "Bob" },
       { kind: "seat", seat: "s3", name: "Cara" },
     ]);
@@ -248,7 +250,7 @@ describe("the woken player's overlay (#389)", () => {
       .trigger("click");
     await $(wrapper, "wake-picker-done").trigger("click");
     await flush();
-    expect(client.state.wakes[0].answer).toEqual([
+    expect(client.state.wakes[0].content.answer).toEqual([
       { kind: "character", role: "imp" },
     ]);
 
@@ -262,7 +264,7 @@ describe("the woken player's overlay (#389)", () => {
     await $(wrapper, "wake-answer-text").setValue("Cara, please");
     await $(wrapper, "wake-answer-custom-form").trigger("submit");
     await flush();
-    expect(client.state.wakes[1].answer).toEqual([
+    expect(client.state.wakes[1].content.answer).toEqual([
       { kind: "text", text: "Cara, please" },
     ]);
   });

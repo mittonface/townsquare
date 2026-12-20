@@ -6,7 +6,7 @@ import {
   view,
 } from "../../engine/index.ts";
 import type { Command, GameState } from "../../engine/index.ts";
-import { MAX_WAKES } from "../../engine/slices/wakes.ts";
+import { MAX_WAKES, wakeVisibility } from "../../engine/slices/wakes.ts";
 import { as, must, refused, run, seatedGame, SYSTEM } from "./fixtures.ts";
 
 /**
@@ -44,12 +44,14 @@ describe("night wakes (#389)", () => {
         to: "p1",
         seat: "s1",
         phase: { time: "night", number: 1 },
-        message: [
-          { kind: "card", card: "thisIsDemon" },
-          { kind: "seat", seat: "s2", name: "Bob" },
-        ],
-        answer: null,
         open: true,
+        content: {
+          message: [
+            { kind: "card", card: "thisIsDemon" },
+            { kind: "seat", seat: "s2", name: "Bob" },
+          ],
+          answer: null,
+        },
       },
     ]);
     expect(view(s, "p1").wakes).toEqual(s.wakes);
@@ -86,7 +88,7 @@ describe("night wakes (#389)", () => {
         }
       }
       // the player sees their own wake and answer; storytellers the log
-      expect(view(answered, "p1").wakes[0].answer).toEqual([
+      expect(view(answered, "p1").wakes[0].content?.answer).toEqual([
         { kind: "reply", reply: "yes" },
         { kind: "text", text: "WAKE-secret" },
       ]);
@@ -164,7 +166,7 @@ describe("night wakes (#389)", () => {
         ],
       },
     ]);
-    expect(s.wakes[0].message).toHaveLength(3);
+    expect(s.wakes[0].content.message).toHaveLength(3);
   });
 
   it("cleans text, and refuses text that is empty once cleaned", () => {
@@ -176,7 +178,9 @@ describe("night wakes (#389)", () => {
         message: [{ kind: "text", text: "  two​\r\nwords‮ " }],
       },
     ]);
-    expect(s.wakes[0].message).toEqual([{ kind: "text", text: "two\nwords" }]);
+    expect(s.wakes[0].content.message).toEqual([
+      { kind: "text", text: "two\nwords" },
+    ]);
     const r = apply(s, as("st"), {
       type: "sendWake",
       seats: ["s1"],
@@ -201,7 +205,7 @@ describe("night wakes (#389)", () => {
     const done = run(s, [as("p1"), answer]);
     expect(done.wakes[0]).toMatchObject({
       open: false,
-      answer: [{ kind: "seat", seat: "s3", name: "Cara" }],
+      content: { answer: [{ kind: "seat", seat: "s3", name: "Cara" }] },
     });
     expect(refused(done, as("p1"), answer)).toMatch(/nothing to answer/);
   });
@@ -248,7 +252,7 @@ describe("night wakes (#389)", () => {
     ]);
     const id = s.wakes[0].id;
     const done = run(s, [as("st"), { type: "dismissWake", id }]);
-    expect(done.wakes.map((w) => [w.open, w.answer])).toEqual([
+    expect(done.wakes.map((w) => [w.open, w.content.answer])).toEqual([
       [false, null],
       [false, null],
     ]);
@@ -312,6 +316,16 @@ describe("night wakes (#389)", () => {
     expect(checkInvariants(s)).toEqual([]);
   });
 
+  it("decides who sees a wake in one place: wakeVisibility", () => {
+    const s = run(night(), [as("st"), demonInfo]);
+    const wake = s.wakes[0];
+    expect(wakeVisibility(s, "st", wake)).toBe("full");
+    expect(wakeVisibility(s, "p1", wake)).toBe("full");
+    for (const viewer of ["p2", "p3", "spec", "nobody", null]) {
+      expect(wakeVisibility(s, viewer, wake)).toBe("none");
+    }
+  });
+
   it("loads a game saved before wakes with an empty log", () => {
     const old = structuredClone(night()) as Partial<GameState>;
     delete old.wakes;
@@ -327,14 +341,16 @@ describe("night wakes (#389)", () => {
       change(copy.wakes[0]);
       return checkInvariants(copy);
     };
-    expect(bad((w) => (w.answer = [{ kind: "reply", reply: "yes" }]))).toEqual([
-      expect.stringMatching(/answered but open/),
-    ]);
+    expect(
+      bad((w) => (w.content.answer = [{ kind: "reply", reply: "yes" }])),
+    ).toEqual([expect.stringMatching(/answered but open/)]);
     expect(bad((w) => (w.to = "p2"))).not.toEqual([]);
     expect(
-      bad((w) => (w.message = [{ kind: "card", card: "nope" as never }])),
+      bad(
+        (w) => (w.content.message = [{ kind: "card", card: "nope" as never }]),
+      ),
     ).not.toEqual([]);
     expect(bad((w) => (w.id = s.version + 1))).not.toEqual([]);
-    expect(bad((w) => (w.message = []))).not.toEqual([]);
+    expect(bad((w) => (w.content.message = []))).not.toEqual([]);
   });
 });

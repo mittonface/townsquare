@@ -15,7 +15,7 @@
     <div class="received">
       <span class="label">Received:</span>
       <ul class="chips" data-test="wake-received">
-        <li v-for="(chip, i) in wake.message" :key="i">
+        <li v-for="(chip, i) in wake.content?.message ?? []" :key="i">
           <WakeChip :chip="chip" />
         </li>
       </ul>

@@ -8,11 +8,11 @@ import type {
   GameView,
   MemberId,
   SeatId,
-  Wake,
   WakeCard,
   WakeChip,
   WakeChipInput,
   WakeReply,
+  WakeView,
 } from "../../engine/index.ts";
 import { officialRoles } from "../../engine/reference/index.ts";
 import type { RoleDefinition } from "../../engine/index.ts";
@@ -136,7 +136,7 @@ export function chipText(view: GameView, chip: WakeChip | WakeChipInput) {
 }
 
 /** The wake the viewer has to answer now, if any (the newest open one). */
-export function myOpenWake(view: GameView): Wake | null {
+export function myOpenWake(view: GameView): WakeView | null {
   const me = view.me?.id;
   if (!me || view.me?.kind !== "player") return null;
   // the engine keeps at most one open per player; take the newest anyway
@@ -160,7 +160,7 @@ export const wakeableSeats = (view: GameView): SeatId[] =>
 
 /** One wake in the night log: one player's message and answer. */
 export interface WakeLogEntry {
-  wake: Wake;
+  wake: WakeView;
   /** The player's name now, or what the seat was called if they've gone. */
   name: string;
   status: "waiting" | "answered" | "closed";
@@ -169,7 +169,7 @@ export interface WakeLogEntry {
 /** A send in the night log: the message, and each woken player's answer. */
 export interface WakeLogSend {
   id: number;
-  phase: Wake["phase"];
+  phase: WakeView["phase"];
   message: WakeChip[];
   entries: WakeLogEntry[];
   /** Someone is still to answer. */
@@ -199,7 +199,7 @@ export function wakeLog(view: GameView): WakeLogPhase[] {
       send = {
         id: wake.id,
         phase: wake.phase,
-        message: wake.message,
+        message: wake.content?.message ?? [],
         entries: [],
         open: false,
       };
@@ -216,7 +216,11 @@ export function wakeLog(view: GameView): WakeLogPhase[] {
     send.entries.push({
       wake,
       name: memberName(view, wake.to) || seatName(view, wake.seat) || "Gone",
-      status: wake.answer ? "answered" : wake.open ? "waiting" : "closed",
+      status: wake.content?.answer
+        ? "answered"
+        : wake.open
+          ? "waiting"
+          : "closed",
     });
     if (wake.open) send.open = true;
   }

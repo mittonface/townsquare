@@ -148,6 +148,8 @@ function checkShownGrimoire(state: GameState, viewer: string, v: GameView) {
  */
 function checkWakes(state: GameState, viewer: string, v: GameView) {
   const kind = state.members[viewer]?.kind ?? null;
+  // worked out here, not with the engine's wakeVisibility: in log order,
+  // whole, to storytellers and the woken player only
   const expected =
     kind === "storyteller"
       ? state.wakes
@@ -155,6 +157,8 @@ function checkWakes(state: GameState, viewer: string, v: GameView) {
         ? state.wakes.filter((w) => w.to === viewer)
         : [];
   expect(v.wakes, `wakes of ${viewer}`).toEqual(expected);
+  // nobody gets metadata without content yet (the Wraith, #354, will)
+  expect(v.wakes.every((w) => w.content !== null)).toBe(true);
   expect({ ...v, wakes: [] }, `wakes elsewhere in ${viewer}'s view`).toEqual(
     view({ ...state, wakes: [] }, viewer),
   );

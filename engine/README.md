@@ -309,9 +309,13 @@ voice: a message of chips, and the player answers with chips.
   learns who else was woken), replacing their open one. `answerWake { id, answer }` (only that
   player, while it is open) closes it; "Got it" is an answer. `dismissWake { id }` (storytellers)
   closes the open ones unanswered, `clearWakes` empties the log.
-- **Privacy is absolute:** `GameState.wakes` reaches the storytellers' views whole (the night log)
-  and a player's only as the wakes sent to them (`GameView.wakes`); nobody else's view holds any,
-  and nothing else in any view depends on them. So no command here changes anyone else's view
+- **The log:** `GameState.wakes` is the game's ordered wake log, one entry per woken player: its
+  metadata (`WakeMeta`: `id`, `to`, `seat`, `phase`, `open`) and, apart, its `content`
+  (`WakeContent`: `message`, `answer`), so a view can hold one without the other.
+- **Privacy is absolute:** `wakeVisibility(state, viewer, wake)` is the one place that decides what
+  a viewer sees of each wake: `"full"`, `"meta"` (content `null`) or `"none"`. Today storytellers
+  (the night log) and the woken player get `"full"`, everyone else `"none"`, so nothing else in any
+  view depends on wakes. (The Wraith, #354, plugs in there.) So no command here changes anyone else's view
   (the server sends them nothing). The leak tests check this for every viewer and command
   sequence (`checkWakes`, and that a wake command changes only its players' and the storytellers'
   views).

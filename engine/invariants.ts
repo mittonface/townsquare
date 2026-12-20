@@ -529,8 +529,10 @@ function checkWakes(
   for (const wake of wakes) {
     const what = `the wake ${wake.id} to ${wake.to}`;
     check(
-      Object.keys(wake).sort().join() ===
-        "answer,id,message,open,phase,seat,to",
+      Object.keys(wake).sort().join() === "content,id,open,phase,seat,to" &&
+        Object.keys(wake.content ?? {})
+          .sort()
+          .join() === "answer,message",
       `${what}'s fields`,
     );
     check(
@@ -553,14 +555,12 @@ function checkWakes(
       list.length >= 1 &&
       list.length <= MAX_WAKE_CHIPS &&
       list.every((chip) => validStoredChip(chip, answer));
-    check(chipsOk(wake.message, false), `${what}'s message`);
-    check(
-      wake.answer === null || chipsOk(wake.answer, true),
-      `${what}'s answer`,
-    );
+    const { message, answer } = wake.content ?? {};
+    check(chipsOk(message, false), `${what}'s message`);
+    check(answer === null || chipsOk(answer, true), `${what}'s answer`);
     check(typeof wake.open === "boolean", `${what}'s open`);
     if (!wake.open) continue;
-    check(wake.answer === null, `${what} is answered but open`);
+    check(answer === null, `${what} is answered but open`);
     check(!open.has(wake.to), `two open wakes to ${wake.to}`);
     open.add(wake.to);
     check(
@@ -593,20 +593,25 @@ function checkWakeTransition(
     if (!was) {
       if (command.type !== "sendWake")
         problems.push(`${what} added by ${command.type}`);
-      if (wake.id !== next.version || !wake.open || wake.answer !== null) {
+      if (
+        wake.id !== next.version ||
+        !wake.open ||
+        wake.content.answer !== null
+      ) {
         problems.push(`${what} isn't new`);
       }
       continue;
     }
-    if (JSON.stringify(was.message) !== JSON.stringify(wake.message)) {
+    const [then, now] = [was.content, wake.content];
+    if (JSON.stringify(then.message) !== JSON.stringify(now.message)) {
       problems.push(`${what}'s message changed`);
     }
     if (!was.open && wake.open) problems.push(`${what} reopened`);
-    if (was.answer !== null) {
-      if (JSON.stringify(was.answer) !== JSON.stringify(wake.answer)) {
+    if (then.answer !== null) {
+      if (JSON.stringify(then.answer) !== JSON.stringify(now.answer)) {
         problems.push(`${what}'s answer changed`);
       }
-    } else if (wake.answer !== null) {
+    } else if (now.answer !== null) {
       answered += 1;
       if (command.type !== "answerWake") {
         problems.push(`${what} answered by ${command.type}`);

@@ -276,8 +276,8 @@
                 :data-status="entry.status"
               >
                 <span class="name">{{ entry.name }}</span>
-                <ul v-if="entry.wake.answer" class="chips">
-                  <li v-for="(chip, i) in entry.wake.answer" :key="i">
+                <ul v-if="entry.wake.content?.answer" class="chips">
+                  <li v-for="(chip, i) in entry.wake.content.answer" :key="i">
                     <WakeChip :chip="chip" />
                   </li>
                 </ul>
@@ -403,7 +403,7 @@ export default {
     answers() {
       if (!isStoryteller(this.view)) return [];
       return this.view.wakes
-        .filter((w) => w.answer)
+        .filter((w) => w.content?.answer)
         .map((w) => `${w.id}:${w.to}`);
     },
   },
@@ -413,10 +413,11 @@ export default {
       for (const key of now) {
         if (was.has(key)) continue;
         const wake = this.view.wakes.find((w) => `${w.id}:${w.to}` === key);
-        if (!wake?.answer) continue;
+        const answer = wake?.content?.answer;
+        if (!wake || !answer) continue;
         const name =
           this.view.members.find((m) => m.id === wake.to)?.name ?? "A player";
-        const said = wake.answer.map((c) => chipText(this.view, c)).join(", ");
+        const said = answer.map((c) => chipText(this.view, c)).join(", ");
         dialog.toast(`${name} answered: ${said}`);
       }
     },

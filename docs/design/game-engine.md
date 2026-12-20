@@ -168,7 +168,7 @@ interface Notebook {                      // a player's own grimoire; private by
 | `chat`: `spectators` | ✔ | ✘ (never learns it exists) | ✔ |
 | `block` (derived from the vote history, #297: who is on the block today, their count, the highest count, tied) | ✔ | ✔ totals only; `null` after a secret execution vote today, or while votes are secret (#356) | as player |
 | `roshamboChoices` (#352: unrevealed roshambo choices; `public.roshambo` says only who has chosen) | ✘ (not even storytellers) | own choice only (`roshamboChoice`) | ✘ |
-| `wakes` (#389: night wakes, their messages and answers) | ✔ (the night log) | the wakes sent to X only; nothing else in any view depends on them | ✘ |
+| `wakes` (#389: night wakes, their messages and answers; per wake as `wakeVisibility` says) | ✔ (the night log) | the wakes sent to X only; nothing else in any view depends on them | ✘ |
 
 `ballots` is the one place where visibility depends on game state, so it lives in its own small
 partition with its own tests. **Vote history is storyteller-only** (it lives in the grimoire).

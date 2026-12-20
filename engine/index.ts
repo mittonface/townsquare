@@ -68,4 +68,12 @@ export type {
   ExportedScript,
   ExportedSeat,
 } from "./slices/game.ts";
+export {
+  MAX_WAKE_CHIPS,
+  MAX_WAKE_NUMBER,
+  MAX_WAKE_TEXT,
+  MAX_WAKES,
+  wakeVisibility,
+} from "./slices/wakes.ts";
+export type { WakeCommand } from "./slices/wakes.ts";
 export type * from "./types.ts";

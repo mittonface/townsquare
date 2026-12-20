@@ -35,6 +35,7 @@ import { roleOf } from "../scripts.ts";
 import { actorKind, seatDisplayName } from "../state.ts";
 import type {
   GameState,
+  MemberId,
   SeatId,
   Wake,
   WakeAnswerInput,
@@ -156,6 +157,25 @@ function storedChip(state: GameState, chip: WakeChipInput): WakeChip {
   }
 }
 
+/**
+ * How much of a wake a viewer may see (#389): "full" (who, when and what),
+ * "meta" (who and when, not what) or "none". The one place that decides it;
+ * `view.ts` builds every view's wakes from it. Storytellers and the woken
+ * player see it all, nobody else anything. (The Wraith, #354, plugs in
+ * here: "meta" for a peek, "full" with its eyes open.)
+ */
+export function wakeVisibility(
+  state: GameState,
+  viewer: MemberId | null,
+  wake: Wake,
+): "none" | "meta" | "full" {
+  if (viewer === null || !Object.hasOwn(state.members, viewer)) return "none";
+  const kind = state.members[viewer].kind;
+  if (kind === "storyteller") return "full";
+  if (kind === "player" && wake.to === viewer) return "full";
+  return "none";
+}
+
 /** The occupant of `seat` if they are a player, else null. */
 const playerIn = (state: GameState, seat: SeatId) => {
   const occupant = state.public.seatsById[seat].occupant;
@@ -214,9 +234,8 @@ export const wakeSlice: Slice<WakeCommand> = {
           to: player,
           seat,
           phase: { ...phase },
-          message: structuredClone(stored),
-          answer: null,
           open: true,
+          content: { message: structuredClone(stored), answer: null },
         });
       }
       if (draft.wakes.length > MAX_WAKES) {
@@ -234,7 +253,7 @@ export const wakeSlice: Slice<WakeCommand> = {
       const wake: Wake =
         draft.wakes.find((w) => w.id === id && w.to === me && w.open) ??
         reject("there is nothing to answer");
-      wake.answer = answer.map((chip) => storedChip(draft, chip));
+      wake.content.answer = answer.map((chip) => storedChip(draft, chip));
       wake.open = false;
     },
   },

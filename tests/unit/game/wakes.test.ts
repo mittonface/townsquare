@@ -60,7 +60,7 @@ describe("night wakes in the app (#389)", () => {
     const s = game();
     expect(myOpenWake(view(s, "p1"))?.to).toBe("p1");
     expect(myOpenWake(view(s, "p2"))).toBeNull(); // answered
-    expect(myOpenWake(view(s, "p3"))?.message).toEqual([
+    expect(myOpenWake(view(s, "p3"))?.content?.message).toEqual([
       { kind: "number", value: 2 },
     ]);
     expect(myOpenWake(view(s, "st"))).toBeNull();
