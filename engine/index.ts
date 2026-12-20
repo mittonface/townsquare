@@ -76,4 +76,6 @@ export {
   wakeVisibility,
 } from "./slices/wakes.ts";
 export type { WakeCommand } from "./slices/wakes.ts";
+export { WRAITH, WRAITH_MODES, wraithModeAt } from "./slices/wraith.ts";
+export type { WraithCommand } from "./slices/wraith.ts";
 export type * from "./types.ts";

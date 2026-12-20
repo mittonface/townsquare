@@ -51,6 +51,35 @@
       {{ copied === "link" ? "Copied!" : "Copy player link" }}
     </button>
 
+    <!-- the Wraith's eyes (#354): only in the Wraith's own view, at night -->
+    <section
+      v-if="eyes !== null"
+      class="wraith"
+      data-test="wraith-eyes"
+      :data-mode="eyes"
+    >
+      <h3 id="wraith-eyes-title" class="section-title">Your eyes tonight</h3>
+      <div class="eyes" role="radiogroup" aria-labelledby="wraith-eyes-title">
+        <button
+          v-for="choice in eyeChoices"
+          :key="choice.mode"
+          type="button"
+          role="radio"
+          class="eye"
+          :class="{ on: eyes === choice.mode }"
+          :aria-checked="eyes === choice.mode ? 'true' : 'false'"
+          :data-test="`wraith-eyes-${choice.mode}`"
+          :title="choice.hint"
+          :disabled="settingEyes"
+          @click="setEyes(choice.mode)"
+        >
+          <font-awesome-icon :icon="choice.icon" />
+          {{ choice.label }}
+        </button>
+      </div>
+      <p class="hint" data-test="wraith-eyes-hint">{{ eyesHint }}</p>
+    </section>
+
     <div class="people" data-test="session-info-people">
       <template v-for="group in groups" :key="group.kind">
         <h3 class="group" :data-test="`session-info-group-${group.kind}`">
@@ -87,6 +116,26 @@
       </template>
     </div>
 
+    <!-- the session log (#354): what the Wraith saw of others' wakes; only
+         ever in the Wraith's own view, so nobody else has one -->
+    <div v-if="log.length" class="log" data-test="session-log">
+      <h3 class="section-title">Log</h3>
+      <ol>
+        <li
+          v-for="entry in log"
+          :key="entry.key"
+          class="entry"
+          data-test="session-log-entry"
+          :data-kind="entry.kind"
+        >
+          <span class="text">{{ entry.text }}</span>
+          <span v-if="entry.chips.length" class="chips">
+            <WakeChip v-for="(chip, i) in entry.chips" :key="i" :chip="chip" />
+          </span>
+        </li>
+      </ol>
+    </div>
+
     <button
       ref="leave"
       type="button"
@@ -107,7 +156,15 @@
 // player never sees spectators) and nothing about conversations or voice.
 // It closes on Escape, a click elsewhere, or the icon again; Menu.vue opens
 // it and runs Leave session (the cog menu's Leave Game, with its confirm).
-import { useGame, useSession } from "../game";
+import WakeChip from "./WakeChip.vue";
+import {
+  myWraithMode,
+  sendOrToast,
+  useGame,
+  useSession,
+  WRAITH_MODE_CHOICES,
+  keptWraithLog,
+} from "../game";
 import {
   connectionStatus,
   copyText,
@@ -117,13 +174,22 @@ import {
 const COPY_ICONS = { idle: "copy", done: "check" };
 
 export default {
+  components: { WakeChip },
   emits: ["close", "leave"],
   setup() {
     const session = useSession();
-    return { view: useGame().view, live: session.state, session };
+    const game = useGame();
+    return {
+      view: game.view,
+      live: session.state,
+      session,
+      send: (command) => sendOrToast(game, command),
+      eyeChoices: WRAITH_MODE_CHOICES,
+    };
   },
   data() {
     return {
+      settingEyes: false,
       copied: /** @type {"id" | "link" | null} */ (null),
       copiedTimer: /** @type {ReturnType<typeof setTimeout> | undefined} */ (
         undefined
@@ -131,6 +197,17 @@ export default {
     };
   },
   computed: {
+    /** The Wraith's eyes (#354), or null for everyone else. */
+    eyes() {
+      return myWraithMode(this.view);
+    },
+    eyesHint() {
+      return WRAITH_MODE_CHOICES.find((c) => c.mode === this.eyes)?.hint ?? "";
+    },
+    /** What the Wraith saw, newest first (none for anyone else). */
+    log() {
+      return keptWraithLog(this.view).reverse();
+    },
     connection() {
       return connectionStatus(this.live);
     },
@@ -190,6 +267,15 @@ export default {
       this.copied = what;
       clearTimeout(this.copiedTimer);
       this.copiedTimer = setTimeout(() => (this.copied = null), 1500);
+    },
+    async setEyes(mode) {
+      if (mode === this.eyes || this.settingEyes) return;
+      this.settingEyes = true;
+      try {
+        await this.send({ type: "setWraithMode", mode });
+      } finally {
+        this.settingEyes = false;
+      }
     },
     /** Leave session: Menu.vue's leave flow (with its confirmation). */
     leave() {
@@ -336,7 +422,8 @@ export default {
   }
 }
 
-.group {
+.group,
+.section-title {
   margin: 6px 0 2px;
   font-size: 85%;
   text-transform: uppercase;
@@ -368,6 +455,75 @@ export default {
     &.muted {
       opacity: 0.5;
     }
+  }
+}
+
+.wraith {
+  padding: 2px 10px 6px;
+  border-top: 2px solid black;
+  .eyes {
+    display: flex;
+    gap: 4px;
+  }
+  .eye {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 3px 4px;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    &.on {
+      border-color: $minion;
+      background: rgba($minion, 0.35);
+    }
+    &:hover,
+    &:focus-visible {
+      color: red;
+    }
+    &:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 1px;
+    }
+  }
+  .hint {
+    margin: 4px 0 0;
+    font-size: 90%;
+    opacity: 0.75;
+  }
+}
+
+.log {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 30vh;
+  overflow-y: auto;
+  padding: 0 10px 4px;
+  border-top: 2px solid black;
+  ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .entry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 6px;
+    padding: 2px 0;
+    font-size: 90%;
+    opacity: 0.85;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    font-size: 85%;
   }
 }
 

@@ -43,6 +43,15 @@ export const arbitraries: Weighted<GrimoireCommand>[] = [
     weight: 2,
   },
   {
+    // the Wraith (#354), whose hidden rule lets it watch night wakes
+    arbitrary: fc.record({
+      type: fc.constant("assignRole" as const),
+      seat: seatArb,
+      roleId: fc.constant("wraith"),
+    }),
+    weight: 1,
+  },
+  {
     arbitrary: fc.record({
       type: fc.constant("addReminder" as const),
       seat: seatArb,

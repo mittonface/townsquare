@@ -22,7 +22,7 @@ export function run(state: GameState, ...steps: [Actor, Command][]) {
     const next = must(s, actor, command);
     const problems = [
       ...checkInvariants(next),
-      ...checkTransition(s, next, command),
+      ...checkTransition(s, next, command, actor),
     ];
     if (problems.length) {
       throw new Error(`${command.type}: ${problems.join("; ")}`);
@@ -60,7 +60,7 @@ export function play(
     if (!result.ok) continue;
     const problems = [
       ...checkInvariants(result.state),
-      ...checkTransition(state, result.state, resolved[1]),
+      ...checkTransition(state, result.state, resolved[1], resolved[0]),
     ];
     if (problems.length) {
       throw new Error(`${resolved[1].type}: ${problems.join("; ")}`);

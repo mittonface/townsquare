@@ -1,5 +1,6 @@
 import { mayReadThread } from "./slices/chat.ts";
 import { wakeVisibility } from "./slices/wakes.ts";
+import { wraithCaught, wraithMayLook, wraithMode } from "./slices/wraith.ts";
 import { seatOf } from "./state.ts";
 import { voiceFor } from "./voice.ts";
 import { blockHidden, todaysBlock, votesSecret } from "./votes.ts";
@@ -100,7 +101,13 @@ function buildView(
         : null,
     // night wakes (#389): the night log for storytellers, a player's own
     // wakes for them, nothing for anyone else
-    wakes: wakesFor(state, viewer, copy),
+    wakes: wakesFor(state, viewer, isST, copy),
+    // the Wraith (#354): its state for storytellers; a Wraith its own eyes
+    wraith: isST ? copy(state.wraith) : null,
+    wraithMode:
+      kind === "player" && wraithMayLook(state, viewer!)
+        ? wraithMode(state, viewer!)
+        : null,
   };
 }
 
@@ -315,15 +322,18 @@ function shownGrimoireFor(
 }
 
 /**
- * Night wakes (#389), in log order, each as `wakeVisibility` allows: today
- * storytellers see them all (the night log), a player only those sent to
- * them, anyone else none. So a wake, its answer, its dismissal and clearing
- * the log change no other player's or spectator's view: nobody can tell
- * anyone was woken.
+ * Night wakes (#389), in log order, each as `wakeVisibility` allows:
+ * storytellers see them all (the night log), a player those sent to them
+ * and, as a Wraith (#354), what it saw of others, anyone else none. So a
+ * wake, its answer, its dismissal and clearing the log change no other
+ * player's or spectator's view: nobody can tell anyone was woken. A wake
+ * the Wraith was caught watching says so (`wraithSaw`) to its own player
+ * and storytellers only.
  */
 function wakesFor(
   state: GameState,
   viewer: MemberId | null,
+  isST: boolean,
   copy: Copy,
 ): WakeView[] {
   const out: WakeView[] = [];
@@ -331,10 +341,28 @@ function wakesFor(
     const seen = wakeVisibility(state, viewer, wake);
     if (seen === "none") continue;
     const { content, ...meta } = wake;
-    out.push({
-      ...copy(meta),
-      content: seen === "full" ? copy(content) : null,
-    });
+    let shown: WakeView;
+    if (seen === "full") {
+      shown = { ...copy(meta), content: copy(content) };
+    } else {
+      // a Wraith (#354): as its eyes saw it, sent and closed
+      const { sent, closed } = seen;
+      shown = {
+        ...copy(meta),
+        ...(closed === "none" ? { open: true, closedAt: null } : {}),
+        content:
+          sent === "full"
+            ? {
+                message: copy(content.message),
+                answer: closed === "full" ? copy(content.answer) : null,
+              }
+            : null,
+      };
+    }
+    if ((isST || wake.to === viewer) && wraithCaught(state, wake)) {
+      shown.wraithSaw = true;
+    }
+    out.push(shown);
   }
   return out;
 }

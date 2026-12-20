@@ -12,7 +12,13 @@ import {
   viewToSend,
   whisperSize,
 } from "../../engine/index.ts";
-import type { Command, GameState, GameView } from "../../engine/index.ts";
+import type {
+  Command,
+  GameState,
+  GameView,
+  Wake,
+  WakeView,
+} from "../../engine/index.ts";
 import { locationOf } from "../../engine/state.ts";
 import { as, must, play, seatedGame, SYSTEM } from "./fixtures.ts";
 import {
@@ -21,6 +27,7 @@ import {
   roshamboStepArb,
   stepArb,
   wakeStepArb,
+  wraithStepArb,
   type Step,
 } from "./arbitraries/index.ts";
 import { chatText } from "./arbitraries/chat.ts";
@@ -141,24 +148,62 @@ function checkShownGrimoire(state: GameState, viewer: string, v: GameView) {
 }
 
 /**
+ * The Wraith's eyes (#354) at version `at`, worked out here rather than
+ * with the engine's helpers: the mode of the member's last switch at or
+ * before it, closed before any.
+ */
+function eyesAt(state: GameState, member: string, at: number) {
+  const list = Object.hasOwn(state.wraith.modes, member)
+    ? state.wraith.modes[member]
+    : [];
+  return list.filter((s) => s.at <= at).at(-1)?.mode ?? "closed";
+}
+
+/** Was this wake caught by a Wraith (#354)? */
+const caught = (state: GameState, w: Wake) =>
+  state.wraith.rolls.some((r) => r.id === w.id && r.to === w.to && r.caught);
+
+/**
  * Night wakes (#389): a storyteller's view holds every wake, a player's
- * exactly those sent to them, anyone else's none; and nothing else in any
- * view (storytellers' included) depends on the wakes. So nobody can tell
- * anyone else was woken, or what they answered.
+ * those sent to them and, if they're a Wraith (#354), others' night wakes
+ * as their eyes were when each was sent (peeking: who, not what; open: what
+ * too, and the answer if still open when it came), anyone else's none; and
+ * nothing else in any view (storytellers' included) depends on the wakes.
+ * Only storytellers and the woken player are told of a catch. So nobody
+ * can tell anyone else was woken, or what they answered.
  */
 function checkWakes(state: GameState, viewer: string, v: GameView) {
   const kind = state.members[viewer]?.kind ?? null;
-  // worked out here, not with the engine's wakeVisibility: in log order,
-  // whole, to storytellers and the woken player only
-  const expected =
-    kind === "storyteller"
-      ? state.wakes
-      : kind === "player"
-        ? state.wakes.filter((w) => w.to === viewer)
-        : [];
+  // worked out here, not with the engine's wakeVisibility
+  const told = (w: Wake): WakeView =>
+    caught(state, w) ? { ...w, wraithSaw: true } : w;
+  const expected: WakeView[] = [];
+  for (const w of state.wakes) {
+    if (kind === "storyteller" || (kind === "player" && w.to === viewer)) {
+      expected.push(told(w));
+      continue;
+    }
+    if (kind !== "player" || w.phase.time !== "night") continue;
+    const eyes = eyesAt(state, viewer, w.id);
+    if (eyes === "closed") continue;
+    const { content, ...meta } = w;
+    // its close (answer, dismissal, replacement) as their eyes were then
+    const then =
+      w.closedAt === null ? "closed" : eyesAt(state, viewer, w.closedAt);
+    const shown =
+      then === "closed" ? { ...meta, open: true, closedAt: null } : meta;
+    expected.push({
+      ...shown,
+      content:
+        eyes === "open"
+          ? {
+              message: content.message,
+              answer: then === "open" ? content.answer : null,
+            }
+          : null,
+    });
+  }
   expect(v.wakes, `wakes of ${viewer}`).toEqual(expected);
-  // nobody gets metadata without content yet (the Wraith, #354, will)
-  expect(v.wakes.every((w) => w.content !== null)).toBe(true);
   expect({ ...v, wakes: [] }, `wakes elsewhere in ${viewer}'s view`).toEqual(
     view({ ...state, wakes: [] }, viewer),
   );
@@ -166,6 +211,46 @@ function checkWakes(state: GameState, viewer: string, v: GameView) {
     const others = JSON.stringify({ ...v, wakes: [] });
     expect(others).not.toMatch(/WAKE-/);
   }
+}
+
+/**
+ * The Wraith (#354): only storytellers' views hold its state. Anyone
+ * else's depends on it only through their own eyes (if they're a Wraith)
+ * and the catches on their own wakes: not on anyone else's mode or rolls,
+ * nor the catch chance. So nobody can tell a Wraith is looking.
+ */
+function checkWraithHidden(state: GameState, viewer: string, v: GameView) {
+  const kind = state.members[viewer]?.kind ?? null;
+  if (kind === "storyteller") {
+    expect(v.wraith).toEqual(state.wraith);
+    return;
+  }
+  expect(v.wraith).toBeNull();
+  const own = Object.hasOwn(state.wraith.modes, viewer)
+    ? { [viewer]: state.wraith.modes[viewer] }
+    : {};
+  const bare: GameState = {
+    ...state,
+    wraith: {
+      catchChance: (state.wraith.catchChance + 50) % 101,
+      modes: own,
+      rolls: state.wraith.rolls.filter((r) => r.to === viewer && r.caught),
+    },
+  };
+  expect(view(bare, viewer), `the Wraith in ${viewer}'s view`).toEqual(v);
+  // a Wraith's eyes, only their own, only while they may open them
+  const seat = state.public.seats.find(
+    (s) => state.public.seatsById[s].occupant === viewer,
+  );
+  const mayLook =
+    kind === "player" &&
+    state.public.phase.time === "night" &&
+    state.grimoire.characterRules.wraith === true &&
+    seat !== undefined &&
+    state.grimoire.roles[seat]?.roleId === "wraith";
+  expect(v.wraithMode).toBe(
+    mayLook ? eyesAt(state, viewer, state.version) : null,
+  );
 }
 
 function checkView(state: GameState, viewer: string) {
@@ -179,6 +264,7 @@ function checkView(state: GameState, viewer: string) {
   const kind = member?.kind ?? "spectator";
   checkShownGrimoire(state, viewer, v);
   checkWakes(state, viewer, v);
+  checkWraithHidden(state, viewer, v);
   if (kind === "storyteller") return; // storytellers may see everything but notebooks
 
   // the grimoire only after it's revealed, and never the vote history
@@ -1412,6 +1498,13 @@ describe("views never leak", () => {
             for (const viewer of MEMBERS) {
               if (next.members[viewer]?.kind === "storyteller") continue;
               if (touched.has(viewer)) continue;
+              // a Wraith (#354) sees what its eyes let it: checkWakes
+              if (
+                Object.hasOwn(prev.wraith.modes, viewer) ||
+                Object.hasOwn(next.wraith.modes, viewer)
+              ) {
+                continue;
+              }
               expect(
                 { ...view(next, viewer), version: 0 },
                 `${command.type} seen by ${viewer}`,
@@ -1426,6 +1519,78 @@ describe("views never leak", () => {
     expect(woken).toBeGreaterThan(50);
     expect(answered).toBeGreaterThan(20);
   }, 60_000);
+
+  // #354: the Wraith's eyes are its own secret. Switching them changes no
+  // view but its own and the storytellers'; a wake changes no view but its
+  // player's, the storytellers' and a Wraith's whose eyes were open (or
+  // peeking) for it; and only the woken player and storytellers learn of a
+  // catch (checkWakes, checkWraithHidden on every state)
+  it("for any command sequence, the Wraith's eyes change nobody's view but its own and the storytellers'", () => {
+    const seen = { switched: 0, peeked: 0, watched: 0, caught: 0 };
+    fc.assert(
+      fc.property(
+        fc.array(wraithStepArb, { maxLength: 50, size: "max" }),
+        (steps) => {
+          play(run([]), steps, (next, prev, [actor, command]) => {
+            for (const viewer of MEMBERS) checkView(next, viewer);
+            const others = (except: Set<string>) => {
+              for (const viewer of MEMBERS) {
+                if (next.members[viewer]?.kind === "storyteller") continue;
+                if (except.has(viewer)) continue;
+                expect(
+                  { ...view(next, viewer), version: 0 },
+                  `${command.type} seen by ${viewer}`,
+                ).toEqual({ ...view(prev, viewer), version: 0 });
+              }
+            };
+            if (command.type === "setWraithMode") {
+              if (actor.kind !== "member") return;
+              seen.switched++;
+              others(new Set([actor.id]));
+              return;
+            }
+            if (
+              !["sendWake", "answerWake", "dismissWake"].includes(command.type)
+            ) {
+              return;
+            }
+            const watching = new Set<string>();
+            for (const member of Object.keys(next.wraith.modes)) {
+              const eyes = eyesAt(next, member, next.version);
+              if (eyes !== "closed") watching.add(member);
+            }
+            const woken = new Set(
+              next.wakes
+                .filter(
+                  (w) => w.id === next.version || w.closedAt === next.version,
+                )
+                .map((w) => w.to),
+            );
+            if (command.type === "sendWake") {
+              for (const member of watching) {
+                const wakes = view(next, member).wakes.filter(
+                  (w) => w.id === next.version && w.to !== member,
+                );
+                if (!wakes.length) continue;
+                if (wakes[0].content) seen.watched++;
+                else seen.peeked++;
+              }
+              seen.caught += next.wraith.rolls.filter(
+                (r) => r.id === next.version && r.caught,
+              ).length;
+            }
+            others(new Set([...watching, ...woken]));
+          });
+        },
+      ),
+      { numRuns: 300 },
+    );
+    // the search really has Wraiths peek, watch and get caught
+    expect(seen.switched).toBeGreaterThan(50);
+    expect(seen.peeked).toBeGreaterThan(5);
+    expect(seen.watched).toBeGreaterThan(5);
+    expect(seen.caught).toBeGreaterThan(0);
+  }, 120_000);
 
   it("a message to or from a storyteller, or in the spectator room, changes nothing in anyone else's view but the version", () => {
     for (const time of ["day", "night"] as const) {

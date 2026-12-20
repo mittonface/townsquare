@@ -72,6 +72,14 @@ export const CHARACTER_RULES = {
    * Traveller, so public: players are told.
    */
   voudon: { role: "voudon", endsOnDeath: true, hidden: false },
+  /**
+   * Wraith (#354): "You may choose to open your eyes at night. You wake
+   * when other evil players do." While on, the Wraith picks its eyes each
+   * night: closed, peeking (who is woken) or open (what they're shown and
+   * answer, at the risk of being caught): engine/slices/wraith.ts. A Minion,
+   * so hidden. Switches off when the Wraith dies (its ability stops).
+   */
+  wraith: { role: "wraith", endsOnDeath: true, hidden: true },
 } as const satisfies Record<string, CharacterRule>;
 
 export type CharacterRuleId = keyof typeof CHARACTER_RULES;

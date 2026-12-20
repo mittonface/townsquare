@@ -36,6 +36,8 @@ import { MAX_NOTEBOOK } from "./slices/notebook.ts";
 import { PICK_KINDS, PICK_SECONDS } from "./slices/picks.ts";
 import { MAX_SPEED_MS, MIN_SPEED_MS } from "./slices/voting.ts";
 import { MAX_WAKE_CHIPS, MAX_WAKES, validStoredChip } from "./slices/wakes.ts";
+import { wraithMayLook } from "./slices/wraith.ts";
+import { WRAITH_MODES, wraithModeAt } from "./wraith.ts";
 import {
   barredByVoudon,
   GOD_OF_UG,
@@ -43,7 +45,13 @@ import {
   seatVoteWeight,
   spendsGhostVote,
 } from "./votes.ts";
-import type { ChatChannel, Command, GameState, MemberKind } from "./types.ts";
+import type {
+  Actor,
+  ChatChannel,
+  Command,
+  GameState,
+  MemberKind,
+} from "./types.ts";
 
 const has = (o: object, key: string) => Object.hasOwn(o, key);
 const isId = (v: unknown) =>
@@ -505,8 +513,71 @@ export function checkInvariants(state: GameState): string[] {
   checkChat(state, check);
   checkRoshambo(state, check);
   checkWakes(state, check);
+  checkWraith(state, check);
 
   return problems;
+}
+
+/**
+ * The Wraith (#354): a catch chance in percent; each Wraith's switches in
+ * order, from the past, never the same mode twice running, never leading
+ * with closed (it's closed before them), and closed now unless they may
+ * look; rolls only for wakes in the log, at most one per wake and Wraith,
+ * never for a Wraith's own wake, caught exactly when below the chance.
+ */
+function checkWraith(
+  state: GameState,
+  check: (ok: unknown, message: string) => void,
+): void {
+  const w = state.wraith;
+  check(w && typeof w === "object", "wraith");
+  if (!w || typeof w !== "object") return;
+  check(
+    Number.isInteger(w.catchChance) &&
+      w.catchChance >= 0 &&
+      w.catchChance <= 100,
+    "the Wraith's catch chance",
+  );
+  check(w.modes && typeof w.modes === "object", "the Wraith's modes");
+  for (const [member, list] of Object.entries(w.modes ?? {})) {
+    const what = `the Wraith ${member}'s modes`;
+    check(has(state.members, member), `${what}, not a member`);
+    check(Array.isArray(list) && list.length > 0, what);
+    if (!Array.isArray(list)) continue;
+    let at = 0;
+    let mode = "closed";
+    for (const s of list) {
+      check(WRAITH_MODES.includes(s.mode), `${what}: ${s.mode}`);
+      check(
+        Number.isInteger(s.at) && s.at > at && s.at <= state.version,
+        `${what} out of order`,
+      );
+      check(s.mode !== mode, `${what}: ${s.mode} twice running`);
+      at = s.at;
+      mode = s.mode;
+    }
+    check(
+      mode === "closed" || wraithMayLook(state, member),
+      `${what}: eyes ${mode}, but they may not look`,
+    );
+  }
+  check(Array.isArray(w.rolls), "the Wraith's rolls");
+  const wakes = new Set(state.wakes.map((x) => `${x.id}:${x.to}`));
+  const seen = new Set<string>();
+  for (const r of w.rolls ?? []) {
+    const what = `the Wraith's roll on ${r.id}:${r.to}`;
+    check(wakes.has(`${r.id}:${r.to}`), `${what}, not in the log`);
+    check(!seen.has(`${r.id}:${r.to}:${r.wraith}`), `${what} twice`);
+    seen.add(`${r.id}:${r.to}:${r.wraith}`);
+    check(r.wraith !== r.to, `${what}, its own`);
+    check(Number.isInteger(r.roll) && r.roll >= 0 && r.roll < 100, what);
+    check(
+      Number.isInteger(r.chance) && r.chance >= 0 && r.chance <= 100,
+      `${what}'s chance`,
+    );
+    check(typeof r.caught === "boolean", `${what}'s catch`);
+    if (r.caught) check(r.roll < r.chance, `${what} caught above the chance`);
+  }
 }
 
 /**
@@ -634,6 +705,65 @@ function checkWakeTransition(
     }
   }
   if (answered > 1) problems.push("one answer answered several wakes");
+  return problems;
+}
+
+/**
+ * The Wraith (#354) between two states: what a Wraith saw of a wake never
+ * changes (its mode at every wake's `id` and `closedAt` stays as it was);
+ * only `setWraithMode` opens eyes, only the Wraith's own, and only by one
+ * switch; rolls are added only by `sendWake`, for its new wakes, and never
+ * change.
+ */
+function checkWraithTransition(
+  prev: GameState,
+  next: GameState,
+  command: Command,
+  actor: Actor | undefined,
+): string[] {
+  const problems: string[] = [];
+  const events = next.wakes.flatMap((w) => [w.id, w.closedAt ?? w.id]);
+  const members = new Set([
+    ...Object.keys(prev.wraith.modes),
+    ...Object.keys(next.wraith.modes),
+  ]);
+  for (const member of members) {
+    const was = Object.hasOwn(prev.wraith.modes, member)
+      ? prev.wraith.modes[member]
+      : undefined;
+    const now = Object.hasOwn(next.wraith.modes, member)
+      ? next.wraith.modes[member]
+      : undefined;
+    for (const v of events) {
+      if (v > prev.version) continue;
+      if (wraithModeAt(was, v) !== wraithModeAt(now, v)) {
+        problems.push(`what ${member} saw at ${v} changed`);
+      }
+    }
+    const before = wraithModeAt(was, prev.version);
+    const after = wraithModeAt(now, next.version);
+    if (before !== after && after !== "closed") {
+      // (without the actor, any setWraithMode may be the member's own)
+      const own =
+        command.type === "setWraithMode" &&
+        (actor === undefined ||
+          (actor.kind === "member" && actor.id === member));
+      if (!own) problems.push(`${member}'s eyes opened by ${command.type}`);
+    }
+  }
+  const key = (r: { id: number; to: string; wraith: string }) =>
+    `${r.id}:${r.to}:${r.wraith}`;
+  const old = new Map(prev.wraith.rolls.map((r) => [key(r), r]));
+  for (const r of next.wraith.rolls) {
+    const was = old.get(key(r));
+    if (was) {
+      if (JSON.stringify(was) !== JSON.stringify(r)) {
+        problems.push(`the roll ${key(r)} changed`);
+      }
+    } else if (command.type !== "sendWake" || r.id !== next.version) {
+      problems.push(`the roll ${key(r)} added by ${command.type}`);
+    }
+  }
   return problems;
 }
 
@@ -969,8 +1099,12 @@ export function checkTransition(
   prev: GameState,
   next: GameState,
   command: Command,
+  actor?: Actor,
 ): string[] {
-  const problems: string[] = checkWakeTransition(prev, next, command);
+  const problems: string[] = [
+    ...checkWakeTransition(prev, next, command),
+    ...checkWraithTransition(prev, next, command, actor),
+  ];
   if (command.type === "restoreGhostVotes") {
     // the Ferryman (#357): every dead seat's vote token is back, the living's
     // are as they were

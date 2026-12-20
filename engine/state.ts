@@ -12,6 +12,7 @@ import type {
   SeatId,
 } from "./types.ts";
 import { editionScript, isTraveller } from "./scripts.ts";
+import { emptyWraith } from "./wraith.ts";
 
 /** A grimoire with nothing in it: no characters, reminders or history. */
 export const emptyGrimoire = (): Grimoire => ({
@@ -85,6 +86,7 @@ export function createGame(
     chat: {},
     roshamboChoices: {},
     wakes: [],
+    wraith: emptyWraith(),
   };
 }
 

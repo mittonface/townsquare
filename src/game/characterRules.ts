@@ -67,6 +67,16 @@ export const CHARACTER_RULE_TEXT: Record<CharacterRuleId, CharacterRuleText> = {
       "Voudon voting: only the dead and the Voudon vote (without spending ghost votes), and no majority is needed. Exiles are as usual.",
     turnedOff: "Voudon voting is off: everyone votes as usual again.",
   },
+  // hidden (#354): only the Wraith learns it's on, from its own eyes
+  // control in the Session panel (src/game/wraith.ts)
+  wraith: {
+    turnOff: { label: "Stop the Wraith looking", icon: "eye-slash" },
+    turnOn: { label: "Let the Wraith look", icon: "eye" },
+    notice: null,
+    panel: "chats",
+    turnedOn: null,
+    turnedOff: null,
+  },
 };
 
 /** The rule a seat's token switches, as the storyteller sees it. */
