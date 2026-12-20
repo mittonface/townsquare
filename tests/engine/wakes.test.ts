@@ -45,6 +45,7 @@ describe("night wakes (#389)", () => {
         seat: "s1",
         phase: { time: "night", number: 1 },
         open: true,
+        closedAt: null,
         content: {
           message: [
             { kind: "card", card: "thisIsDemon" },
@@ -205,6 +206,7 @@ describe("night wakes (#389)", () => {
     const done = run(s, [as("p1"), answer]);
     expect(done.wakes[0]).toMatchObject({
       open: false,
+      closedAt: done.version,
       content: { answer: [{ kind: "seat", seat: "s3", name: "Cara" }] },
     });
     expect(refused(done, as("p1"), answer)).toMatch(/nothing to answer/);
