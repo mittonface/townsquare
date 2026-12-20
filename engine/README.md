@@ -142,7 +142,7 @@ game or the player role; `resetGame` and `importGame` clear it.
 | `chat` | `sendMessage`, `deleteMessage` (and `settleChat`, which `apply` runs after every command) |
 | `roshambo` | `startRoshambo`, `chooseRoshambo`, `endRoshambo` (and `settleRoshambo`, which `apply` runs after every command) |
 | `wakes` | `sendWake`, `answerWake`, `dismissWake`, `clearWakes` (and `settleWakes`, which `apply` runs after every command) |
-| `wraith` | `setWraithMode`, `setWraithCatchChance` (and `settleWraith`, which `apply` runs after every command) |
+| `wraith` | `setWraithMode`, `setWraithCatchChance`, `setWraithStyle`, `pullInWraith` (and `settleWraith`, which `apply` runs after every command) |
 
 ### Conversations
 
@@ -355,6 +355,39 @@ voice: a message of chips, and the player answers with chips.
   tests check that a non-storyteller's view depends on the Wraith state only through their own
   eyes and the catches on their own wakes (`checkWraithHidden`), and that switching eyes or
   watching changes nobody else's view.
+
+#### The Wraith in voice
+
+The storytellers choose how the Wraith plays (#395, `setWraithStyle`, `wraith.style`): on screen
+(above, the default) or in voice, listening in on their private night chats
+(`engine/wraithChats.ts`). In voice:
+
+- **Its eyes:** the same `setWraithMode`, kept in `wraith.listening`: `peek` listens in hidden,
+  `open` openly (obvious), `closed` not at all. `wraith.modes` stays closed, so it sees no wakes.
+  Cleared at every change of phase, and when the Wraith may no longer look or the style changes.
+- **What it hears** (`peekedChats`): every night chat with a storyteller and a player it isn't in.
+  Its view lists those chats whole (`asSeenAtNight` with `listening`); its own voice lists stay a
+  player's like any other, so its allow list never differs for the players it hears.
+- **The hidden identity:** it hears through a second voice identity, `PEEK_IDENTITY`
+  (`VoiceView.peek`: whose microphones and cameras it takes). Every storyteller and player in a
+  night chat with a storyteller and a player allows it, whether or not a Wraith is in play or
+  listening, so allowing it says nothing. The server mints it only for a Wraith listening now
+  (`mayPeek`), hidden and unable to publish, and removes it from the room the moment that stops.
+- **Checks:** a storyteller's invite (`startConversation`, `inviteToConversation`) of a player into
+  a night chat a Wraith listens in on makes one `WraithCheck` per player and Wraith: a good player
+  rolls once against the catch chance (`WRAITH.chatRolls`; the `seed` is the server's), an evil
+  player never rolls (the Wraith is always pulled in), an obvious Wraith doesn't either. Opening its
+  eyes during a chat checks the players already there (`setWraithMode`'s `seed`). A check never
+  changes and is never made twice, so closing and opening its eyes rolls nothing again. Only the
+  storytellers see them; nothing happens by itself.
+- **Pulling in** (`pullInWraith`, storytellers): the Wraith moves into the chat, a member seen
+  and heard like anyone, recorded in `wraith.pulled` with the players there; once none of them is
+  in it or invited, it goes back to the town square, listening as before. Only the members of the
+  chat see it (other players see it in the town square, as at any night).
+- **Leak tests:** `checkPeek` (who allows the hidden identity, who gets it), `checkWraithHidden`
+  (the style, listening, checks and pulls), `checkNight` (the Wraith knows the chats it hears and
+  nothing else), and that a storyteller's invite or a chat looks the same to every player whether
+  a Wraith listens in or not.
 
 ### Timer
 

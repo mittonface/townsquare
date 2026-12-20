@@ -340,7 +340,9 @@ export class RemoteGameClient implements GameClient {
    * member. Never throws; fails with "not_connected" when the socket isn't
    * joined, and when the connection drops before the answer.
    */
-  voiceToken(): Promise<VoiceTokenResult> {
+  voiceToken({
+    peek = false,
+  }: { peek?: boolean } = {}): Promise<VoiceTokenResult> {
     const socket = this.#socket;
     if (
       this.#disposed ||
@@ -361,7 +363,13 @@ export class RemoteGameClient implements GameClient {
         resolve(result);
       });
       try {
-        socket.send(JSON.stringify({ t: "voiceToken", id }));
+        socket.send(
+          JSON.stringify(
+            peek
+              ? { t: "voiceToken", id, peek: true }
+              : { t: "voiceToken", id },
+          ),
+        );
       } catch {
         this.#finishVoice(id, { ok: false, error: "not_connected" });
       }
