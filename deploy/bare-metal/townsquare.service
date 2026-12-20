@@ -1,0 +1,38 @@
+# The game server, which also serves the app, the accounts API and the
+# WebSockets. Install as /etc/systemd/system/townsquare.service
+# (deploy/bare-metal/README.md). Settings are in /etc/townsquare/townsquare.env.
+[Unit]
+Description=Town Square game server
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=townsquare
+Group=townsquare
+# the server's own folder: node_modules, admin.js and migrations are found from here
+WorkingDirectory=/opt/townsquare/server
+EnvironmentFile=/etc/townsquare/townsquare.env
+# check your Node path with `command -v node`
+ExecStart=/usr/bin/node index.js
+Restart=on-failure
+RestartSec=5
+# The server writes every live session to Postgres and closes its sockets on
+# SIGTERM; give it time to finish.
+TimeoutStopSec=30
+
+# /var/lib/townsquare, owned by the user above: AVATAR_DIR lives inside it
+StateDirectory=townsquare
+# hardening; none of it is required
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

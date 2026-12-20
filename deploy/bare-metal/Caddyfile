@@ -1,0 +1,21 @@
+# /etc/caddy/Caddyfile (deploy/bare-metal/README.md). Caddy gets and renews the
+# certificates from Let's Encrypt on its own: ports 80 and 443 must reach it.
+#
+# Replace play.example.com (and, for voice, livekit.example.com) with your
+# domains, whose DNS records point at this machine.
+
+{
+	# optional: expiry warnings and account recovery
+	# email you@example.com
+}
+
+play.example.com {
+	encode zstd gzip
+	# the server serves the app, /api, the /v2 WebSockets and /livekit/webhook
+	reverse_proxy 127.0.0.1:8001
+}
+
+# Voice and video (optional): LiveKit's signalling. Remove this block without voice.
+livekit.example.com {
+	reverse_proxy 127.0.0.1:7880
+}

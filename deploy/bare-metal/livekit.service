@@ -1,0 +1,26 @@
+# LiveKit, for voice and video (optional). Install as
+# /etc/systemd/system/livekit.service (deploy/bare-metal/README.md).
+[Unit]
+Description=LiveKit server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=livekit
+Group=livekit
+# /etc/livekit/livekit.env holds one line: LIVEKIT_KEYS=<key>: <secret>
+EnvironmentFile=/etc/livekit/livekit.env
+ExecStart=/usr/local/bin/livekit-server --config /etc/livekit/livekit.yaml
+Restart=on-failure
+RestartSec=5
+# many simultaneous media sockets
+LimitNOFILE=500000
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

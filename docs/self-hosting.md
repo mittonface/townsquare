@@ -16,6 +16,9 @@ Everything here describes what exists today.
 | **B. PaaS** (Fly.io, Render, Railway, ...) with managed Postgres | Live games and accounts; voice only through LiveKit Cloud or a separate machine, because PaaS platforms cannot expose UDP well | Examples only, best effort | [PaaS (examples)](../deploy/paas/README.md): Fly.io and Render, and [LiveKit Cloud](../deploy/paas/livekit-cloud.md) for voice |
 | **C. Full AWS** (CloudFront, ECS, RDS, LiveKit on EC2, power modes) | What production runs | "Here is ours, adapt at your own risk" | [`infra/README.md`](../infra/README.md), starting at its fork checklist |
 
+Without Docker: [`deploy/bare-metal/`](../deploy/bare-metal/README.md) runs Node,
+Postgres and Caddy directly with systemd units (best effort, not tested by CI).
+
 Not supported: hosting only the static app (for example on GitHub Pages).
 That can serve the offline grimoire but not live games, which need the
 server on the same origin ([below](#the-same-origin-requirement)).
@@ -198,6 +201,8 @@ needs none of this.
 
 ## More
 
+- [Without Docker](../deploy/bare-metal/README.md): Node, Postgres and Caddy
+  with systemd units (best effort).
 - [Operations](operations.md): admin tool, backups, upgrades, security,
   sizing, LiveKit, monitoring, troubleshooting.
 - [`infra/README.md`](../infra/README.md): the AWS setup, with a fork

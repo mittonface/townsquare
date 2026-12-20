@@ -1,0 +1,1 @@
+- A guide to self-hosting without Docker: Node, Postgres and Caddy installed directly, with systemd units for the server and LiveKit, a Caddyfile and example settings, in deploy/bare-metal/ (#390)
