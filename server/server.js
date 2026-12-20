@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const http = require("http");
 const https = require("https");
+const { pipeline } = require("stream");
 const { URL } = require("url");
 const WebSocket = require("ws");
 const client = require("prom-client");
@@ -29,7 +30,7 @@ const {
   createAvatarStorage,
 } = require("./accounts/avatarStorage");
 
-/** Uploaded avatars, served from local storage (#150). */
+/** Uploaded avatars, served from their storage (#150, #391). */
 const AVATAR_PATH = "/avatars/";
 /** Where LiveKit posts its webhooks (server/README.md, "Voice"). */
 const VOICE_WEBHOOK_PATH = "/livekit/webhook";
@@ -144,9 +145,10 @@ function isAuthorized(header, token) {
  * @param {number} [options.voiceStartupGrace=120000] **tests only**: ms
  *   after start during which the sweep and webhook remove nobody
  * @param {{bucket?: string, region?: string, endpoint?: string,
- *   dir?: string}} [options.avatars] where uploaded avatars are kept (#150,
- *   server/accounts/avatarStorage.js): an S3 bucket, or a local directory,
- *   which this server then serves at /avatars/. Uploads are off without
+ *   forcePathStyle?: boolean, dir?: string}} [options.avatars] where
+ *   uploaded avatars are kept (#150, server/accounts/avatarStorage.js): an
+ *   S3 bucket (AWS or S3-compatible), or a local directory, either of which
+ *   this server then serves at /avatars/ (#391). Uploads are off without
  *   either
  * @param {{dir: string, https: boolean}} [options.staticSite] serve the
  *   built app from `dir` (STATIC_DIR, #323) with an SPA fallback and the
@@ -720,10 +722,7 @@ async function createServer(options = {}) {
         logger.error("api request failed", { error });
         res.destroy();
       });
-    } else if (
-      pathname.startsWith(AVATAR_PATH) &&
-      avatarStorage?.kind === "local"
-    ) {
+    } else if (pathname.startsWith(AVATAR_PATH) && avatarStorage) {
       serveAvatar(req, res, pathname.slice(AVATAR_PATH.length));
     } else if (pathname === VOICE_WEBHOOK_PATH && hubVoice) {
       voiceWebhook(req, res);
@@ -761,21 +760,27 @@ async function createServer(options = {}) {
   });
 
   /**
-   * An uploaded avatar from local storage (development and tests; in
-   * production CloudFront serves /avatars/* from the bucket). Names are
-   * content-hashed, so they can be cached for ever.
+   * An uploaded avatar, streamed from its storage: a local directory, or an
+   * S3 bucket off AWS (#391; in production CloudFront serves /avatars/*
+   * from the bucket and never sends them here). Only content-hashed names
+   * (`<32 hex>.webp`, `<32 hex>-still.webp`) are looked up, under the
+   * avatar directory or the bucket's `avatars/` prefix; anything else,
+   * `..` and encoded slashes included, is a 404 before storage is asked.
+   * The type is always WebP, whatever the store says, and the content never
+   * changes, so it can be cached for ever.
    */
   function serveAvatar(req, res, name) {
     if (!allowMethods(req, res, ["GET", "HEAD"])) return;
+    res.setHeader("X-Content-Type-Options", "nosniff");
     if (!AVATAR_NAME_PATTERN.test(name)) {
       res.statusCode = 404;
       res.end();
       return;
     }
-    avatarStorage.get(name).then(
-      (body) => {
-        res.setHeader("X-Content-Type-Options", "nosniff");
-        if (!body) {
+    const head = req.method === "HEAD";
+    avatarStorage.open(name, { head }).then(
+      (object) => {
+        if (!object) {
           res.statusCode = 404;
           res.end();
           return;
@@ -783,8 +788,24 @@ async function createServer(options = {}) {
         res.setHeader("Content-Type", AVATAR_CONTENT_TYPE);
         res.setHeader("Cache-Control", AVATAR_CACHE_CONTROL);
         res.setHeader("Content-Security-Policy", "default-src 'none'");
-        res.setHeader("Content-Length", body.length);
-        res.end(req.method === "HEAD" ? undefined : body);
+        if (object.length !== undefined) {
+          res.setHeader("Content-Length", object.length);
+        }
+        if (object.etag) res.setHeader("ETag", object.etag);
+        if (object.lastModified) {
+          res.setHeader("Last-Modified", object.lastModified.toUTCString());
+        }
+        if (head || !object.body) {
+          object.body?.destroy?.();
+          res.end();
+          return;
+        }
+        // a client that goes away destroys the body (and the S3 request)
+        pipeline(object.body, res, (error) => {
+          if (error && error.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+            logger.error("streaming an avatar failed", { error });
+          }
+        });
       },
       (error) => {
         logger.error("reading an avatar failed", { error });

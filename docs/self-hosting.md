@@ -90,7 +90,7 @@ The Compose `.env` file sets the few options most people need and turns them
 into the server's environment variables; each is documented in
 [`deploy/compose/.env.example`](../deploy/compose/.env.example). The full
 list of server variables (`TLS`, `TRUST_PROXY`, `STATIC_DIR`,
-`ALLOWED_ORIGINS`, `DATABASE_URL`, `LIVEKIT_*`, `AVATAR_DIR`,
+`ALLOWED_ORIGINS`, `DATABASE_URL`, `LIVEKIT_*`, `AVATAR_DIR`, `AVATAR_BUCKET`,
 `METRICS_TOKEN`, `SANDBOX_ACCOUNTS`, `LOG_LEVEL`, rate limits, session
 timers) is the table in
 [`server/README.md`](../server/README.md#configuration). The server logs its
@@ -113,7 +113,7 @@ available:
 | --- | --- | --- |
 | Accounts and live games | `DATABASE_URL` (set for you in Compose) | The server starts and serves `/healthz`, but live games and `/api` answer 503; the offline grimoire still works |
 | Voice and video | `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` (with the `voice` profile) in Compose | The app hides voice |
-| Custom avatars | `AVATAR_DIR` (a volume in Compose and in the image) | Uploads answer `503 avatars_unavailable`; built-in avatars still work |
+| Custom avatars | `AVATAR_DIR` (a volume in Compose and in the image), or `AVATAR_BUCKET` (an S3 or S3-compatible bucket) | Uploads answer `503 avatars_unavailable`; built-in avatars still work |
 | Sandbox games with bots | `SANDBOX_ACCOUNTS`: account ids allowed to host them | Nobody can; `*` is refused in production |
 | Prometheus metrics | `METRICS_TOKEN` | `/metrics` is off |
 
@@ -155,8 +155,10 @@ image (`ghcr.io/mittonface/townsquare`: port 8001, `TLS=off`,
   `ALLOWED_ORIGINS` to your public address (required in production).
 - Mount a volume at `/data/avatars` if you want avatars to survive deploys.
 - Voice needs LiveKit Cloud or a separate machine with open UDP.
-- Avatars on S3 (`AVATAR_BUCKET`) don't work there: the server doesn't serve
-  them from the bucket (production's CloudFront does).
+- Or keep avatars in an S3 or S3-compatible bucket (AWS S3, Cloudflare R2,
+  MinIO, ...) instead of a volume: `AVATAR_BUCKET`, `AVATAR_S3_ENDPOINT`
+  and credentials (see the configuration table). The server serves them
+  from the bucket.
 
 ## Licence, art and credits
 
