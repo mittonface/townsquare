@@ -271,6 +271,8 @@ if [ "$WRITE" = 1 ]; then
     echo "provider's, or a service such as Postmark, Mailgun or SES)."
     if yes_no "Send password-reset emails?" "$([ "$OLD_SMTP" = yes ] && echo y || echo n)"; then
       old() { env_unquote "$(env_value "$1" "$ENV_FILE")"; }
+      # set by ask (printf -v)
+      smtp_host="" smtp_tls="" smtp_port="" smtp_user="" smtp_from=""
       ask smtp_host "SMTP server" "$(old SMTP_HOST)"
       [ -n "$smtp_host" ] || die "an SMTP server is needed for reset emails" 2
       while true; do
