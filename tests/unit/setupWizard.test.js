@@ -182,6 +182,31 @@ describe("setup.sh --non-interactive", () => {
     expect(result.stdout).toMatch(/localhost +\(none needed/);
   });
 
+  it("leaves reset emails off, and keeps SMTP settings set with --set on re-runs (#331)", () => {
+    expect(setup("--domain", "play.example.org").code).toBe(0);
+    expect(
+      Object.keys(settings()).filter((k) => /^SMTP_|^SITE_URL/.test(k)),
+    ).toEqual([]);
+    expect(
+      setup(
+        "--domain",
+        "play.example.org",
+        "--force",
+        "--set",
+        "SMTP_HOST=smtp.example.com",
+        "--set",
+        "SMTP_PASSWORD='p$ss #word'",
+      ).code,
+    ).toBe(0);
+    expect(setup("--domain", "play.example.org", "--force").code).toBe(0);
+    expect(settings()).toMatchObject({
+      SMTP_HOST: "smtp.example.com",
+      SMTP_PASSWORD: "'p$ss #word'",
+    });
+    // in place of .env.example's lines, not at the end
+    expect(fs.readFileSync(envFile, "utf8")).not.toMatch(/Other settings/);
+  });
+
   it("rejects bad answers with exit code 2, writing nothing", () => {
     for (const args of [
       [],

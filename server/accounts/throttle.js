@@ -24,7 +24,14 @@
 //   - `account:<id> avatar`: avatar uploads (#150), which decode and
 //     re-encode images, so cost CPU;
 //   - `account:<id> profile`: display name and avatar changes of every kind
-//     (#159), each of which reaches every live game the account is in.
+//     (#159), each of which reaches every live game the account is in;
+//   - password-reset emails (#331, only with SMTP settings), keyed whether
+//     or not an account has the email, so a refusal says nothing about it:
+//     `ip:reset:<addr>` per client and IPv6 /48, `email:<normalized> reset`
+//     per email from every client (it bounds the mail one address gets),
+//     and `global:password-reset` across all clients (the server's sending
+//     volume); `ip:reset-confirm:<addr>` bounds new passwords set from reset
+//     links per client and /48 (each is a password hash).
 // - **Email locks**, keyed `email:<normalized> net:<network>` (a network is
 //   an IPv4 address or an IPv6 prefix): `failures` counts failed logins to
 //   that email from that network. From the 5th on, each one locks the pair
@@ -71,6 +78,17 @@ const DEFAULT_LIMITS = Object.freeze({
   // 20 an hour. Each one is a change, a write and a broadcast in every live
   // game the account is in.
   profileEdit: { burst: 20, interval: HOUR / 20 },
+  // password-reset emails asked for (#331), per IP: 5, then 5 an hour
+  resetIp: { burst: 5, interval: HOUR / 5 },
+  // per IPv6 /48: 10, then 10 an hour
+  resetNet: { burst: 10, interval: HOUR / 10 },
+  // per email, from every client: 3, then 3 an hour
+  resetEmail: { burst: 3, interval: HOUR / 3 },
+  // every client: 100 an hour, a ceiling on the mail the server sends
+  resetGlobal: { burst: 100, interval: HOUR / 100 },
+  // new passwords from reset links, per IP and per /48: 10, then 10 an hour
+  resetConfirmIp: { burst: 10, interval: HOUR / 10 },
+  resetConfirmNet: { burst: 20, interval: HOUR / 20 },
   // per email and network: 5 failures, then 1 min doubling to at most 15 min
   email: {
     failures: 5,
@@ -170,6 +188,18 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
     account: { ...DEFAULT_LIMITS.account, ...limits.account },
     avatarUpload: { ...DEFAULT_LIMITS.avatarUpload, ...limits.avatarUpload },
     profileEdit: { ...DEFAULT_LIMITS.profileEdit, ...limits.profileEdit },
+    resetIp: { ...DEFAULT_LIMITS.resetIp, ...limits.resetIp },
+    resetNet: { ...DEFAULT_LIMITS.resetNet, ...limits.resetNet },
+    resetEmail: { ...DEFAULT_LIMITS.resetEmail, ...limits.resetEmail },
+    resetGlobal: { ...DEFAULT_LIMITS.resetGlobal, ...limits.resetGlobal },
+    resetConfirmIp: {
+      ...DEFAULT_LIMITS.resetConfirmIp,
+      ...limits.resetConfirmIp,
+    },
+    resetConfirmNet: {
+      ...DEFAULT_LIMITS.resetConfirmNet,
+      ...limits.resetConfirmNet,
+    },
     email: { ...DEFAULT_LIMITS.email, ...limits.email },
   };
 
@@ -317,6 +347,29 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
       return attempt({
         "global:email-taken": (row, t) => stepBucket(row, t, L.emailTaken),
       });
+    },
+    /**
+     * Count a request for a password-reset email (#331) from client `ip` on
+     * network `net` for a normalised email, whether or not an account has
+     * it: every answer, a refusal included, is the same for both.
+     */
+    passwordReset({ ip, net = ip, email }) {
+      return attempt({
+        ...ipBuckets(`reset:${ip}`, `reset:${net}`, L.resetIp, L.resetNet),
+        [`email:${email} reset`]: (row, t) => stepBucket(row, t, L.resetEmail),
+        "global:password-reset": (row, t) => stepBucket(row, t, L.resetGlobal),
+      });
+    },
+    /** Count a new password set from a reset link, by client and network. */
+    passwordResetConfirm({ ip, net = ip }) {
+      return attempt(
+        ipBuckets(
+          `reset-confirm:${ip}`,
+          `reset-confirm:${net}`,
+          L.resetConfirmIp,
+          L.resetConfirmNet,
+        ),
+      );
     },
     /** Forget one account's failures and locks (the operator reset). */
     clearAccount: (which, db = pool) => clearAccount(db, which),

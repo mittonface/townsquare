@@ -1,7 +1,9 @@
 <template>
   <div class="sign-in">
-    <h3>{{ mode === "register" ? "Create an account" : "Sign in" }}</h3>
-    <p class="note" data-test="account-reason">{{ reasonText }}</p>
+    <h3>{{ heading }}</h3>
+    <p v-if="mode !== 'forgot'" class="note" data-test="account-reason">
+      {{ reasonText }}
+    </p>
     <p v-if="!account.available" class="error" role="alert">
       Live games aren't available on this server (it has no accounts database).
     </p>
@@ -13,6 +15,48 @@
     >
       {{ offlineText }}
     </p>
+    <!-- forgot password (#331): only when the server emails reset links -->
+    <template v-else-if="mode === 'forgot'">
+      <p
+        v-if="resetSent"
+        class="note sent"
+        role="status"
+        data-test="reset-sent"
+      >
+        If an account has that email, we've sent it a link to reset the
+        password. It works for 30 minutes. Check your spam folder if it doesn't
+        arrive.
+      </p>
+      <form v-else data-test="forgot-form" @submit.prevent="requestReset">
+        <p class="note">
+          Enter your account's email and we'll send you a link to choose a new
+          password.
+        </p>
+        <label>
+          Email
+          <input
+            ref="email"
+            v-model="email"
+            class="input"
+            type="email"
+            autocomplete="email"
+            required
+            data-test="email"
+          />
+        </label>
+        <p v-if="error" class="error" role="alert" data-test="account-error">
+          {{ error }}
+        </p>
+        <button
+          type="submit"
+          class="button townsfolk"
+          :disabled="busy"
+          data-test="reset-request-submit"
+        >
+          Send reset link
+        </button>
+      </form>
+    </template>
     <form v-else @submit.prevent="submit" data-test="sign-in-form">
       <label>
         Email
@@ -54,6 +98,14 @@
       <p v-if="mode === 'register'" class="note">
         At least 8 characters. Your display name is what other players see.
       </p>
+      <p
+        v-if="mode === 'signIn' && account.passwordResetEnabled"
+        class="forgot"
+      >
+        <a href="#" data-test="to-forgot" @click.prevent="switchTo('forgot')"
+          >Forgot password?</a
+        >
+      </p>
       <p v-if="error" class="error" role="alert" data-test="account-error">
         {{ error }}
       </p>
@@ -67,7 +119,12 @@
       </button>
     </form>
     <p v-if="account.available" class="switch">
-      <template v-if="mode === 'register'">
+      <template v-if="mode === 'forgot'">
+        <a href="#" data-test="to-sign-in" @click.prevent="switchTo('signIn')"
+          >Back to sign in</a
+        >
+      </template>
+      <template v-else-if="mode === 'register'">
         Already have an account?
         <a href="#" data-test="to-sign-in" @click.prevent="switchTo('signIn')"
           >Sign in</a
@@ -116,23 +173,49 @@ export default {
       displayName: "",
       error: "",
       busy: false,
+      /** The forgot-password form was sent (#331). */
+      resetSent: false,
     };
   },
   computed: {
+    heading() {
+      if (this.mode === "register") return "Create an account";
+      if (this.mode === "forgot") return "Reset your password";
+      return "Sign in";
+    },
     offlineText: () => OFFLINE_TEXT,
     reasonText() {
       return REASONS[this.reason] ?? REASONS.account;
     },
   },
   mounted() {
-    this.$nextTick(() =>
-      /** @type {HTMLInputElement | undefined} */ (this.$refs.email)?.focus(),
-    );
+    this.focusEmail();
+    // shows "Forgot password?" if the server emails reset links
+    void this.account.checkPasswordReset();
   },
   methods: {
+    focusEmail() {
+      this.$nextTick(() =>
+        /** @type {HTMLInputElement | undefined} */ (this.$refs.email)?.focus(),
+      );
+    },
     switchTo(mode) {
       this.mode = mode;
       this.error = "";
+      this.resetSent = false;
+      this.focusEmail();
+    },
+    async requestReset() {
+      this.busy = true;
+      this.error = "";
+      try {
+        await this.account.requestPasswordReset(this.email.trim());
+        this.resetSent = true;
+      } catch (error) {
+        this.error = describeError(error, "reset");
+      } finally {
+        this.busy = false;
+      }
     },
     async submit() {
       const email = this.email.trim();
@@ -224,6 +307,23 @@ export default {
   .error {
     color: #ff6b6b;
     margin: 0 0 10px;
+  }
+
+  .forgot {
+    margin: -4px 0 8px;
+    font-size: 85%;
+    text-align: right;
+    a {
+      color: white;
+      &:hover {
+        color: red;
+      }
+    }
+  }
+
+  .sent {
+    margin-bottom: 15px;
+    opacity: 1;
   }
 
   .switch {

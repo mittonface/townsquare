@@ -105,6 +105,22 @@ export interface AccountApi {
    * /api/sandbox). Optional: test fakes may leave it out (then never).
    */
   sandbox?(): Promise<{ allowed: boolean }>;
+  /**
+   * Whether the server emails password-reset links (#331, GET
+   * /api/password-reset): only with SMTP settings; a 404 otherwise.
+   * Optional: test fakes may leave it out (then never).
+   */
+  passwordReset?(): Promise<{ enabled: boolean }>;
+  /**
+   * Ask for a reset link for `email`. The answer is the same whether or not
+   * an account has it.
+   */
+  requestPasswordReset?(email: string): Promise<void>;
+  /** Set a new password with a reset link's token; signs out everywhere. */
+  confirmPasswordReset?(input: {
+    token: string;
+    password: string;
+  }): Promise<void>;
 }
 
 /**
@@ -189,6 +205,12 @@ export function createAccountApi(
     exportData: () => call<unknown>("GET", "/me/export"),
     deleteAccount: (password) => call<void>("DELETE", "/me", { password }),
     sandbox: () => call<{ allowed: boolean }>("GET", "/sandbox"),
+    passwordReset: () => call<{ enabled: boolean }>("GET", "/password-reset"),
+    requestPasswordReset: async (email) => {
+      await call<unknown>("POST", "/password-reset", { email });
+    },
+    confirmPasswordReset: (input) =>
+      call<void>("POST", "/password-reset/confirm", input),
   };
 }
 
@@ -235,7 +257,13 @@ export function waitText(seconds: number): string {
  */
 export function describeError(
   error: unknown,
-  context: "login" | "register" | "password" | "delete" | "other" = "other",
+  context:
+    | "login"
+    | "register"
+    | "password"
+    | "delete"
+    | "reset"
+    | "other" = "other",
 ): string {
   if (!(error instanceof ApiError)) {
     return "Something went wrong. Please try again.";
@@ -256,6 +284,8 @@ export function describeError(
       return error.retryAfter
         ? `Too many attempts. Try again in ${waitText(error.retryAfter)}.`
         : "Too many attempts. Try again later.";
+    case "invalid_reset_token":
+      return "This reset link has expired or has already been used. Ask for a new one.";
     case "email_taken":
       return "An account with this email already exists. Sign in instead.";
     case "accounts_unavailable":

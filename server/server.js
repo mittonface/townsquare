@@ -18,6 +18,7 @@ const { createVoice, isCamera } = require("./voice");
 const { HttpError, allowMethods, readBody } = require("./http");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
+const { createMailer } = require("./accounts/mailer");
 const { storedSessionsOf } = require("./accounts/deletion");
 const { listenForAccountEvents } = require("./accounts/notify");
 const { createTokenBucket } = require("./tokenBucket");
@@ -157,6 +158,11 @@ function isAuthorized(header, token) {
  *   paths only
  * @param {import("./accounts/avatarStorage").AvatarStorage} [options.avatarStorage]
  *   **tests only**: replaces createAvatarStorage(options.avatars)
+ * @param {object} [options.mail] SMTP settings for password-reset emails
+ *   (#331, config.js mailConfig); off without them, when the reset
+ *   endpoints don't exist
+ * @param {{sendMail: Function}} [options.mailTransport] **tests only**:
+ *   replaces the SMTP transport of options.mail
  * @returns {Promise<{port: number, close: () => Promise<void>,
  *   sweepSessions: () => Promise<void>}>} `sweepSessions` runs one check for
  *   sessions to close now (it also runs every `sessionSweepInterval`)
@@ -249,6 +255,17 @@ async function createServer(options = {}) {
   const sandboxAllowed = sandboxAllowList(options.sandboxAccounts);
   // this server in account notifications: it skips the ones it sent (#157)
   const origin = crypto.randomUUID();
+  // password-reset emails (#331): only with SMTP settings, and accounts
+  const mailer =
+    pool && options.mail
+      ? createMailer(options.mail, { transport: options.mailTransport })
+      : undefined;
+  logger.info(
+    "reset emails",
+    mailer
+      ? { smtp: `${options.mail.host}:${options.mail.port}` }
+      : { enabled: false },
+  );
   const accounts = pool
     ? createAccountsApi({
         ...options.accounts,
@@ -258,6 +275,7 @@ async function createServer(options = {}) {
         isAllowedOrigin,
         logger,
         avatarStorage,
+        mailer,
         // account changes reach live games (the hub is created below)
         events: {
           displayNameChanged: (account) => hub.renameAccount(account),
@@ -860,7 +878,13 @@ async function createServer(options = {}) {
       // then whatever else is still using the database: writes, sessions
       // being closed, a sweep, account checks
       try {
-        await Promise.all([hub.flush(), jobs.idle(), ...pending]);
+        await Promise.all([
+          hub.flush(),
+          jobs.idle(),
+          accounts.idle?.(),
+          ...pending,
+        ]);
+        mailer?.close();
         await pool?.end();
       } catch (error) {
         logger.error("closing the store failed", { error });
@@ -873,8 +897,11 @@ async function createServer(options = {}) {
     port: server.address().port,
     close,
     sweepSessions,
-    /** Resolves once every pending session write has landed (tests). */
-    idle: () => hub.flush(),
+    /**
+     * Resolves once every pending session write has landed, and every
+     * password-reset email has been looked up and sent (tests).
+     */
+    idle: () => Promise.all([hub.flush(), accounts.idle?.()]),
     /**
      * Run background job `name` now ("heartbeat", "auth sessions", ...),
      * or join its run in progress (tests).

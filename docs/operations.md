@@ -19,8 +19,9 @@ Contents: [Accounts and the admin tool](#accounts-and-the-admin-tool) ·
 ## Accounts and the admin tool
 
 Live games need accounts. People **register themselves** in the app; there
-is no admin role, no admin page and no email (ADR 0002, section 3), so a
-forgotten password cannot be reset by email. The operator (whoever can run
+is no admin role and no admin page. Unless you set up
+[password-reset emails](self-hosting.md#password-reset-emails) (off by
+default), a forgotten password cannot be reset by email. The operator (whoever can run
 commands on the server) uses `server/admin.js`, which is in the image at
 `/app/server` and reads `DATABASE_URL` from the container's environment.
 
@@ -38,8 +39,8 @@ printf '%s' "$NEW_PASSWORD" | docker compose exec -T server \
 ```
 
 It sets the new password (same rules as registration), logs the account out
-everywhere (a running server closes its sockets at once) and clears its
-login lock. Give the user the new password over a channel you trust and ask
+everywhere (a running server closes its sockets at once), clears its
+login lock and cancels any emailed reset link. Give the user the new password over a channel you trust and ask
 them to change it. Exit codes: 0 done, 1 no such account or database error,
 2 bad usage or a refused password.
 
@@ -62,8 +63,16 @@ or sign in and open `https://<SITE_DOMAIN>/api/me` in the same browser and
 copy `id`. Put the ids, separated by commas, in `SANDBOX_ACCOUNTS` in `.env`
 and run `docker compose up -d`.
 
-Optional password-reset emails are tracked in issue #331 and are not
-available.
+**Password-reset emails** (optional, `SMTP_*`;
+[set-up](self-hosting.md#password-reset-emails)). The server logs
+`password reset email sent`, `password reset asked for an unknown email`
+and `password reset throttled` (never the address), and `sending a password
+reset email failed` with the SMTP error when the provider refuses. If people
+say the email never came: run `--check-config`, look for that error, and
+check the provider's dashboard and the recipient's spam folder (SPF and DKIM
+for the `SMTP_FROM` domain). Links expire after 30 minutes; a new request
+replaces the previous link. You can always fall back to `reset-password`
+above.
 
 ## Backups and restore
 
@@ -164,6 +173,10 @@ AWS: [Rolling back](../infra/README.md#rolling-back).
   (`openssl rand -hex 32`); `/metrics` is otherwise off.
 - **`SANDBOX_ACCOUNTS`** only for people you trust; `*` is refused in
   production.
+- **`SMTP_*`** (only if you use reset emails): `SMTP_TLS=starttls` or `tls`
+  for any server across a network, a sender domain with SPF and DKIM, and
+  an SMTP login that can only send mail. Whoever controls a player's email
+  can reset their password, so the mailbox is now part of their account.
 - **Headers.** The server sends the CSP, HSTS, `X-Frame-Options: DENY`,
   `Referrer-Policy`, `Permissions-Policy` and the rest on every response
   when it serves the app (`securityHeaders.js`). If you put another proxy in

@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { createLogger } = require("./logger");
 const { voiceConfig } = require("./voice");
+const { mailConfig } = require("./accounts/mailer");
 const { DEFAULT_ALLOWED_ORIGINS } = require("./validation");
 
 function number(value, fallback, name) {
@@ -138,7 +139,7 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     try {
       return fn();
     } catch (error) {
-      problems.push(error.message);
+      problems.push(...(error.problems ?? [error.message]));
       return fallback;
     }
   };
@@ -197,6 +198,8 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     sandboxAccounts: check(() => sandboxConfig(env, development)),
     // LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: all or none
     voice: check(() => voiceConfig(env)) ?? undefined,
+    // password-reset emails (#331): SMTP_* with SITE_URL; off when unset
+    mail: check(() => mailConfig(env, development)),
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
   if (problems.length) throw new ConfigError(problems);
@@ -292,6 +295,10 @@ function startupSummary(config, env = process.env) {
     staticDir: config.staticSite?.dir ?? null,
     accounts: !!config.databaseUrl,
     voice: !!config.voice,
+    // never the SMTP user or password
+    resetEmails: config.mail
+      ? `${config.mail.host}:${config.mail.port} (${config.mail.tls})`
+      : "off",
     avatars: config.avatars?.bucket
       ? "s3"
       : config.avatars?.dir
@@ -314,6 +321,19 @@ function startupSummary(config, env = process.env) {
         "per-IP limit. Set TRUST_PROXY to the number of proxies in front " +
         "(1 for a single Caddy or nginx). Plain HTTP with no TLS proxy in " +
         "front is unsupported outside development",
+    );
+  }
+  if (config.mail && !config.databaseUrl) {
+    warnings.push(
+      "SMTP_* is set but DATABASE_URL isn't: with no accounts there are no " +
+        "passwords to reset, so no email is sent",
+    );
+  }
+  if (config.mail?.tls === "none" && config.mail.auth) {
+    warnings.push(
+      "SMTP_TLS=none with SMTP_USER: the SMTP password crosses the network " +
+        "in plain text. Use SMTP_TLS=starttls or tls unless the relay is on " +
+        "this host or a private network",
     );
   }
   return { summary, warnings };

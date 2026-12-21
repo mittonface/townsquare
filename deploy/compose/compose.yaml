@@ -85,6 +85,16 @@ services:
       LIVEKIT_URL: ${LIVEKIT_API_KEY:+wss://${LIVEKIT_DOMAIN:-}:${HTTPS_PORT:-443}}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      # Password-reset emails (#331): off unless SMTP_HOST is set. SITE_URL
+      # alone switches nothing on; it is the address in the emails' links.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SITE_NAME: ${SITE_NAME:-}
+      SITE_URL: ${SITE_URL:-https://${SITE_DOMAIN}}
     volumes:
       - avatars:/data/avatars
     # not published: Caddy reaches it on the compose network

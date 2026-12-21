@@ -94,8 +94,8 @@ into the server's environment variables; each is documented in
 [`deploy/compose/.env.example`](../deploy/compose/.env.example). The full
 list of server variables (`TLS`, `TRUST_PROXY`, `STATIC_DIR`,
 `ALLOWED_ORIGINS`, `DATABASE_URL`, `LIVEKIT_*`, `AVATAR_DIR`, `AVATAR_BUCKET`,
-`METRICS_TOKEN`, `SANDBOX_ACCOUNTS`, `LOG_LEVEL`, rate limits, session
-timers) is the table in
+`METRICS_TOKEN`, `SANDBOX_ACCOUNTS`, `SMTP_*`, `SITE_URL`, `LOG_LEVEL`,
+rate limits, session timers) is the table in
 [`server/README.md`](../server/README.md#configuration). The server logs its
 effective configuration (never a secret) as its first line.
 
@@ -119,6 +119,40 @@ available:
 | Custom avatars | `AVATAR_DIR` (a volume in Compose and in the image), or `AVATAR_BUCKET` (an S3 or S3-compatible bucket) | Uploads answer `503 avatars_unavailable`; built-in avatars still work |
 | Sandbox games with bots | `SANDBOX_ACCOUNTS`: account ids allowed to host them | Nobody can; `*` is refused in production |
 | Prometheus metrics | `METRICS_TOKEN` | `/metrics` is off |
+| Password-reset emails | `SMTP_HOST` and `SMTP_FROM` (with `SITE_URL`, which Compose sets); see [below](#password-reset-emails) | No "Forgot password?" link; the operator resets passwords with [`admin.js reset-password`](operations.md#accounts-and-the-admin-tool) |
+
+### Password-reset emails
+
+Off by default. With an SMTP server to send through (your mail provider's,
+a transactional service such as Postmark, Mailgun, SES or Brevo, or a
+relay on your network), the sign-in form gets a **Forgot password?** link:
+the person types their email and gets a link that sets a new password. It
+works once, for 30 minutes, and signs the account out everywhere. The
+answer is the same whether or not an account has that email, and requests
+are rate limited per client, per IPv6 /48, per email and in total (100
+emails an hour). The operator's `admin.js reset-password` keeps working.
+
+| Variable | Meaning |
+| --- | --- |
+| `SMTP_HOST` | The SMTP server. Setting any `SMTP_*` switches the feature on, and the server refuses to start until the rest is right |
+| `SMTP_PORT` | Default 587 (465 with `SMTP_TLS=tls`, 25 with `none`) |
+| `SMTP_TLS` | `starttls` (default; required, never falls back to plain text), `tls` (implicit TLS, port 465) or `none` (a relay on this host or a private network only) |
+| `SMTP_USER`, `SMTP_PASSWORD` | The login, both or neither (many services want an API key here, not your account password) |
+| `SMTP_FROM` | The sender, `noreply@example.com` or `Town Square <noreply@example.com>`. Your provider must allow it: set up SPF and DKIM for its domain, or the mail lands in spam |
+| `SITE_URL` | The app's https address, for the link (Compose: `https://<SITE_DOMAIN>`; set it there yourself if `HTTPS_PORT` isn't 443) |
+| `SITE_NAME` | The name in the email, default "Town Square" |
+
+In Compose, put them in `.env` (see `.env.example`, or answer `./setup.sh`'s
+question) and run `docker compose up -d`. Check them without sending
+anything:
+
+```shell
+docker compose exec server node index.js --check-config
+```
+
+It connects, starts TLS and logs in as a reset email would ("reset emails"
+line). The design and its security reasoning are in
+[ADR 0002](adr/0002-accounts-and-identity.md#addendum-optional-password-reset-emails-331).
 
 ## One server instance only
 

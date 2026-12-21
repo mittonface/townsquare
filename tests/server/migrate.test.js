@@ -122,6 +122,7 @@ describeDb("the migration runner", () => {
       "known_devices",
       "live_sessions",
       "login_throttle",
+      "password_reset_tokens",
       "schema_migrations",
     ]);
   });

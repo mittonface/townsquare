@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// Operator tool (ADR 0002 section 3). There is no email, so a forgotten
-// password is reset by someone with access to the database:
+// Operator tool (ADR 0002 section 3). Unless the server can send reset
+// emails (SMTP_*, #331), a forgotten password is reset by someone with
+// access to the database:
 //
 //   DATABASE_URL=postgres://... node server/admin.js reset-password <email>
 //   printf '%s' "$NEW_PASSWORD" | node server/admin.js reset-password <email> --password-stdin
 //
 // It sets the new password (same rules as the API), revokes every auth
 // session of the account (a running server hears of it, NOTIFY, and closes
-// their sockets) and clears the email's login lock.
+// their sockets), forgets its known devices, clears the email's login lock
+// and cancels any emailed reset link: exactly what a reset link does
+// (server/accounts/passwordReset.js).
 //
 //   DATABASE_URL=postgres://... node server/admin.js delete-account <email> [--yes]
 //
@@ -30,8 +33,7 @@ const { deleteAccount } = require("./accounts/deletion");
 const { createAvatarStorage } = require("./accounts/avatarStorage");
 const { removeStoredAvatar, uploadKeyOf } = require("./accounts/avatars");
 const { avatarConfig } = require("./config");
-const { notifySessionsRevoked } = require("./accounts/notify");
-const { clearAccount } = require("./accounts/throttle");
+const { applyPasswordReset } = require("./accounts/passwordReset");
 const { createPasswordHasher } = require("./accounts/passwords");
 const {
   normalizeEmail,
@@ -131,9 +133,9 @@ function promptLine(question, { stdin, stderr }) {
 }
 
 /**
- * Set an account's password, revoke all its auth sessions, forget its known
- * devices and clear its login limits, in one transaction. Resolves to the number of sessions revoked, or null if no
- * account has that (normalised) email.
+ * Set an account's password and sign it out everywhere
+ * (applyPasswordReset), in one transaction. Resolves to the number of
+ * sessions revoked, or null if no account has that (normalised) email.
  */
 async function resetPassword(client, normalizedEmail, passwordHash) {
   await client.query("BEGIN");
@@ -146,24 +148,13 @@ async function resetPassword(client, normalizedEmail, passwordHash) {
       await client.query("ROLLBACK");
       return null;
     }
-    const { id } = rows[0];
-    await client.query(
-      "UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1",
-      [id, passwordHash],
-    );
-    const { rows: revoked } = await client.query(
-      "DELETE FROM auth_sessions WHERE account_id = $1 RETURNING token_hash",
-      [id],
-    );
-    // a running server closes those sessions' sockets (4002) on commit
-    await notifySessionsRevoked(
+    // a running server closes the sessions' sockets (4002) on commit
+    const revoked = await applyPasswordReset(
       client,
-      revoked.map((r) => r.token_hash.toString("hex")),
+      { id: rows[0].id, email: normalizedEmail },
+      passwordHash,
       "Password reset",
     );
-    await clearAccount(client, { email: normalizedEmail, accountId: id });
-    // whoever logged in with the old password loses their known devices too
-    await client.query("DELETE FROM known_devices WHERE account_id = $1", [id]);
     await client.query("COMMIT");
     return revoked.length;
   } catch (error) {

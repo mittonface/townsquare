@@ -29,6 +29,8 @@ export interface FakeApi extends AccountApi {
   offline: boolean;
   /** Make the next call of `method` fail with this error. */
   failNext(method: keyof AccountApi, error: ApiError): void;
+  /** The reset tokens the fake "emailed", newest last (#331). */
+  resetTokens: string[];
 }
 
 /** A fake API, installed for stores created from now on. */
@@ -37,6 +39,8 @@ export function fakeAccountApi(
     signedIn?: Account | null;
     unavailable?: boolean;
     offline?: boolean;
+    /** The server emails reset links (#331); off (404) by default. */
+    passwordReset?: boolean;
   } = {},
 ): FakeApi {
   const passwords = new Map<string, string>([[ALICE.email, "a long password"]]);
@@ -57,7 +61,50 @@ export function fakeAccountApi(
     }
   };
 
+  const resetFor = new Map<string, string>();
+  const notFound = () => new ApiError(404, "not_found", "No such endpoint");
+
   const api: FakeApi = {
+    resetTokens: [],
+    passwordReset: vi.fn(async () => {
+      step("passwordReset");
+      if (!options.passwordReset) throw notFound();
+      return { enabled: true };
+    }),
+    requestPasswordReset: vi.fn(async (email: string) => {
+      step("requestPasswordReset");
+      if (!options.passwordReset) throw notFound();
+      if (!accounts.has(email)) return;
+      const token = crypto.randomUUID().replaceAll("-", "").padEnd(43, "x");
+      for (const [old, owner] of resetFor) {
+        if (owner === email) resetFor.delete(old);
+      }
+      resetFor.set(token, email);
+      api.resetTokens.push(token);
+    }),
+    confirmPasswordReset: vi.fn(async ({ token, password }) => {
+      step("confirmPasswordReset");
+      if (!options.passwordReset) throw notFound();
+      const email = resetFor.get(token);
+      if (!email) {
+        throw new ApiError(
+          400,
+          "invalid_reset_token",
+          "This reset link has expired or has already been used",
+        );
+      }
+      if (password.length < 8) {
+        throw new ApiError(
+          400,
+          "invalid_password",
+          "Password must be at least 8 characters",
+        );
+      }
+      resetFor.delete(token);
+      passwords.set(email, password);
+      // signed out everywhere
+      api.current = null;
+    }),
     current: options.signedIn ?? null,
     offline: options.offline ?? false,
     failNext(method, error) {

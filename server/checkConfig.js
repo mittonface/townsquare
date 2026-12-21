@@ -12,10 +12,12 @@
 // - voice (LIVEKIT_*): LiveKit's API reachable from here, and the key and
 //   secret accepted;
 // - avatars: AVATAR_DIR writable, or AVATAR_BUCKET reachable with the
-//   credentials accepted (a read of a key that never exists).
+//   credentials accepted (a read of a key that never exists);
+// - reset emails (SMTP_*, #331): the SMTP server reachable, TLS as set, and
+//   the login accepted (EHLO, STARTTLS, AUTH; no mail is sent).
 //
 // It changes nothing: no migration is applied, nothing is written but a
-// probe file in AVATAR_DIR, deleted at once.
+// probe file in AVATAR_DIR, deleted at once, and no email is sent.
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -26,6 +28,7 @@ const { migrationStatus } = require("./db/migrate");
 const { createStaticSite } = require("./static");
 const { createS3Storage } = require("./accounts/avatarStorage");
 const { apiUrl, voiceConfig } = require("./voice");
+const { createMailer } = require("./accounts/mailer");
 
 const TIMEOUT = 5000;
 
@@ -116,7 +119,8 @@ function checkSettings(env, readFile) {
       `TRUST_PROXY=${summary.trustProxy}, ALLOWED_ORIGINS=` +
       `${summary.allowedOrigins.join(",")}; accounts ` +
       `${summary.accounts ? "on" : "off"}, voice ${summary.voice ? "on" : "off"}, ` +
-      `avatars ${summary.avatars}, sandbox accounts ${summary.sandboxAccounts}, ` +
+      `avatars ${summary.avatars}, reset emails ${summary.resetEmails}, ` +
+      `sandbox accounts ${summary.sandboxAccounts}, ` +
       `metrics ${summary.metrics ? "on" : "off"}`,
   });
   for (const message of warnings) {
@@ -418,6 +422,74 @@ async function checkAvatars(config, options) {
   }
 }
 
+/** What to do about an SMTP error, by nodemailer's code. */
+const SMTP_FIXES = {
+  EAUTH:
+    "the SMTP server refused the login: check SMTP_USER and SMTP_PASSWORD " +
+    "(many providers want an app password or API key, not the account's)",
+  ENOAUTH: "the SMTP server wants a login: set SMTP_USER and SMTP_PASSWORD",
+  ETLS:
+    "STARTTLS failed: check SMTP_TLS (tls for port 465, starttls for 587, " +
+    "none only for a relay without TLS)",
+  ESOCKET:
+    "the connection failed: check SMTP_HOST and SMTP_PORT, and SMTP_TLS " +
+    "(tls for port 465, starttls for 587)",
+  ECONNECTION:
+    "the connection failed: check SMTP_HOST, SMTP_PORT and the firewall " +
+    "(many hosts block outgoing port 25)",
+  ETIMEDOUT: "no answer: check SMTP_HOST, SMTP_PORT and the firewall",
+  EDNS: "the host name doesn't resolve: check SMTP_HOST",
+};
+
+/** SMTP_*: connect, TLS and log in, as a reset email would; send nothing. */
+async function checkMail(config, { timeout, mailTransport }) {
+  if (!config) {
+    return {
+      check: "reset emails",
+      status: "skip",
+      message: "not checked (see the settings above)",
+    };
+  }
+  const mail = config.mail;
+  if (!mail) {
+    return {
+      check: "reset emails",
+      status: "skip",
+      message:
+        "off: SMTP_* is unset (passwords are reset with node admin.js reset-password)",
+    };
+  }
+  const where = `${mail.host}:${mail.port} (${mail.tls})`;
+  const mailer = createMailer(mail, { transport: mailTransport?.(mail) });
+  try {
+    await withTimeout(mailer.verify(), timeout * 3, "SMTP");
+    return {
+      check: "reset emails",
+      status: "ok",
+      message:
+        `${where} accepted the connection` +
+        (mail.auth ? " and the login" : "") +
+        `; links go to ${mail.siteUrl}`,
+    };
+  } catch (error) {
+    const code = codeOf(error);
+    let fix = SMTP_FIXES[code] ?? NETWORK_FIXES[code];
+    if (CERTIFICATE_CODES.has(code)) {
+      fix =
+        "this server doesn't trust the SMTP server's TLS certificate: give " +
+        "it the root with NODE_EXTRA_CA_CERTS";
+    }
+    return {
+      check: "reset emails",
+      status: "error",
+      message: `SMTP at ${where}: ${messageOf(error)}`,
+      fix: fix ?? "check SMTP_HOST, SMTP_PORT, SMTP_TLS and the login",
+    };
+  } finally {
+    mailer.close();
+  }
+}
+
 /**
  * Run every check.
  * @param {Record<string, string | undefined>} env
@@ -427,20 +499,29 @@ async function checkAvatars(config, options) {
  * @param {(voice) => {listRooms: () => Promise<unknown[]>}} [options.roomService]
  *   tests only: stands in for LiveKit's API
  * @param {{send: Function}} [options.s3Client] tests only: stands in for S3
+ * @param {(mail) => {verify: Function, sendMail: Function}} [options.mailTransport]
+ *   tests only: stands in for the SMTP server
  * @returns {Promise<{results: Result[], errors: number, warnings: number}>}
  */
 async function checkConfig(
   env = process.env,
-  { readFile = fs.readFileSync, timeout = TIMEOUT, roomService, s3Client } = {},
+  {
+    readFile = fs.readFileSync,
+    timeout = TIMEOUT,
+    roomService,
+    s3Client,
+    mailTransport,
+  } = {},
 ) {
   const { config, results } = checkSettings(env, readFile);
   results.push(checkStatic(config, env));
-  const [database, voice, avatars] = await Promise.all([
+  const [database, voice, avatars, mail] = await Promise.all([
     checkDatabase(env, { timeout }),
     checkVoice(env, { timeout, roomService }),
     checkAvatars(config, { timeout, s3Client }),
+    checkMail(config, { timeout, mailTransport }),
   ]);
-  results.push(database, voice, avatars);
+  results.push(database, voice, avatars, mail);
   return {
     results,
     errors: results.filter((r) => r.status === "error").length,

@@ -100,7 +100,7 @@ describe("checkConfig: settings", () => {
     const [ok, ...warnings] = byCheck(report, "settings");
     expect(ok.status).toBe("ok");
     expect(ok.message).toMatch(
-      /NODE_ENV=production, TLS=off, TRUST_PROXY=1, ALLOWED_ORIGINS=https:\/\/play\.example\.com; accounts off, voice off, avatars off, sandbox accounts 0, metrics on/,
+      /NODE_ENV=production, TLS=off, TRUST_PROXY=1, ALLOWED_ORIGINS=https:\/\/play\.example\.com; accounts off, voice off, avatars off, reset emails off, sandbox accounts 0, metrics on/,
     );
     // startupSummary's warnings: production without a database
     expect(warnings).toEqual([

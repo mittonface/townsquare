@@ -54,6 +54,7 @@
     "globals": "^17.15.0",
     "jsdom": "^31.3.0",
     "livekit-server-sdk": "^2.20.2",
+    "nodemailer": "^10.6.4",
     "pg": "^8.23.1",
     "prettier": "~3.2.5",
     "prom-client": "^15.1.3",

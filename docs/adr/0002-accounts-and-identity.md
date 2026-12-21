@@ -112,6 +112,32 @@ domain. The email is still the unique, normalised login; it is never mailed.
 - Email features (verification, reset, notices) can be added later; the schema needs only a
   verified flag and a tokens table then.
 
+#### Addendum: optional password-reset emails (#331)
+
+*Added 2026-12-21.* Self-hosters asked for emailed resets (#318, question 9). The decision
+above stands for production, which runs with no SMTP settings; a server **may** send
+password-reset emails when its operator configures SMTP. Off by default: with no `SMTP_*`
+set, nothing changes (no "Forgot password?" link, the reset endpoints answer 404, and the
+operator tool is the only reset). Still no verification or other mail.
+
+| Topic | Decision |
+| --- | --- |
+| Settings | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS` (`starttls` default and required, `tls`, or `none` for a local relay), `SMTP_USER`/`SMTP_PASSWORD` (both or neither), `SMTP_FROM`, and `SITE_URL` (the app's https address, for the link) with `SITE_NAME`. Setting any `SMTP_*` requires the rest: a partial set stops the server at start, not silently off. `--check-config` connects, starts TLS and logs in without sending. Sent with nodemailer (MIT-0) |
+| Endpoints | `GET /api/password-reset` (`{ enabled }`, for the app), `POST /api/password-reset { email }`, `POST /api/password-reset/confirm { token, password }`. Same CSRF rules as every other endpoint (exact `Origin`, JSON `Content-Type`) |
+| No account oracle | The request answers the same `202` body for every well-formed email, **before** the account is looked up: the lookup, token and SMTP conversation happen after the response has gone, so neither the answer nor its timing depends on whether the account exists. No mail goes to an unknown address. Its limits are keyed by the normalised email whether or not an account has it, so a 429 says nothing either |
+| Token | 32 random bytes (base64url), stored only as SHA-256 in `password_reset_tokens` (one row per account, `ON DELETE CASCADE`). Single use (deleted in the transaction that sets the password, so of two concurrent uses one wins), **30 minutes**, and replaced by a newer request; any password change (the reset, `POST /api/me/password`, the operator tool) deletes it. Swept hourly |
+| Link | `<SITE_URL>/#reset=<token>`. The token is in the fragment, which browsers send neither to the server (so no access log holds it) nor in a `Referer`; the app takes it and removes it from the address bar and history at once |
+| Confirming | The ADR's password rules (an invalid password keeps the token usable). Then, in one transaction, exactly the operator reset (`applyPasswordReset`, shared with `admin.js`): new hash, **every** auth session deleted with `NOTIFY sessions_revoked` (sockets close, 4002), known devices forgotten, login limits cleared. Nobody is signed in by it: the person signs in with the new password, as on a new device |
+| Rate limits | Requests: per client 5 then 5/hour, per IPv6 /48 10 then 10/hour, per normalised email from every client 3 then 3/hour (bounding mail to one inbox), and 100/hour from all clients (the server's sending volume). Confirmations: per client 10 then 10/hour, per /48 20 then 20/hour (each costs an argon2 hash; tokens can't be guessed). In `login_throttle`, like the others |
+| Email | Plain text and simple HTML, the site name escaped; says the link works once, for 30 minutes, signs out everywhere, and can be ignored |
+
+**Trade-offs.** Whoever controls a player's mailbox can now take over the account; that is
+the usual bargain of emailed resets, and why it is the operator's choice. Anyone can make
+an account receive up to 3 reset emails an hour, or fill an email's request limit so its
+owner must wait (they can still ask the operator). A failed send is logged and not retried:
+the person asks again. With several server tasks each counts its own sends in the shared
+throttle table, so the limits still hold.
+
 ### 4. How the browser authenticates
 
 **HTTP API** on the game server, JSON only:
@@ -248,7 +274,8 @@ and need no database. The in-memory `SessionStore` stays for unit tests of the h
   required, and the database becomes something to back up, patch and pay for.
 - The frontend must move off GitHub Pages to a domain we control.
 - Notebooks are readable by the server operator; they are protected by `view()`, not encryption.
-- A forgotten password needs the operator to reset it.
+- A forgotten password needs the operator to reset it (unless the server is set up to send
+  reset emails, section 3 addendum).
 
 ## Decisions
 

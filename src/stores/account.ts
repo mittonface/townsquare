@@ -46,6 +46,19 @@ export const useAccountStore = defineStore("account", () => {
    * GET /api/me found it down). The offline grimoire is unaffected.
    */
   const offline = ref(false);
+  /**
+   * Whether the server emails password-reset links (#331): the sign-in
+   * form's "Forgot password?" shows only then. Asked once, by
+   * checkPasswordReset().
+   */
+  const passwordResetEnabled = ref(false);
+  let passwordResetAsked: Promise<boolean> | null = null;
+  /**
+   * The token of the reset link the page was opened with (`#reset=...`),
+   * until a new password is set with it: the landing page shows the
+   * set-a-new-password form meanwhile.
+   */
+  const resetToken = ref<string | null>(null);
   /** The pending sign-in, while the form is open. */
   const request = shallowRef<SignInRequest | null>(null);
 
@@ -270,6 +283,43 @@ export const useAccountStore = defineStore("account", () => {
     }
   }
 
+  /** Ask the server, once, whether it emails reset links. Never throws. */
+  function checkPasswordReset(): Promise<boolean> {
+    passwordResetAsked ??= (async () => {
+      try {
+        passwordResetEnabled.value =
+          (await api.passwordReset?.())?.enabled === true;
+      } catch {
+        // a 404 (no SMTP settings), or no answer: no link
+        passwordResetEnabled.value = false;
+        passwordResetAsked = null;
+      }
+      return passwordResetEnabled.value;
+    })();
+    return passwordResetAsked;
+  }
+
+  /** Email a reset link to `email`, if an account has it. */
+  async function requestPasswordReset(email: string) {
+    if (!api.requestPasswordReset) throw new ApiError(404, "not_found", "");
+    await api.requestPasswordReset(email);
+  }
+
+  /**
+   * Set a new password with the page's reset link. The server signs the
+   * account out everywhere, this browser included, so the person signs in
+   * again with it.
+   */
+  async function confirmPasswordReset(password: string) {
+    const token = resetToken.value;
+    if (!token || !api.confirmPasswordReset) {
+      throw new ApiError(400, "invalid_reset_token", "");
+    }
+    await api.confirmPasswordReset({ token, password });
+    resetToken.value = null;
+    await load();
+  }
+
   return {
     account,
     loaded,
@@ -277,6 +327,11 @@ export const useAccountStore = defineStore("account", () => {
     offline,
     signedIn,
     sandboxAllowed,
+    passwordResetEnabled,
+    resetToken,
+    checkPasswordReset,
+    requestPasswordReset,
+    confirmPasswordReset,
     /** Why the form is open, or null when it is closed. */
     signInReason: computed(() => request.value?.reason ?? null),
     /** The open form is the landing page's own, not a window. */
@@ -303,6 +358,28 @@ export const useAccountStore = defineStore("account", () => {
 });
 
 export type AccountStore = ReturnType<typeof useAccountStore>;
+
+/** A reset link's hash: `#reset=` and the 43-character token. */
+const RESET_HASH = /^#reset=([A-Za-z0-9_-]{43})$/;
+
+/**
+ * On load: take the token of a password-reset link (`#reset=<token>`, #331)
+ * into the store, and drop it from the address bar and history straight
+ * away. The token is in the #fragment so browsers never send it to a server
+ * or in a Referer. Returns whether there was one.
+ */
+export function takeResetToken(
+  store: AccountStore,
+  location: { hash: string; href: string } = window.location,
+  replace: (url: string) => void = (url) =>
+    window.history.replaceState(window.history.state, "", url),
+): boolean {
+  const match = RESET_HASH.exec(location.hash);
+  if (!match) return false;
+  store.resetToken = match[1];
+  replace(location.href.split("#")[0]);
+  return true;
+}
 
 /**
  * On load: join the session in the page's `#<session>` share link, signing

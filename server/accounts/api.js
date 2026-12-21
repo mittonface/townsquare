@@ -13,6 +13,10 @@
 // - Login answers the same 401 for an unknown email and a wrong password,
 //   and verifies against a dummy hash for unknown emails so timing matches.
 // - Throttling is in throttle.js.
+// - Password-reset emails (#331) exist only with a mailer (SMTP_*; off by
+//   default, when their endpoints are 404). Asking for one answers the same
+//   202, at once, whether or not an account has the email: the account is
+//   looked up and the mail sent after the answer has gone.
 const net = require("net");
 const { HttpError, closeIfUnread, readBody } = require("../http");
 const { createAccountStore, hashToken, sessionKey } = require("./store");
@@ -33,6 +37,8 @@ const {
   shapeProblem,
 } = require("./inputs");
 const { DEVICE_LIFETIME, SESSION_LIFETIME } = require("./store");
+const { createResetTokens } = require("./passwordReset");
+const { resetEmail, resetLink } = require("./mailer");
 
 /** Live-game hooks (server/v2.js) for account changes; no-ops by default. */
 const NO_EVENTS = {
@@ -88,6 +94,15 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const INVALID_CREDENTIALS = {
   error: "invalid_credentials",
   message: "Incorrect email or password",
+};
+/** What asking for a reset email answers, whoever the email belongs to. */
+const RESET_REQUESTED = {
+  message:
+    "If an account has that email, we've sent it a link to reset the password.",
+};
+const INVALID_RESET_TOKEN = {
+  error: "invalid_reset_token",
+  message: "This reset link has expired or has already been used",
 };
 const TOO_MANY_ATTEMPTS = {
   error: "too_many_attempts",
@@ -259,6 +274,11 @@ function createUnavailableApi() {
  *   AVATAR_READ_TIMEOUT
  * @param {(accountId: string) => boolean} [options.sandboxAllowed] may this
  *   account host sandbox games (#248)? Nobody by default
+ * @param {ReturnType<typeof import("./mailer").createMailer>} [options.mailer]
+ *   sends password-reset emails (#331); without it (the default) the reset
+ *   endpoints don't exist
+ * @param {number} [options.resetTokenLifetime] **tests only**: ms a reset
+ *   link works (passwordReset.js RESET_TOKEN_LIFETIME)
  */
 function createAccountsApi({
   pool,
@@ -277,12 +297,17 @@ function createAccountsApi({
   avatarLimits,
   avatarReadTimeout = AVATAR_READ_TIMEOUT,
   sandboxAllowed = () => false,
+  mailer,
+  resetTokenLifetime,
 }) {
   events = { ...NO_EVENTS, ...events };
   trustProxy = Math.max(0, Math.floor(trustProxy));
   hasher ??= createPasswordHasher(argon2 ? { params: argon2 } : undefined);
   const store = createAccountStore(pool, now);
   const throttle = createThrottle({ pool, now, limits });
+  const resetTokens = createResetTokens(pool, now, resetTokenLifetime);
+  /** Reset emails being looked up or sent: close() waits for them. */
+  const mailJobs = new Set();
   // make the dummy hash now, so the first unknown-email login isn't slower
   hasher.dummyHash().catch((error) => {
     logger.error("making the dummy password hash failed", { error });
@@ -407,7 +432,122 @@ function createAccountsApi({
     );
   }
 
+  /**
+   * After the answer has gone: if an account has this email, give it a new
+   * reset token (the old one stops working) and mail it the link. Never
+   * throws; a failure is logged, and the person can ask again.
+   */
+  function sendResetEmail(normalizedEmail) {
+    const job = (async () => {
+      try {
+        const issued = await resetTokens.issue(normalizedEmail);
+        if (!issued) {
+          logger.info("password reset asked for an unknown email");
+          return;
+        }
+        const message = resetEmail({
+          siteName: mailer.siteName,
+          siteUrl: mailer.siteUrl,
+          link: resetLink(mailer.siteUrl, issued.token),
+          minutes: Math.round(resetTokens.lifetime / 60000),
+        });
+        await mailer.send({ to: issued.account.email, ...message });
+        logger.info("password reset email sent");
+      } catch (error) {
+        logger.error("sending a password reset email failed", { error });
+      }
+    })();
+    mailJobs.add(job);
+    job.finally(() => mailJobs.delete(job));
+  }
+
+  /** The reset endpoints (#331): only with a mailer. */
+  const resetRoutes = mailer
+    ? {
+        "/api/password-reset": {
+          /** Whether this server sends reset emails (the app's "Forgot password?"). */
+          async GET(req, res) {
+            send(res, 200, { enabled: true });
+          },
+          /** `{ email }`: mail that account a reset link, if there is one. */
+          async POST(req, res, body) {
+            check(body, ["email"]);
+            const email = normalizeEmail(body.email);
+            if (!email) {
+              throw badRequest("Enter a valid email address", "invalid_email");
+            }
+            // keyed by the email whether or not an account has it, so a
+            // refusal is the same for both
+            const allowed = await throttle.passwordReset({
+              ip: req.clientKey,
+              net: req.clientNet,
+              email: email.normalized,
+            });
+            if (!allowed.ok) {
+              logger.info("password reset throttled");
+              throw throttled(allowed.retryAfter);
+            }
+            // answer first, the same for every email: whether an account
+            // has it is decided afterwards, so neither the answer nor its
+            // timing tells
+            send(res, 202, RESET_REQUESTED);
+            sendResetEmail(email.normalized);
+          },
+        },
+        "/api/password-reset/confirm": {
+          /**
+           * `{ token, password }`: set a new password with a reset link's
+           * token, once. Every auth session of the account ends (sockets
+           * included), as with the operator's reset; nobody is signed in.
+           */
+          async POST(req, res, body) {
+            check(body, ["token", "password"]);
+            const allowed = await throttle.passwordResetConfirm({
+              ip: req.clientKey,
+              net: req.clientNet,
+            });
+            if (!allowed.ok) throw throttled(allowed.retryAfter);
+            const target = await resetTokens.peek(body.token);
+            if (!target) {
+              throw new HttpError(
+                400,
+                INVALID_RESET_TOKEN.error,
+                INVALID_RESET_TOKEN.message,
+              );
+            }
+            const password = normalizePassword(body.password);
+            const problem = password
+              ? passwordProblem(password, target.email)
+              : "Password must be 8 to 128 characters";
+            // the token still works: the person can pick another password
+            if (problem) throw badRequest(problem, "invalid_password");
+            const passwordHash = await hasher.hash(password);
+            const reset = await resetTokens.redeem(body.token, passwordHash);
+            if (!reset) {
+              throw new HttpError(
+                400,
+                INVALID_RESET_TOKEN.error,
+                INVALID_RESET_TOKEN.message,
+              );
+            }
+            // every server closes the sessions' sockets when the NOTIFY
+            // arrives; this one closes its own at once
+            events.sessionsRevoked(reset.revoked, "Password reset");
+            logger.info("password reset", { revoked: reset.revoked.length });
+            const signedIn = tokenOf(req);
+            send(
+              res,
+              204,
+              undefined,
+              signedIn ? { "Set-Cookie": clearCookie(req) } : {},
+            );
+          },
+        },
+      }
+    : {};
+
   const routes = {
+    ...resetRoutes,
     "/api/register": {
       async POST(req, res, body) {
         check(body, ["email", "password", "displayName"]);
@@ -902,12 +1042,15 @@ function createAccountsApi({
     throttle,
     /** The subset of these session keys that are still live (a Set). */
     liveSessionKeys: (keys) => store.liveSessionKeys(keys),
-    /** Delete expired auth sessions and stale throttle rows. */
+    /** Reset emails still being looked up or sent (close() waits). */
+    idle: () => Promise.all([...mailJobs]),
+    /** Delete expired auth sessions, reset tokens and stale throttle rows. */
     async sweep() {
       const sessions = await store.deleteExpiredSessions();
       const throttleRows = await throttle.sweep();
       const devices = await store.deleteStaleDevices();
-      return { sessions, throttleRows, devices };
+      const resetTokenRows = await resetTokens.sweep();
+      return { sessions, throttleRows, devices, resetTokens: resetTokenRows };
     },
   };
 }

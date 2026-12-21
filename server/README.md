@@ -212,6 +212,14 @@ writes, sessions being closed, sweeps and account checks have finished.
 | `AVATAR_S3_FORCE_PATH_STYLE` | `true` with `AVATAR_S3_ENDPOINT` | `false` addresses the bucket as `<bucket>.<endpoint host>` instead of `<endpoint>/<bucket>`, for stores that only take that |
 | `AVATAR_DIR` | a `townsquare-avatars` folder in the OS temp directory with `NODE_ENV=development`; else unset | Keep uploaded avatars in this directory instead, and serve them at `/avatars/` (development, tests). With neither this nor `AVATAR_BUCKET`, uploads answer `503 avatars_unavailable` and built-ins still work |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer or a TLS proxy (`TLS=off`), set it (production: `2`, CloudFront and the ALB; one Caddy or nginx: `1`), or every client shares one limit. Too high, and clients can pick their own address |
+| `SMTP_HOST` | unset (reset emails off) | The SMTP server for [password-reset emails](#password-reset-emails). Setting any `SMTP_*` switches them on and needs `SMTP_FROM` and `SITE_URL` too; the server refuses to start with a partial set |
+| `SMTP_PORT` | `587`; `465` with `SMTP_TLS=tls`; `25` with `none` | Its port |
+| `SMTP_TLS` | `starttls`; `tls` with `SMTP_PORT=465` | `starttls` (required: never falls back to plain text), `tls` (implicit TLS) or `none` (a relay on this host or a private network) |
+| `SMTP_USER` | unset | SMTP login; set together with `SMTP_PASSWORD`, or neither |
+| `SMTP_PASSWORD` | unset | SMTP password (never logged) |
+| `SMTP_FROM` | unset | The sender: `noreply@example.com` or `Town Square <noreply@example.com>` |
+| `SITE_URL` | unset | The app's address, for the links in emails (`https://` outside development), e.g. `https://play.example.com`; required with `SMTP_*` |
+| `SITE_NAME` | `Town Square` | The name in the email's subject and text (at most 60 characters) |
 | `SANDBOX_ACCOUNTS` | `*` (everyone) with `NODE_ENV=development`; else unset (nobody) | Account ids, separated by commas or spaces, that may host [sandbox games with bots](#sandbox-games-and-bots). `*` is refused in production |
 
 ### Allowed origins
@@ -799,6 +807,9 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/me/password` | `{ currentPassword, newPassword }` | `204` and a new session cookie: every other auth session is revoked, and its sockets closed (4002), and this one's token is replaced. `403` for a wrong current password |
 | `GET /api/me/export` | | `200`, a JSON download (`Content-Disposition: attachment`) of the account's data; see [export and deletion](#export-and-deletion) |
 | `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, limited per account and IP |
+| `GET /api/password-reset` | | `200 { enabled: true }` with [reset emails](#password-reset-emails) on; `404` otherwise |
+| `POST /api/password-reset` | `{ email }` | `202 { message }`, the same whether or not an account has the email; the link is mailed afterwards. `400 invalid_email`; `429` past the limits; `404` with reset emails off |
+| `POST /api/password-reset/confirm` | `{ token, password }` | `204`: the password is set and every auth session revoked (sockets closed, 4002), nobody signed in. `400 invalid_reset_token` (unknown, used, replaced or expired), `400 invalid_password` (the token still works); `429` past the limit; `404` with reset emails off |
 
 An account is `{ id, email, displayName, avatar }`, `avatar` being null,
 `{ kind: "builtin", id, src, still }` or `{ kind: "upload", src, still }`.
@@ -1004,10 +1015,44 @@ DATABASE_URL=postgres://... node server/admin.js delete-account someone@example.
 Exit codes: 0 deleted, 1 no such account or a database error, 2 bad usage,
 no confirmation, or the typed email didn't match.
 
+### Password-reset emails
+
+Off by default (#331, the [ADR 0002 addendum](../docs/adr/0002-accounts-and-identity.md#addendum-optional-password-reset-emails-331)).
+With `SMTP_HOST`, `SMTP_FROM` and `SITE_URL` (and usually `SMTP_USER`,
+`SMTP_PASSWORD`; see [Configuration](#configuration)) the endpoints above
+exist and the app's sign-in form shows "Forgot password?". Mail goes through
+[nodemailer](https://nodemailer.com/)'s SMTP transport
+(`server/accounts/mailer.js`); `--check-config` connects and logs in
+without sending anything.
+
+- `POST /api/password-reset` checks the email's shape and the limits, then
+  answers `202` **before** looking the account up: the answer and its
+  timing are the same for every email. Afterwards, if an account has it, it
+  gets a new token (replacing any older one) and an email with
+  `<SITE_URL>/#reset=<token>`, as plain text and simple HTML. The token is
+  in the `#fragment`, which browsers never send to a server or in a
+  `Referer`; the app takes it and clears it from the address bar at once.
+- Tokens are 32 random bytes; `password_reset_tokens` keeps only their
+  SHA-256, one per account. They work once, for 30 minutes, and any
+  password change (this, `POST /api/me/password`, the operator tool)
+  cancels them. The hourly sweep deletes expired ones.
+- Confirming does what the operator's reset does, in one transaction:
+  sets the password (same rules), deletes every auth session (`NOTIFY
+  sessions_revoked`), forgets known devices, clears login limits.
+- Limits (`login_throttle`): requests per client 5 then 5/hour, per IPv6
+  /48 10 then 10/hour, per email from every client 3 then 3/hour (keyed by
+  the email whether or not an account has it, so a 429 says nothing), and
+  100 an hour in total; confirmations per client 10 then 10/hour (per /48,
+  20).
+- Logs: `password reset email sent`, `password reset asked for an unknown
+  email`, `password reset throttled`, `sending a password reset email
+  failed` (with the SMTP error); never an address or a token.
+
 ### Operator tool: resetting a password
 
-There is no email, so a forgotten password is reset by someone with
-access to the database (ADR 0002 section 3):
+Unless the server sends [reset emails](#password-reset-emails), a forgotten
+password is reset by someone with access to the database (ADR 0002 section
+3):
 
 ```shell
 DATABASE_URL=postgres://... node server/admin.js reset-password someone@example.com
@@ -1020,7 +1065,8 @@ It prompts twice for the new password without echoing it, applies the
 same password rules as the API, and in one transaction sets it, deletes
 every auth session of the account (logging it out everywhere; a running
 server hears of it through `NOTIFY sessions_revoked` and closes their
-sockets at once), forgets its known devices and clears its login limits. Exit codes: 0 done, 1 no such account or a database
+sockets at once), forgets its known devices, clears its login limits and
+cancels any emailed reset link. Exit codes: 0 done, 1 no such account or a database
 error, 2 bad usage or a refused password. Tell the user the new password
 over a channel you trust, and ask them to change it.
 

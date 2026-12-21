@@ -165,7 +165,7 @@ function createAccountStore(pool, now = Date.now) {
     },
 
     /**
-     * Store a new password hash. With `keepToken` (the new token a password
+     * Store a new password hash, and cancel any reset link (#331). With `keepToken` (the new token a password
      * change gives the device), every auth session of the account except
      * that one is deleted; without, all of them. Resolves to
      * the revoked sessions' keys (`sessionKey`), so their sockets can be
@@ -176,6 +176,10 @@ function createAccountStore(pool, now = Date.now) {
         `UPDATE accounts SET password_hash = $2, updated_at = now()
          WHERE id = $1`,
         [accountId, passwordHash],
+      );
+      await db.query(
+        "DELETE FROM password_reset_tokens WHERE account_id = $1",
+        [accountId],
       );
       const { rows } = await db.query(
         `DELETE FROM auth_sessions

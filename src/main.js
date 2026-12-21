@@ -11,7 +11,11 @@ import {
 import { resumeFromLink } from "./game/landing.ts";
 import { configureVoice } from "./game/voice";
 import { recallNotice } from "./game/recall.ts";
-import { resumeFromShareLink, useAccountStore } from "./stores/account.ts";
+import {
+  resumeFromShareLink,
+  takeResetToken,
+  useAccountStore,
+} from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
 import DialogPlugin from "./utils/dialog";
 import { library } from "@fortawesome/fontawesome-svg-core";
@@ -46,6 +50,11 @@ const session = configureSession({
 });
 // voice chat in live games whose server has it (#38)
 configureVoice(game, session);
+// a password-reset link (#reset=<token>, #331) opens the landing page's
+// set-a-new-password form; the token leaves the address bar at once. Also
+// when it is pasted into a tab that has the app open already.
+takeResetToken(account);
+window.addEventListener("hashchange", () => takeResetToken(account));
 // a share link (#<session>) joins that game, once signed in; the landing
 // page stays up until it has, and explains a game that isn't there (anymore)
 account
