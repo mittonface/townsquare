@@ -98,10 +98,7 @@
       <p v-if="mode === 'register'" class="note">
         At least 8 characters. Your display name is what other players see.
       </p>
-      <p
-        v-if="mode === 'signIn' && account.passwordResetEnabled"
-        class="forgot"
-      >
+      <p v-if="mode === 'signIn' && account.emailEnabled" class="forgot">
         <a href="#" data-test="to-forgot" @click.prevent="switchTo('forgot')"
           >Forgot password?</a
         >
@@ -190,8 +187,8 @@ export default {
   },
   mounted() {
     this.focusEmail();
-    // shows "Forgot password?" if the server emails reset links
-    void this.account.checkPasswordReset();
+    // shows "Forgot password?" if the server sends email
+    void this.account.checkEmail();
   },
   methods: {
     focusEmail() {

@@ -212,14 +212,16 @@ writes, sessions being closed, sweeps and account checks have finished.
 | `AVATAR_S3_FORCE_PATH_STYLE` | `true` with `AVATAR_S3_ENDPOINT` | `false` addresses the bucket as `<bucket>.<endpoint host>` instead of `<endpoint>/<bucket>`, for stores that only take that |
 | `AVATAR_DIR` | a `townsquare-avatars` folder in the OS temp directory with `NODE_ENV=development`; else unset | Keep uploaded avatars in this directory instead, and serve them at `/avatars/` (development, tests). With neither this nor `AVATAR_BUCKET`, uploads answer `503 avatars_unavailable` and built-ins still work |
 | `TRUST_PROXY` | `0` | Number of proxies in front of the server whose `X-Forwarded-For` entries are trusted, for the accounts API's per-IP limits. Behind a load balancer or a TLS proxy (`TLS=off`), set it (production: `2`, CloudFront and the ALB; one Caddy or nginx: `1`), or every client shares one limit. Too high, and clients can pick their own address |
-| `SMTP_HOST` | unset (reset emails off) | The SMTP server for [password-reset emails](#password-reset-emails). Setting any `SMTP_*` switches them on and needs `SMTP_FROM` and `SITE_URL` too; the server refuses to start with a partial set |
+| `SMTP_HOST` | unset (email off) | The SMTP server for [email](#email). Setting any `SMTP_*` switches email on (by SMTP) and needs `EMAIL_FROM` and `SITE_URL` too; the server refuses to start with a partial set |
 | `SMTP_PORT` | `587`; `465` with `SMTP_TLS=tls`; `25` with `none` | Its port |
 | `SMTP_TLS` | `starttls`; `tls` with `SMTP_PORT=465` | `starttls` (required: never falls back to plain text), `tls` (implicit TLS) or `none` (a relay on this host or a private network) |
 | `SMTP_USER` | unset | SMTP login; set together with `SMTP_PASSWORD`, or neither |
 | `SMTP_PASSWORD` | unset | SMTP password (never logged) |
-| `SMTP_FROM` | unset | The sender: `noreply@example.com` or `Town Square <noreply@example.com>` |
-| `SITE_URL` | unset | The app's address, for the links in emails (`https://` outside development), e.g. `https://play.example.com`; required with `SMTP_*` |
-| `SITE_NAME` | `Town Square` | The name in the email's subject and text (at most 60 characters) |
+| `EMAIL_TRANSPORT` | `smtp` when any `SMTP_*` is set; else unset (email off) | `ses` sends through Amazon SES's API with the default AWS credential chain (a task role, or `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`), needing `SES_REGION`; no `SMTP_*` then |
+| `SES_REGION` | `AWS_REGION` | The SES region, for `EMAIL_TRANSPORT=ses` |
+| `EMAIL_FROM` | unset | The sender: `noreply@example.com` or `Town Square <noreply@example.com>`; required with email on |
+| `SITE_URL` | unset | The app's address, for the links in emails (`https://` outside development), e.g. `https://play.example.com`; required with email on |
+| `SITE_NAME` | `Town Square` | The name in the emails' subject and text (at most 60 characters) |
 | `SANDBOX_ACCOUNTS` | `*` (everyone) with `NODE_ENV=development`; else unset (nobody) | Account ids, separated by commas or spaces, that may host [sandbox games with bots](#sandbox-games-and-bots). `*` is refused in production |
 
 ### Allowed origins
@@ -798,7 +800,7 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/register` | `{ email, password, displayName }` | `201 { id, email, displayName }` and the session cookie; `409 email_taken` |
 | `POST /api/login` | `{ email, password }` | `200 { id, email, displayName }` and the cookie; `401 invalid_credentials` |
 | `POST /api/logout` | `{}` or empty | `204`, the auth session deleted, its sockets closed (4002) and the cookie cleared |
-| `GET /api/me` | | `200 { id, email, displayName, avatar, pronouns }` (`pronouns` is `""` for none); `401 not_logged_in` |
+| `GET /api/me` | | `200 { id, email, displayName, avatar, pronouns, verified }` (`pronouns` is `""` for none; `verified`: the email was confirmed by a link mailed to it, #331); `401 not_logged_in` |
 | `GET /api/sandbox` | | `200 { allowed }`: whether the account may host [sandbox games](#sandbox-games-and-bots) |
 | `PATCH /api/me` | any non-empty subset of `{ displayName, pronouns }` | `200` the account; the member's name and pronouns change in every live game. `pronouns` (#307) are free text of at most 40 characters, checked like display names; `""` clears them. One profile edit, however many fields. `400 invalid_display_name`, `invalid_pronouns`, `invalid_request` (unknown field, not a string, empty body); `429` past the profile edit limit |
 | `POST /api/me/avatar` | the image itself, `Content-Type: image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 2 MB | `200` the account with its new avatar; see [Avatars](#avatars). `400 invalid_image`, `too_many_frames`, `too_long`, `image_too_complex`; `408 timeout` if the image takes over 30 s to arrive; `413 too_large`; `429` past the upload or profile edit limit; `503 avatars_unavailable` without storage, `503 busy` when both processing slots are taken |
@@ -807,9 +809,11 @@ cookie; see [the engine protocol](#the-engine-protocol-v2session).
 | `POST /api/me/password` | `{ currentPassword, newPassword }` | `204` and a new session cookie: every other auth session is revoked, and its sockets closed (4002), and this one's token is replaced. `403` for a wrong current password |
 | `GET /api/me/export` | | `200`, a JSON download (`Content-Disposition: attachment`) of the account's data; see [export and deletion](#export-and-deletion) |
 | `DELETE /api/me` | `{ password }` | `204` and the cookie cleared: the account is deleted; see [export and deletion](#export-and-deletion). `403` for a wrong password, limited per account and IP |
-| `GET /api/password-reset` | | `200 { enabled: true }` with [reset emails](#password-reset-emails) on; `404` otherwise |
-| `POST /api/password-reset` | `{ email }` | `202 { message }`, the same whether or not an account has the email; the link is mailed afterwards. `400 invalid_email`; `429` past the limits; `404` with reset emails off |
-| `POST /api/password-reset/confirm` | `{ token, password }` | `204`: the password is set and every auth session revoked (sockets closed, 4002), nobody signed in. `400 invalid_reset_token` (unknown, used, replaced or expired), `400 invalid_password` (the token still works); `429` past the limit; `404` with reset emails off |
+| `GET /api/email` | | `200 { enabled: true }` with [email](#email) on; `404` otherwise |
+| `POST /api/password-reset` | `{ email }` | `202 { message }`, the same whether or not an account has the email, and whether or not its address is verified; the link is mailed afterwards, to a verified address only. `400 invalid_email`; `429` past the limits; `404` with email off |
+| `POST /api/password-reset/confirm` | `{ token, password }` | `204`: the password is set and every auth session revoked (sockets closed, 4002), nobody signed in. `400 invalid_reset_token` (unknown, used, replaced or expired), `400 invalid_password` (the token still works); `429` past the limit; `404` with email off |
+| `POST /api/me/verify-email` | `{}` | `202 { verified: false }`: a new verification link is mailed (the old one stops working); `200 { verified: true }` if the address is verified already. `429` past 3 an hour; `404` with email off |
+| `POST /api/verify-email/confirm` | `{ token }` | `200 { verified: true }`; no sign-in needed. `400 invalid_verify_token` (unknown, used, replaced, expired, or for an address the account no longer has); `429` past the limit; `404` with email off |
 
 An account is `{ id, email, displayName, avatar }`, `avatar` being null,
 `{ kind: "builtin", id, src, still }` or `{ kind: "upload", src, still }`.
@@ -1015,42 +1019,61 @@ DATABASE_URL=postgres://... node server/admin.js delete-account someone@example.
 Exit codes: 0 deleted, 1 no such account or a database error, 2 bad usage,
 no confirmation, or the typed email didn't match.
 
-### Password-reset emails
+### Email
 
-Off by default (#331, the [ADR 0002 addendum](../docs/adr/0002-accounts-and-identity.md#addendum-optional-password-reset-emails-331)).
-With `SMTP_HOST`, `SMTP_FROM` and `SITE_URL` (and usually `SMTP_USER`,
-`SMTP_PASSWORD`; see [Configuration](#configuration)) the endpoints above
-exist and the app's sign-in form shows "Forgot password?". Mail goes through
-[nodemailer](https://nodemailer.com/)'s SMTP transport
-(`server/accounts/mailer.js`); `--check-config` connects and logs in
-without sending anything.
+Off by default (#331, the [ADR 0002 addendum](../docs/adr/0002-accounts-and-identity.md#addendum-optional-email-verification-and-password-reset-331)).
+With a transport (see [Configuration](#configuration)): **SMTP**
+(`SMTP_HOST`, usually `SMTP_USER`/`SMTP_PASSWORD`) or **Amazon SES**
+(`EMAIL_TRANSPORT=ses`, `SES_REGION`, the default AWS credential chain),
+plus `EMAIL_FROM` and `SITE_URL`, the endpoints above exist, registering
+mails a verification link, the app asks unverified accounts to verify, and
+its sign-in form shows "Forgot password?". Mail goes through
+[nodemailer](https://nodemailer.com/) (`server/accounts/mailer.js`; SES
+through `@aws-sdk/client-sesv2`). `--check-config` checks without sending:
+for SMTP it connects and logs in; for SES it asks `GetAccount` (sending
+enabled, out of the sandbox) and `GetEmailIdentity` (`EMAIL_FROM`'s
+address or domain verified).
 
-- `POST /api/password-reset` checks the email's shape and the limits, then
-  answers `202` **before** looking the account up: the answer and its
-  timing are the same for every email. Afterwards, if an account has it, it
-  gets a new token (replacing any older one) and an email with
-  `<SITE_URL>/#reset=<token>`, as plain text and simple HTML. The token is
-  in the `#fragment`, which browsers never send to a server or in a
-  `Referer`; the app takes it and clears it from the address bar at once.
-- Tokens are 32 random bytes; `password_reset_tokens` keeps only their
-  SHA-256, one per account. They work once, for 30 minutes, and any
-  password change (this, `POST /api/me/password`, the operator tool)
-  cancels them. The hourly sweep deletes expired ones.
-- Confirming does what the operator's reset does, in one transaction:
-  sets the password (same rules), deletes every auth session (`NOTIFY
-  sessions_revoked`), forgets known devices, clears login limits.
-- Limits (`login_throttle`): requests per client 5 then 5/hour, per IPv6
-  /48 10 then 10/hour, per email from every client 3 then 3/hour (keyed by
-  the email whether or not an account has it, so a 429 says nothing), and
-  100 an hour in total; confirmations per client 10 then 10/hour (per /48,
-  20).
-- Logs: `password reset email sent`, `password reset asked for an unknown
-  email`, `password reset throttled`, `sending a password reset email
-  failed` (with the SMTP error); never an address or a token.
+- **Verification.** `accounts.email_verified_at` (null: unverified; every
+  account starts so, including those made before email was on).
+  Registering mails `<SITE_URL>/#verify=<token>`, counted only against the
+  server's ceiling (past it, no mail; registering still works).
+  `POST /api/me/verify-email` sends a new one (3 an hour per account).
+  The link works for 48 hours, once, without a sign-in, and only while the
+  account still has the address it was mailed to. Unverified accounts can
+  do everything verified ones can.
+- **Reset.** `POST /api/password-reset` checks the email's shape and the
+  limits, then answers `202` **before** looking the account up: the answer
+  and its timing are the same for every email. Afterwards, if an account
+  has it **and its address is verified**, it gets a new reset token
+  (replacing any older one) and an email with `<SITE_URL>/#reset=<token>`.
+  The link works once, for 30 minutes; any password change (this,
+  `POST /api/me/password`, the operator tool) cancels it. Confirming does
+  what the operator's reset does, in one transaction: sets the password
+  (same rules), deletes every auth session (`NOTIFY sessions_revoked`),
+  forgets known devices, clears login limits.
+- **Tokens** (both kinds) are 32 random bytes in the link's `#fragment`,
+  which browsers never send to a server or in a `Referer`; the app takes
+  it and clears it from the address bar at once. `email_tokens` keeps only
+  their SHA-256, the purpose and the address mailed, one of each purpose
+  per account. The hourly sweep deletes expired ones.
+- **Emails** are plain text and simple HTML, the site name (`SITE_NAME`)
+  escaped.
+- **Limits** (`login_throttle`): reset requests per client 5 then 5/hour,
+  per IPv6 /48 10 then 10/hour, per email from every client 3 then 3/hour
+  (keyed by the email whether or not an account has it, so a 429 says
+  nothing); verification resends 3 then 3/hour per account; links used per
+  client 10 then 10/hour (per /48, 20), each kind; and 100 emails an hour
+  of every kind from the whole server.
+- **Logs:** `verification email sent`, `email verified`, `password reset
+  email sent`, `password reset not sent` (`reason`: `unknown` or
+  `unverified`), `password reset throttled`, `sending a ... email failed`
+  (with the provider's error); never an address or a token.
 
 ### Operator tool: resetting a password
 
-Unless the server sends [reset emails](#password-reset-emails), a forgotten
+Unless the server sends [email](#email) (and the address is verified), a
+forgotten
 password is reset by someone with access to the database (ADR 0002 section
 3):
 

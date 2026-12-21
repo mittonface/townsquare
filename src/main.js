@@ -13,11 +13,11 @@ import { configureVoice } from "./game/voice";
 import { recallNotice } from "./game/recall.ts";
 import {
   resumeFromShareLink,
-  takeResetToken,
+  takeEmailLink,
   useAccountStore,
 } from "./stores/account.ts";
 import { useUiStore } from "./stores/ui";
-import DialogPlugin from "./utils/dialog";
+import DialogPlugin, { dialog } from "./utils/dialog";
 import { library } from "@fortawesome/fontawesome-svg-core";
 import { icons } from "./utils/icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
@@ -50,11 +50,17 @@ const session = configureSession({
 });
 // voice chat in live games whose server has it (#38)
 configureVoice(game, session);
-// a password-reset link (#reset=<token>, #331) opens the landing page's
-// set-a-new-password form; the token leaves the address bar at once. Also
-// when it is pasted into a tab that has the app open already.
-takeResetToken(account);
-window.addEventListener("hashchange", () => takeResetToken(account));
+// an emailed link (#331): a reset link (#reset=<token>) opens the landing
+// page's set-a-new-password form, a verification link (#verify=<token>) is
+// confirmed at once; either token leaves the address bar straight away.
+// Also when the link is pasted into a tab that has the app open already.
+const emailLink = () =>
+  takeEmailLink(account, {
+    notify: (message, error) =>
+      dialog.toast(message, { type: error ? "error" : "info" }),
+  });
+emailLink();
+window.addEventListener("hashchange", emailLink);
 // a share link (#<session>) joins that game, once signed in; the landing
 // page stays up until it has, and explains a game that isn't there (anymore)
 account

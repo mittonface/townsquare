@@ -4,10 +4,9 @@ const { defineConfig, devices } = require("@playwright/test");
 // Ports are overridable so the suite can run next to a normal dev setup.
 const WS_PORT = Number(process.env.E2E_WS_PORT) || 18001;
 const APP_PORT = Number(process.env.E2E_APP_PORT) || 18080;
-// password-reset emails (#331) go to tests/e2e/passwordReset.spec.js's SMTP
-// catcher on this port; nothing listens there otherwise, and nothing else
-// sends mail
-const SMTP_PORT = Number(process.env.E2E_SMTP_PORT) || 18025;
+// email (#331: verification on registering, reset links) goes to the SMTP
+// catcher tests/e2e/mailCatcher.js runs for the whole run
+const { SMTP_PORT } = require("./tests/e2e/mail");
 // the accounts and live sessions; docker-compose.yml's database by default
 const DATABASE_URL =
   process.env.E2E_DATABASE_URL ||
@@ -23,6 +22,8 @@ const DATABASE_URL =
  */
 module.exports = defineConfig({
   testDir: "./tests/e2e",
+  // the SMTP catcher the server's email goes to (#331)
+  globalSetup: "./tests/e2e/mailCatcher.js",
   // tests share the single ws server but use unique channels, so they can run in parallel
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -76,12 +77,12 @@ module.exports = defineConfig({
         SESSION_TTL: "10000",
         SESSION_SWEEP_MS: "1000",
         STARTUP_GRACE_MS: "0",
-        // reset emails on (#331), so the sign-in form has "Forgot
-        // password?"; the links point at the app
+        // email on (#331): verification and "Forgot password?"; the links
+        // point at the app
         SMTP_HOST: "127.0.0.1",
         SMTP_PORT: String(SMTP_PORT),
         SMTP_TLS: "none",
-        SMTP_FROM: "Town Square e2e <noreply@example.com>",
+        EMAIL_FROM: "Town Square e2e <noreply@example.com>",
         SITE_URL: `http://localhost:${APP_PORT}`,
         // voice (tests/e2e/voice.spec.js) only with a LiveKit server
         ...(process.env.E2E_LIVEKIT_URL

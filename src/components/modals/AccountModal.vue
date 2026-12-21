@@ -8,6 +8,7 @@
           Signed in as <strong>{{ account.account.displayName }}</strong>
           <small>({{ account.account.email }})</small>
         </p>
+        <VerifyEmailNudge :dismissible="false" />
 
         <form @submit.prevent="saveName" data-test="name-form">
           <label>
@@ -211,6 +212,7 @@
 <script>
 import Modal from "./Modal.vue";
 import SignInForm from "../SignInForm.vue";
+import VerifyEmailNudge from "../VerifyEmailNudge.vue";
 import AvatarImage from "../AvatarImage.vue";
 import {
   AVATAR_TYPES,
@@ -248,7 +250,7 @@ function saveJson(data, filename) {
 }
 
 export default {
-  components: { AvatarImage, Modal, SignInForm },
+  components: { AvatarImage, Modal, SignInForm, VerifyEmailNudge },
   setup() {
     return { account: useAccountStore() };
   },

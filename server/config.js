@@ -3,7 +3,7 @@ const os = require("os");
 const path = require("path");
 const { createLogger } = require("./logger");
 const { voiceConfig } = require("./voice");
-const { mailConfig } = require("./accounts/mailer");
+const { describeMail, mailConfig } = require("./accounts/mailer");
 const { DEFAULT_ALLOWED_ORIGINS } = require("./validation");
 
 function number(value, fallback, name) {
@@ -198,7 +198,8 @@ function loadConfig(env = process.env, { readFile = fs.readFileSync } = {}) {
     sandboxAccounts: check(() => sandboxConfig(env, development)),
     // LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: all or none
     voice: check(() => voiceConfig(env)) ?? undefined,
-    // password-reset emails (#331): SMTP_* with SITE_URL; off when unset
+    // email (#331): reset links and verification, by SMTP or SES; off
+    // when unset
     mail: check(() => mailConfig(env, development)),
     logger: createLogger({ level: env.LOG_LEVEL || "info" }),
   };
@@ -296,9 +297,7 @@ function startupSummary(config, env = process.env) {
     accounts: !!config.databaseUrl,
     voice: !!config.voice,
     // never the SMTP user or password
-    resetEmails: config.mail
-      ? `${config.mail.host}:${config.mail.port} (${config.mail.tls})`
-      : "off",
+    email: config.mail ? describeMail(config.mail) : "off",
     avatars: config.avatars?.bucket
       ? "s3"
       : config.avatars?.dir
@@ -325,8 +324,8 @@ function startupSummary(config, env = process.env) {
   }
   if (config.mail && !config.databaseUrl) {
     warnings.push(
-      "SMTP_* is set but DATABASE_URL isn't: with no accounts there are no " +
-        "passwords to reset, so no email is sent",
+      "Email is set up but DATABASE_URL isn't: with no accounts there is " +
+        "nobody to email, so nothing is sent",
     );
   }
   if (config.mail?.tls === "none" && config.mail.auth) {

@@ -9,6 +9,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import {
   ApiError,
   createAccountApi,
+  describeError,
   isServerDown,
   type Account,
   type AccountApi,
@@ -47,12 +48,14 @@ export const useAccountStore = defineStore("account", () => {
    */
   const offline = ref(false);
   /**
-   * Whether the server emails password-reset links (#331): the sign-in
-   * form's "Forgot password?" shows only then. Asked once, by
-   * checkPasswordReset().
+   * Whether the server sends email (#331): the sign-in form's "Forgot
+   * password?" and the nudge to verify an address show only then. Asked
+   * once, by checkEmail() (load() asks).
    */
-  const passwordResetEnabled = ref(false);
-  let passwordResetAsked: Promise<boolean> | null = null;
+  const emailEnabled = ref(false);
+  let emailAsked: Promise<boolean> | null = null;
+  /** The nudge to verify the address was closed (kept in this browser). */
+  const verifyNudgeDismissed = ref(false);
   /**
    * The token of the reset link the page was opened with (`#reset=...`),
    * until a new password is set with it: the landing page shows the
@@ -96,6 +99,9 @@ export const useAccountStore = defineStore("account", () => {
 
   /** GET /api/me. Never throws: a failure leaves us signed out. */
   async function load(): Promise<Account | null> {
+    // whether the server sends email (once): the sign-in form and the
+    // verification nudge need it
+    void checkEmail();
     try {
       account.value = await api.me();
       available.value = true;
@@ -283,20 +289,69 @@ export const useAccountStore = defineStore("account", () => {
     }
   }
 
-  /** Ask the server, once, whether it emails reset links. Never throws. */
-  function checkPasswordReset(): Promise<boolean> {
-    passwordResetAsked ??= (async () => {
+  /** Ask the server, once, whether it sends email. Never throws. */
+  function checkEmail(): Promise<boolean> {
+    emailAsked ??= (async () => {
       try {
-        passwordResetEnabled.value =
-          (await api.passwordReset?.())?.enabled === true;
+        emailEnabled.value = (await api.email?.())?.enabled === true;
       } catch {
-        // a 404 (no SMTP settings), or no answer: no link
-        passwordResetEnabled.value = false;
-        passwordResetAsked = null;
+        // a 404 (no email transport), or no answer: no email features
+        emailEnabled.value = false;
+        emailAsked = null;
       }
-      return passwordResetEnabled.value;
+      return emailEnabled.value;
     })();
-    return passwordResetAsked;
+    return emailAsked;
+  }
+
+  // the nudge stays closed for this account in this browser
+  const nudgeKey = (id: string) => `townsquare.verifyNudgeDismissed.${id}`;
+  watch(
+    () => account.value?.id ?? null,
+    (id) => {
+      let dismissed = false;
+      try {
+        dismissed = !!id && localStorage.getItem(nudgeKey(id)) === "1";
+      } catch {
+        // no storage: shown again next time
+      }
+      verifyNudgeDismissed.value = dismissed;
+    },
+    { immediate: true },
+  );
+
+  /** Close the nudge to verify the address, for good in this browser. */
+  function dismissVerifyNudge() {
+    verifyNudgeDismissed.value = true;
+    const id = account.value?.id;
+    try {
+      if (id) localStorage.setItem(nudgeKey(id), "1");
+    } catch {
+      // no storage: closed until the page reloads
+    }
+  }
+
+  /** Mail the signed-in account a new verification link. */
+  async function resendVerification() {
+    if (!api.resendVerification) throw new ApiError(404, "not_found", "");
+    const { verified } = await api.resendVerification();
+    if (verified && account.value) {
+      account.value = { ...account.value, verified: true };
+    }
+    return verified;
+  }
+
+  /**
+   * Confirm an address with a verification link's token; the signed-in
+   * account (if it is that one) shows as verified at once.
+   */
+  async function confirmVerification(token: string) {
+    if (!api.confirmVerification) {
+      throw new ApiError(400, "invalid_verify_token", "");
+    }
+    await api.confirmVerification(token);
+    // shows the signed-in account (if it is that one) as verified
+    await load();
   }
 
   /** Email a reset link to `email`, if an account has it. */
@@ -327,9 +382,13 @@ export const useAccountStore = defineStore("account", () => {
     offline,
     signedIn,
     sandboxAllowed,
-    passwordResetEnabled,
+    emailEnabled,
+    verifyNudgeDismissed,
     resetToken,
-    checkPasswordReset,
+    checkEmail,
+    dismissVerifyNudge,
+    resendVerification,
+    confirmVerification,
     requestPasswordReset,
     confirmPasswordReset,
     /** Why the form is open, or null when it is closed. */
@@ -359,26 +418,48 @@ export const useAccountStore = defineStore("account", () => {
 
 export type AccountStore = ReturnType<typeof useAccountStore>;
 
-/** A reset link's hash: `#reset=` and the 43-character token. */
-const RESET_HASH = /^#reset=([A-Za-z0-9_-]{43})$/;
+/** An emailed link's hash: `#reset=` or `#verify=` and the token. */
+const EMAIL_LINK_HASH = /^#(reset|verify)=([A-Za-z0-9_-]{43})$/;
 
 /**
- * On load: take the token of a password-reset link (`#reset=<token>`, #331)
- * into the store, and drop it from the address bar and history straight
- * away. The token is in the #fragment so browsers never send it to a server
- * or in a Referer. Returns whether there was one.
+ * On load: an emailed link (#331). Its token leaves the address bar and
+ * history straight away (it is in the #fragment so browsers never send it
+ * to a server or in a Referer). A reset link's token goes into the store,
+ * for the landing page's set-a-new-password form; a verification link is
+ * confirmed at once, and `notify` says how that went. Returns which kind
+ * of link it was, or null.
  */
-export function takeResetToken(
+export function takeEmailLink(
   store: AccountStore,
-  location: { hash: string; href: string } = window.location,
-  replace: (url: string) => void = (url) =>
-    window.history.replaceState(window.history.state, "", url),
-): boolean {
-  const match = RESET_HASH.exec(location.hash);
-  if (!match) return false;
-  store.resetToken = match[1];
+  {
+    location = window.location,
+    replace = (url: string) =>
+      window.history.replaceState(window.history.state, "", url),
+    notify = () => {},
+  }: {
+    location?: { hash: string; href: string };
+    replace?: (url: string) => void;
+    /** Says how a verification went; `error` when it didn't. */
+    notify?: (message: string, error?: boolean) => void;
+  } = {},
+): { kind: "reset" | "verify"; done: Promise<void> } | null {
+  const match = EMAIL_LINK_HASH.exec(location.hash);
+  if (!match) return null;
+  const [, kind, token] = match as unknown as [
+    string,
+    "reset" | "verify",
+    string,
+  ];
   replace(location.href.split("#")[0]);
-  return true;
+  if (kind === "reset") {
+    store.resetToken = token;
+    return { kind, done: Promise.resolve() };
+  }
+  const done = store.confirmVerification(token).then(
+    () => notify("Your email address is confirmed."),
+    (error) => notify(describeError(error, "other"), true),
+  );
+  return { kind, done };
 }
 
 /**

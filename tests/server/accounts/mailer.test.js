@@ -9,11 +9,13 @@ import { startSmtpCatcher } from "./smtpCatcher.js";
 
 const require = createRequire(import.meta.url);
 const {
-  SMTP_VARS,
+  EMAIL_VARS,
+  sesStatus,
+  verifyEmail,
   createMailer,
   mailConfig,
   resetEmail,
-  resetLink,
+  emailLink,
   transportOptions,
 } = require("../../../server/accounts/mailer.js");
 const { ConfigError, loadConfig } = require("../../../server/config.js");
@@ -21,7 +23,7 @@ const { checkConfig } = require("../../../server/checkConfig.js");
 
 const SMTP = {
   SMTP_HOST: "smtp.example.com",
-  SMTP_FROM: "Town Square <noreply@example.com>",
+  EMAIL_FROM: "Town Square <noreply@example.com>",
   SITE_URL: "https://play.example.com/",
 };
 const production = {
@@ -42,11 +44,13 @@ function problemsOf(env) {
 }
 
 describe("mailConfig", () => {
-  it("is off when no SMTP_* is set, empty strings included (compose)", () => {
+  it("is off when no email setting is set, empty strings included (compose)", () => {
     expect(mailConfig({})).toBeUndefined();
     expect(
-      mailConfig(Object.fromEntries(SMTP_VARS.map((name) => [name, ""]))),
+      mailConfig(Object.fromEntries(EMAIL_VARS.map((name) => [name, ""]))),
     ).toBeUndefined();
+    // AWS_REGION is set on every AWS task: it switches nothing on
+    expect(mailConfig({ AWS_REGION: "ca-central-1" })).toBeUndefined();
     // SITE_URL and SITE_NAME alone don't switch it on
     expect(
       mailConfig({ SITE_URL: "https://x.example", SITE_NAME: "X" }),
@@ -56,6 +60,7 @@ describe("mailConfig", () => {
 
   it("reads a full configuration, with defaults for the rest", () => {
     expect(mailConfig(SMTP)).toEqual({
+      transport: "smtp",
       host: "smtp.example.com",
       port: 587,
       tls: "starttls",
@@ -84,7 +89,7 @@ describe("mailConfig", () => {
     expect(
       mailConfig({ ...SMTP, SMTP_TLS: "starttls", SMTP_PORT: "2525" }),
     ).toMatchObject({ tls: "starttls", port: 2525 });
-    expect(mailConfig({ ...SMTP, SMTP_FROM: "a@b.example" }).from).toBe(
+    expect(mailConfig({ ...SMTP, EMAIL_FROM: "a@b.example" }).from).toBe(
       "a@b.example",
     );
   });
@@ -93,7 +98,7 @@ describe("mailConfig", () => {
     expect(problemsOf({ SMTP_USER: "u" })).toEqual([
       expect.stringMatching(/SMTP_HOST must be set/),
       expect.stringMatching(/SMTP_USER and SMTP_PASSWORD must be set together/),
-      expect.stringMatching(/SMTP_FROM must be set/),
+      expect.stringMatching(/EMAIL_FROM must be set/),
       expect.stringMatching(/SITE_URL must be set/),
     ]);
     expect(
@@ -101,20 +106,20 @@ describe("mailConfig", () => {
         ...SMTP,
         SMTP_TLS: "ssl",
         SMTP_PORT: "70000",
-        SMTP_FROM: "not an address",
+        EMAIL_FROM: "not an address",
         SITE_URL: "http://play.example.com",
         SITE_NAME: "x".repeat(61),
       }),
     ).toEqual([
       expect.stringMatching(/SMTP_TLS must be tls, starttls or none/),
       expect.stringMatching(/SMTP_PORT must be a port number/),
-      expect.stringMatching(/SMTP_FROM must be an email address/),
+      expect.stringMatching(/EMAIL_FROM must be an email address/),
       expect.stringMatching(/SITE_URL must be the app's https address/),
       expect.stringMatching(/SITE_NAME must be at most 60/),
     ]);
     // header injection
     expect(
-      problemsOf({ ...SMTP, SMTP_FROM: "a@b.example\r\nBcc: x@y.example" }),
+      problemsOf({ ...SMTP, EMAIL_FROM: "a@b.example\r\nBcc: x@y.example" }),
     ).toEqual([expect.stringMatching(/control character/)]);
     expect(
       problemsOf({ ...SMTP, SITE_URL: "https://play.example.com/?a=1" }),
@@ -123,6 +128,43 @@ describe("mailConfig", () => {
     expect(
       mailConfig({ ...SMTP, SITE_URL: "http://localhost:5173" }, true).siteUrl,
     ).toBe("http://localhost:5173");
+  });
+
+  it("reads SES: EMAIL_TRANSPORT=ses with a region", () => {
+    const ses = {
+      EMAIL_TRANSPORT: "ses",
+      EMAIL_FROM: "noreply@example.com",
+      SITE_URL: "https://play.example.com",
+    };
+    expect(mailConfig({ ...ses, AWS_REGION: "ca-central-1" })).toEqual({
+      transport: "ses",
+      region: "ca-central-1",
+      from: "noreply@example.com",
+      siteUrl: "https://play.example.com",
+      siteName: "Town Square",
+    });
+    // SES_REGION wins over the task's AWS_REGION
+    expect(
+      mailConfig({ ...ses, AWS_REGION: "us-east-1", SES_REGION: "eu-west-1" })
+        .region,
+    ).toBe("eu-west-1");
+    expect(problemsOf(ses)).toEqual([
+      expect.stringMatching(/EMAIL_TRANSPORT=ses needs SES_REGION/),
+    ]);
+    expect(
+      problemsOf({ ...ses, SES_REGION: "Canada", SMTP_HOST: "smtp.x" }),
+    ).toEqual([
+      expect.stringMatching(/EMAIL_TRANSPORT=ses .*unset SMTP_HOST/),
+      expect.stringMatching(/SES_REGION must be an AWS region/),
+    ]);
+    expect(problemsOf({ ...ses, EMAIL_TRANSPORT: "sendmail" })).toEqual([
+      expect.stringMatching(/EMAIL_TRANSPORT must be smtp or ses/),
+      expect.stringMatching(/SMTP_HOST must be set/),
+    ]);
+    // EMAIL_FROM alone: SMTP, which needs its host
+    expect(
+      problemsOf({ EMAIL_FROM: "a@b.example", SITE_URL: "https://x.example" }),
+    ).toEqual([expect.stringMatching(/SMTP_HOST must be set/)]);
   });
 
   it("stops the server starting, alongside the other settings", () => {
@@ -135,7 +177,7 @@ describe("mailConfig", () => {
     expect(error).toBeInstanceOf(ConfigError);
     expect(error.problems).toEqual([
       expect.stringMatching(/PORT must be/),
-      expect.stringMatching(/SMTP_FROM must be set/),
+      expect.stringMatching(/EMAIL_FROM must be set/),
       expect.stringMatching(/SITE_URL must be set/),
     ]);
   });
@@ -171,7 +213,7 @@ describe("mailConfig", () => {
 
 describe("the reset email", () => {
   it("has the link in its text and HTML, the site name escaped", () => {
-    const link = resetLink("https://play.example.com", "a".repeat(43));
+    const link = emailLink("https://play.example.com", "reset", "a".repeat(43));
     expect(link).toBe(`https://play.example.com/#reset=${"a".repeat(43)}`);
     const { subject, text, html } = resetEmail({
       siteName: `Tom & "Jerry's" <BotC>`,
@@ -186,6 +228,160 @@ describe("the reset email", () => {
     expect(html).toContain(`href="${link}"`);
     expect(html).toContain("Tom &amp; &quot;Jerry&#39;s&quot; &lt;BotC&gt;");
     expect(html).not.toContain("<BotC>");
+  });
+});
+
+describe("the verification email", () => {
+  it("has the link in its text and HTML, with how long it works", () => {
+    const link = emailLink(
+      "https://play.example.com",
+      "verify",
+      "b".repeat(43),
+    );
+    expect(link).toBe(`https://play.example.com/#verify=${"b".repeat(43)}`);
+    const { subject, text, html } = verifyEmail({
+      siteName: "A <b>",
+      siteUrl: "https://play.example.com",
+      link,
+      hours: 48,
+    });
+    expect(subject).toBe("Confirm your email for A <b>");
+    expect(text).toContain(`\n${link}\n`);
+    expect(text).toMatch(/for 48 hours/);
+    expect(html).toContain(`href="${link}"`);
+    expect(html).toContain("A &lt;b&gt;");
+  });
+});
+
+/**
+ * A stand-in SESv2 client: answers GetAccount and GetEmailIdentity from
+ * `state`, records SendEmail commands.
+ */
+function fakeSes(state = {}) {
+  const sent = [];
+  return {
+    sent,
+    config: { region: async () => "ca-central-1" },
+    async send(command) {
+      const name = command.constructor.name;
+      if (state.fail) throw state.fail;
+      if (name === "GetAccountCommand") {
+        return {
+          SendingEnabled: state.sendingEnabled ?? true,
+          ProductionAccessEnabled: state.production ?? true,
+        };
+      }
+      if (name === "GetEmailIdentityCommand") {
+        const identity = command.input.EmailIdentity;
+        if (!(identity in (state.identities ?? {}))) {
+          throw Object.assign(new Error("not found"), {
+            name: "NotFoundException",
+          });
+        }
+        return { VerifiedForSendingStatus: state.identities[identity] };
+      }
+      if (name === "SendEmailCommand") {
+        sent.push(command.input);
+        return { MessageId: `m${sent.length}` };
+      }
+      throw new Error(`unexpected ${name}`);
+    },
+  };
+}
+
+describe("sending through SES", () => {
+  const SES = {
+    ...production,
+    EMAIL_TRANSPORT: "ses",
+    SES_REGION: "ca-central-1",
+    EMAIL_FROM: "Town Square <noreply@example.com>",
+    SITE_URL: "https://play.example.com",
+  };
+  const sesResult = async (state) =>
+    (await checkConfig(SES, { sesClient: fakeSes(state) })).results.find(
+      (r) => r.check === "email",
+    );
+
+  it("sends the raw message from EMAIL_FROM through the SESv2 API", async () => {
+    const client = fakeSes();
+    const mailer = createMailer(mailConfig(SES), { sesClient: client });
+    await mailer.send({
+      to: "alice@example.com",
+      subject: "Hello",
+      text: "Hi",
+      html: "<p>Hi</p>",
+    });
+    expect(client.sent).toHaveLength(1);
+    const raw = Buffer.from(client.sent[0].Content.Raw.Data).toString();
+    expect(raw).toMatch(/^From: Town Square <noreply@example\.com>\r$/m);
+    expect(raw).toMatch(/^To: alice@example\.com\r$/m);
+    expect(raw).toMatch(/^Subject: Hello\r$/m);
+  });
+
+  it("--check-config: a verified domain, out of the sandbox, passes without sending", async () => {
+    const client = fakeSes({ identities: { "example.com": true } });
+    expect(
+      await sesStatus(client, "Town Square <noreply@example.com>"),
+    ).toEqual({
+      sendingEnabled: true,
+      production: true,
+      identity: "example.com",
+      verified: true,
+    });
+    expect(client.sent).toEqual([]);
+    expect(
+      await sesResult({ identities: { "example.com": true } }),
+    ).toMatchObject({
+      status: "ok",
+      message: expect.stringMatching(
+        /^SES in ca-central-1: example\.com is verified/,
+      ),
+    });
+    // the address itself is enough too
+    expect(
+      await sesResult({ identities: { "noreply@example.com": true } }),
+    ).toMatchObject({ status: "ok" });
+  });
+
+  it("--check-config names what SES lacks", async () => {
+    expect(await sesResult({ identities: {} })).toMatchObject({
+      status: "error",
+      message: expect.stringMatching(/nor its domain is an SES identity/),
+    });
+    expect(
+      await sesResult({ identities: { "example.com": false } }),
+    ).toMatchObject({
+      status: "error",
+      message: expect.stringMatching(/example\.com isn't verified yet/),
+    });
+    expect(
+      await sesResult({
+        identities: { "example.com": true },
+        production: false,
+      }),
+    ).toMatchObject({
+      status: "warn",
+      fix: expect.stringMatching(/production access/),
+    });
+    expect(
+      await sesResult({
+        identities: { "example.com": true },
+        sendingEnabled: false,
+      }),
+    ).toMatchObject({
+      status: "error",
+      message: expect.stringMatching(/paused/),
+    });
+    expect(
+      await sesResult({
+        fail: Object.assign(new Error("denied"), {
+          name: "AccessDeniedException",
+        }),
+      }),
+    ).toMatchObject({
+      status: "error",
+      fix: expect.stringMatching(/ses:GetAccount/),
+    });
   });
 });
 
@@ -207,7 +403,7 @@ describe("sending through SMTP", () => {
       ...env,
     });
 
-  it("logs in and sends from SMTP_FROM", async () => {
+  it("logs in and sends from EMAIL_FROM", async () => {
     const mailer = createMailer(config());
     try {
       await mailer.send({
@@ -239,11 +435,11 @@ describe("sending through SMTP", () => {
       SMTP_PASSWORD: "p",
     };
     const ok = await checkConfig(env);
-    const [result] = ok.results.filter((r) => r.check === "reset emails");
+    const [result] = ok.results.filter((r) => r.check === "email");
     expect(result).toMatchObject({
       status: "ok",
       message: expect.stringMatching(
-        /^127\.0\.0\.1:\d+ \(none\) accepted the connection and the login; links go to https:\/\/play\.example\.com$/,
+        /^SMTP 127\.0\.0\.1:\d+ \(none\) accepted the connection and the login; links go to https:\/\/play\.example\.com$/,
       ),
     });
     // the plain-text password over the network is a warning
@@ -257,9 +453,7 @@ describe("sending through SMTP", () => {
     expect(JSON.stringify(ok)).not.toMatch(/SMTP_PASSWORD=p\b|"p"/);
 
     const refused = await checkConfig({ ...env, SMTP_PASSWORD: "wrong" });
-    expect(
-      refused.results.find((r) => r.check === "reset emails"),
-    ).toMatchObject({
+    expect(refused.results.find((r) => r.check === "email")).toMatchObject({
       status: "error",
       fix: expect.stringMatching(/refused the login/),
     });
@@ -274,11 +468,12 @@ describe("sending through SMTP", () => {
       SMTP_PORT: "1",
       SMTP_TLS: "none",
     });
-    expect(
-      closed.results.find((r) => r.check === "reset emails"),
-    ).toMatchObject({ status: "error", fix: expect.any(String) });
+    expect(closed.results.find((r) => r.check === "email")).toMatchObject({
+      status: "error",
+      fix: expect.any(String),
+    });
     const off = await checkConfig(production);
-    expect(off.results.find((r) => r.check === "reset emails")).toMatchObject({
+    expect(off.results.find((r) => r.check === "email")).toMatchObject({
       status: "skip",
       message: expect.stringMatching(/admin\.js/),
     });

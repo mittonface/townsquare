@@ -96,6 +96,8 @@ describeDb("accounts API", () => {
         displayName: "Ann",
         avatar: null,
         pronouns: "",
+        // not until a link mailed to it is used (#331)
+        verified: false,
       });
       const regToken = tokenOf(reg);
       expect(regToken).toMatch(/^[A-Za-z0-9_-]{43}$/);

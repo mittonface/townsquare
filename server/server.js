@@ -18,7 +18,7 @@ const { createVoice, isCamera } = require("./voice");
 const { HttpError, allowMethods, readBody } = require("./http");
 const { createHistoryWriter } = require("./history/writer");
 const { createAccountsApi, createUnavailableApi } = require("./accounts/api");
-const { createMailer } = require("./accounts/mailer");
+const { createMailer, describeMail } = require("./accounts/mailer");
 const { storedSessionsOf } = require("./accounts/deletion");
 const { listenForAccountEvents } = require("./accounts/notify");
 const { createTokenBucket } = require("./tokenBucket");
@@ -158,11 +158,11 @@ function isAuthorized(header, token) {
  *   paths only
  * @param {import("./accounts/avatarStorage").AvatarStorage} [options.avatarStorage]
  *   **tests only**: replaces createAvatarStorage(options.avatars)
- * @param {object} [options.mail] SMTP settings for password-reset emails
- *   (#331, config.js mailConfig); off without them, when the reset
- *   endpoints don't exist
+ * @param {object} [options.mail] email settings, SMTP or SES, for reset
+ *   links and verification (#331, accounts/mailer.js mailConfig); off
+ *   without them, when the email endpoints don't exist
  * @param {{sendMail: Function}} [options.mailTransport] **tests only**:
- *   replaces the SMTP transport of options.mail
+ *   replaces the transport of options.mail
  * @returns {Promise<{port: number, close: () => Promise<void>,
  *   sweepSessions: () => Promise<void>}>} `sweepSessions` runs one check for
  *   sessions to close now (it also runs every `sessionSweepInterval`)
@@ -255,16 +255,14 @@ async function createServer(options = {}) {
   const sandboxAllowed = sandboxAllowList(options.sandboxAccounts);
   // this server in account notifications: it skips the ones it sent (#157)
   const origin = crypto.randomUUID();
-  // password-reset emails (#331): only with SMTP settings, and accounts
+  // email (#331): only with a transport (SMTP or SES), and accounts
   const mailer =
     pool && options.mail
       ? createMailer(options.mail, { transport: options.mailTransport })
       : undefined;
   logger.info(
-    "reset emails",
-    mailer
-      ? { smtp: `${options.mail.host}:${options.mail.port}` }
-      : { enabled: false },
+    "email",
+    mailer ? { via: describeMail(options.mail) } : { enabled: false },
   );
   const accounts = pool
     ? createAccountsApi({

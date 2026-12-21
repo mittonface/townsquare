@@ -2,7 +2,8 @@
 //
 // What's in it:
 // - the account: id, email, display name, pronouns (#307), when it was
-//   created and updated;
+//   created and updated, and when its email was verified (#331; null if
+//   not);
 // - its avatar (#150): which built-in, or the uploaded image itself (the
 //   re-encoded WebP, base64, and its first frame if it is animated);
 // - its auth sessions: created, last seen, expiry, user agent, and which one
@@ -45,7 +46,8 @@ async function exportAccount(
   { currentSessionHash, avatarStorage = null } = {},
 ) {
   const accounts = await db.query(
-    `SELECT id, email, display_name, pronouns, avatar, created_at, updated_at
+    `SELECT id, email, display_name, pronouns, avatar, created_at, updated_at,
+            email_verified_at
      FROM accounts WHERE id = $1`,
     [accountId],
   );
@@ -121,6 +123,7 @@ async function exportAccount(
       pronouns: account.pronouns ?? "",
       createdAt: iso(account.created_at),
       updatedAt: iso(account.updated_at),
+      emailVerifiedAt: iso(account.email_verified_at),
     },
     avatar: await exportAvatar(account.avatar, avatarStorage),
     sessions: sessions.rows.map((s) => ({

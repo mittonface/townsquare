@@ -112,31 +112,35 @@ domain. The email is still the unique, normalised login; it is never mailed.
 - Email features (verification, reset, notices) can be added later; the schema needs only a
   verified flag and a tokens table then.
 
-#### Addendum: optional password-reset emails (#331)
+#### Addendum: optional email verification and password reset (#331)
 
-*Added 2026-12-21.* Self-hosters asked for emailed resets (#318, question 9). The decision
-above stands for production, which runs with no SMTP settings; a server **may** send
-password-reset emails when its operator configures SMTP. Off by default: with no `SMTP_*`
-set, nothing changes (no "Forgot password?" link, the reset endpoints answer 404, and the
-operator tool is the only reset). Still no verification or other mail.
+*Added 2026-12-21.* Self-hosters asked for emailed resets (#318, question 9). A server
+**may** send email when its operator configures a transport; production runs without one
+for now (sending through SES from the task role is a later, separate change). Off by
+default: with no email settings nothing changes (no verification, no "Forgot password?",
+the email endpoints answer 404, and the operator tool is the only reset).
 
 | Topic | Decision |
 | --- | --- |
-| Settings | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS` (`starttls` default and required, `tls`, or `none` for a local relay), `SMTP_USER`/`SMTP_PASSWORD` (both or neither), `SMTP_FROM`, and `SITE_URL` (the app's https address, for the link) with `SITE_NAME`. Setting any `SMTP_*` requires the rest: a partial set stops the server at start, not silently off. `--check-config` connects, starts TLS and logs in without sending. Sent with nodemailer (MIT-0) |
-| Endpoints | `GET /api/password-reset` (`{ enabled }`, for the app), `POST /api/password-reset { email }`, `POST /api/password-reset/confirm { token, password }`. Same CSRF rules as every other endpoint (exact `Origin`, JSON `Content-Type`) |
-| No account oracle | The request answers the same `202` body for every well-formed email, **before** the account is looked up: the lookup, token and SMTP conversation happen after the response has gone, so neither the answer nor its timing depends on whether the account exists. No mail goes to an unknown address. Its limits are keyed by the normalised email whether or not an account has it, so a 429 says nothing either |
-| Token | 32 random bytes (base64url), stored only as SHA-256 in `password_reset_tokens` (one row per account, `ON DELETE CASCADE`). Single use (deleted in the transaction that sets the password, so of two concurrent uses one wins), **30 minutes**, and replaced by a newer request; any password change (the reset, `POST /api/me/password`, the operator tool) deletes it. Swept hourly |
-| Link | `<SITE_URL>/#reset=<token>`. The token is in the fragment, which browsers send neither to the server (so no access log holds it) nor in a `Referer`; the app takes it and removes it from the address bar and history at once |
-| Confirming | The ADR's password rules (an invalid password keeps the token usable). Then, in one transaction, exactly the operator reset (`applyPasswordReset`, shared with `admin.js`): new hash, **every** auth session deleted with `NOTIFY sessions_revoked` (sockets close, 4002), known devices forgotten, login limits cleared. Nobody is signed in by it: the person signs in with the new password, as on a new device |
-| Rate limits | Requests: per client 5 then 5/hour, per IPv6 /48 10 then 10/hour, per normalised email from every client 3 then 3/hour (bounding mail to one inbox), and 100/hour from all clients (the server's sending volume). Confirmations: per client 10 then 10/hour, per /48 20 then 20/hour (each costs an argon2 hash; tokens can't be guessed). In `login_throttle`, like the others |
-| Email | Plain text and simple HTML, the site name escaped; says the link works once, for 30 minutes, signs out everywhere, and can be ignored |
+| Transports | One small abstraction (`server/accounts/mailer.js`, on nodemailer, MIT-0) over two: **SMTP** (`SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`: `starttls` default and required, `tls`, or `none` for a local relay; `SMTP_USER`/`SMTP_PASSWORD`, both or neither), chosen by any `SMTP_*`; and **Amazon SES** (`EMAIL_TRANSPORT=ses`, `SES_REGION` or `AWS_REGION`) through `@aws-sdk/client-sesv2` with the default AWS credential chain, so a task role needs no secret. Both need `EMAIL_FROM` and `SITE_URL` (the app's https address, for links), with an optional `SITE_NAME`. A partial set stops the server at start, never a silent "off" |
+| Checking | `--check-config` sends nothing: SMTP connects, starts TLS and logs in; SES reads `GetAccount` (sending enabled, out of the sandbox, which only mails verified addresses) and `GetEmailIdentity` (`EMAIL_FROM`'s address or domain verified) |
+| Verification | `accounts.email_verified_at`, null for unverified. Every account starts unverified, including accounts made before email was switched on. Registering mails a link automatically; the app shows unverified accounts a small, dismissible reminder with a button to send another (3 an hour per account). **Unverified accounts can do everything verified ones can**; the one difference is below. `GET /api/me` and the export say whether, and when, the address was verified. The link works without a sign-in (it may be opened elsewhere) |
+| Reset only to verified addresses | A reset link proves control of a mailbox only if that mailbox is the owner's. An unverified address may be a typo or someone else's, so it never gets reset links: those accounts still go through the operator |
+| Endpoints | `GET /api/email` (`{ enabled }`, for the app), `POST /api/password-reset { email }`, `POST /api/password-reset/confirm { token, password }`, `POST /api/me/verify-email`, `POST /api/verify-email/confirm { token }`. Same CSRF rules as every other endpoint (exact `Origin`, JSON `Content-Type`) |
+| No account oracle | A reset request gets the same `202` body for every well-formed email: verified, unverified or unknown. The answer is sent **before** the account is looked up; the lookup, the token and the send all happen after the response has gone, so the timing doesn't depend on the account either. Mail goes only to a verified account's address. Request limits are keyed by the normalised email whether or not an account has it, so a 429 says nothing. (Registration still reveals a taken email, as in section 2) |
+| Tokens | 32 random bytes (base64url), stored only as SHA-256 in `email_tokens` with the purpose (`reset` or `verify`) and the normalised address they were mailed to. One per purpose per account (a new one replaces the old), `ON DELETE CASCADE`. Single use (deleted in the same transaction that acts on it, so of two concurrent uses one wins). A token only works while the account still has that address: email can't be changed today, but a later change would leave old links dead and the new address unverified. **Reset: 30 minutes**, deleted by any password change. **Verify: 48 hours.** Swept hourly |
+| Links | `<SITE_URL>/#reset=<token>` and `#verify=<token>`. The token is in the fragment, which browsers send neither to the server (so no access log holds it) nor in a `Referer`. The app takes it and removes it from the address bar and history at once; a verification link is confirmed immediately, with a toast |
+| Confirming a reset | Applies the section 2 password rules (an invalid password keeps the token usable). Then one transaction does exactly the operator reset (`applyPasswordReset`, shared with `admin.js`): new hash, **every** auth session deleted with `NOTIFY sessions_revoked` (sockets close, 4002), known devices forgotten, login limits cleared. Nobody is signed in; the person signs in with the new password, as on a new device |
+| Rate limits | Reset requests: per client 5 then 5/hour, per IPv6 /48 10 then 10/hour, per normalised email from every client 3 then 3/hour. Resends: 3 then 3/hour per account. Links used: per client 10 then 10/hour, per /48 20 then 20/hour, for each kind (a reset costs an argon2 hash; tokens can't be guessed). Every email of every kind: 100/hour from the whole server, its sending volume; past it, registering still works but sends no link. Stored in `login_throttle`, like the others |
+| Email | Plain text and simple HTML, with the site name escaped. A reset email says the link works once, for 30 minutes, signs the account out everywhere, and can be ignored. A verification email says how long its link works and why to confirm |
 
-**Trade-offs.** Whoever controls a player's mailbox can now take over the account; that is
-the usual bargain of emailed resets, and why it is the operator's choice. Anyone can make
-an account receive up to 3 reset emails an hour, or fill an email's request limit so its
-owner must wait (they can still ask the operator). A failed send is logged and not retried:
-the person asks again. With several server tasks each counts its own sends in the shared
-throttle table, so the limits still hold.
+**Trade-offs.** Whoever controls a player's verified mailbox can take over the account. That
+is the usual bargain of emailed resets, and why turning it on is the operator's choice.
+Anyone can make a verified account receive up to 3 reset emails an hour, or fill an email's
+request limit so its owner must wait (they can still ask the operator). A player who never
+verifies gets no emailed reset; the app's reminder and the operator cover that. A failed
+send is logged and not retried; the person asks again. With several server tasks, each
+counts its sends in the shared throttle table, so the limits still hold.
 
 ### 4. How the browser authenticates
 
@@ -275,7 +279,7 @@ and need no database. The in-memory `SessionStore` stays for unit tests of the h
 - The frontend must move off GitHub Pages to a domain we control.
 - Notebooks are readable by the server operator; they are protected by `view()`, not encryption.
 - A forgotten password needs the operator to reset it (unless the server is set up to send
-  reset emails, section 3 addendum).
+  email, section 3 addendum).
 
 ## Decisions
 

@@ -13,10 +13,11 @@
 // - Login answers the same 401 for an unknown email and a wrong password,
 //   and verifies against a dummy hash for unknown emails so timing matches.
 // - Throttling is in throttle.js.
-// - Password-reset emails (#331) exist only with a mailer (SMTP_*; off by
-//   default, when their endpoints are 404). Asking for one answers the same
-//   202, at once, whether or not an account has the email: the account is
-//   looked up and the mail sent after the answer has gone.
+// - Email (#331: reset links, address verification) exists only with a
+//   mailer (an SMTP or SES transport; off by default, when its endpoints
+//   are 404). Asking for a reset link answers the same 202, at once,
+//   whatever the email: whether a verified account has it is decided, and
+//   the mail sent, after the answer has gone.
 const net = require("net");
 const { HttpError, closeIfUnread, readBody } = require("../http");
 const { createAccountStore, hashToken, sessionKey } = require("./store");
@@ -37,8 +38,8 @@ const {
   shapeProblem,
 } = require("./inputs");
 const { DEVICE_LIFETIME, SESSION_LIFETIME } = require("./store");
-const { createResetTokens } = require("./passwordReset");
-const { resetEmail, resetLink } = require("./mailer");
+const { createEmailTokens } = require("./passwordReset");
+const { emailLink, resetEmail, verifyEmail } = require("./mailer");
 
 /** Live-game hooks (server/v2.js) for account changes; no-ops by default. */
 const NO_EVENTS = {
@@ -99,6 +100,10 @@ const INVALID_CREDENTIALS = {
 const RESET_REQUESTED = {
   message:
     "If an account has that email, we've sent it a link to reset the password.",
+};
+const INVALID_VERIFY_TOKEN = {
+  error: "invalid_verify_token",
+  message: "This confirmation link has expired or has already been used",
 };
 const INVALID_RESET_TOKEN = {
   error: "invalid_reset_token",
@@ -275,10 +280,10 @@ function createUnavailableApi() {
  * @param {(accountId: string) => boolean} [options.sandboxAllowed] may this
  *   account host sandbox games (#248)? Nobody by default
  * @param {ReturnType<typeof import("./mailer").createMailer>} [options.mailer]
- *   sends password-reset emails (#331); without it (the default) the reset
- *   endpoints don't exist
- * @param {number} [options.resetTokenLifetime] **tests only**: ms a reset
- *   link works (passwordReset.js RESET_TOKEN_LIFETIME)
+ *   sends password-reset and verification emails (#331); without it (the
+ *   default) the email endpoints don't exist
+ * @param {{reset?: number, verify?: number}} [options.tokenLifetimes]
+ *   **tests only**: ms the emailed links work (passwordReset.js)
  */
 function createAccountsApi({
   pool,
@@ -298,15 +303,15 @@ function createAccountsApi({
   avatarReadTimeout = AVATAR_READ_TIMEOUT,
   sandboxAllowed = () => false,
   mailer,
-  resetTokenLifetime,
+  tokenLifetimes,
 }) {
   events = { ...NO_EVENTS, ...events };
   trustProxy = Math.max(0, Math.floor(trustProxy));
   hasher ??= createPasswordHasher(argon2 ? { params: argon2 } : undefined);
   const store = createAccountStore(pool, now);
   const throttle = createThrottle({ pool, now, limits });
-  const resetTokens = createResetTokens(pool, now, resetTokenLifetime);
-  /** Reset emails being looked up or sent: close() waits for them. */
+  const emailTokens = createEmailTokens(pool, now, tokenLifetimes);
+  /** Emails being prepared or sent: close() waits for them. */
   const mailJobs = new Set();
   // make the dummy hash now, so the first unknown-email login isn't slower
   hasher.dummyHash().catch((error) => {
@@ -433,43 +438,92 @@ function createAccountsApi({
   }
 
   /**
-   * After the answer has gone: if an account has this email, give it a new
-   * reset token (the old one stops working) and mail it the link. Never
-   * throws; a failure is logged, and the person can ask again.
+   * Run `work` in the background, after the answer has gone: never throws
+   * (a failure is logged; the person can ask again), and close() waits for
+   * it.
    */
-  function sendResetEmail(normalizedEmail) {
+  function background(what, work) {
     const job = (async () => {
       try {
-        const issued = await resetTokens.issue(normalizedEmail);
-        if (!issued) {
-          logger.info("password reset asked for an unknown email");
-          return;
-        }
-        const message = resetEmail({
-          siteName: mailer.siteName,
-          siteUrl: mailer.siteUrl,
-          link: resetLink(mailer.siteUrl, issued.token),
-          minutes: Math.round(resetTokens.lifetime / 60000),
-        });
-        await mailer.send({ to: issued.account.email, ...message });
-        logger.info("password reset email sent");
+        await work();
       } catch (error) {
-        logger.error("sending a password reset email failed", { error });
+        logger.error(`sending ${what} failed`, { error });
       }
     })();
     mailJobs.add(job);
     job.finally(() => mailJobs.delete(job));
   }
 
-  /** The reset endpoints (#331): only with a mailer. */
-  const resetRoutes = mailer
+  /**
+   * If a verified account has this email, give it a new reset token (the
+   * old one stops working) and mail it the link. Nothing for an unknown or
+   * unverified address: reset links go only to addresses the owner proved.
+   */
+  function sendResetEmail(normalizedEmail) {
+    background("a password reset email", async () => {
+      const issued = await emailTokens.issueReset(normalizedEmail);
+      if (issued.skipped) {
+        logger.info("password reset not sent", { reason: issued.skipped });
+        return;
+      }
+      const message = resetEmail({
+        siteName: mailer.siteName,
+        siteUrl: mailer.siteUrl,
+        link: emailLink(mailer.siteUrl, "reset", issued.token),
+        minutes: Math.round(emailTokens.lifetime.reset / 60000),
+      });
+      await mailer.send({ to: issued.account.email, ...message });
+      logger.info("password reset email sent");
+    });
+  }
+
+  /**
+   * Mail the account a new verification link (the old one stops working),
+   * unless its address is verified already. `automatic`: on registering,
+   * counted only against the server's ceiling, and skipped past it.
+   */
+  function sendVerifyEmail(accountId, { automatic = false } = {}) {
+    background("a verification email", async () => {
+      if (automatic) {
+        const allowed = await throttle.verifyEmail({ accountId, automatic });
+        if (!allowed.ok) {
+          logger.warn("verification email skipped: sending limit reached");
+          return;
+        }
+      }
+      const issued = await emailTokens.issueVerify(accountId);
+      if (!issued) return;
+      const message = verifyEmail({
+        siteName: mailer.siteName,
+        siteUrl: mailer.siteUrl,
+        link: emailLink(mailer.siteUrl, "verify", issued.token),
+        hours: Math.round(emailTokens.lifetime.verify / 3600000),
+      });
+      await mailer.send({ to: issued.account.email, ...message });
+      logger.info("verification email sent");
+    });
+  }
+
+  const invalidToken = ({ error, message }) =>
+    new HttpError(400, error, message);
+
+  /** The email endpoints (#331): only with a mailer. */
+  const emailRoutes = mailer
     ? {
-        "/api/password-reset": {
-          /** Whether this server sends reset emails (the app's "Forgot password?"). */
+        "/api/email": {
+          /**
+           * Whether this server sends email: the app shows "Forgot
+           * password?" and asks unverified accounts to verify only then.
+           */
           async GET(req, res) {
             send(res, 200, { enabled: true });
           },
-          /** `{ email }`: mail that account a reset link, if there is one. */
+        },
+        "/api/password-reset": {
+          /**
+           * `{ email }`: mail a reset link, if a verified account has the
+           * address. The answer is the same in every case.
+           */
           async POST(req, res, body) {
             check(body, ["email"]);
             const email = normalizeEmail(body.email);
@@ -487,9 +541,9 @@ function createAccountsApi({
               logger.info("password reset throttled");
               throw throttled(allowed.retryAfter);
             }
-            // answer first, the same for every email: whether an account
-            // has it is decided afterwards, so neither the answer nor its
-            // timing tells
+            // answer first, the same for every email: whether a verified
+            // account has it is decided afterwards, so neither the answer
+            // nor its timing tells
             send(res, 202, RESET_REQUESTED);
             sendResetEmail(email.normalized);
           },
@@ -507,14 +561,8 @@ function createAccountsApi({
               net: req.clientNet,
             });
             if (!allowed.ok) throw throttled(allowed.retryAfter);
-            const target = await resetTokens.peek(body.token);
-            if (!target) {
-              throw new HttpError(
-                400,
-                INVALID_RESET_TOKEN.error,
-                INVALID_RESET_TOKEN.message,
-              );
-            }
+            const target = await emailTokens.peekReset(body.token);
+            if (!target) throw invalidToken(INVALID_RESET_TOKEN);
             const password = normalizePassword(body.password);
             const problem = password
               ? passwordProblem(password, target.email)
@@ -522,14 +570,11 @@ function createAccountsApi({
             // the token still works: the person can pick another password
             if (problem) throw badRequest(problem, "invalid_password");
             const passwordHash = await hasher.hash(password);
-            const reset = await resetTokens.redeem(body.token, passwordHash);
-            if (!reset) {
-              throw new HttpError(
-                400,
-                INVALID_RESET_TOKEN.error,
-                INVALID_RESET_TOKEN.message,
-              );
-            }
+            const reset = await emailTokens.redeemReset(
+              body.token,
+              passwordHash,
+            );
+            if (!reset) throw invalidToken(INVALID_RESET_TOKEN);
             // every server closes the sessions' sockets when the NOTIFY
             // arrives; this one closes its own at once
             events.sessionsRevoked(reset.revoked, "Password reset");
@@ -543,11 +588,47 @@ function createAccountsApi({
             );
           },
         },
+        "/api/me/verify-email": {
+          /** Mail the signed-in account a new verification link. */
+          async POST(req, res, body) {
+            const { account } = await requireAccount(req, res);
+            check(body, []);
+            if (account.verified) {
+              send(res, 200, { verified: true });
+              return;
+            }
+            const allowed = await throttle.verifyEmail({
+              accountId: account.id,
+            });
+            if (!allowed.ok) throw throttled(allowed.retryAfter);
+            send(res, 202, { verified: false });
+            sendVerifyEmail(account.id);
+          },
+        },
+        "/api/verify-email/confirm": {
+          /**
+           * `{ token }`: mark the address a verification link was mailed to
+           * as verified. No sign-in needed: the link may be opened in
+           * another browser.
+           */
+          async POST(req, res, body) {
+            check(body, ["token"]);
+            const allowed = await throttle.verifyConfirm({
+              ip: req.clientKey,
+              net: req.clientNet,
+            });
+            if (!allowed.ok) throw throttled(allowed.retryAfter);
+            const accountId = await emailTokens.redeemVerify(body.token);
+            if (!accountId) throw invalidToken(INVALID_VERIFY_TOKEN);
+            logger.info("email verified");
+            send(res, 200, { verified: true });
+          },
+        },
       }
     : {};
 
   const routes = {
-    ...resetRoutes,
+    ...emailRoutes,
     "/api/register": {
       async POST(req, res, body) {
         check(body, ["email", "password", "displayName"]);
@@ -593,6 +674,8 @@ function createAccountsApi({
         }
         await startSession(req, res, account);
         logger.info("account registered");
+        // ask the new account to confirm its address (#331)
+        if (mailer) sendVerifyEmail(account.id, { automatic: true });
         send(res, 201, account);
       },
     },
@@ -1049,8 +1132,8 @@ function createAccountsApi({
       const sessions = await store.deleteExpiredSessions();
       const throttleRows = await throttle.sweep();
       const devices = await store.deleteStaleDevices();
-      const resetTokenRows = await resetTokens.sweep();
-      return { sessions, throttleRows, devices, resetTokens: resetTokenRows };
+      const emailTokenRows = await emailTokens.sweep();
+      return { sessions, throttleRows, devices, emailTokens: emailTokenRows };
     },
   };
 }

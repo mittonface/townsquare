@@ -28,7 +28,7 @@ const SITE_URL = "https://play.example.com";
 
 const MAIL = mailConfig({
   SMTP_HOST: "smtp.invalid",
-  SMTP_FROM: "Town Square <noreply@example.com>",
+  EMAIL_FROM: "Town Square <noreply@example.com>",
   SITE_URL,
   SITE_NAME: "Test Square",
 });
@@ -86,11 +86,13 @@ describeDb("password reset emails: off by default", () => {
     await db?.drop();
   });
 
-  it("has no reset endpoints without SMTP settings", async () => {
+  it("has no email endpoints without an email transport", async () => {
     const { email } = await register(server);
     for (const [method, path, body] of [
-      ["GET", "/api/password-reset"],
+      ["GET", "/api/email"],
       ["POST", "/api/password-reset", { email }],
+      ["POST", "/api/me/verify-email", {}],
+      ["POST", "/api/verify-email/confirm", { token: "a".repeat(43) }],
       [
         "POST",
         "/api/password-reset/confirm",
@@ -105,7 +107,7 @@ describeDb("password reset emails: off by default", () => {
       });
     }
     const { rows } = await db.pool.query(
-      "SELECT count(*)::int AS n FROM password_reset_tokens",
+      "SELECT count(*)::int AS n FROM email_tokens",
     );
     expect(rows[0].n).toBe(0);
   });
@@ -150,6 +152,22 @@ describeDb("password reset emails", () => {
       ip: randomIp(),
     });
 
+  /**
+   * Register an account and verify its address (reset links go only to
+   * verified ones; verification.test.js tests verifying), then forget the
+   * verification email registering sent.
+   */
+  async function registered() {
+    const result = await register(server);
+    await server.idle();
+    await db.pool.query(
+      "UPDATE accounts SET email_verified_at = now() WHERE id = $1",
+      [result.account.id],
+    );
+    transport.sent.length = 0;
+    return result;
+  }
+
   /** Ask for a reset of `email` and resolve to the token mailed. */
   async function mailedToken(email) {
     const before = transport.sent.length;
@@ -159,14 +177,14 @@ describeDb("password reset emails", () => {
     return tokenIn(transport.sent.at(-1));
   }
 
-  it("says it is on, for the app's Forgot password? link", async () => {
-    const res = await server.api("GET", "/api/password-reset");
+  it("says email is on, for the app's Forgot password? link", async () => {
+    const res = await server.api("GET", "/api/email");
     expect(res.status).toBe(200);
     expect(res.json).toEqual({ enabled: true });
   });
 
   it("mails the account a link with a token stored only as a hash", async () => {
-    const { email, account } = await register(server);
+    const { email, account } = await registered();
     const res = await ask(` ${email.toUpperCase()} `);
     expect(res.status).toBe(202);
     expect(res.json).toEqual({
@@ -187,10 +205,12 @@ describeDb("password reset emails", () => {
     expect(message.text).toMatch(/for 30 minutes/);
 
     const { rows } = await db.pool.query(
-      `SELECT token_hash, account_id, created_at, expires_at
-       FROM password_reset_tokens`,
+      `SELECT token_hash, account_id, email_normalized, created_at, expires_at
+       FROM email_tokens WHERE purpose = 'reset' AND account_id = $1`,
+      [account.id],
     );
     expect(rows).toHaveLength(1);
+    expect(rows[0].email_normalized).toBe(email);
     expect(rows[0].account_id).toBe(account.id);
     expect(rows[0].token_hash).toEqual(
       crypto.createHash("sha256").update(token).digest(),
@@ -199,7 +219,7 @@ describeDb("password reset emails", () => {
   });
 
   it("answers an unknown email exactly as a known one, and mails nobody", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     const known = await ask(email);
     const unknown = await ask(uniqueEmail("nobody"));
     expect(observable(unknown)).toEqual(observable(known));
@@ -209,7 +229,7 @@ describeDb("password reset emails", () => {
   });
 
   it("answers before looking the account up or sending, so timing can't tell", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     transport.hold();
     try {
       // sending is stuck, yet the answer comes
@@ -223,7 +243,7 @@ describeDb("password reset emails", () => {
   });
 
   it("sets the new password once, and signs the account out everywhere", async () => {
-    const { email, token: cookie } = await register(server);
+    const { email, token: cookie } = await registered();
     const second = tokenOf(await login(email, PASSWORD));
     const socket = await server.connect("reset2", {
       cookie: `__Host-ts_session=${cookie}`,
@@ -258,7 +278,7 @@ describeDb("password reset emails", () => {
   });
 
   it("forgets known devices and clears login locks, as the operator reset does", async () => {
-    const { email, account } = await register(server);
+    const { email, account } = await registered();
     for (let i = 0; i < 5; i++) await login(email, "wrong password!");
     const token = await mailedToken(email);
     expect((await confirm(token)).status).toBe(204);
@@ -275,7 +295,7 @@ describeDb("password reset emails", () => {
   });
 
   it("clears the cookie of a browser that confirms while signed in", async () => {
-    const { email, token: cookie } = await register(server);
+    const { email, token: cookie } = await registered();
     const token = await mailedToken(email);
     const res = await confirm(token, NEW_PASSWORD, { cookie });
     expect(res.status).toBe(204);
@@ -285,7 +305,7 @@ describeDb("password reset emails", () => {
   });
 
   it("expires a token after 30 minutes", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     const token = await mailedToken(email);
     server.clock.advance(30 * MINUTE);
     expect((await confirm(token)).json?.error).toBe("invalid_reset_token");
@@ -293,21 +313,21 @@ describeDb("password reset emails", () => {
     // and the sweep deletes it
     await server.runJob("hourly sweep");
     const { rows } = await db.pool.query(
-      "SELECT count(*)::int AS n FROM password_reset_tokens WHERE token_hash = $1",
+      "SELECT count(*)::int AS n FROM email_tokens WHERE token_hash = $1",
       [crypto.createHash("sha256").update(token).digest()],
     );
     expect(rows[0].n).toBe(0);
   });
 
   it("works up to its last minute", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     const token = await mailedToken(email);
     server.clock.advance(30 * MINUTE - 1000);
     expect((await confirm(token)).status).toBe(204);
   });
 
   it("replaces an older token with a newer request", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     const first = await mailedToken(email);
     const second = await mailedToken(email);
     expect(second).not.toBe(first);
@@ -316,7 +336,7 @@ describeDb("password reset emails", () => {
   });
 
   it("cancels the link when the password is changed while signed in", async () => {
-    const { email, token: cookie } = await register(server);
+    const { email, token: cookie } = await registered();
     const token = await mailedToken(email);
     const changed = await server.api("POST", "/api/me/password", {
       body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
@@ -330,7 +350,7 @@ describeDb("password reset emails", () => {
   });
 
   it("applies the password rules, and keeps the token for another try", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     const token = await mailedToken(email);
     expect((await confirm(token, "short")).json).toEqual({
       error: "invalid_password",
@@ -363,7 +383,7 @@ describeDb("password reset emails", () => {
   });
 
   it("refuses other sites' pages and non-JSON bodies (CSRF)", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     const foreign = await ask(email, randomIp(), {
       headers: { Origin: "https://evil.example" },
     });
@@ -382,7 +402,7 @@ describeDb("password reset emails", () => {
   });
 
   it("limits requests per email, known or not, with the same 429", async () => {
-    const { email } = await register(server);
+    const { email } = await registered();
     const nobody = uniqueEmail("nobody");
     for (let i = 0; i < 3; i++) {
       expect((await ask(email)).status).toBe(202);
@@ -431,7 +451,7 @@ describeDb("password reset emails", () => {
   });
 
   it("deletes the account's token with the account", async () => {
-    const { email, token: cookie, account } = await register(server);
+    const { email, token: cookie, account } = await registered();
     await mailedToken(email);
     const res = await server.api("DELETE", "/api/me", {
       body: { password: PASSWORD },
@@ -440,7 +460,7 @@ describeDb("password reset emails", () => {
     });
     expect(res.status).toBe(204);
     const { rows } = await db.pool.query(
-      "SELECT count(*)::int AS n FROM password_reset_tokens WHERE account_id = $1",
+      "SELECT count(*)::int AS n FROM email_tokens WHERE account_id = $1",
       [account.id],
     );
     expect(rows[0].n).toBe(0);
@@ -455,7 +475,7 @@ describeDb("password reset emails: a global ceiling", () => {
     db = await createTestDatabase();
     transport = fakeTransport();
     server = await startAccountsServer(db, {
-      limits: { resetGlobal: { burst: 3 } },
+      limits: { mailGlobal: { burst: 3 } },
       server: { mail: MAIL, mailTransport: transport },
     });
   });
@@ -497,7 +517,7 @@ describeDb("password reset emails over SMTP", () => {
           SMTP_TLS: "none",
           SMTP_USER: "mailer",
           SMTP_PASSWORD: "s3cret",
-          SMTP_FROM: "noreply@example.com",
+          EMAIL_FROM: "noreply@example.com",
           SITE_URL,
         }),
       },
@@ -510,7 +530,26 @@ describeDb("password reset emails over SMTP", () => {
   });
 
   it("sends the link through the SMTP server, and it works", async () => {
-    const { email } = await register(server);
+    const { email, token: cookie } = await register(server);
+    await server.idle();
+    // registering mailed a verification link; verify, then ask for a reset
+    expect(catcher.messages).toHaveLength(1);
+    const verifyBody = catcher.messages[0].data
+      .replace(/=\n/g, "")
+      .replace(/=3D/g, "=");
+    const verifyToken = /#verify=([A-Za-z0-9_-]{43})/.exec(verifyBody)[1];
+    expect(
+      (
+        await server.api("POST", "/api/verify-email/confirm", {
+          body: { token: verifyToken },
+          ip: randomIp(),
+        })
+      ).json,
+    ).toEqual({ verified: true });
+    expect((await server.api("GET", "/api/me", { cookie })).json.verified).toBe(
+      true,
+    );
+    catcher.messages.length = 0;
     const res = await server.api("POST", "/api/password-reset", {
       body: { email },
       ip: randomIp(),

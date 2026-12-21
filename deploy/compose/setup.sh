@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Setup wizard for the Docker Compose stack (#326; README.md next to this
 # file). It asks for your domain, whether you want voice and whether to send
-# password-reset emails (#331, through your SMTP server), writes .env
+# email (#331: verification and reset links, through your SMTP server),
+# writes .env
 # from .env.example with strong random secrets, prints the DNS records and
 # firewall ports you need, and offers to start the stack and check it.
 #
@@ -188,7 +189,7 @@ OLD_VOICE=no
 if [ -n "$(env_value LIVEKIT_API_KEY "$ENV_FILE")" ]; then OLD_VOICE=yes; fi
 OLD_SMTP=no
 if [ -n "$(env_value SMTP_HOST "$ENV_FILE")" ]; then OLD_SMTP=yes; fi
-SMTP_KEYS="SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASSWORD SMTP_FROM"
+SMTP_KEYS="SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASSWORD EMAIL_FROM"
 SMTP_SETTINGS=()
 
 # a value as .env holds it: in single quotes unless it is plain (compose
@@ -264,17 +265,18 @@ if [ "$WRITE" = 1 ]; then
     valid_domain "$TURN_DOMAIN" || die "\"$TURN_DOMAIN\" is not a domain name" 2
   fi
 
-  # password-reset emails (#331): asked on a terminal; otherwise the old
+  # email (#331): asked on a terminal; otherwise the old
   # .env's SMTP_* settings are kept (--set changes them)
   if [ "$INTERACTIVE" = 1 ]; then
-    echo "Password-reset emails need an SMTP server to send through (your mail"
-    echo "provider's, or a service such as Postmark, Mailgun or SES)."
-    if yes_no "Send password-reset emails?" "$([ "$OLD_SMTP" = yes ] && echo y || echo n)"; then
+    echo "Email (address verification and password-reset links) needs an SMTP"
+    echo "server to send through (your mail provider's, or a service such as"
+    echo "Postmark, Mailgun or SES)."
+    if yes_no "Send email?" "$([ "$OLD_SMTP" = yes ] && echo y || echo n)"; then
       old() { env_unquote "$(env_value "$1" "$ENV_FILE")"; }
       # set by ask (printf -v)
       smtp_host="" smtp_tls="" smtp_port="" smtp_user="" smtp_from=""
       ask smtp_host "SMTP server" "$(old SMTP_HOST)"
-      [ -n "$smtp_host" ] || die "an SMTP server is needed for reset emails" 2
+      [ -n "$smtp_host" ] || die "an SMTP server is needed to send email" 2
       while true; do
         ask smtp_tls "Encryption: starttls, tls (port 465) or none (local relay only)" "$(old SMTP_TLS | grep . || echo starttls)"
         case "$smtp_tls" in starttls | tls | none) break ;; esac
@@ -293,7 +295,7 @@ if [ "$WRITE" = 1 ]; then
         ask_secret smtp_password "SMTP password (not shown; empty keeps the one in .env)"
       fi
       while true; do
-        ask smtp_from "Sender address" "$(old SMTP_FROM | grep . || echo "Town Square <noreply@$DOMAIN>")"
+        ask smtp_from "Sender address" "$(old EMAIL_FROM | grep . || echo "Town Square <noreply@$DOMAIN>")"
         if [[ $smtp_from =~ [^[:space:]@\<]+@[^[:space:]@\>]+\.[^[:space:]@\>]+ ]]; then break; fi
         echo "  an email address, or Name <address>."
       done
@@ -308,7 +310,7 @@ if [ "$WRITE" = 1 ]; then
           SMTP_SETTINGS+=("SMTP_PASSWORD=$old_password")
         fi
       fi
-      SMTP_SETTINGS+=("SMTP_FROM=$(env_quote "$smtp_from" || die "put SMTP_FROM in .env by hand: it has a single quote")")
+      SMTP_SETTINGS+=("EMAIL_FROM=$(env_quote "$smtp_from" || die "put EMAIL_FROM in .env by hand: it has a single quote")")
     fi
   else
     for key in $SMTP_KEYS; do

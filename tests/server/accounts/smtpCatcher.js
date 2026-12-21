@@ -2,18 +2,22 @@
 // to log in (AUTH PLAIN or LOGIN) and send, with no TLS. It keeps every
 // message it receives, so tests can read the email the server sent through
 // its real SMTP transport.
+import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 
 /**
  * Start it on 127.0.0.1, on `port` (a free one by default).
  * @param {object} [options]
  * @param {number} [options.port]
+ * @param {string} [options.dir] also write each message there as
+ *   `<n>.json`, for readers in other processes (the e2e tests)
  * @param {{user: string, pass: string}} [options.auth] the login it accepts;
  *   without, it offers none
  * @returns {Promise<{port: number, messages: Array<{from: string,
  *   to: string[], data: string}>, logins: string[], close: () => Promise<void>}>}
  */
-export function startSmtpCatcher({ auth, port = 0 } = {}) {
+export function startSmtpCatcher({ auth, port = 0, dir } = {}) {
   const messages = [];
   const logins = [];
   const sockets = new Set();
@@ -43,6 +47,12 @@ export function startSmtpCatcher({ auth, port = 0 } = {}) {
         if (text === ".") {
           inData = false;
           messages.push(mail);
+          if (dir) {
+            fs.writeFileSync(
+              path.join(dir, `${messages.length}.json`),
+              JSON.stringify(mail),
+            );
+          }
           mail = null;
           say("250 2.0.0 Queued");
         } else {

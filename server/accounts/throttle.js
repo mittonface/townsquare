@@ -25,13 +25,15 @@
 //     re-encode images, so cost CPU;
 //   - `account:<id> profile`: display name and avatar changes of every kind
 //     (#159), each of which reaches every live game the account is in;
-//   - password-reset emails (#331, only with SMTP settings), keyed whether
-//     or not an account has the email, so a refusal says nothing about it:
-//     `ip:reset:<addr>` per client and IPv6 /48, `email:<normalized> reset`
-//     per email from every client (it bounds the mail one address gets),
-//     and `global:password-reset` across all clients (the server's sending
-//     volume); `ip:reset-confirm:<addr>` bounds new passwords set from reset
-//     links per client and /48 (each is a password hash).
+//   - email (#331, only with an email transport). Reset-link requests,
+//     keyed whether or not an account has the email, so a refusal says
+//     nothing about it: `ip:reset:<addr>` per client and IPv6 /48 and
+//     `email:<normalized> reset` per email from every client (it bounds the
+//     mail one address gets); `account:<id> verify`, verification emails
+//     sent again; `global:email`, every email the server sends, from all
+//     clients (its sending volume); `ip:reset-confirm:<addr>` and
+//     `ip:verify-confirm:<addr>`, links used per client and /48 (a reset
+//     one costs a password hash).
 // - **Email locks**, keyed `email:<normalized> net:<network>` (a network is
 //   an IPv4 address or an IPv6 prefix): `failures` counts failed logins to
 //   that email from that network. From the 5th on, each one locks the pair
@@ -84,9 +86,13 @@ const DEFAULT_LIMITS = Object.freeze({
   resetNet: { burst: 10, interval: HOUR / 10 },
   // per email, from every client: 3, then 3 an hour
   resetEmail: { burst: 3, interval: HOUR / 3 },
-  // every client: 100 an hour, a ceiling on the mail the server sends
-  resetGlobal: { burst: 100, interval: HOUR / 100 },
-  // new passwords from reset links, per IP and per /48: 10, then 10 an hour
+  // every client: 100 emails an hour of every kind, a ceiling on the mail
+  // the server sends
+  mailGlobal: { burst: 100, interval: HOUR / 100 },
+  // verification emails sent again, per account: 3, then 3 an hour
+  verifySend: { burst: 3, interval: HOUR / 3 },
+  // new passwords from reset links (and, under their own keys,
+  // verification links), per IP and per /48: 10, then 10 an hour
   resetConfirmIp: { burst: 10, interval: HOUR / 10 },
   resetConfirmNet: { burst: 20, interval: HOUR / 20 },
   // per email and network: 5 failures, then 1 min doubling to at most 15 min
@@ -191,7 +197,8 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
     resetIp: { ...DEFAULT_LIMITS.resetIp, ...limits.resetIp },
     resetNet: { ...DEFAULT_LIMITS.resetNet, ...limits.resetNet },
     resetEmail: { ...DEFAULT_LIMITS.resetEmail, ...limits.resetEmail },
-    resetGlobal: { ...DEFAULT_LIMITS.resetGlobal, ...limits.resetGlobal },
+    mailGlobal: { ...DEFAULT_LIMITS.mailGlobal, ...limits.mailGlobal },
+    verifySend: { ...DEFAULT_LIMITS.verifySend, ...limits.verifySend },
     resetConfirmIp: {
       ...DEFAULT_LIMITS.resetConfirmIp,
       ...limits.resetConfirmIp,
@@ -357,8 +364,35 @@ function createThrottle({ pool, now = Date.now, limits = {} }) {
       return attempt({
         ...ipBuckets(`reset:${ip}`, `reset:${net}`, L.resetIp, L.resetNet),
         [`email:${email} reset`]: (row, t) => stepBucket(row, t, L.resetEmail),
-        "global:password-reset": (row, t) => stepBucket(row, t, L.resetGlobal),
+        "global:email": (row, t) => stepBucket(row, t, L.mailGlobal),
       });
+    },
+    /**
+     * Count a verification email to an account (#331): sent again from the
+     * app, against the account's limit and the server's; or, with
+     * `automatic` (on registering), against the server's alone.
+     */
+    verifyEmail({ accountId, automatic = false }) {
+      return attempt({
+        ...(automatic
+          ? {}
+          : {
+              [`account:${accountId} verify`]: (row, t) =>
+                stepBucket(row, t, L.verifySend),
+            }),
+        "global:email": (row, t) => stepBucket(row, t, L.mailGlobal),
+      });
+    },
+    /** Count a verification link used, by client and network. */
+    verifyConfirm({ ip, net = ip }) {
+      return attempt(
+        ipBuckets(
+          `verify-confirm:${ip}`,
+          `verify-confirm:${net}`,
+          L.resetConfirmIp,
+          L.resetConfirmNet,
+        ),
+      );
     },
     /** Count a new password set from a reset link, by client and network. */
     passwordResetConfirm({ ip, net = ip }) {

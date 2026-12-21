@@ -113,6 +113,7 @@ describeDb("the migration runner", () => {
     expect(await tables()).toEqual([
       "accounts",
       "auth_sessions",
+      "email_tokens",
       "ended_sessions",
       "game_ballots",
       "game_messages",
@@ -122,7 +123,6 @@ describeDb("the migration runner", () => {
       "known_devices",
       "live_sessions",
       "login_throttle",
-      "password_reset_tokens",
       "schema_migrations",
     ]);
   });
