@@ -17,6 +17,7 @@ export const ALICE: Account = {
   displayName: "Alice",
   avatar: null,
   pronouns: "",
+  verified: false,
 };
 
 /** What a fake upload stores: a made-up key per upload. */
@@ -29,6 +30,10 @@ export interface FakeApi extends AccountApi {
   offline: boolean;
   /** Make the next call of `method` fail with this error. */
   failNext(method: keyof AccountApi, error: ApiError): void;
+  /** The reset tokens the fake "emailed", newest last (#331). */
+  resetTokens: string[];
+  /** The verification tokens it "emailed", newest last. */
+  verifyTokens: string[];
 }
 
 /** A fake API, installed for stores created from now on. */
@@ -37,6 +42,8 @@ export function fakeAccountApi(
     signedIn?: Account | null;
     unavailable?: boolean;
     offline?: boolean;
+    /** The server sends email (#331); off (404) by default. */
+    email?: boolean;
   } = {},
 ): FakeApi {
   const passwords = new Map<string, string>([[ALICE.email, "a long password"]]);
@@ -57,7 +64,81 @@ export function fakeAccountApi(
     }
   };
 
+  const resetFor = new Map<string, string>();
+  const verifyFor = new Map<string, string>();
+  const notFound = () => new ApiError(404, "not_found", "No such endpoint");
+
   const api: FakeApi = {
+    resetTokens: [],
+    verifyTokens: [],
+    email: vi.fn(async () => {
+      step("email");
+      if (!options.email) throw notFound();
+      return { enabled: true };
+    }),
+    requestPasswordReset: vi.fn(async (email: string) => {
+      step("requestPasswordReset");
+      if (!options.email) throw notFound();
+      if (!accounts.has(email)) return;
+      const token = crypto.randomUUID().replaceAll("-", "").padEnd(43, "x");
+      for (const [old, owner] of resetFor) {
+        if (owner === email) resetFor.delete(old);
+      }
+      resetFor.set(token, email);
+      api.resetTokens.push(token);
+    }),
+    confirmPasswordReset: vi.fn(async ({ token, password }) => {
+      step("confirmPasswordReset");
+      if (!options.email) throw notFound();
+      const email = resetFor.get(token);
+      if (!email) {
+        throw new ApiError(
+          400,
+          "invalid_reset_token",
+          "This reset link has expired or has already been used",
+        );
+      }
+      if (password.length < 8) {
+        throw new ApiError(
+          400,
+          "invalid_password",
+          "Password must be at least 8 characters",
+        );
+      }
+      resetFor.delete(token);
+      passwords.set(email, password);
+      // signed out everywhere
+      api.current = null;
+    }),
+    resendVerification: vi.fn(async () => {
+      step("resendVerification");
+      if (!options.email) throw notFound();
+      if (!api.current) {
+        throw new ApiError(401, "not_logged_in", "Not logged in");
+      }
+      if (api.current.verified) return { verified: true };
+      const token = crypto.randomUUID().replaceAll("-", "").padEnd(43, "v");
+      verifyFor.set(token, api.current.email);
+      api.verifyTokens.push(token);
+      return { verified: false };
+    }),
+    confirmVerification: vi.fn(async (token: string) => {
+      step("confirmVerification");
+      if (!options.email) throw notFound();
+      const email = verifyFor.get(token);
+      if (!email) {
+        throw new ApiError(
+          400,
+          "invalid_verify_token",
+          "This confirmation link has expired or has already been used",
+        );
+      }
+      verifyFor.delete(token);
+      const verified = { ...accounts.get(email)!, verified: true };
+      accounts.set(email, verified);
+      if (api.current?.email === email) api.current = verified;
+      return { verified: true };
+    }),
     current: options.signedIn ?? null,
     offline: options.offline ?? false,
     failNext(method, error) {
@@ -82,6 +163,7 @@ export function fakeAccountApi(
         displayName,
         avatar: null,
         pronouns: "",
+        verified: false,
       };
       accounts.set(email, account);
       passwords.set(email, password);

@@ -19,8 +19,9 @@ Contents: [Accounts and the admin tool](#accounts-and-the-admin-tool) ·
 ## Accounts and the admin tool
 
 Live games need accounts. People **register themselves** in the app; there
-is no admin role, no admin page and no email (ADR 0002, section 3), so a
-forgotten password cannot be reset by email. The operator (whoever can run
+is no admin role and no admin page. Unless you set up
+[email](self-hosting.md#email) (off by default), a forgotten password
+cannot be reset by email. The operator (whoever can run
 commands on the server) uses `server/admin.js`, which is in the image at
 `/app/server` and reads `DATABASE_URL` from the container's environment.
 
@@ -38,8 +39,8 @@ printf '%s' "$NEW_PASSWORD" | docker compose exec -T server \
 ```
 
 It sets the new password (same rules as registration), logs the account out
-everywhere (a running server closes its sockets at once) and clears its
-login lock. Give the user the new password over a channel you trust and ask
+everywhere (a running server closes its sockets at once), clears its
+login lock and cancels any emailed reset link. Give the user the new password over a channel you trust and ask
 them to change it. Exit codes: 0 done, 1 no such account or database error,
 2 bad usage or a refused password.
 
@@ -62,8 +63,20 @@ or sign in and open `https://<SITE_DOMAIN>/api/me` in the same browser and
 copy `id`. Put the ids, separated by commas, in `SANDBOX_ACCOUNTS` in `.env`
 and run `docker compose up -d`.
 
-Optional password-reset emails are tracked in issue #331 and are not
-available.
+**Email** (optional, `SMTP_*` or `EMAIL_TRANSPORT=ses`;
+[set-up](self-hosting.md#email)). The server logs `verification email
+sent`, `email verified`, `password reset email sent`, `password reset not
+sent` (with the reason, `unknown` or `unverified`) and `password reset
+throttled`, never an address; and `sending a password reset email failed`
+or `sending a verification email failed` with the provider's error. If
+people say the email never came: run `--check-config`, look for that error,
+and check the provider's dashboard and the recipient's spam folder (SPF and
+DKIM for the `EMAIL_FROM` domain). A reset link goes only to a **confirmed**
+address: someone who never confirmed theirs gets no reset email (the app
+says the same either way), so reset it with `reset-password` above, and ask
+them to confirm their address from their account window. Reset links
+expire after 30 minutes, verification links after 48 hours; a new request
+replaces the previous link.
 
 ## Backups and restore
 
@@ -164,6 +177,11 @@ AWS: [Rolling back](../infra/README.md#rolling-back).
   (`openssl rand -hex 32`); `/metrics` is otherwise off.
 - **`SANDBOX_ACCOUNTS`** only for people you trust; `*` is refused in
   production.
+- **Email** (only if you switch it on): `SMTP_TLS=starttls` or `tls` for
+  any SMTP server across a network, a sender domain with SPF and DKIM, and
+  an SMTP login (or AWS role) that can only send mail. Whoever controls a
+  player's confirmed mailbox can reset their password, so the mailbox is
+  now part of their account.
 - **Headers.** The server sends the CSP, HSTS, `X-Frame-Options: DENY`,
   `Referrer-Policy`, `Permissions-Policy` and the rest on every response
   when it serves the app (`securityHeaders.js`). If you put another proxy in

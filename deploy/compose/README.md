@@ -74,7 +74,9 @@ To build the image from your checkout instead of pulling the published one
 (a fork, or before the first release): `docker compose up -d --build`. The
 build fetches the character icons from GitHub.
 
-Live games need accounts, and there is no email: a forgotten password is
+Live games need accounts. Unless you set up email (`SMTP_*` in `.env`, or
+`./setup.sh`'s question; see
+[the guide](../../docs/self-hosting.md#email)), a forgotten password is
 reset with the admin tool (`server/admin.js`):
 
 ```shell

@@ -23,6 +23,11 @@ export interface Account {
    * who may see the member sees them.
    */
   pronouns: string;
+  /**
+   * Whether the email was confirmed with a link mailed to it (#331). Only
+   * asked for when the server sends email.
+   */
+  verified: boolean;
 }
 
 /** The image types an avatar upload may be (the server decodes it anyway). */
@@ -105,6 +110,26 @@ export interface AccountApi {
    * /api/sandbox). Optional: test fakes may leave it out (then never).
    */
   sandbox?(): Promise<{ allowed: boolean }>;
+  /**
+   * Whether the server sends email (#331, GET /api/email): reset links and
+   * verification; a 404 without an email transport. Optional: test fakes
+   * may leave it out (then never).
+   */
+  email?(): Promise<{ enabled: boolean }>;
+  /**
+   * Ask for a reset link for `email`. The answer is the same whether or not
+   * an account has it.
+   */
+  requestPasswordReset?(email: string): Promise<void>;
+  /** Set a new password with a reset link's token; signs out everywhere. */
+  confirmPasswordReset?(input: {
+    token: string;
+    password: string;
+  }): Promise<void>;
+  /** Mail the signed-in account a new verification link. */
+  resendVerification?(): Promise<{ verified: boolean }>;
+  /** Confirm the address with a verification link's token. */
+  confirmVerification?(token: string): Promise<{ verified: boolean }>;
 }
 
 /**
@@ -189,6 +214,16 @@ export function createAccountApi(
     exportData: () => call<unknown>("GET", "/me/export"),
     deleteAccount: (password) => call<void>("DELETE", "/me", { password }),
     sandbox: () => call<{ allowed: boolean }>("GET", "/sandbox"),
+    email: () => call<{ enabled: boolean }>("GET", "/email"),
+    requestPasswordReset: async (email) => {
+      await call<unknown>("POST", "/password-reset", { email });
+    },
+    confirmPasswordReset: (input) =>
+      call<void>("POST", "/password-reset/confirm", input),
+    resendVerification: () =>
+      call<{ verified: boolean }>("POST", "/me/verify-email", {}),
+    confirmVerification: (token) =>
+      call<{ verified: boolean }>("POST", "/verify-email/confirm", { token }),
   };
 }
 
@@ -235,7 +270,13 @@ export function waitText(seconds: number): string {
  */
 export function describeError(
   error: unknown,
-  context: "login" | "register" | "password" | "delete" | "other" = "other",
+  context:
+    | "login"
+    | "register"
+    | "password"
+    | "delete"
+    | "reset"
+    | "other" = "other",
 ): string {
   if (!(error instanceof ApiError)) {
     return "Something went wrong. Please try again.";
@@ -256,6 +297,10 @@ export function describeError(
       return error.retryAfter
         ? `Too many attempts. Try again in ${waitText(error.retryAfter)}.`
         : "Too many attempts. Try again later.";
+    case "invalid_verify_token":
+      return "This confirmation link has expired or has already been used. You can send a new one from your account.";
+    case "invalid_reset_token":
+      return "This reset link has expired or has already been used. Ask for a new one.";
     case "email_taken":
       return "An account with this email already exists. Sign in instead.";
     case "accounts_unavailable":

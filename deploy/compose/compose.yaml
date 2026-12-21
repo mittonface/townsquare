@@ -85,6 +85,18 @@ services:
       LIVEKIT_URL: ${LIVEKIT_API_KEY:+wss://${LIVEKIT_DOMAIN:-}:${HTTPS_PORT:-443}}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      # Email (#331: verification and reset links), by SMTP: off unless
+      # SMTP_HOST is set. SITE_URL alone switches nothing on; it is the
+      # address in the emails' links. (Amazon SES, EMAIL_TRANSPORT=ses, is
+      # for servers with AWS credentials: docs/self-hosting.md.)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SITE_NAME: ${SITE_NAME:-}
+      SITE_URL: ${SITE_URL:-https://${SITE_DOMAIN}}
     volumes:
       - avatars:/data/avatars
     # not published: Caddy reaches it on the compose network

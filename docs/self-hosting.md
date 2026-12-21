@@ -94,8 +94,9 @@ into the server's environment variables; each is documented in
 [`deploy/compose/.env.example`](../deploy/compose/.env.example). The full
 list of server variables (`TLS`, `TRUST_PROXY`, `STATIC_DIR`,
 `ALLOWED_ORIGINS`, `DATABASE_URL`, `LIVEKIT_*`, `AVATAR_DIR`, `AVATAR_BUCKET`,
-`METRICS_TOKEN`, `SANDBOX_ACCOUNTS`, `LOG_LEVEL`, rate limits, session
-timers) is the table in
+`METRICS_TOKEN`, `SANDBOX_ACCOUNTS`, `SMTP_*`, `EMAIL_*`, `SES_REGION`,
+`SITE_URL`, `LOG_LEVEL`,
+rate limits, session timers) is the table in
 [`server/README.md`](../server/README.md#configuration). The server logs its
 effective configuration (never a secret) as its first line.
 
@@ -119,6 +120,73 @@ available:
 | Custom avatars | `AVATAR_DIR` (a volume in Compose and in the image), or `AVATAR_BUCKET` (an S3 or S3-compatible bucket) | Uploads answer `503 avatars_unavailable`; built-in avatars still work |
 | Sandbox games with bots | `SANDBOX_ACCOUNTS`: account ids allowed to host them | Nobody can; `*` is refused in production |
 | Prometheus metrics | `METRICS_TOKEN` | `/metrics` is off |
+| Email: address verification and password-reset links | `SMTP_HOST` (or `EMAIL_TRANSPORT=ses`) and `EMAIL_FROM`, with `SITE_URL` (which Compose sets); see [below](#email) | No verification and no "Forgot password?" link; the operator resets passwords with [`admin.js reset-password`](operations.md#accounts-and-the-admin-tool) |
+
+### Email
+
+Off by default. With a way to send mail, the server:
+
+- **asks people to confirm their address.** Registering emails a link that
+  confirms it (it works for 48 hours). Until then the account works as
+  before, and the landing page and account window show a small reminder
+  with a button to send a new link. Accounts made before you switched email
+  on start unconfirmed and confirm the same way.
+- **resets forgotten passwords.** The sign-in form gets **Forgot
+  password?**: the person types their email and, if it belongs to an
+  account with a **confirmed** address, gets a link that sets a new
+  password. It works once, for 30 minutes, and signs the account out
+  everywhere. The answer is the same for confirmed, unconfirmed and unknown
+  addresses, and requests are rate limited per client, per IPv6 /48 and per
+  email; the server sends at most 100 emails an hour in all. The operator's
+  `admin.js reset-password` keeps working.
+
+It sends through one of two transports (both with
+[nodemailer](https://nodemailer.com/)):
+
+**SMTP** (any mail provider, or a transactional service such as Postmark,
+Mailgun, Brevo or SES's SMTP interface). Chosen by setting `SMTP_HOST`:
+
+| Variable | Meaning |
+| --- | --- |
+| `SMTP_HOST` | The SMTP server. Setting any `SMTP_*` switches email on, and the server refuses to start until the rest is right |
+| `SMTP_PORT` | Default 587 (465 with `SMTP_TLS=tls`, 25 with `none`) |
+| `SMTP_TLS` | `starttls` (default; required, never falls back to plain text), `tls` (implicit TLS, port 465) or `none` (a relay on this host or a private network only) |
+| `SMTP_USER`, `SMTP_PASSWORD` | The login, both or neither (many services want an API key here, not your account password) |
+
+**Amazon SES** through its API, with the
+[default AWS credential chain](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html)
+(an ECS task role or EC2 instance profile, or `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`), so no SMTP password. The credentials need
+`ses:SendRawEmail`/`ses:SendEmail`, and `ses:GetAccount` and
+`ses:GetEmailIdentity` for `--check-config`:
+
+| Variable | Meaning |
+| --- | --- |
+| `EMAIL_TRANSPORT` | `ses` (`smtp` is the default when any `SMTP_*` is set) |
+| `SES_REGION` | The region of your SES identity, e.g. `ca-central-1`; default `AWS_REGION` |
+
+Either way:
+
+| Variable | Meaning |
+| --- | --- |
+| `EMAIL_FROM` | The sender, `noreply@example.com` or `Town Square <noreply@example.com>`. Your provider must allow it: set up SPF and DKIM for its domain (with SES, verify the address or domain as an identity), or the mail lands in spam |
+| `SITE_URL` | The app's https address, for the links (Compose: `https://<SITE_DOMAIN>`; set it there yourself if `HTTPS_PORT` isn't 443) |
+| `SITE_NAME` | The name in the emails, default "Town Square" |
+
+In Compose, put the SMTP settings in `.env` (see `.env.example`, or answer
+`./setup.sh`'s question) and run `docker compose up -d`. Compose doesn't
+pass AWS credentials, so SES there means adding them to the `server`
+service yourself. Check the settings without sending anything:
+
+```shell
+docker compose exec server node index.js --check-config
+```
+
+Its "email" line says whether SMTP accepted the connection and login, or
+whether SES lets the account send (out of the sandbox, which only mails
+verified addresses) from a verified `EMAIL_FROM` identity. The design and
+its security reasoning are in
+[ADR 0002](adr/0002-accounts-and-identity.md#addendum-optional-email-verification-and-password-reset-331).
 
 ## One server instance only
 

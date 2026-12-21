@@ -6,6 +6,7 @@ exports[`GET /api/me/export > has the account, its sessions and its games (snaps
     "createdAt": "<now>",
     "displayName": "Alice",
     "email": "<alice email>",
+    "emailVerifiedAt": null,
     "id": "<alice id>",
     "pronouns": "she/her",
     "updatedAt": "<now>",

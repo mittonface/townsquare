@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Setup wizard for the Docker Compose stack (#326; README.md next to this
-# file). It asks for your domain and whether you want voice, writes .env
+# file). It asks for your domain, whether you want voice and whether to send
+# email (#331: verification and reset links, through your SMTP server),
+# writes .env
 # from .env.example with strong random secrets, prints the DNS records and
 # firewall ports you need, and offers to start the stack and check it.
 #
@@ -138,6 +140,19 @@ ask() {
   printf -v "$1" '%s' "$answer"
 }
 
+# ask_secret VAR "question": a line from the terminal into VAR, not echoed
+# (stty, as read -s doesn't hide it on every bash)
+ask_secret() {
+  local answer status=0
+  printf '%s: ' "$2"
+  stty -echo 2>/dev/null || true
+  IFS= read -r answer || status=$?
+  stty echo 2>/dev/null || true
+  echo
+  [ "$status" = 0 ] || die "cancelled"
+  printf -v "$1" '%s' "$answer"
+}
+
 # yes_no "question" default(y|n): succeeds for yes
 yes_no() {
   local answer hint="y/N"
@@ -172,6 +187,30 @@ OLD_DOMAIN="$(env_value SITE_DOMAIN "$ENV_FILE")"
 OLD_EMAIL="$(env_value CADDY_GLOBAL_OPTIONS "$ENV_FILE" | sed -n 's/^email \([^ ]*\)$/\1/p')"
 OLD_VOICE=no
 if [ -n "$(env_value LIVEKIT_API_KEY "$ENV_FILE")" ]; then OLD_VOICE=yes; fi
+OLD_SMTP=no
+if [ -n "$(env_value SMTP_HOST "$ENV_FILE")" ]; then OLD_SMTP=yes; fi
+SMTP_KEYS="SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASSWORD EMAIL_FROM"
+SMTP_SETTINGS=()
+
+# a value as .env holds it: in single quotes unless it is plain (compose
+# would expand $ and cut at " #" otherwise). A single quote can't be
+# written that way: put the value in .env by hand.
+env_quote() {
+  if [[ $1 =~ ^[A-Za-z0-9._@+:/=-]*$ ]]; then
+    printf '%s' "$1"
+  elif [[ $1 == *"'"* ]]; then
+    return 1
+  else
+    printf "'%s'" "$1"
+  fi
+}
+
+# an .env value without its single quotes, to show as a default
+env_unquote() {
+  local value="$1"
+  value="${value#\'}"
+  printf '%s' "${value%\'}"
+}
 
 # --- The answers -----------------------------------------------------------------
 
@@ -226,6 +265,60 @@ if [ "$WRITE" = 1 ]; then
     valid_domain "$TURN_DOMAIN" || die "\"$TURN_DOMAIN\" is not a domain name" 2
   fi
 
+  # email (#331): asked on a terminal; otherwise the old
+  # .env's SMTP_* settings are kept (--set changes them)
+  if [ "$INTERACTIVE" = 1 ]; then
+    echo "Email (address verification and password-reset links) needs an SMTP"
+    echo "server to send through (your mail provider's, or a service such as"
+    echo "Postmark, Mailgun or SES)."
+    if yes_no "Send email?" "$([ "$OLD_SMTP" = yes ] && echo y || echo n)"; then
+      old() { env_unquote "$(env_value "$1" "$ENV_FILE")"; }
+      # set by ask (printf -v)
+      smtp_host="" smtp_tls="" smtp_port="" smtp_user="" smtp_from=""
+      ask smtp_host "SMTP server" "$(old SMTP_HOST)"
+      [ -n "$smtp_host" ] || die "an SMTP server is needed to send email" 2
+      while true; do
+        ask smtp_tls "Encryption: starttls, tls (port 465) or none (local relay only)" "$(old SMTP_TLS | grep . || echo starttls)"
+        case "$smtp_tls" in starttls | tls | none) break ;; esac
+        echo "  starttls, tls or none."
+      done
+      default_port=587
+      if [ "$smtp_tls" = tls ]; then default_port=465; elif [ "$smtp_tls" = none ]; then default_port=25; fi
+      while true; do
+        ask smtp_port "SMTP port" "$(old SMTP_PORT | grep . || echo "$default_port")"
+        if [[ $smtp_port =~ ^[0-9]+$ ]] && [ "$smtp_port" -ge 1 ] && [ "$smtp_port" -le 65535 ]; then break; fi
+        echo "  a port number."
+      done
+      ask smtp_user "SMTP user (empty for none)" "$(old SMTP_USER)"
+      smtp_password=""
+      if [ -n "$smtp_user" ]; then
+        ask_secret smtp_password "SMTP password (not shown; empty keeps the one in .env)"
+      fi
+      while true; do
+        ask smtp_from "Sender address" "$(old EMAIL_FROM | grep . || echo "Town Square <noreply@$DOMAIN>")"
+        if [[ $smtp_from =~ [^[:space:]@\<]+@[^[:space:]@\>]+\.[^[:space:]@\>]+ ]]; then break; fi
+        echo "  an email address, or Name <address>."
+      done
+      SMTP_SETTINGS+=("SMTP_HOST=$smtp_host" "SMTP_PORT=$smtp_port" "SMTP_TLS=$smtp_tls")
+      if [ -n "$smtp_user" ]; then
+        SMTP_SETTINGS+=("SMTP_USER=$(env_quote "$smtp_user" || die "put SMTP_USER in .env by hand: it has a single quote")")
+        if [ -n "$smtp_password" ]; then
+          SMTP_SETTINGS+=("SMTP_PASSWORD=$(env_quote "$smtp_password" || die "put SMTP_PASSWORD in .env by hand: it has a single quote")")
+        else
+          old_password="$(env_value SMTP_PASSWORD "$ENV_FILE")"
+          [ -n "$old_password" ] || die "SMTP_USER needs a password" 2
+          SMTP_SETTINGS+=("SMTP_PASSWORD=$old_password")
+        fi
+      fi
+      SMTP_SETTINGS+=("EMAIL_FROM=$(env_quote "$smtp_from" || die "put EMAIL_FROM in .env by hand: it has a single quote")")
+    fi
+  else
+    for key in $SMTP_KEYS; do
+      value="$(env_value "$key" "$ENV_FILE")"
+      if [ -n "$value" ]; then SMTP_SETTINGS+=("$key=$value"); fi
+    done
+  fi
+
   for setting in ${EXTRA[@]+"${EXTRA[@]}"}; do
     [[ $setting =~ $SETTING_RE ]] || die "--set needs KEY=VALUE, got \"$setting\"" 2
   done
@@ -257,6 +350,7 @@ if [ "$WRITE" = 1 ]; then
       echo "LIVEKIT_DOMAIN=$LIVEKIT_DOMAIN"
       echo "TURN_DOMAIN=$TURN_DOMAIN"
     fi
+    for setting in ${SMTP_SETTINGS[@]+"${SMTP_SETTINGS[@]}"}; do echo "$setting"; done
     for setting in ${EXTRA[@]+"${EXTRA[@]}"}; do echo "$setting"; done
   } >"$settings"
 

@@ -169,6 +169,7 @@ describe("startupSummary", () => {
       staticDir: path.resolve(dir),
       accounts: true,
       voice: false,
+      email: "off",
       avatars: "off",
       sandboxAccounts: 0,
       metrics: true,

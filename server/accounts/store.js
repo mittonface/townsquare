@@ -67,6 +67,8 @@ function toAccount(row) {
       displayName: row.display_name,
       avatar: toAvatar(row.avatar),
       pronouns: row.pronouns ?? "",
+      // the address was confirmed by a link mailed to it (#331)
+      verified: row.email_verified_at != null,
     }
   );
 }
@@ -86,7 +88,7 @@ function createAccountStore(pool, now = Date.now) {
         `INSERT INTO accounts (email, email_normalized, password_hash, display_name)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (email_normalized) DO NOTHING
-         RETURNING id, email, display_name, avatar, pronouns`,
+         RETURNING id, email, display_name, avatar, pronouns, email_verified_at`,
         [email, normalized, passwordHash, displayName],
       );
       return toAccount(rows[0]) || null;
@@ -95,7 +97,7 @@ function createAccountStore(pool, now = Date.now) {
     /** The account and its password hash, by normalised email; or null. */
     async findByEmail(normalized, db = pool) {
       const { rows } = await db.query(
-        `SELECT id, email, display_name, avatar, pronouns, password_hash FROM accounts
+        `SELECT id, email, display_name, avatar, pronouns, email_verified_at, password_hash FROM accounts
          WHERE email_normalized = $1`,
         [normalized],
       );
@@ -129,7 +131,7 @@ function createAccountStore(pool, now = Date.now) {
          FROM (SELECT id, display_name, pronouns FROM accounts
                WHERE id = $1 FOR UPDATE) old
          WHERE a.id = old.id
-         RETURNING a.id, a.email, a.display_name, a.avatar, a.pronouns,
+         RETURNING a.id, a.email, a.display_name, a.avatar, a.pronouns, a.email_verified_at,
                    old.display_name AS previous_display_name,
                    old.pronouns AS previous_pronouns`,
         [accountId, displayName ?? null, pronouns ?? null],
@@ -156,7 +158,7 @@ function createAccountStore(pool, now = Date.now) {
         `UPDATE accounts a SET avatar = $2, updated_at = now()
          FROM (SELECT id, avatar FROM accounts WHERE id = $1 FOR UPDATE) old
          WHERE a.id = old.id
-         RETURNING a.id, a.email, a.display_name, a.avatar, a.pronouns,
+         RETURNING a.id, a.email, a.display_name, a.avatar, a.pronouns, a.email_verified_at,
                    old.avatar AS previous`,
         [accountId, avatar],
       );
@@ -165,7 +167,7 @@ function createAccountStore(pool, now = Date.now) {
     },
 
     /**
-     * Store a new password hash. With `keepToken` (the new token a password
+     * Store a new password hash, and cancel any reset link (#331). With `keepToken` (the new token a password
      * change gives the device), every auth session of the account except
      * that one is deleted; without, all of them. Resolves to
      * the revoked sessions' keys (`sessionKey`), so their sockets can be
@@ -176,6 +178,10 @@ function createAccountStore(pool, now = Date.now) {
         `UPDATE accounts SET password_hash = $2, updated_at = now()
          WHERE id = $1`,
         [accountId, passwordHash],
+      );
+      await db.query(
+        "DELETE FROM email_tokens WHERE account_id = $1 AND purpose = 'reset'",
+        [accountId],
       );
       const { rows } = await db.query(
         `DELETE FROM auth_sessions
@@ -224,7 +230,7 @@ function createAccountStore(pool, now = Date.now) {
       if (!isWellFormedToken(token)) return null;
       const t = now();
       const { rows } = await pool.query(
-        `SELECT a.id, a.email, a.display_name, a.avatar, a.pronouns, s.last_seen_at,
+        `SELECT a.id, a.email, a.display_name, a.avatar, a.pronouns, a.email_verified_at, s.last_seen_at,
                 s.created_at
          FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
          WHERE s.token_hash = $1 AND s.expires_at > $2 AND s.created_at > $3`,

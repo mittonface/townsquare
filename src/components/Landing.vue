@@ -11,6 +11,11 @@
         Loading...
       </p>
 
+      <!-- opened from a reset email's link (#331): a new password first -->
+      <div v-else-if="account.resetToken" data-test="account">
+        <ResetPasswordForm />
+      </div>
+
       <!-- signed out: only sign in or register -->
       <div v-else-if="!account.account" data-test="account">
         <SignInForm :reason="account.signInReason" />
@@ -21,6 +26,7 @@
         <p class="who">
           Signed in as <strong>{{ account.account.displayName }}</strong>
         </p>
+        <VerifyEmailNudge />
         <form class="join" data-test="join-form" @submit.prevent="join">
           <label for="landing-session">Join a live game</label>
           <div class="row">
@@ -94,13 +100,15 @@ import { useAccountStore } from "../stores/account.ts";
 import { SOURCE_URL } from "../utils/links";
 import { generateSessionId } from "../utils/sessionId";
 import SignInForm from "./SignInForm.vue";
+import ResetPasswordForm from "./ResetPasswordForm.vue";
+import VerifyEmailNudge from "./VerifyEmailNudge.vue";
 
 /**
  * What the app opens on (when no live game is open): sign in or register,
  * then join a live game by id or link, or host a new one.
  */
 export default {
-  components: { SignInForm },
+  components: { ResetPasswordForm, SignInForm, VerifyEmailNudge },
   setup() {
     return {
       account: useAccountStore(),

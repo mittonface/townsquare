@@ -38,6 +38,7 @@
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1192.0",
+    "@aws-sdk/client-sesv2": "^3.1192.0",
     "@eslint/js": "^10.0.1",
     "@livekit/protocol": "^1.56.0",
     "@playwright/test": "^1.66.0",
@@ -54,6 +55,7 @@
     "globals": "^17.15.0",
     "jsdom": "^31.3.0",
     "livekit-server-sdk": "^2.20.2",
+    "nodemailer": "^10.6.4",
     "pg": "^8.23.1",
     "prettier": "~3.2.5",
     "prom-client": "^15.1.3",
