@@ -11,13 +11,13 @@
     "migrate": "node db/migrate.js"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1192.0",
+    "@aws-sdk/client-s3": "^3.1196.0",
     "argon2": "^0.45.3",
-    "livekit-server-sdk": "^2.20.2",
+    "livekit-server-sdk": "^2.21.0",
     "pg": "^8.23.1",
     "prom-client": "^15.1.3",
     "sharp": "^0.35.6",
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   },
   "engines": {
     "node": ">=22.18"
